@@ -35,16 +35,16 @@ import {
   defineSystemTokens,
   defineTheme,
   tokens,
-} from "recontent";
-import { contrast, css, designMD } from "recontent/plugins";
+} from 'recontent'
+import { contrast, css, designMD } from 'recontent/plugins'
 
 // Raw values: the vocabulary
 const ref = defineReferenceTokens({
   color: {
-    blue: tokens.generateColorScale({ base: "#2563eb" }),
-    gray: tokens.colorScale({ 50: "#fafafa", 900: "#18181b" }),
+    blue: tokens.generateColorScale({ base: '#2563eb' }),
+    gray: tokens.colorScale({ 50: '#fafafa', 900: '#18181b' }),
   },
-});
+})
 
 // Meaning: what a value is for
 const system = defineSystemTokens({
@@ -53,7 +53,7 @@ const system = defineSystemTokens({
     text: ref.color.gray[900],
     accent: ref.color.blue[9],
   },
-});
+})
 
 // Same meaning, pointing at different values
 const dark = defineTheme(system, {
@@ -61,20 +61,20 @@ const dark = defineTheme(system, {
     background: ref.color.gray[900],
     text: ref.color.gray[50],
   },
-});
+})
 
 export default defineConfig({
   tokens: { ref, system },
   themes: { dark },
-  introspection: { entry: "src/components/index.ts", importPath: "@acme/ds" },
+  introspection: { entry: 'src/components/index.ts', importPath: '@acme/ds' },
   plugins: [
-    css({ outDir: "src/generated" }),
-    designMD({ outDir: "." }),
+    css({ outDir: 'src/generated' }),
+    designMD({ outDir: '.' }),
     contrast({
-      rules: [{ foreground: "system.color.text", background: "system.color.background" }],
+      rules: [{ foreground: 'system.color.text', background: 'system.color.background' }],
     }),
   ],
-});
+})
 ```
 
 ### 3. Build & consume outputs
@@ -84,7 +84,7 @@ npx recontent build   # validates aliases & contrast, emits CSS variables & DESI
 ```
 
 ```css
-@import "./generated/tokens.css";
+@import './generated/tokens.css';
 
 body {
   background: var(--system-color-background);

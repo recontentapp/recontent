@@ -1,6 +1,7 @@
-import { Link } from "vocs";
-import { Underline } from "../doodles.tsx";
-import { CodePanel, lines } from "./CodePanel.tsx";
+import { Link } from 'vocs'
+
+import { Underline } from '../doodles.tsx'
+import { CodePanel, lines } from './CodePanel.tsx'
 
 // Built-in plugins next to a custom one: same interface, called the same way.
 const pluginsConfig = lines(`export default defineConfig({
@@ -24,43 +25,43 @@ const swift = (options: { outDir: string }): RecontentPlugin => ({
   generate: ({ registry }) => [
     { path: \`\${options.outDir}/Tokens.swift\`, content: toSwift(registry) },
   ],
-});`);
+});`)
 
-type Output = { label: string; fn?: string; to: string; text: string };
+type Output = { label: string; fn?: string; to: string; text: string }
 
 const outputs: Output[] = [
   {
-    label: "CSS variables",
-    fn: "css()",
-    to: "/plugins/css",
-    text: "Works in any framework or plain CSS, with one block per theme.",
+    label: 'CSS variables',
+    fn: 'css()',
+    to: '/plugins/css',
+    text: 'Works in any framework or plain CSS, with one block per theme.',
   },
   {
-    label: "Tailwind v4",
-    fn: "tailwind()",
-    to: "/plugins/tailwind",
-    text: "Maps utilities like bg-accent and p-4 directly to your tokens.",
+    label: 'Tailwind v4',
+    fn: 'tailwind()',
+    to: '/plugins/tailwind',
+    text: 'Maps utilities like bg-accent and p-4 directly to your tokens.',
   },
   {
-    label: "Docs site",
-    fn: "docs()",
-    to: "/plugins/docs",
-    text: "Builds a searchable static site with theme switching and embedded stories.",
+    label: 'Docs site',
+    fn: 'docs()',
+    to: '/plugins/docs',
+    text: 'Builds a searchable static site with theme switching and embedded stories.',
   },
   {
-    label: "DESIGN.md",
-    fn: "designMD()",
-    to: "/plugins/design-md",
-    text: "Emits tokens and guidance that coding agents load up front.",
+    label: 'DESIGN.md',
+    fn: 'designMD()',
+    to: '/plugins/design-md',
+    text: 'Emits tokens and guidance that coding agents load up front.',
   },
-];
+]
 
 /** Plugins: config on the left, featured plugin cards with link to docs on the right. */
 export function Plugins() {
   return (
     <section className="lp-section lp-wrap">
       <h2 className="lp-h2">
-        One config.{" "}
+        One config.{' '}
         <span className="lp-underlined">
           Every output.
           <Underline color="#2db87c" />
@@ -99,5 +100,5 @@ export function Plugins() {
         </div>
       </div>
     </section>
-  );
+  )
 }

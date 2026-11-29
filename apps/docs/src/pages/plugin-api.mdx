@@ -1,6 +1,6 @@
 ---
-title: "Plugin API"
-description: "Write your own Recontent plugin to validate tokens or generate any file."
+title: 'Plugin API'
+description: 'Write your own Recontent plugin to validate tokens or generate any file.'
 ---
 
 # Plugin API
@@ -15,20 +15,20 @@ import type {
   PluginContext,
   PluginDiagnostic,
   RecontentPlugin,
-} from "recontent/plugins";
+} from 'recontent/plugins'
 ```
 
 ## RecontentPlugin
 
 ```ts
 interface RecontentPlugin {
-  name: string;
-  dependsOn?: ("tokens" | "introspection" | "introspection?")[];
-  enforce?: "pre" | "post";
-  buildStart?(ctx: PluginContext): void | Promise<void>;
-  validate?(ctx: PluginContext): PluginDiagnostic[] | Promise<PluginDiagnostic[]>;
-  generate?(ctx: PluginContext): EmittedFile[] | Promise<EmittedFile[]>;
-  buildEnd?(ctx: PluginContext & { files: EmittedFile[] }): void | Promise<void>;
+  name: string
+  dependsOn?: ('tokens' | 'introspection' | 'introspection?')[]
+  enforce?: 'pre' | 'post'
+  buildStart?(ctx: PluginContext): void | Promise<void>
+  validate?(ctx: PluginContext): PluginDiagnostic[] | Promise<PluginDiagnostic[]>
+  generate?(ctx: PluginContext): EmittedFile[] | Promise<EmittedFile[]>
+  buildEnd?(ctx: PluginContext & { files: EmittedFile[] }): void | Promise<void>
 }
 ```
 
@@ -108,12 +108,12 @@ aliasChain(ctx, entry, theme?: ThemeSelection): TokenEntry[]
 Returns the sequence of tokens an alias follows, starting with `entry` and ending at the terminal non-alias token. Each step reflects `theme`'s overrides across active axes in `resolutionOrder`, including overrides that retarget an alias. Without `theme`, it returns the base chain. Non-alias tokens return a single-element array.
 
 ```ts
-const chain = aliasChain(ctx, entry, theme);
+const chain = aliasChain(ctx, entry, theme)
 
 // Reference the target: `static let accent = Ref.blue500`
-const target = chain[1];
+const target = chain[1]
 // Or emit the literal value
-const literal = chain.at(-1)!.$value;
+const literal = chain.at(-1)!.$value
 ```
 
 `aliasChain` throws on an unknown theme or axis, a broken alias, or a circular alias.
@@ -125,39 +125,39 @@ const literal = chain.at(-1)!.$value;
 ```ts
 // What the JSDoc comment says, shared by components, props and types.
 type Documentation = {
-  description?: string;
-  deprecated?: true | string;
-  experimental?: true | string; // @experimental: the API may change without notice
-  replacement?: string; // the first {@link} of the @deprecated text that names a component or type
-  examples?: { title?: string; code: string }[]; // @example, title from <caption>, without code fences
-  usage?: string; // @usage, markdown
-  links?: string[]; // components and types that {@link}s resolve to, sorted
-  externalLinks?: { title?: string; url: string }[]; // @link <caption>Figma</caption> https://…, design files and guidelines outside the code
-};
+  description?: string
+  deprecated?: true | string
+  experimental?: true | string // @experimental: the API may change without notice
+  replacement?: string // the first {@link} of the @deprecated text that names a component or type
+  examples?: { title?: string; code: string }[] // @example, title from <caption>, without code fences
+  usage?: string // @usage, markdown
+  links?: string[] // components and types that {@link}s resolve to, sorted
+  externalLinks?: { title?: string; url: string }[] // @link <caption>Figma</caption> https://…, design files and guidelines outside the code
+}
 
 type ComponentInfo = Documentation & {
-  name: string; // export name, "Tabs.Item" for subcomponents
-  typeParameters?: { name: string; constraint?: string; default?: string }[]; // generic components
-  import?: string; // import statement generated from `introspection.importPath`
-  sourceFilePath: string; // posix, relative to the config root
-  line: number; // 1-based
-  category?: string; // @category
-  stories?: string[]; // @stories files, posix, relative to the config root
-  props: PropInfo[]; // declared in your project, sorted by name
-  inherits: { name: string; package?: string; props: string[] }[]; // sorted prop names
-  references: string[]; // ids of the project types its props mention, see TypeInfo
-};
+  name: string // export name, "Tabs.Item" for subcomponents
+  typeParameters?: { name: string; constraint?: string; default?: string }[] // generic components
+  import?: string // import statement generated from `introspection.importPath`
+  sourceFilePath: string // posix, relative to the config root
+  line: number // 1-based
+  category?: string // @category
+  stories?: string[] // @stories files, posix, relative to the config root
+  props: PropInfo[] // declared in your project, sorted by name
+  inherits: { name: string; package?: string; props: string[] }[] // sorted prop names
+  references: string[] // ids of the project types its props mention, see TypeInfo
+}
 
 type PropInfo = Documentation & {
-  name: string;
-  type: string;
-  resolved?: string; // type with your own alias expanded: "Width" → 'number | "auto"'
-  values?: (string | number | boolean)[]; // when the type is a union of literals
-  references?: string[]; // ids of the project types `type` mentions
-  declaredIn?: string; // id of the shared project type that declares this prop
-  required: boolean;
-  defaultValue?: string;
-};
+  name: string
+  type: string
+  resolved?: string // type with your own alias expanded: "Width" → 'number | "auto"'
+  values?: (string | number | boolean)[] // when the type is a union of literals
+  references?: string[] // ids of the project types `type` mentions
+  declaredIn?: string // id of the shared project type that declares this prop
+  required: boolean
+  defaultValue?: string
+}
 ```
 
 See [Documenting components](/guides/documenting-components) for JSDoc tag rules. A `{@link}` that matches neither a component nor a type stays plain text and does not appear in `links`.
@@ -168,18 +168,18 @@ When a prop references a project type such as `items: TabItem[]` or `icon: IconN
 
 ```ts
 type TypeInfo = Documentation & {
-  id: string; // the declared name, "Entry (src/a.ts)" when two project types share a name
-  name: string;
-  kind: "interface" | "type" | "enum";
-  typeParameters?: { name: string; constraint?: string; default?: string }[];
-  sourceFilePath: string; // posix, relative to the config root
-  line: number; // 1-based
-  definition: string; // the declaration without comments or `export`
-  members?: PropInfo[]; // interfaces and object types, described like props
-  inherits?: { name: string; package?: string; props: string[] }[]; // members from outside the project
-  values?: (string | number | boolean)[]; // enums and unions of literals
-  references: string[]; // ids of the project types it mentions, sorted
-};
+  id: string // the declared name, "Entry (src/a.ts)" when two project types share a name
+  name: string
+  kind: 'interface' | 'type' | 'enum'
+  typeParameters?: { name: string; constraint?: string; default?: string }[]
+  sourceFilePath: string // posix, relative to the config root
+  line: number // 1-based
+  definition: string // the declaration without comments or `export`
+  members?: PropInfo[] // interfaces and object types, described like props
+  inherits?: { name: string; package?: string; props: string[] }[] // members from outside the project
+  values?: (string | number | boolean)[] // enums and unions of literals
+  references: string[] // ids of the project types it mentions, sorted
+}
 ```
 
 Recontent omits a single component's dedicated props type (`ButtonProps`) from `ctx.types` because its members already appear in `component.props`. Prop interfaces or aliases shared by two or more components enter `ctx.types` and link via `prop.declaredIn`.
@@ -192,10 +192,10 @@ Recontent exports all of these types from `recontent/plugins`. See [`introspecti
 
 ```ts
 type EmittedFile = {
-  path: string;
-  content: string;
-  writeMode?: "always" | "once";
-};
+  path: string
+  content: string
+  writeMode?: 'always' | 'once'
+}
 ```
 
 - `path` resolves relative to the config file's directory so each plugin owns its `outDir`. Recontent rejects paths outside that directory.
@@ -206,10 +206,10 @@ type EmittedFile = {
 
 ```ts
 type PluginDiagnostic = {
-  severity: "error" | "warning";
-  message: string;
-  path?: string[]; // the token, when the diagnostic is about one
-};
+  severity: 'error' | 'warning'
+  message: string
+  path?: string[] // the token, when the diagnostic is about one
+}
 ```
 
 Recontent prints diagnostics in order as `error: [<plugin name>] <message> (<path>)` and `warning: [<plugin name>] <message> (<path>)`. Because the CLI prepends the plugin name and token path, omit them from `message`. Any `"error"` aborts the build.
@@ -238,10 +238,10 @@ Run `recontent build` to see warnings for undocumented system tokens and generat
 A plugin is a plain factory function returning a `RecontentPlugin`. Publish it as an npm package with `recontent` as a peer dependency, then call it in `defineConfig` like a built-in plugin:
 
 ```ts
-import { acmeColors } from "@acme/recontent-plugin-colors";
+import { acmeColors } from '@acme/recontent-plugin-colors'
 
 export default defineConfig({
   tokens: { ref, system, components },
-  plugins: [css({ outDir: "src/generated" }), acmeColors({ outDir: "src/generated" })],
-});
+  plugins: [css({ outDir: 'src/generated' }), acmeColors({ outDir: 'src/generated' })],
+})
 ```

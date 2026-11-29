@@ -1,53 +1,55 @@
-import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import path from "node:path";
-import { describe, expect, test } from "@jest/globals";
-import { binPath, copyFixture, makeScratchDir, runCli, useCliScratch } from "../helpers/cli.js";
+import { spawnSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import path from 'node:path'
 
-useCliScratch();
+import { describe, expect, test } from '@jest/globals'
 
-describe("recontent (global behavior)", () => {
-  test("a bare invocation prints help on stdout and exits 0", () => {
-    const result = runCli([]);
+import { binPath, copyFixture, makeScratchDir, runCli, useCliScratch } from '../helpers/cli.js'
 
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain("Usage: recontent");
-  });
+useCliScratch()
 
-  test("a usage error is a single line plus a pointer to --help, not the full help", () => {
-    const result = runCli(["bogus"]);
+describe('recontent (global behavior)', () => {
+  test('a bare invocation prints help on stdout and exits 0', () => {
+    const result = runCli([])
 
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain("error: unknown command 'bogus'");
-    expect(result.stderr).toContain("--help");
-    expect(result.stderr).not.toContain("Usage:");
-  });
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain('Usage: recontent')
+  })
 
-  test("global options work after the subcommand", () => {
-    const dir = makeScratchDir("global-after");
-    copyFixture("valid", dir);
+  test('a usage error is a single line plus a pointer to --help, not the full help', () => {
+    const result = runCli(['bogus'])
 
-    expect(runCli(["build", "--cwd", dir, "--log-level", "debug"]).status).toBe(0);
-    expect(existsSync(path.join(dir, "dist/tokens.css"))).toBe(true);
-  });
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("error: unknown command 'bogus'")
+    expect(result.stderr).toContain('--help')
+    expect(result.stderr).not.toContain('Usage:')
+  })
 
-  test("rejects a --cwd that is not a directory", () => {
-    const result = runCli(["--cwd", "/nonexistent/recontent", "build"]);
+  test('global options work after the subcommand', () => {
+    const dir = makeScratchDir('global-after')
+    copyFixture('valid', dir)
 
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain("directory not found");
-  });
+    expect(runCli(['build', '--cwd', dir, '--log-level', 'debug']).status).toBe(0)
+    expect(existsSync(path.join(dir, 'dist/tokens.css'))).toBe(true)
+  })
 
-  test("blames RECONTENT_LOG_LEVEL, not --log-level, for a bad environment value", () => {
-    const dir = makeScratchDir("log-level-env");
-    copyFixture("valid", dir);
-    const result = spawnSync("node", [binPath, "--cwd", dir, "build"], {
-      encoding: "utf-8",
-      env: { ...process.env, RECONTENT_LOG_LEVEL: "loud" },
-    });
+  test('rejects a --cwd that is not a directory', () => {
+    const result = runCli(['--cwd', '/nonexistent/recontent', 'build'])
 
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain('$RECONTENT_LOG_LEVEL must be "info" or "debug"');
-    expect(result.stderr).not.toContain("--log-level");
-  });
-});
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain('directory not found')
+  })
+
+  test('blames RECONTENT_LOG_LEVEL, not --log-level, for a bad environment value', () => {
+    const dir = makeScratchDir('log-level-env')
+    copyFixture('valid', dir)
+    const result = spawnSync('node', [binPath, '--cwd', dir, 'build'], {
+      encoding: 'utf8',
+      env: { ...process.env, RECONTENT_LOG_LEVEL: 'loud' },
+    })
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain('$RECONTENT_LOG_LEVEL must be "info" or "debug"')
+    expect(result.stderr).not.toContain('--log-level')
+  })
+})

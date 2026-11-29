@@ -1,63 +1,63 @@
-import { Link } from "vocs";
+import { Link } from 'vocs'
 
 type Brick = {
-  title: string;
-  text: string;
-  tone: "yellow" | "blue" | "green" | "coral";
-  studs: number;
-};
+  title: string
+  text: string
+  tone: 'yellow' | 'blue' | 'green' | 'coral'
+  studs: number
+}
 
 const pains = [
   {
-    title: "Drifting tokens",
-    text: "Values copied across CSS, Tailwind, TypeScript, and Figma fall out of sync.",
-    tone: "coral",
+    title: 'Drifting tokens',
+    text: 'Values copied across CSS, Tailwind, TypeScript, and Figma fall out of sync.',
+    tone: 'coral',
   },
   {
-    title: "Stale component docs",
-    text: "Docs sites go out of date the week after someone writes them.",
-    tone: "yellow",
+    title: 'Stale component docs',
+    text: 'Docs sites go out of date the week after someone writes them.',
+    tone: 'yellow',
   },
   {
-    title: "Agents that guess",
-    text: "Coding agents invent prop names and hardcode hex colors.",
-    tone: "blue",
+    title: 'Agents that guess',
+    text: 'Coding agents invent prop names and hardcode hex colors.',
+    tone: 'blue',
   },
-] as const;
+] as const
 
 // The stack, foundation first: each row snaps onto the one before it.
 const stack: Brick[][] = [
   [
     {
-      title: "Recontent",
-      text: "Tokens, components & their docs, typed",
-      tone: "yellow",
+      title: 'Recontent',
+      text: 'Tokens, components & their docs, typed',
+      tone: 'yellow',
       studs: 6,
     },
   ],
   [
     {
-      title: "Styling",
-      text: "CSS, Tailwind, StyleX & more",
-      tone: "blue",
+      title: 'Styling',
+      text: 'CSS, Tailwind, StyleX & more',
+      tone: 'blue',
       studs: 3,
     },
     {
-      title: "Your components",
+      title: 'Your components',
       text: "Your codebase's own building blocks",
-      tone: "green",
+      tone: 'green',
       studs: 3,
     },
   ],
   [
     {
-      title: "People, agents & CI",
-      text: "Everyone builds UI from the same source",
-      tone: "coral",
+      title: 'People, agents & CI',
+      text: 'Everyone builds UI from the same source',
+      tone: 'coral',
       studs: 5,
     },
   ],
-];
+]
 
 function LegoBrick({ brick }: { brick: Brick }) {
   return (
@@ -70,7 +70,7 @@ function LegoBrick({ brick }: { brick: Brick }) {
       <h3 className="lp-h3">{brick.title}</h3>
       <p>{brick.text}</p>
     </div>
-  );
+  )
 }
 
 /** Where it fits: pain points solved alongside the foundation brick stack. */
@@ -104,5 +104,5 @@ export function WhereItFits() {
         ))}
       </ol>
     </section>
-  );
+  )
 }

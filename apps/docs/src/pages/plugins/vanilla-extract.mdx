@@ -1,6 +1,6 @@
 ---
-title: "vanilla-extract"
-description: "Generate typed vanilla-extract theme contracts from your tokens."
+title: 'vanilla-extract'
+description: 'Generate typed vanilla-extract theme contracts from your tokens.'
 ---
 
 # vanilla-extract
@@ -20,25 +20,25 @@ Add the vanilla-extract plugin for your bundler (for Vite, `@vanilla-extract/vit
 Apply `themeClass` to a root element and compose `<name>ThemeClass` alongside it on the same element to override tokens additively (or `${brandThemes[brand]} ${modeThemes[mode]}` when multiple axes are configured). Composing on the same element ensures `ref` overrides propagate to aliased `system` and `components` variables. Style descendants with the generated `vars`:
 
 ```ts [card.css.ts]
-import { style } from "@vanilla-extract/css";
-import { vars } from "./generated/tokens.css";
+import { style } from '@vanilla-extract/css'
+import { vars } from './generated/tokens.css'
 
 export const card = style({
   background: vars.system.color.background,
   color: vars.system.color.text,
-});
+})
 ```
 
 ```tsx [App.tsx]
-import { darkThemeClass, themeClass } from "./generated/tokens.css";
-import { card } from "./card.css";
+import { darkThemeClass, themeClass } from './generated/tokens.css'
+import { card } from './card.css'
 
 export function App({ dark }: { dark: boolean }) {
   return (
     <main className={dark ? `${themeClass} ${darkThemeClass}` : themeClass}>
       <div className={card}>…</div>
     </main>
-  );
+  )
 }
 ```
 

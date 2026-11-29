@@ -1,3 +1,5 @@
-import { Sticker } from "../components";
+import { Sticker } from '../components'
 
-export const Tilted = () => <Sticker tilt="left">Sale</Sticker>;
+export function Tilted() {
+  return <Sticker tilt="left">Sale</Sticker>
+}

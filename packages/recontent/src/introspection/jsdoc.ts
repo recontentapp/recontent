@@ -1,24 +1,26 @@
-import type { Documentation, ExampleInfo, ExternalLink } from "./model.js";
-import fs from "node:fs";
-import path from "node:path";
-import ts from "typescript";
-import type { Analysis } from "./components.js";
+import fs from 'node:fs'
+import path from 'node:path'
+
+import ts from 'typescript'
+
+import { Analysis } from './analysis.js'
+import { Documentation, ExampleInfo, ExternalLink } from './model.js'
 
 /** Link names found in the comment, resolved against the known components and types once all are described. */
 export type PendingLinks = {
-  linkTargets?: string[];
+  linkTargets?: string[]
   /** Those of the `@deprecated` text only. */
-  replacementTargets?: string[];
-};
+  replacementTargets?: string[]
+}
 
 type JsDoc = Documentation &
   PendingLinks & {
-    defaultValue?: string;
+    defaultValue?: string
     /** Absolute paths of the existing files of the `@stories` tags. Only components keep them. */
-    storiesFiles?: string[];
-  };
+    storiesFiles?: string[]
+  }
 
-type Rendered = { text: string; targets: string[] };
+type Rendered = { text: string; targets: string[] }
 
 /**
  * Display parts as text, with `{@link X}` as `` `X` `` (or its label) and the
@@ -27,88 +29,113 @@ type Rendered = { text: string; targets: string[] };
  * `linkText`, whose first word is the name.
  */
 function render(parts: ts.SymbolDisplayPart[] | undefined): Rendered {
-  let text = "";
-  const targets: string[] = [];
-  let link: { name?: string; label: string } | undefined;
+  let text = ''
+  const targets: string[] = []
+  let link: { name?: string; label: string } | undefined
+
   for (const part of parts ?? []) {
-    if (part.kind === "link" && part.text.startsWith("{@link")) {
-      link = { label: "" };
+    if (part.kind === 'link' && part.text.startsWith('{@link')) {
+      link = { label: '' }
     } else if (!link) {
-      text += part.text;
-    } else if (part.kind === "linkName") {
-      link.name = part.text.trim();
-    } else if (part.kind === "linkText") {
-      link.label += part.text;
-    } else if (part.kind === "link") {
-      let { name, label } = link;
-      label = label.trim();
-      if (label.startsWith("|")) {
-        label = label.slice(1).trim();
+      text += part.text
+    } else if (part.kind === 'linkName') {
+      link.name = part.text.trim()
+    } else if (part.kind === 'linkText') {
+      link.label += part.text
+    } else if (part.kind === 'link') {
+      let { name, label } = link
+      label = label.trim()
+
+      if (label.startsWith('|')) {
+        label = label.slice(1).trim()
       }
+
       if (!name) {
-        const pipeIndex = label.indexOf("|");
+        const pipeIndex = label.indexOf('|')
+
         if (pipeIndex !== -1) {
-          name = label.slice(0, pipeIndex).trim();
-          label = label.slice(pipeIndex + 1).trim();
+          name = label.slice(0, pipeIndex).trim()
+          label = label.slice(pipeIndex + 1).trim()
         } else {
-          [name = "", label = ""] = label.split(/\s+(.*)/s, 2);
+          ;[name = '', label = ''] = label.split(/\s+(.*)/s, 2)
         }
       }
+
       if (name && /^https?:\/\//i.test(name)) {
-        text += label ? `${label} (${name})` : name;
+        text += label ? `${label} (${name})` : name
       } else {
-        if (name) targets.push(name);
-        text += label || (name ? `\`${name}\`` : "");
+        if (name) {
+          targets.push(name)
+        }
+
+        text += label || (name ? `\`${name}\`` : '')
       }
-      link = undefined;
+
+      link = undefined
     }
   }
-  return { text: text.trim(), targets };
+
+  return { text: text.trim(), targets }
 }
 
 function dedent(text: string): string {
   const lines = text
-    .replace(/\r\n/g, "\n")
-    .replace(/\s+$/, "")
-    .replace(/^\s*\n/, "")
-    .split("\n");
+    .replaceAll('\r\n', '\n')
+    .replace(/\s+$/, '')
+    .replace(/^\s*\n/, '')
+    .split('\n')
   const indent = Math.min(
     ...lines.filter((line) => line.trim()).map((line) => /^\s*/.exec(line)![0].length),
-  );
-  return lines.map((line) => line.slice(indent)).join("\n");
+  )
+
+  return lines.map((line) => line.slice(indent)).join('\n')
 }
 
 function relativePath(text: string): string | undefined {
-  return /^\s*(\.\.?\/\S*)\s*$/.exec(text)?.[1];
+  return /^\s*(\.\.?\/\S*)\s*$/.exec(text)?.[1]
 }
 
 /** `<caption>Title</caption>` then the code, optionally fenced, or a `./relative` path to a file holding it. */
 function parseExample(text: string): { title?: string; code?: string; file?: string } | undefined {
-  let body = text;
-  const caption = /^\s*<caption>([\s\S]*?)<\/caption>\s*/.exec(body);
-  if (caption) body = body.slice(caption[0].length);
-  const title = caption?.[1]?.trim();
-  const named = title ? { title } : {};
-  const file = relativePath(body);
-  if (file) return { ...named, file };
-  const fenced = /^\s*```[^\n]*\n([\s\S]*?)\n?\s*```\s*$/.exec(body);
-  const code = dedent(fenced ? fenced[1]! : body);
-  return code ? { ...named, code } : undefined;
+  let body = text
+  const caption = /^\s*<caption>([\s\S]*?)<\/caption>\s*/.exec(body)
+
+  if (caption) {
+    body = body.slice(caption[0].length)
+  }
+
+  const title = caption?.[1]?.trim()
+  const named = title ? { title } : {}
+  const file = relativePath(body)
+
+  if (file) {
+    return { ...named, file }
+  }
+
+  const fenced = /^\s*```[^\n]*\n([\s\S]*?)\n?\s*```\s*$/.exec(body)
+  const code = dedent(fenced ? fenced[1] : body)
+
+  return code ? { ...named, code } : undefined
 }
 
 /** `<caption>Title</caption> https://…`, the caption being optional. Only absolute http(s) URLs: they end up in `href`s. */
 function parseLink(text: string): ExternalLink | undefined {
-  const caption = /^\s*<caption>([\s\S]*?)<\/caption>\s*/.exec(text);
-  const title = caption?.[1]?.trim();
-  const url = text.slice(caption?.[0].length ?? 0).trim();
-  if (!URL.canParse(url) || !/^https?:$/.test(new URL(url).protocol)) return undefined;
-  return { ...(title ? { title } : {}), url };
+  const caption = /^\s*<caption>([\s\S]*?)<\/caption>\s*/.exec(text)
+  const title = caption?.[1]?.trim()
+  const url = text.slice(caption?.[0].length ?? 0).trim()
+
+  if (!URL.canParse(url) || !/^https?:$/.test(new URL(url).protocol)) {
+    return undefined
+  }
+
+  return { ...(title ? { title } : {}), url }
 }
 
 /** A tag's `./relative` path, resolved against the directory of the declaration. */
 function resolveFile(symbol: ts.Symbol, file: string): string {
-  const declaration = symbol.declarations?.[0];
-  return path.resolve(declaration ? path.dirname(declaration.getSourceFile().fileName) : ".", file);
+  const declaration = symbol.declarations?.[0]
+
+  return path.resolve(declaration ? path.dirname(declaration.getSourceFile().fileName) : '.', file)
 }
 
 /** The file an `@example` or `@usage` tag points to, read verbatim, or a warning and nothing when it can't be. */
@@ -119,87 +146,107 @@ function readFile(
   file: string,
   component: string | undefined,
 ): string | undefined {
-  const absolute = resolveFile(symbol, file);
+  const absolute = resolveFile(symbol, file)
+
   try {
-    const code = fs.readFileSync(absolute, "utf8").trimEnd();
-    analysis.docFiles.add(absolute);
-    return code || undefined;
+    const code = fs.readFileSync(absolute, 'utf8').trimEnd()
+    analysis.docFiles.add(absolute)
+
+    return code || undefined
   } catch {
-    analysis.missingDocFiles?.add(absolute);
+    analysis.missingDocFiles?.add(absolute)
     analysis.warnings.push({
       message: `${symbol.getName()}: @${tag} file ${file} not found.`,
       component,
-    });
-    return undefined;
+    })
+
+    return undefined
   }
 }
 
 /** `component` is the component the symbol is, or belongs to, so that warnings about its documentation can be tied to it. */
 export function jsDoc(analysis: Analysis, symbol: ts.Symbol, component?: string): JsDoc {
-  const { checker } = analysis;
-  const tags = symbol.getJsDocTags(checker);
-  const tag = (name: string) => tags.find((candidate) => candidate.name === name);
-  const plain = (name: string) => {
-    const found = tag(name);
-    return found && ts.displayPartsToString(found.text).trim();
-  };
+  const { checker } = analysis
+  const tags = symbol.getJsDocTags(checker)
+  function tag(name: string) {
+    return tags.find((candidate) => candidate.name === name)
+  }
 
-  const description = render(symbol.getDocumentationComment(checker));
-  const renderedUsage = render(tag("usage")?.text);
-  const usageFile = relativePath(renderedUsage.text);
+  function plain(name: string) {
+    const found = tag(name)
+
+    return found && ts.displayPartsToString(found.text).trim()
+  }
+
+  const description = render(symbol.getDocumentationComment(checker))
+  const renderedUsage = render(tag('usage')?.text)
+  const usageFile = relativePath(renderedUsage.text)
   // The file is markdown, where `{@link}` is plain text: no link targets to resolve.
   const usage: Rendered = usageFile
-    ? { text: readFile(analysis, symbol, "usage", usageFile, component) ?? "", targets: [] }
-    : renderedUsage;
-  const deprecatedTag = tag("deprecated");
-  const deprecated = deprecatedTag && render(deprecatedTag.text);
-  const experimentalTag = tag("experimental");
-  const experimental = experimentalTag && render(experimentalTag.text);
-  const defaultValue = plain("default") || plain("defaultValue");
+    ? { text: readFile(analysis, symbol, 'usage', usageFile, component) ?? '', targets: [] }
+    : renderedUsage
+  const deprecatedTag = tag('deprecated')
+  const deprecated = deprecatedTag && render(deprecatedTag.text)
+  const experimentalTag = tag('experimental')
+  const experimental = experimentalTag && render(experimentalTag.text)
+  const defaultValue = plain('default') || plain('defaultValue')
   const examples = tags
-    .filter((candidate) => candidate.name === "example")
+    .filter((candidate) => candidate.name === 'example')
     .map((candidate) => parseExample(ts.displayPartsToString(candidate.text)))
     .flatMap((example): ExampleInfo[] => {
-      if (!example) return [];
-      const { file, title } = example;
-      const code = file ? readFile(analysis, symbol, "example", file, component) : example.code;
-      return code ? [{ ...(title ? { title } : {}), code }] : [];
-    });
+      if (!example) {
+        return []
+      }
+
+      const { file, title } = example
+      const code = file ? readFile(analysis, symbol, 'example', file, component) : example.code
+
+      return code ? [{ ...(title ? { title } : {}), code }] : []
+    })
   const externalLinks = tags
-    .filter((candidate) => candidate.name === "link")
+    .filter((candidate) => candidate.name === 'link')
     .flatMap((candidate): ExternalLink[] => {
-      const text = ts.displayPartsToString(candidate.text);
-      const link = parseLink(text);
+      const text = ts.displayPartsToString(candidate.text)
+      const link = parseLink(text)
+
       if (!link) {
         analysis.warnings.push({
           message: `${symbol.getName()}: @link ${text} is not an http(s) URL.`,
           component,
-        });
+        })
       }
-      return link ? [link] : [];
-    });
+
+      return link ? [link] : []
+    })
   const storiesFiles = tags
-    .filter((candidate) => candidate.name === "stories")
+    .filter((candidate) => candidate.name === 'stories')
     .flatMap((candidate): string[] => {
-      const text = ts.displayPartsToString(candidate.text);
-      const file = relativePath(text);
-      const absolute = file && resolveFile(symbol, file);
+      const text = ts.displayPartsToString(candidate.text)
+      const file = relativePath(text)
+      const absolute = file && resolveFile(symbol, file)
+
       if (absolute && fs.statSync(absolute, { throwIfNoEntry: false })?.isFile()) {
-        analysis.docFiles.add(absolute);
-        return [absolute];
+        analysis.docFiles.add(absolute)
+
+        return [absolute]
       }
-      if (absolute) analysis.missingDocFiles?.add(absolute);
+
+      if (absolute) {
+        analysis.missingDocFiles?.add(absolute)
+      }
+
       analysis.warnings.push({
         message: file
           ? `${symbol.getName()}: @stories file ${file} not found.`
           : `${symbol.getName()}: @stories ${text} is not a ./relative path.`,
         component,
-      });
-      return [];
-    });
+      })
+
+      return []
+    })
   const targets = [description, usage, deprecated, experimental].flatMap(
     (part) => part?.targets ?? [],
-  );
+  )
 
   return {
     ...(description.text ? { description: description.text } : {}),
@@ -212,10 +259,11 @@ export function jsDoc(analysis: Analysis, symbol: ts.Symbol, component?: string)
     ...(storiesFiles.length > 0 ? { storiesFiles } : {}),
     ...(targets.length > 0 ? { linkTargets: targets } : {}),
     ...(deprecated?.targets.length ? { replacementTargets: deprecated.targets } : {}),
-  };
+  }
 }
 
 export function categoryOf(checker: ts.TypeChecker, symbol: ts.Symbol): string | undefined {
-  const tag = symbol.getJsDocTags(checker).find((candidate) => candidate.name === "category");
-  return ts.displayPartsToString(tag?.text).trim() || undefined;
+  const tag = symbol.getJsDocTags(checker).find((candidate) => candidate.name === 'category')
+
+  return ts.displayPartsToString(tag?.text).trim() || undefined
 }

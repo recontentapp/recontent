@@ -1,121 +1,159 @@
-import { createRequire } from "node:module";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { pathToFileURL } from "node:url";
-import { createJiti } from "jiti";
-import ts from "typescript";
-import type { Config } from "./types.js";
+import fs from 'node:fs'
+import { createRequire } from 'node:module'
+import os from 'node:os'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 
-const DEFAULT_CONFIG = "recontent.config.ts";
+import { createJiti } from 'jiti'
+import ts from 'typescript'
+
+import { Config } from './types.js'
+
+const DEFAULT_CONFIG = 'recontent.config.ts'
 
 export class ConfigLoadError extends Error {
   constructor(message: string, options?: { cause?: unknown }) {
-    super(message, options);
-    this.name = "ConfigLoadError";
+    super(message, options)
+    this.name = 'ConfigLoadError'
   }
 }
 
-const ALIAS_PROBE_EXTENSIONS = ["", ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
+const ALIAS_PROBE_EXTENSIONS = ['', '.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']
 
 function aliasTargetExists(candidate: string): boolean {
-  return ALIAS_PROBE_EXTENSIONS.some((ext) => fs.existsSync(`${candidate}${ext}`));
+  return ALIAS_PROBE_EXTENSIONS.some((ext) => fs.existsSync(`${candidate}${ext}`))
 }
 
 function getTsconfigAliases(cwd: string): Record<string, string> {
   // Like tsc, the nearest tsconfig.json upward: a monorepo package often shares its root's.
-  const tsConfigPath = ts.findConfigFile(cwd, ts.sys.fileExists);
-  if (!tsConfigPath) return {};
+  const tsConfigPath = ts.findConfigFile(cwd, ts.sys.fileExists)
 
-  const configFile = ts.readConfigFile(tsConfigPath, ts.sys.readFile);
-  if (configFile.error) return {};
+  if (!tsConfigPath) {
+    return {}
+  }
 
-  const configDir = path.dirname(tsConfigPath);
+  const configFile = ts.readConfigFile(tsConfigPath, ts.sys.readFile)
+
+  if (configFile.error) {
+    return {}
+  }
+
+  const configDir = path.dirname(tsConfigPath)
   // Only `paths` is read: skip walking the `include` set (its "no inputs" error is ignored).
-  const host = { ...ts.sys, readDirectory: () => [] };
-  const parsed = ts.parseJsonConfigFileContent(configFile.config, host, configDir);
-  const aliases: Record<string, string> = {};
-  const paths = parsed.options.paths ?? {};
+  const host = { ...ts.sys, readDirectory: () => [] }
+  const parsed = ts.parseJsonConfigFileContent(configFile.config, host, configDir)
+  const aliases: Record<string, string> = {}
+  const paths = parsed.options.paths ?? {}
   // Without a baseUrl, paths are relative to the tsconfig that declares them, which may be an extended one.
-  const base = parsed.options.baseUrl ?? parsed.options.pathsBasePath ?? configDir;
+  const base = parsed.options.baseUrl ?? parsed.options.pathsBasePath ?? configDir
 
   for (const [key, values] of Object.entries(paths)) {
-    const pattern = key.replace(/\/\*$/, "");
+    const pattern = key.replace(/\/\*$/, '')
+
     // A bare "*" has no prefix to alias.
-    if (pattern === "" || pattern === "*") continue;
+    if (pattern === '' || pattern === '*') {
+      continue
+    }
+
     // Fallbacks are tried in order: the first target that exists wins.
-    const targets = values.map((value) => path.resolve(String(base), value.replace(/\/\*$/, "")));
-    const target = targets.find(aliasTargetExists) ?? targets[0];
-    if (target) aliases[pattern] = target;
+    const targets = values.map((value) => path.resolve(String(base), value.replace(/\/\*$/, '')))
+    const target = targets.find(aliasTargetExists) ?? targets[0]
+
+    if (target) {
+      aliases[pattern] = target
+    }
   }
-  return aliases;
+
+  return aliases
 }
 
 function getRecontentAliases(configDir: string): Record<string, string> {
   const requireFromConfig = createRequire(
-    pathToFileURL(path.join(configDir, "__recontent_loader__.js")).href,
-  );
+    pathToFileURL(path.join(configDir, '__recontent_loader__.js')).href,
+  )
+
   try {
-    const aliases: Record<string, string> = { recontent: requireFromConfig.resolve("recontent") };
+    const aliases: Record<string, string> = { recontent: requireFromConfig.resolve('recontent') }
+
     try {
-      aliases["recontent/plugins"] = requireFromConfig.resolve("recontent/plugins");
+      aliases['recontent/plugins'] = requireFromConfig.resolve('recontent/plugins')
     } catch {
       // Optional subpath — only used by configs that import plugin factories.
     }
-    return aliases;
+
+    return aliases
   } catch (cause) {
     throw new ConfigLoadError(
       `Could not resolve "recontent" from "${configDir}". Install recontent before loading this config.`,
       { cause },
-    );
+    )
   }
 }
 
 function isConfig(value: unknown): value is Config {
   return (
-    typeof value === "object" &&
+    typeof value === 'object' &&
     value !== null &&
-    "registry" in value &&
+    'registry' in value &&
     value.registry instanceof Map &&
-    "groups" in value &&
+    'groups' in value &&
     value.groups instanceof Map &&
-    "diagnostics" in value &&
+    'diagnostics' in value &&
     Array.isArray(value.diagnostics) &&
-    "themes" in value &&
+    'themes' in value &&
     Array.isArray(value.themes) &&
-    "plugins" in value &&
+    'plugins' in value &&
     Array.isArray(value.plugins)
-  );
+  )
 }
 
 function extractConfig(module: Record<string, unknown>): unknown {
-  if ("default" in module && module.default !== undefined) return module.default;
-  if ("config" in module && module.config !== undefined) return module.config;
-  return undefined;
+  if ('default' in module && module.default !== undefined) {
+    return module.default
+  }
+
+  if ('config' in module && module.config !== undefined) {
+    return module.config
+  }
+
+  return undefined
 }
 
 export function resolveConfigPath(configArg: string, options?: { cwd?: string }): string {
   // Only the current user's home: "~user" is another user's, which this does not resolve.
-  if (configArg === "~") return os.homedir();
-  if (configArg.startsWith("~/")) return path.join(os.homedir(), configArg.slice(2));
-  if (path.isAbsolute(configArg)) return configArg;
-  return path.resolve(options?.cwd ?? process.cwd(), configArg);
+  if (configArg === '~') {
+    return os.homedir()
+  }
+
+  if (configArg.startsWith('~/')) {
+    return path.join(os.homedir(), configArg.slice(2))
+  }
+
+  if (path.isAbsolute(configArg)) {
+    return configArg
+  }
+
+  return path.resolve(options?.cwd ?? process.cwd(), configArg)
 }
 
 const DISCOVERABLE_CONFIG_NAMES = [
-  "recontent.config.ts",
-  "recontent.config.mts",
-  "recontent.config.js",
-  "recontent.config.mjs",
-];
+  'recontent.config.ts',
+  'recontent.config.mts',
+  'recontent.config.js',
+  'recontent.config.mjs',
+]
 
 /** Looks for a `recontent.config.{ts,mts,js,mjs}` file in `directory` only (no upward walk). */
 export function findConfigInDirectory(directory: string): string | undefined {
   for (const name of DISCOVERABLE_CONFIG_NAMES) {
-    const candidate = path.join(directory, name);
-    if (fs.statSync(candidate, { throwIfNoEntry: false })?.isFile()) return candidate;
+    const candidate = path.join(directory, name)
+
+    if (fs.statSync(candidate, { throwIfNoEntry: false })?.isFile()) {
+      return candidate
+    }
   }
-  return undefined;
+
+  return undefined
 }
 
 /**
@@ -127,40 +165,52 @@ export function findConfigInDirectory(directory: string): string | undefined {
  * ancestor project.
  */
 export function discoverConfigPath(cwd: string): string {
-  const searched: string[] = [];
-  let current = path.resolve(cwd);
+  const searched: string[] = []
+  let current = path.resolve(cwd)
 
   while (true) {
-    searched.push(current);
+    searched.push(current)
 
-    const found = findConfigInDirectory(current);
-    if (found) return found;
+    const found = findConfigInDirectory(current)
 
-    if (fs.existsSync(path.join(current, "package.json"))) break;
+    if (found) {
+      return found
+    }
 
-    const parent = path.dirname(current);
-    if (parent === current) break;
-    current = parent;
+    if (fs.existsSync(path.join(current, 'package.json'))) {
+      break
+    }
+
+    const parent = path.dirname(current)
+
+    if (parent === current) {
+      break
+    }
+
+    current = parent
   }
 
   throw new ConfigLoadError(
     `Could not find a recontent.config.{ts,mts,js,mjs} file. Searched:\n${searched
       .map((dir) => `  - ${dir}`)
-      .join("\n")}\nPass -c/--config to point at one explicitly.`,
-  );
+      .join('\n')}\nPass -c/--config to point at one explicitly.`,
+  )
 }
 
 export async function loadConfig(
   configPath?: string,
   options?: { cwd?: string; resolveFrom?: string },
 ): Promise<Config> {
-  const resolved = resolveConfigPath(configPath ?? DEFAULT_CONFIG, { cwd: options?.cwd });
-  if (!fs.statSync(resolved, { throwIfNoEntry: false })?.isFile()) {
-    throw new ConfigLoadError(`Config file not found: "${resolved}".`);
-  }
-  const configDir = path.dirname(resolved);
+  const resolved = resolveConfigPath(configPath ?? DEFAULT_CONFIG, { cwd: options?.cwd })
 
-  let module: Record<string, unknown>;
+  if (!fs.statSync(resolved, { throwIfNoEntry: false })?.isFile()) {
+    throw new ConfigLoadError(`Config file not found: "${resolved}".`)
+  }
+
+  const configDir = path.dirname(resolved)
+
+  let module: Record<string, unknown>
+
   try {
     const jiti = createJiti(import.meta.url, {
       interopDefault: true,
@@ -173,19 +223,24 @@ export async function loadConfig(
         ...getTsconfigAliases(configDir),
         ...getRecontentAliases(options?.resolveFrom ?? configDir),
       },
-    });
-    module = (await jiti.import(resolved)) as Record<string, unknown>;
+    })
+    module = await jiti.import<Record<string, unknown>>(resolved)
   } catch (cause) {
-    if (cause instanceof ConfigLoadError) throw cause;
-    const message = cause instanceof Error ? cause.message : "Unknown error loading config";
-    throw new ConfigLoadError(`Failed to load config at "${resolved}": ${message}`, { cause });
+    if (cause instanceof ConfigLoadError) {
+      throw cause
+    }
+
+    const message = cause instanceof Error ? cause.message : 'Unknown error loading config'
+    throw new ConfigLoadError(`Failed to load config at "${resolved}": ${message}`, { cause })
   }
 
-  const config = extractConfig(module);
+  const config = extractConfig(module)
+
   if (!isConfig(config)) {
     throw new ConfigLoadError(
       `Invalid config at "${resolved}". Expected the default export (or named "config" export) to be the result of defineConfig().`,
-    );
+    )
   }
-  return config;
+
+  return config
 }

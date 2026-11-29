@@ -4,41 +4,41 @@ import {
   defineSystemTokens,
   defineTheme,
   tokens,
-} from "recontent";
-import { stylex } from "recontent/plugins";
+} from 'recontent'
+import { stylex } from 'recontent/plugins'
 
 const ref = defineReferenceTokens({
   color: {
     primary: tokens.colorScale({
-      100: tokens.color("#e0f2fe"),
-      300: tokens.color("#7dd3fc"),
-      500: tokens.color("#0ea5e9"),
-      700: tokens.color("#0369a1"),
-      900: tokens.color("#0c4a6e"),
+      100: tokens.color('#e0f2fe'),
+      300: tokens.color('#7dd3fc'),
+      500: tokens.color('#0ea5e9'),
+      700: tokens.color('#0369a1'),
+      900: tokens.color('#0c4a6e'),
     }),
     neutral: tokens.colorScale({
-      0: tokens.color("#ffffff"),
-      100: tokens.color("#f4f4f5"),
-      300: tokens.color("#d4d4d8"),
-      400: tokens.color("#a1a1aa"),
-      500: tokens.color("#71717a"),
-      700: tokens.color("#3f3f46"),
-      800: tokens.color("#27272a"),
-      900: tokens.color("#18181b"),
+      0: tokens.color('#ffffff'),
+      100: tokens.color('#f4f4f5'),
+      300: tokens.color('#d4d4d8'),
+      400: tokens.color('#a1a1aa'),
+      500: tokens.color('#71717a'),
+      700: tokens.color('#3f3f46'),
+      800: tokens.color('#27272a'),
+      900: tokens.color('#18181b'),
     }),
   },
   spacing: tokens.dimensionScale({
-    sm: "8px",
-    md: "16px",
-    lg: "24px",
-    xl: "32px",
+    sm: '8px',
+    md: '16px',
+    lg: '24px',
+    xl: '32px',
   }),
   radius: tokens.dimensionScale({
-    sm: "4px",
-    md: "8px",
-    full: "9999px",
+    sm: '4px',
+    md: '8px',
+    full: '9999px',
   }),
-});
+})
 
 const system = defineSystemTokens({
   colors: {
@@ -54,7 +54,7 @@ const system = defineSystemTokens({
   fontFamily: tokens.fontFamily(
     '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
   ),
-});
+})
 
 const dark = defineTheme(system, {
   colors: {
@@ -64,14 +64,14 @@ const dark = defineTheme(system, {
     textMuted: ref.color.neutral[400],
     border: ref.color.neutral[700],
   },
-});
+})
 
 export default defineConfig({
   tokens: { ref, system },
   themes: { dark },
   plugins: [
     stylex({
-      outDir: "src/generated/stylex",
+      outDir: 'src/generated/stylex',
     }),
   ],
-});
+})

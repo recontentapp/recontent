@@ -1,6 +1,6 @@
 ---
-title: "Primitives"
-description: "The single-value token types and the tokens.* factories that create them."
+title: 'Primitives'
+description: 'The single-value token types and the tokens.* factories that create them.'
 ---
 
 # Primitives
@@ -8,10 +8,10 @@ description: "The single-value token types and the tokens.* factories that creat
 Primitive tokens hold a single design value. Create them with the `tokens` factories:
 
 ```ts twoslash
-import { tokens } from "recontent";
+import { tokens } from 'recontent'
 
-const brand = tokens.color("#2563eb");
-const gap = tokens.dimension("16px");
+const brand = tokens.color('#2563eb')
+const gap = tokens.dimension('16px')
 ```
 
 Each factory validates its input and throws a descriptive error on invalid values when the config loads. Every returned token supports `.describe()`, `.deprecate()`, and `.extend()` (see [Defining tokens](/guides/defining-tokens#descriptions-and-deprecations)).
@@ -31,12 +31,12 @@ The table below shows how the two most common outputs serialize each type. See i
 ## color
 
 ```ts twoslash
-import { tokens } from "recontent";
+import { tokens } from 'recontent'
 
-tokens.color("#2563eb");
-tokens.color("#2563eb80"); // with alpha
-tokens.color("oklch(0.55 0.2 262 / 0.9)"); // CSS color function
-tokens.color({ colorSpace: "oklch", components: [0.55, 0.2, 262], alpha: 0.9 });
+tokens.color('#2563eb')
+tokens.color('#2563eb80') // with alpha
+tokens.color('oklch(0.55 0.2 262 / 0.9)') // CSS color function
+tokens.color({ colorSpace: 'oklch', components: [0.55, 0.2, 262], alpha: 0.9 })
 ```
 
 `tokens.color()` accepts three formats:
@@ -68,16 +68,16 @@ Recontent computes a fallback `hex` for every color. The CSS plugin writes sRGB 
 `.alpha()` returns the same color with a new alpha channel, avoiding manual `#rrggbbaa` values:
 
 ```ts twoslash
-import { defineReferenceTokens, tokens } from "recontent";
+import { defineReferenceTokens, tokens } from 'recontent'
 
 const ref = defineReferenceTokens({
   ink: {
-    solid: tokens.color("#09090b"),
+    solid: tokens.color('#09090b'),
     // Also works on a token that is already in the tree.
-    faded: tokens.color("#09090b").alpha(0.1),
+    faded: tokens.color('#09090b').alpha(0.1),
   },
-});
-const overlay = ref.ink.solid.alpha(0.5);
+})
+const overlay = ref.ink.solid.alpha(0.5)
 ```
 
 `.alpha()` returns a new literal color rather than an alias, dropping the original's description, deprecation, and extensions. It throws unless `alpha` lies between `0` and `1`.
@@ -85,11 +85,11 @@ const overlay = ref.ink.solid.alpha(0.5);
 ## dimension
 
 ```ts twoslash
-import { tokens } from "recontent";
+import { tokens } from 'recontent'
 
-tokens.dimension("16px");
-tokens.dimension("1.5rem");
-tokens.dimension("-0.02em");
+tokens.dimension('16px')
+tokens.dimension('1.5rem')
+tokens.dimension('-0.02em')
 ```
 
 Pass a number followed by `px`, `rem`, or `em`. Because DTCG defines only `px` and `rem`, the [DTCG plugin](/plugins/dtcg) converts `em` to `rem` with the same numeric value. The [native TypeScript plugin](/plugins/typescript#typescriptnative) converts every dimension to pixels.
@@ -97,9 +97,9 @@ Pass a number followed by `px`, `rem`, or `em`. Because DTCG defines only `px` a
 ## fontFamily
 
 ```ts twoslash
-import { tokens } from "recontent";
+import { tokens } from 'recontent'
 
-tokens.fontFamily('Inter, "Segoe UI", system-ui, sans-serif');
+tokens.fontFamily('Inter, "Segoe UI", system-ui, sans-serif')
 ```
 
 Pass a comma-separated list of font families. Recontent strips surrounding quotes and restricts each family name to letters, digits, spaces, `-`, `_`, and `.`. Because CSS writes families unquoted, this check prevents CSS injection.
@@ -107,10 +107,10 @@ Pass a comma-separated list of font families. Recontent strips surrounding quote
 ## fontWeight
 
 ```ts twoslash
-import { tokens } from "recontent";
+import { tokens } from 'recontent'
 
-tokens.fontWeight(600);
-tokens.fontWeight("semibold");
+tokens.fontWeight(600)
+tokens.fontWeight('semibold')
 ```
 
 Pass a number from `1` to `1000` or a named weight. Names resolve to numeric weights:
@@ -132,10 +132,10 @@ Pass a number from `1` to `1000` or a named weight. Names resolve to numeric wei
 ## duration
 
 ```ts twoslash
-import { tokens } from "recontent";
+import { tokens } from 'recontent'
 
-tokens.duration("150ms");
-tokens.duration("0.3s");
+tokens.duration('150ms')
+tokens.duration('0.3s')
 ```
 
 Pass a number followed by `ms` or `s`.
@@ -143,9 +143,9 @@ Pass a number followed by `ms` or `s`.
 ## cubicBezier
 
 ```ts twoslash
-import { tokens } from "recontent";
+import { tokens } from 'recontent'
 
-tokens.cubicBezier([0.4, 0, 0.2, 1]);
+tokens.cubicBezier([0.4, 0, 0.2, 1])
 ```
 
 Pass four finite numbers representing the control points `x1, y1, x2, y2`.
@@ -153,9 +153,9 @@ Pass four finite numbers representing the control points `x1, y1, x2, y2`.
 ## number
 
 ```ts twoslash
-import { tokens } from "recontent";
+import { tokens } from 'recontent'
 
-tokens.number(1.5);
+tokens.number(1.5)
 ```
 
 Pass a finite, unitless number such as a line height, aspect ratio, or opacity.

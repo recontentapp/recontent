@@ -1,6 +1,7 @@
-import { Link } from "vocs";
-import { BuddyArt } from "../doodles.tsx";
-import { CopyAgentPrompt } from "./CopyAgentPrompt.tsx";
+import { Link } from 'vocs'
+
+import { BuddyArt } from '../doodles.tsx'
+import { CopyAgentPrompt } from './CopyAgentPrompt.tsx'
 
 export function FinalCta() {
   return (
@@ -9,7 +10,7 @@ export function FinalCta() {
         <div className="lp-final-copy">
           <h2 className="lp-h2 lp-h2-big">Start in minutes, not weeks.</h2>
           <p className="lp-lede">
-            Start from a preset with <code>recontent init --preset neutral</code> or{" "}
+            Start from a preset with <code>recontent init --preset neutral</code> or{' '}
             <code>recontent init --preset material</code>—or import existing Figma and Tokens Studio
             files with <code>recontent init --dtcg tokens/</code>.
           </p>
@@ -25,5 +26,5 @@ export function FinalCta() {
         </div>
       </div>
     </section>
-  );
+  )
 }

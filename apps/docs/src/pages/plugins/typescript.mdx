@@ -1,6 +1,6 @@
 ---
-title: "TypeScript"
-description: "Generate typed token constants for the web or for React Native."
+title: 'TypeScript'
+description: 'Generate typed token constants for the web or for React Native.'
 ---
 
 # TypeScript
@@ -34,16 +34,16 @@ Plugin name: `recontent:typescript`. Emits `tokens.ts`.
 ### Generated module
 
 ```ts
-export const theme = { ref: themeRef, system: themeSystem, components: themeComponents };
-export const dark = { ref: darkRef, system: darkSystem, components: darkComponents };
+export const theme = { ref: themeRef, system: themeSystem, components: themeComponents }
+export const dark = { ref: darkRef, system: darkSystem, components: darkComponents }
 
-export type RefSpacing = "sm" | "md";
-export const refSpacing = theme.ref.spacing;
+export type RefSpacing = 'sm' | 'md'
+export const refSpacing = theme.ref.spacing
 
-export const themes = { theme, dark } as const;
-export type ThemeName = keyof typeof themes;
-export type Theme = (typeof themes)[ThemeName];
-export type BaseTheme = typeof theme;
+export const themes = { theme, dark } as const
+export type ThemeName = keyof typeof themes
+export type Theme = (typeof themes)[ThemeName]
+export type BaseTheme = typeof theme
 ```
 
 - `theme` holds base tokens nested by layer and path. Aliases reference their target token directly so the file mirrors your config.

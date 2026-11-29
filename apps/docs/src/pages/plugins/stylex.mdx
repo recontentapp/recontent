@@ -1,6 +1,6 @@
 ---
-title: "StyleX"
-description: "Generate StyleX variables and themes from your tokens."
+title: 'StyleX'
+description: 'Generate StyleX variables and themes from your tokens.'
 ---
 
 # StyleX
@@ -18,16 +18,16 @@ Install `@stylexjs/stylex` and the StyleX plugin for your bundler. See the [Styl
 ## Usage
 
 ```tsx
-import * as stylex from "@stylexjs/stylex";
-import { vars } from "./generated/tokens.stylex";
-import { darkTheme } from "./generated/themes";
+import * as stylex from '@stylexjs/stylex'
+import { vars } from './generated/tokens.stylex'
+import { darkTheme } from './generated/themes'
 
 const styles = stylex.create({
   page: { backgroundColor: vars.systemColorBackground, color: vars.systemColorText },
-});
+})
 
 export function App({ dark }: { dark: boolean }) {
-  return <main {...stylex.props(dark && darkTheme, styles.page)} />;
+  return <main {...stylex.props(dark && darkTheme, styles.page)} />
 }
 ```
 

@@ -1,28 +1,29 @@
-"use client";
+'use client'
 
-import { useEffect, useState } from "react";
-import { Link } from "vocs";
-import { Underline } from "../doodles.tsx";
-import { CodePanel, lines, type Line } from "./CodePanel.tsx";
+import { useEffect, useState } from 'react'
+import { Link } from 'vocs'
 
-const STEP_DURATION_MS = 6000;
+import { Underline } from '../doodles.tsx'
+import { CodePanel, lines, Line } from './CodePanel.tsx'
+
+const STEP_DURATION_MS = 6000
 
 type Step = {
-  id: string;
-  title: string;
-  command: string;
-  code: Line[];
-  tone?: "coral" | "blue";
-  error?: string;
-};
+  id: string
+  title: string
+  command: string
+  code: Line[]
+  tone?: 'coral' | 'blue'
+  error?: string
+}
 
 // Real output of each command, trimmed. Overview and search end with a `Next:` line so agents
 // always know the next drill-down step.
 const steps: Step[] = [
   {
-    id: "orient",
-    title: "1. Orient",
-    command: "recontent inspect",
+    id: 'orient',
+    title: '1. Orient',
+    command: 'recontent inspect',
     code: lines(`$ recontent inspect
 
 # Overview
@@ -37,10 +38,10 @@ const steps: Step[] = [
 Next: \`recontent inspect components Button\``),
   },
   {
-    id: "search",
-    title: "2. Search",
+    id: 'search',
+    title: '2. Search',
     command: 'inspect search danger "#ef4444"',
-    tone: "blue",
+    tone: 'blue',
     code: lines(`$ recontent inspect search danger "#ef4444"
 
 # Search: \`danger\`, \`"#ef4444"\`
@@ -60,10 +61,10 @@ Next: \`recontent inspect components Button\``),
 Next: \`recontent inspect components Alert\``),
   },
   {
-    id: "drill",
-    title: "3. Drill down",
-    command: "inspect components Select",
-    tone: "blue",
+    id: 'drill',
+    title: '3. Drill down',
+    command: 'inspect components Select',
+    tone: 'blue',
     code: lines(`$ recontent inspect components Select
 
 ## Select
@@ -81,48 +82,52 @@ Source: \`src/components/Select.tsx:17\`
 | \`value\` | \`string\` | no |`),
   },
   {
-    id: "recover",
-    title: "4. Recover",
-    command: "inspect tokens system.colr",
-    tone: "coral",
+    id: 'recover',
+    title: '4. Recover',
+    command: 'inspect tokens system.colr',
+    tone: 'coral',
     code: lines(`$ recontent inspect tokens system.colr`),
     error: 'No token or group matches "system.colr". Did you mean `system.color`? (exit 2)',
   },
-];
+]
 
 /** Agents: an auto-advancing carousel showing one terminal output at a time. */
 export function Agents() {
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0)
+  const [paused, setPaused] = useState(false)
 
   useEffect(() => {
-    if (paused) return;
-    if (
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-      return;
+    if (paused) {
+      return
     }
-    const timer = setTimeout(() => {
-      setActiveIndex((current) => (current + 1) % steps.length);
-    }, STEP_DURATION_MS);
-    return () => clearTimeout(timer);
-  }, [activeIndex, paused]);
 
-  const active = steps[activeIndex]!;
+    if (window?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) {
+      return
+    }
+
+    const timer = setTimeout(() => {
+      setActiveIndex((current) => (current + 1) % steps.length)
+    }, STEP_DURATION_MS)
+
+    return () => clearTimeout(timer)
+    // activeIndex restarts the timer after every step
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies
+  }, [activeIndex, paused])
+
+  const active = steps[activeIndex]
 
   return (
     <section className="lp-section lp-wrap">
       <h2 className="lp-h2">
-        Agents stop{" "}
+        Agents stop{' '}
         <span className="lp-underlined">
           guessing
           <Underline color="#f05a3c" />
-        </span>{" "}
+        </span>{' '}
         props.
       </h2>
       <p className="lp-sub">
-        Coding agents invent prop names and hardcode hex values. <code>recontent inspect</code>{" "}
+        Coding agents invent prop names and hardcode hex values. <code>recontent inspect</code>{' '}
         gives them the exact API: compact answers, real identifiers, and recoverable errors.
       </p>
       <p className="lp-more">
@@ -139,7 +144,8 @@ export function Agents() {
       >
         <div className="lp-carousel-tabs" role="tablist" aria-label="Agent inspect workflow">
           {steps.map((step, index) => {
-            const isActive = index === activeIndex;
+            const isActive = index === activeIndex
+
             return (
               <button
                 key={step.id}
@@ -148,7 +154,7 @@ export function Agents() {
                 id={`agent-tab-${step.id}`}
                 aria-selected={isActive}
                 aria-controls={`agent-panel-${step.id}`}
-                className={`lp-carousel-tab${isActive ? " is-active" : ""}`}
+                className={`lp-carousel-tab${isActive ? ' is-active' : ''}`}
                 onClick={() => setActiveIndex(index)}
               >
                 <strong>{step.title}</strong>
@@ -157,12 +163,12 @@ export function Agents() {
                   <span className="lp-carousel-progress" aria-hidden="true">
                     <span
                       key={activeIndex}
-                      className={`lp-carousel-progress-bar${paused ? " is-paused" : ""}`}
+                      className={`lp-carousel-progress-bar${paused ? ' is-paused' : ''}`}
                     />
                   </span>
                 ) : null}
               </button>
-            );
+            )
           })}
         </div>
         <div
@@ -181,5 +187,5 @@ export function Agents() {
         </div>
       </div>
     </section>
-  );
+  )
 }

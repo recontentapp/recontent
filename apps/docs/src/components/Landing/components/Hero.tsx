@@ -1,7 +1,8 @@
-import { Link } from "vocs";
-import { BuddyPeekArt, MarkerCircle } from "../doodles.tsx";
-import { CodePanel, lines } from "./CodePanel.tsx";
-import { CopyAgentPrompt } from "./CopyAgentPrompt.tsx";
+import { Link } from 'vocs'
+
+import { BuddyPeekArt, MarkerCircle } from '../doodles.tsx'
+import { CodePanel, lines } from './CodePanel.tsx'
+import { CopyAgentPrompt } from './CopyAgentPrompt.tsx'
 
 // Real output of `recontent inspect components Button`, without the Notes and Required columns.
 const heroOutput = lines(`$ recontent inspect components Button
@@ -24,7 +25,7 @@ Prefer a link when the click only navigates.
 | \`loading\` | \`boolean\` | \`false\` |
 | \`variant\` | \`"primary" \\| "ghost"\` | \`"primary"\` |
 
-Also accepts: \`ButtonHTMLAttributes\` (288 props from @types/react)`);
+Also accepts: \`ButtonHTMLAttributes\` (288 props from @types/react)`)
 
 /** The claim, and the answer an agent gets. */
 export function Hero() {
@@ -37,7 +38,7 @@ export function Hero() {
             <span className="lp-circled">
               toolchain
               <MarkerCircle />
-            </span>{" "}
+            </span>{' '}
             for
           </span>
           <span className="lp-h1-line">humans & agents</span>
@@ -64,5 +65,5 @@ export function Hero() {
         </div>
       </div>
     </section>
-  );
+  )
 }

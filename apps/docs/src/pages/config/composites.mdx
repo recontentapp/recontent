@@ -1,6 +1,6 @@
 ---
-title: "Composites"
-description: "Tokens made of several values: shadow, border, strokeStyle, transition, gradient and typography."
+title: 'Composites'
+description: 'Tokens made of several values: shadow, border, strokeStyle, transition, gradient and typography.'
 ---
 
 # Composites
@@ -23,20 +23,20 @@ Wherever a member expects a dimension, color, or number, pass either the matchin
 ## shadow
 
 ```ts twoslash
-import { tokens } from "recontent";
+import { tokens } from 'recontent'
 
 const card = tokens.shadow({
-  color: "#00000026",
-  offsetX: "0px",
-  offsetY: "4px",
-  blur: "12px",
-  spread: "0px",
-});
+  color: '#00000026',
+  offsetX: '0px',
+  offsetY: '4px',
+  blur: '12px',
+  spread: '0px',
+})
 
 const layered = tokens.shadow([
-  { color: "#0000001a", offsetX: "0px", offsetY: "1px", blur: "3px", spread: "0px" },
-  { color: "#0000001a", offsetX: "0px", offsetY: "1px", blur: "2px", spread: "-1px", inset: true },
-]);
+  { color: '#0000001a', offsetX: '0px', offsetY: '1px', blur: '3px', spread: '0px' },
+  { color: '#0000001a', offsetX: '0px', offsetY: '1px', blur: '2px', spread: '-1px', inset: true },
+])
 ```
 
 Pass one shadow layer or an array of layers. Every layer requires `color`, `offsetX`, `offsetY`, `blur`, and `spread`, while `inset` is optional. A layer can also reference an existing shadow token.
@@ -46,9 +46,9 @@ CSS emits `0px 4px 12px 0px #00000026`, joining multiple layers with commas.
 ## border
 
 ```ts twoslash
-import { tokens } from "recontent";
+import { tokens } from 'recontent'
 
-const hairline = tokens.border({ color: "#e4e4e7", width: "1px", style: "solid" });
+const hairline = tokens.border({ color: '#e4e4e7', width: '1px', style: 'solid' })
 ```
 
 | Member  | Type                                                                   | Default   |
@@ -62,10 +62,10 @@ CSS emits `1px solid #e4e4e7`.
 ## strokeStyle
 
 ```ts twoslash
-import { tokens } from "recontent";
+import { tokens } from 'recontent'
 
-tokens.strokeStyle("dashed");
-tokens.strokeStyle({ dashArray: ["4px", "2px"], lineCap: "round" });
+tokens.strokeStyle('dashed')
+tokens.strokeStyle({ dashArray: ['4px', '2px'], lineCap: 'round' })
 ```
 
 Pass a keyword (`solid`, `dashed`, `dotted`, `double`, `groove`, `ridge`, `outset`, or `inset`). Alternatively, pass a custom dash object with a non-empty `dashArray` of dimensions and `lineCap` (`round`, `butt`, or `square`). Because CSS has no custom dash syntax, CSS emits `dashed` while DTCG preserves the full object.
@@ -73,13 +73,13 @@ Pass a keyword (`solid`, `dashed`, `dotted`, `double`, `groove`, `ridge`, `outse
 ## transition
 
 ```ts twoslash
-import { tokens } from "recontent";
+import { tokens } from 'recontent'
 
 const fast = tokens.transition({
-  duration: "150ms",
-  delay: "0ms",
+  duration: '150ms',
+  delay: '0ms',
   timingFunction: [0.4, 0, 0.2, 1],
-});
+})
 ```
 
 | Member           | Type         | Default  |
@@ -93,16 +93,16 @@ For `system.motion.fast`, CSS emits `--system-motion-fast-transition-duration`, 
 ## gradient
 
 ```ts twoslash
-import { tokens } from "recontent";
+import { tokens } from 'recontent'
 
 const brand = tokens.gradient({
-  kind: "linear",
-  angle: "90deg",
+  kind: 'linear',
+  angle: '90deg',
   stops: [
-    { color: "#2563eb", position: 0 },
-    { color: "#7c3aed", position: 1 },
+    { color: '#2563eb', position: 0 },
+    { color: '#7c3aed', position: 1 },
   ],
-});
+})
 ```
 
 | Option  | Type                              | Default    | Notes                                                                                                       |
@@ -116,15 +116,15 @@ CSS emits `linear-gradient(90deg, #2563eb 0%, #7c3aed 100%)`, `radial-gradient(â
 ## typography
 
 ```ts twoslash
-import { tokens } from "recontent";
+import { tokens } from 'recontent'
 
 const heading = tokens.typography({
-  fontFamily: "Inter, system-ui, sans-serif",
-  fontSize: "1.5rem",
+  fontFamily: 'Inter, system-ui, sans-serif',
+  fontSize: '1.5rem',
   fontWeight: 600,
-  letterSpacing: "-0.02em",
+  letterSpacing: '-0.02em',
   lineHeight: 1.25,
-});
+})
 ```
 
 | Member          | Type                | Default  |

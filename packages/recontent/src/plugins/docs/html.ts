@@ -1,128 +1,160 @@
-import type { ComponentInfo, PropInfo } from "../../introspection/model.js";
-import { groupByCategory, propCount } from "../../introspection/markdown.js";
-import { generateCss } from "../css.js";
-import type { GeneratorContext } from "../shared/context.js";
-import type { DocToken } from "../../snapshot/doc-token.js";
-import type { DocGroup, DocsModel } from "./model.js";
-import { highlight } from "./highlight.js";
-import { isSafeHref, renderUsage } from "./usage.js";
-import type { Story } from "./storybook.js";
+import { groupByCategory, propCount } from '../../introspection/markdown.js'
+import { ComponentInfo, PropInfo } from '../../introspection/model.js'
+import { DocToken } from '../../snapshot/doc-token.js'
+import { generateCss } from '../css.js'
+import { GeneratorContext } from '../shared/context.js'
+import { highlight } from './highlight.js'
+import { DocGroup, DocsModel } from './model.js'
+import { Story } from './storybook.js'
+import { isSafeHref, renderUsage } from './usage.js'
 
-const LAYER_TITLES = { ref: "Reference", system: "System", components: "Components" } as const;
+const LAYER_TITLES = { ref: 'Reference', system: 'System', components: 'Components' } as const
 
 function escapeHtml(value: string): string {
   return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
 }
 
 function slug(value: string): string {
-  return value.replace(/[^A-Za-z0-9_-]+/g, "-");
+  return value.replaceAll(/[^A-Za-z0-9_-]+/g, '-')
 }
 
 /** The `components` token layer must not collide with the Components view. */
-const layerKey = (layer: keyof typeof LAYER_TITLES) =>
-  layer === "components" ? "layer-components" : layer;
-const tokenId = (path: string) => `t-${encodeURIComponent(path)}`;
-const groupId = (layer: string, path: string) => `g-${layer}-${slug(path)}`;
+function layerKey(layer: keyof typeof LAYER_TITLES) {
+  return layer === 'components' ? 'layer-components' : layer
+}
+
+function tokenId(path: string) {
+  return `t-${encodeURIComponent(path)}`
+}
+
+function groupId(layer: string, path: string) {
+  return `g-${layer}-${slug(path)}`
+}
 
 function previewHtml(token: DocToken): string {
-  const v = `var(${token.cssVar})`;
-  const style = (css: string) => `style="${escapeHtml(css)}"`;
+  const v = `var(${token.cssVar})`
+  function style(css: string) {
+    return `style="${escapeHtml(css)}"`
+  }
+
   switch (token.type) {
-    case "color":
-      return `<span class="sw" ${style(`background:${v}`)}></span>`;
-    case "fontFamily":
-      return `<span class="sample" ${style(`font-family:${v}`)}>Aa Bb Cc 123</span>`;
-    case "fontWeight":
-      return `<span class="sample" ${style(`font-weight:${v}`)}>Aa Bb Cc 123</span>`;
-    case "dimension":
-      return `<span class="dim" ${style(`width:min(${v},100%)`)}></span>`;
-    case "shadow":
-      return `<span class="tile" ${style(`box-shadow:${v}`)}></span>`;
-    case "border":
-      return `<span class="tile" ${style(`border:${v}`)}></span>`;
-    case "gradient":
-      return `<span class="tile wide" ${style(`background:${v}`)}></span>`;
-    case "typography": {
-      const sub = (suffix: string) => `var(${token.cssVar}-${suffix})`;
+    case 'color': {
+      return `<span class="sw" ${style(`background:${v}`)}></span>`
+    }
+    case 'fontFamily': {
+      return `<span class="sample" ${style(`font-family:${v}`)}>Aa Bb Cc 123</span>`
+    }
+    case 'fontWeight': {
+      return `<span class="sample" ${style(`font-weight:${v}`)}>Aa Bb Cc 123</span>`
+    }
+    case 'dimension': {
+      return `<span class="dim" ${style(`width:min(${v},100%)`)}></span>`
+    }
+    case 'shadow': {
+      return `<span class="tile" ${style(`box-shadow:${v}`)}></span>`
+    }
+    case 'border': {
+      return `<span class="tile" ${style(`border:${v}`)}></span>`
+    }
+    case 'gradient': {
+      return `<span class="tile wide" ${style(`background:${v}`)}></span>`
+    }
+    case 'typography': {
+      function sub(suffix: string) {
+        return `var(${token.cssVar}-${suffix})`
+      }
+
       return `<span class="sample" ${style(
-        `font-family:${sub("font-family")};font-size:${sub("font-size")};font-weight:${sub("font-weight")};letter-spacing:${sub("letter-spacing")};line-height:${sub("line-height")}`,
-      )}>The quick brown fox</span>`;
+        `font-family:${sub('font-family')};font-size:${sub('font-size')};font-weight:${sub('font-weight')};letter-spacing:${sub('letter-spacing')};line-height:${sub('line-height')}`,
+      )}>The quick brown fox</span>`
     }
-    case "transition": {
-      const sub = (suffix: string) => `var(${token.cssVar}-transition-${suffix})`;
+    case 'transition': {
+      function sub(suffix: string) {
+        return `var(${token.cssVar}-transition-${suffix})`
+      }
+
       return `<span class="track" title="Hover the row to preview"><span class="demo" ${style(
-        `transition:transform ${sub("duration")} ${sub("timing-function")} ${sub("delay")}`,
-      )}></span></span>`;
+        `transition:transform ${sub('duration')} ${sub('timing-function')} ${sub('delay')}`,
+      )}></span></span>`
     }
-    default:
-      return "";
+    default: {
+      return ''
+    }
   }
 }
 
 function annotationsHtml(token: DocToken): string {
-  const parts: string[] = [];
+  const parts: string[] = []
+
   if (token.description) {
-    parts.push(`<p class="desc">${escapeHtml(token.description)}</p>`);
+    parts.push(`<p class="desc">${escapeHtml(token.description)}</p>`)
   }
+
   if (token.deprecated && token.deprecated !== true) {
-    parts.push(`<p class="reason">${escapeHtml(token.deprecated)}</p>`);
+    parts.push(`<p class="reason">${escapeHtml(token.deprecated)}</p>`)
   }
+
   if (token.alias) {
     parts.push(
       `<a class="alias" href="#${escapeHtml(tokenId(token.alias))}" data-goto="${escapeHtml(tokenId(token.alias))}">→ ${escapeHtml(token.alias)}</a>`,
-    );
+    )
   }
-  return parts.join("");
+
+  return parts.join('')
 }
 
 function nameHtml(token: DocToken): string {
-  const capsule = token.deprecated ? `<span class="capsule">Deprecated</span>` : "";
-  return `<code class="tname${token.deprecated ? " is-deprecated" : ""}">${escapeHtml(token.path)}</code><span class="pill">${escapeHtml(token.type)}</span>${capsule}`;
+  const capsule = token.deprecated ? `<span class="capsule">Deprecated</span>` : ''
+
+  return `<code class="tname${token.deprecated ? ' is-deprecated' : ''}">${escapeHtml(token.path)}</code><span class="pill">${escapeHtml(token.type)}</span>${capsule}`
 }
 
 function valueHtml(token: DocToken): string {
   // The default is the element's text; only theme overrides need to travel as data.
-  const { default: defaultValue = "", ...overrides } = token.values;
+  const { default: defaultValue = '', ...overrides } = token.values
   const data =
     Object.keys(overrides).length > 0
       ? ` data-values="${escapeHtml(JSON.stringify(overrides))}"`
-      : "";
-  return `<span class="val-wrap"><span class="dot" title="Overridden by the selected theme"></span><code class="val"${data}>${escapeHtml(defaultValue)}</code></span>`;
+      : ''
+
+  return `<span class="val-wrap"><span class="dot" title="Overridden by the selected theme"></span><code class="val"${data}>${escapeHtml(defaultValue)}</code></span>`
 }
 
 /** What the ⌘K palette indexes, read back from the DOM by the script. */
 function searchAttrs(
   name: string,
   haystack: string[],
-  kind: "token" | "component",
+  kind: 'token' | 'component',
   meta: string,
   swatch?: string,
 ): string {
   const attrs = {
-    "data-search": [name, ...haystack].filter(Boolean).join(" "),
-    "data-kind": kind,
-    "data-name": name,
-    "data-meta": meta,
-    ...(swatch ? { "data-swatch": swatch } : {}),
-  };
+    'data-search': [name, ...haystack].filter(Boolean).join(' '),
+    'data-kind': kind,
+    'data-name': name,
+    'data-meta': meta,
+    ...(swatch ? { 'data-swatch': swatch } : {}),
+  }
+
   return Object.entries(attrs)
     .map(([key, value]) => `${key}="${escapeHtml(value)}"`)
-    .join(" ");
+    .join(' ')
 }
 
 function tokenSearchAttrs(token: DocToken): string {
-  const layer = LAYER_TITLES[token.layer];
+  const layer = LAYER_TITLES[token.layer]
+
   return searchAttrs(
     token.path,
     [token.type, layer],
-    "token",
+    'token',
     `${token.type} · ${layer}`,
-    token.type === "color" ? token.cssVar : undefined,
-  );
+    token.type === 'color' ? token.cssVar : undefined,
+  )
 }
 
 function cardHtml(token: DocToken): string {
@@ -133,7 +165,7 @@ function cardHtml(token: DocToken): string {
     ${valueHtml(token)}
     ${annotationsHtml(token)}
   </div>
-</div>`;
+</div>`
 }
 
 function rowHtml(token: DocToken): string {
@@ -144,177 +176,220 @@ function rowHtml(token: DocToken): string {
   </div>
   <div class="row-preview">${previewHtml(token)}</div>
   <div class="row-value">${valueHtml(token)}</div>
-</div>`;
+</div>`
 }
 
 function groupHtml(layer: string, group: DocGroup): string {
-  const isGrid = group.tokens.every((token) => token.type === "color");
-  const metadata = group.metadata;
-  const deprecated = metadata?.deprecated;
+  const isGrid = group.tokens.every((token) => token.type === 'color')
+  const metadata = group.metadata
+  const deprecated = metadata?.deprecated
   const body = isGrid
-    ? `<div class="grid">${group.tokens.map(cardHtml).join("\n")}</div>`
-    : `<div class="list">${group.tokens.map(rowHtml).join("\n")}</div>`;
+    ? `<div class="grid">${group.tokens.map(cardHtml).join('\n')}</div>`
+    : `<div class="list">${group.tokens.map(rowHtml).join('\n')}</div>`
+
   return `<section class="group" id="${escapeHtml(groupId(layer, group.path))}">
   <h3>${escapeHtml(group.label)} <span class="count">${group.tokens.length}</span></h3>
-  ${metadata?.description ? `<p class="lead">${escapeHtml(metadata.description)}</p>` : ""}
-  ${deprecated ? `<p class="callout"><span class="capsule">Deprecated</span>${deprecated === true ? "" : ` ${escapeHtml(deprecated)}`}</p>` : ""}
+  ${metadata?.description ? `<p class="lead">${escapeHtml(metadata.description)}</p>` : ''}
+  ${deprecated ? `<p class="callout"><span class="capsule">Deprecated</span>${deprecated === true ? '' : ` ${escapeHtml(deprecated)}`}</p>` : ''}
   ${body}
-</section>`;
+</section>`
 }
 
-const componentId = (name: string) => `c-${slug(name)}`;
+function componentId(name: string) {
+  return `c-${slug(name)}`
+}
 
 /** Past this length a type is collapsed to a one-line preview that expands on click. */
-const LONG_TYPE = 80;
+const LONG_TYPE = 80
 
 /** Types wrap after each `|` first, so long unions break between members rather than mid-word. */
 function typeHtml(type: string): string {
-  const full = `<code>${escapeHtml(type).replace(/ \| /g, " |<wbr> ")}</code>`;
-  if (type.length <= LONG_TYPE) return full;
-  const short = `<code>${escapeHtml(type.slice(0, LONG_TYPE).trimEnd())}…</code>`;
-  return `<details class="type-long"><summary>${short}${full}</summary></details>`;
+  const full = `<code>${escapeHtml(type).replaceAll(' | ', ' |<wbr> ')}</code>`
+
+  if (type.length <= LONG_TYPE) {
+    return full
+  }
+
+  const short = `<code>${escapeHtml(type.slice(0, LONG_TYPE).trimEnd())}…</code>`
+
+  return `<details class="type-long"><summary>${short}${full}</summary></details>`
 }
 
 function propRowHtml(prop: PropInfo): string {
   const type = prop.values
-    ? prop.values.map((value) => JSON.stringify(value)).join(" | ")
-    : prop.type;
-  const resolved = prop.resolved ? typeHtml(prop.resolved) : "";
+    ? prop.values.map((value) => JSON.stringify(value)).join(' | ')
+    : prop.type
+  const resolved = prop.resolved ? typeHtml(prop.resolved) : ''
   const notes = [
-    prop.description ? `<p class="desc">${escapeHtml(prop.description)}</p>` : "",
+    prop.description ? `<p class="desc">${escapeHtml(prop.description)}</p>` : '',
     prop.deprecated
-      ? `<p class="reason"><span class="capsule">Deprecated</span>${prop.deprecated === true ? "" : ` ${escapeHtml(prop.deprecated)}`}</p>`
-      : "",
+      ? `<p class="reason"><span class="capsule">Deprecated</span>${prop.deprecated === true ? '' : ` ${escapeHtml(prop.deprecated)}`}</p>`
+      : '',
     prop.experimental
-      ? `<p class="reason"><span class="capsule">Experimental</span>${prop.experimental === true ? "" : ` ${escapeHtml(prop.experimental)}`}</p>`
-      : "",
-  ].join("");
+      ? `<p class="reason"><span class="capsule">Experimental</span>${prop.experimental === true ? '' : ` ${escapeHtml(prop.experimental)}`}</p>`
+      : '',
+  ].join('')
+
   return `<tr>
-  <td><code class="${prop.deprecated ? "is-deprecated" : ""}">${escapeHtml(prop.name)}</code>${prop.required ? '<span class="req" title="Required">*</span>' : ""}</td>
+  <td><code class="${prop.deprecated ? 'is-deprecated' : ''}">${escapeHtml(prop.name)}</code>${prop.required ? '<span class="req" title="Required">*</span>' : ''}</td>
   <td class="type">${typeHtml(type)}${resolved}</td>
-  <td>${prop.defaultValue ? `<code>${escapeHtml(prop.defaultValue)}</code>` : ""}</td>
+  <td>${prop.defaultValue ? `<code>${escapeHtml(prop.defaultValue)}</code>` : ''}</td>
   <td>${notes}</td>
-</tr>`;
+</tr>`
 }
 
 function importHtml(component: ComponentInfo): string {
-  if (!component.import) return "";
+  if (!component.import) {
+    return ''
+  }
+
   return `<div class="comp-section">
   <h4>Import</h4>
   <div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code>${highlight(component.import)}</code></pre></div>
-  </div>`;
+  </div>`
 }
 
 function usageHtml(usage: string | undefined): string {
-  if (!usage) return "";
+  if (!usage) {
+    return ''
+  }
+
   return `<div class="comp-section">
   <h4>Usage</h4>
   <div class="md">${renderUsage(usage)}</div>
-  </div>`;
+  </div>`
 }
 
 function examplesHtml(component: ComponentInfo): string {
-  const examples = component.examples;
-  if (!examples?.length) return "";
-  const label = (title: string | undefined, index: number) =>
-    title ?? (examples.length === 1 ? "Example" : `Example ${index + 1}`);
+  const examples = component.examples
+
+  if (!examples?.length) {
+    return ''
+  }
+
+  const count = examples.length
+  function label(title: string | undefined, index: number) {
+    return title ?? (count === 1 ? 'Example' : `Example ${index + 1}`)
+  }
+
   const tabs = examples
     .map(
       ({ title }, index) =>
         `<button type="button" role="tab" data-ex-tab="${index}" aria-selected="${index === 0}">${escapeHtml(label(title, index))}</button>`,
     )
-    .join("");
+    .join('')
   const panels = examples
     .map(
       ({ code }, index) =>
-        `<div class="ex-panel code-box" role="tabpanel" data-ex-panel="${index}"${index === 0 ? "" : " hidden"}><button type="button" class="copy" data-copy>Copy</button><pre><code>${highlight(code)}</code></pre></div>`,
+        `<div class="ex-panel code-box" role="tabpanel" data-ex-panel="${index}"${index === 0 ? '' : ' hidden'}><button type="button" class="copy" data-copy>Copy</button><pre><code>${highlight(code)}</code></pre></div>`,
     )
-    .join("\n  ");
+    .join('\n  ')
+
   return `<div class="comp-section tabbed" id="${examplesId(component)}">
   <h4>Examples</h4>
   <div class="ex-tabs" role="tablist" aria-label="Examples">${tabs}</div>
   ${panels}
-  </div>`;
+  </div>`
 }
 
-const examplesId = (component: ComponentInfo) => `${componentId(component.name)}-examples`;
+function examplesId(component: ComponentInfo) {
+  return `${componentId(component.name)}-examples`
+}
 
 /** The component's Storybook stories, embedded one per tab. `url` is where the Storybook build is served. */
 function storiesHtml(stories: Story[] | undefined, url: string | undefined): string {
-  if (!stories?.length || !url) return "";
-  const base = url.replace(/\/+$/, "");
-  if (!isSafeHref(base)) return "";
+  if (!stories?.length || !url) {
+    return ''
+  }
+
+  const base = url.replace(/\/+$/, '')
+
+  if (!isSafeHref(base)) {
+    return ''
+  }
+
   const tabs = stories
     .map(
       ({ name }, index) =>
         `<button type="button" role="tab" data-ex-tab="${index}" aria-selected="${index === 0}">${escapeHtml(name)}</button>`,
     )
-    .join("");
+    .join('')
   const panels = stories
     .map(({ id, name }, index) => {
-      const src = `${base}/iframe.html?id=${encodeURIComponent(id)}&viewMode=story`;
-      const open = `${base}/?path=/story/${encodeURIComponent(id)}`;
-      return `<div class="ex-panel" role="tabpanel" data-ex-panel="${index}"${index === 0 ? "" : " hidden"}><iframe class="story-frame" src="${escapeHtml(src)}" title="${escapeHtml(name)}" loading="lazy"></iframe><a class="story-open" href="${escapeHtml(open)}" target="_blank" rel="noopener noreferrer">Open in Storybook ↗</a></div>`;
+      const src = `${base}/iframe.html?id=${encodeURIComponent(id)}&viewMode=story`
+      const open = `${base}/?path=/story/${encodeURIComponent(id)}`
+
+      return `<div class="ex-panel" role="tabpanel" data-ex-panel="${index}"${index === 0 ? '' : ' hidden'}><iframe class="story-frame" src="${escapeHtml(src)}" title="${escapeHtml(name)}" loading="lazy"></iframe><a class="story-open" href="${escapeHtml(open)}" target="_blank" rel="noopener noreferrer">Open in Storybook ↗</a></div>`
     })
-    .join("\n  ");
+    .join('\n  ')
+
   return `<div class="comp-section tabbed">
   <h4>Stories</h4>
   <div class="ex-tabs" role="tablist" aria-label="Stories">${tabs}</div>
   ${panels}
-  </div>`;
+  </div>`
 }
 
 /** Status badge; the `@deprecated` / `@experimental` description (and replacement) shows in a tooltip. */
 function statusBadgeHtml(
-  label: "Deprecated" | "Experimental",
+  label: 'Deprecated' | 'Experimental',
   reason: true | string,
-  note = "",
+  note = '',
 ): string {
-  const tip = [reason === true ? "" : reason, note].filter(Boolean).join(" ");
-  const cls = label === "Experimental" ? "capsule exp" : "capsule";
+  const tip = [reason === true ? '' : reason, note].filter(Boolean).join(' ')
+  const cls = label === 'Experimental' ? 'capsule exp' : 'capsule'
+
   return tip
     ? `<span class="${cls} has-tip" tabindex="0" data-tip="${escapeHtml(tip)}">${label}</span>`
-    : `<span class="${cls}">${label}</span>`;
+    : `<span class="${cls}">${label}</span>`
 }
 
 function linkTags(component: ComponentInfo, gitBaseUrl: string | undefined): string[] {
-  const links: string[] = [];
+  const links: string[] = []
+
   if (gitBaseUrl && isSafeHref(gitBaseUrl)) {
-    const href = `${gitBaseUrl.replace(/\/+$/, "")}/${encodeURI(component.sourceFilePath)}#L${component.line}`;
+    const href = `${gitBaseUrl.replace(/\/+$/, '')}/${encodeURI(component.sourceFilePath)}#L${component.line}`
     links.push(
       `<a class="tag" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">Source code ↗</a>`,
-    );
+    )
   }
+
   for (const { title, url } of component.externalLinks ?? []) {
-    if (!isSafeHref(url)) continue;
+    if (!isSafeHref(url)) {
+      continue
+    }
+
     links.push(
       `<a class="tag" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(title ?? url)} ↗</a>`,
-    );
+    )
   }
-  return links;
+
+  return links
 }
 
 function componentSearchAttrs(component: ComponentInfo): string {
   const tags = [
-    component.experimental ? "Experimental" : "",
-    component.deprecated ? "Deprecated" : "",
-  ].filter(Boolean);
+    component.experimental ? 'Experimental' : '',
+    component.deprecated ? 'Deprecated' : '',
+  ].filter(Boolean)
+
   return searchAttrs(
     component.name,
-    [component.category ?? "", ...tags],
-    "component",
-    [component.category, ...tags].filter(Boolean).join(" · ") || "Component",
-  );
+    [component.category ?? '', ...tags],
+    'component',
+    [component.category, ...tags].filter(Boolean).join(' · ') || 'Component',
+  )
 }
 
 function componentCardHtml(component: ComponentInfo): string {
-  const id = escapeHtml(componentId(component.name));
+  const id = escapeHtml(componentId(component.name))
   const status = component.deprecated
     ? '<span class="capsule">Deprecated</span>'
     : component.experimental
       ? '<span class="capsule exp">Experimental</span>'
-      : "";
-  return `<a class="comp-card" href="#${id}" data-goto="${id}"><strong><span class="comp-name">${escapeHtml(component.name)}</span>${status}</strong>${component.description ? `<span>${escapeHtml(component.description)}</span>` : ""}</a>`;
+      : ''
+
+  return `<a class="comp-card" href="#${id}" data-goto="${id}"><strong><span class="comp-name">${escapeHtml(component.name)}</span>${status}</strong>${component.description ? `<span>${escapeHtml(component.description)}</span>` : ''}</a>`
 }
 
 function componentHtml(
@@ -326,23 +401,24 @@ function componentHtml(
   const inherits = component.inherits
     .map(
       (group) =>
-        `<code>${escapeHtml(group.name)}</code> (${propCount(group)}${group.package ? ` from ${escapeHtml(group.package)}` : ""})`,
+        `<code>${escapeHtml(group.name)}</code> (${propCount(group)}${group.package ? ` from ${escapeHtml(group.package)}` : ''})`,
     )
-    .join(", ");
-  const replacement = component.replacement ? `Replaced by ${component.replacement}.` : "";
+    .join(', ')
+  const replacement = component.replacement ? `Replaced by ${component.replacement}.` : ''
   const tags = [
-    component.experimental ? statusBadgeHtml("Experimental", component.experimental) : "",
-    component.deprecated ? statusBadgeHtml("Deprecated", component.deprecated, replacement) : "",
+    component.experimental ? statusBadgeHtml('Experimental', component.experimental) : '',
+    component.deprecated ? statusBadgeHtml('Deprecated', component.deprecated, replacement) : '',
     ...linkTags(component, gitBaseUrl),
-  ].join("");
-  const crumb = `<a class="crumb" href="#components-overview" data-goto="components-overview">Components</a>${component.category ? ` / ${escapeHtml(component.category)}` : ""}`;
+  ].join('')
+  const crumb = `<a class="crumb" href="#components-overview" data-goto="components-overview">Components</a>${component.category ? ` / ${escapeHtml(component.category)}` : ''}`
+
   return `<section class="group" id="${escapeHtml(componentId(component.name))}" data-page ${componentSearchAttrs(component)} hidden>
   <header class="comp-head">
     <p class="breadcrumb">${crumb}</p>
     <div class="comp-intro">
       <h2 class="title">${escapeHtml(component.name)}</h2>
-      ${component.description ? `<p class="lead">${escapeHtml(component.description)}</p>` : ""}
-      ${tags ? `<div class="tags">${tags}</div>` : ""}
+      ${component.description ? `<p class="lead">${escapeHtml(component.description)}</p>` : ''}
+      ${tags ? `<div class="tags">${tags}</div>` : ''}
     </div>
   </header>
   ${importHtml(component)}
@@ -356,22 +432,22 @@ function componentHtml(
         ? '<p class="lead">No own props.</p>'
         : `<div class="list"><table class="props">
   <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
-  <tbody>${component.props.map(propRowHtml).join("\n")}</tbody>
+  <tbody>${component.props.map(propRowHtml).join('\n')}</tbody>
 </table></div>`
     }
-    ${inherits ? `<p class="lead">Also accepts: ${inherits}</p>` : ""}
+    ${inherits ? `<p class="lead">Also accepts: ${inherits}</p>` : ''}
   </div>
-</section>`;
+</section>`
 }
 
 function tokenCss(ctx: GeneratorContext): string {
   // Scope both `:root` and `[data-...]` to `body` so a token axis named `mode` never
   // collides with `:root[data-mode="dark"]` (the docs UI chrome toggle on <html>), and
   // `var(--ref-...)` aliases resolve on `<body>` where `data-<axis>` is toggled.
-  return generateCss(ctx, { themeSelector: "attribute" })
-    .replace(/^:root\b/gm, "body")
-    .replace(/^(\[data-[^\]]+\])/gm, "body$1")
-    .replace(/<\/(style)/gi, "<\\/$1");
+  return generateCss(ctx, { themeSelector: 'attribute' })
+    .replaceAll(/^:root\b/gm, 'body')
+    .replaceAll(/^(\[data-[^\]]+\])/gm, 'body$1')
+    .replaceAll(/<\/(style)/gi, '<\\/$1')
 }
 
 const STYLES = `
@@ -695,11 +771,11 @@ pre { margin: 0 0 16px; padding: 12px 14px; overflow-x: auto; border-radius: 12p
   .row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .row-preview:empty { display: none; }
 }
-`;
+`
 
-const MODE_KEY = "recontent-docs-mode";
+const MODE_KEY = 'recontent-docs-mode'
 
-const MODE_ICONS = `<svg class="sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/></svg><svg class="moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.5A5.5 5.5 0 0 1 6.5 2.5a5.5 5.5 0 1 0 7 7z"/></svg>`;
+const MODE_ICONS = `<svg class="sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/></svg><svg class="moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.5A5.5 5.5 0 0 1 6.5 2.5a5.5 5.5 0 1 0 7 7z"/></svg>`
 
 /** Runs in <head>, before first paint, so a dark page never flashes light. */
 const MODE_INIT = `
@@ -711,7 +787,7 @@ const MODE_INIT = `
   }
   document.documentElement.setAttribute("data-mode", mode);
 })();
-`;
+`
 
 const SCRIPT = `
 (function () {
@@ -1139,7 +1215,7 @@ const SCRIPT = `
   showPage(OVERVIEW);
   route(location.hash.slice(1));
 })();
-`;
+`
 
 export function renderHtml(
   model: DocsModel,
@@ -1150,77 +1226,81 @@ export function renderHtml(
     stories = new Map(),
     storybookUrl,
   }: {
-    gitBaseUrl?: string;
-    color?: string;
+    gitBaseUrl?: string
+    color?: string
     /** By component name. */
-    stories?: Map<string, Story[]>;
-    storybookUrl?: string;
+    stories?: Map<string, Story[]>
+    storybookUrl?: string
   } = {},
 ): string {
-  const hasThemes = model.themes.length > 0;
-  const hasComponents = model.components.length > 0;
+  const hasThemes = model.themes.length > 0
+  const hasComponents = model.components.length > 0
   // Without tokens the tab would be empty; keep it only when it is all there is to show.
-  const hasTokens = model.tokenCount > 0 || !hasComponents;
-  const title = escapeHtml(model.title);
+  const hasTokens = model.tokenCount > 0 || !hasComponents
+  const title = escapeHtml(model.title)
 
-  const multiAxis = model.themes.length > 1;
+  const multiAxis = model.themes.length > 1
   const themeAxes = model.themes
     .map((axis) => {
-      const isImplicitSingle = !multiAxis && axis.name === "theme" && axis.default === "default";
-      const label = !multiAxis && axis.name === "theme" ? "Theme" : axis.name;
-      const defaultLabel = isImplicitSingle ? "Default" : axis.default;
-      const attrName = !multiAxis && axis.name === "theme" ? "data-theme" : `data-${axis.name}`;
-      const idAttr = !multiAxis ? ' id="theme"' : "";
+      const isImplicitSingle = !multiAxis && axis.name === 'theme' && axis.default === 'default'
+      const label = !multiAxis && axis.name === 'theme' ? 'Theme' : axis.name
+      const defaultLabel = isImplicitSingle ? 'Default' : axis.default
+      const attrName = !multiAxis && axis.name === 'theme' ? 'data-theme' : `data-${axis.name}`
+      const idAttr = !multiAxis ? ' id="theme"' : ''
+
       return `<label class="picker"><span>${escapeHtml(label)}</span>
           <select${idAttr} data-axis="${escapeHtml(axis.name)}" data-attr="${escapeHtml(attrName)}" aria-label="${escapeHtml(label)}">
             <option value="">${escapeHtml(defaultLabel)}</option>
-            ${axis.contexts.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("")}
+            ${axis.contexts.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')}
           </select>
-        </label>`;
+        </label>`
     })
-    .join("\n        ");
+    .join('\n        ')
 
   const themePicker = hasThemes
     ? `<div class="theme-menu">
       <button type="button" class="theme-btn" id="theme-toggle" aria-expanded="false" aria-controls="theme-popover"><span class="dot" aria-hidden="true"></span><span>Theme</span><svg class="chev" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4"/></svg></button>
       <div class="theme-popover" id="theme-popover" role="group" aria-label="Theme" hidden>
-        <div class="theme-popover-head"><span>${multiAxis ? "Theme axes" : "Theme"}</span><button type="button" class="theme-reset" id="theme-reset" hidden>Reset</button></div>
+        <div class="theme-popover-head"><span>${multiAxis ? 'Theme axes' : 'Theme'}</span><button type="button" class="theme-reset" id="theme-reset" hidden>Reset</button></div>
         ${themeAxes}
       </div>
     </div>`
-    : "";
+    : ''
 
-  const viewTab = (view: string, label: string, count: number) =>
-    `<button type="button" role="tab" data-view-tab="${view}" aria-selected="false">${label}<span class="n">${count}</span></button>`;
+  function viewTab(view: string, label: string, count: number) {
+    return `<button type="button" role="tab" data-view-tab="${view}" aria-selected="false">${label}<span class="n">${count}</span></button>`
+  }
 
-  const sideToggle = `<button type="button" class="side-toggle" aria-expanded="false">Contents</button>`;
+  const sideToggle = `<button type="button" class="side-toggle" aria-expanded="false">Contents</button>`
 
-  const sideLink = (id: string, label: string, status = "") =>
-    `<a href="#${escapeHtml(id)}" data-goto="${escapeHtml(id)}">${escapeHtml(label)}${status ? `<span class="mini">${status}</span>` : ""}</a>`;
+  function sideLink(id: string, label: string, badge = '') {
+    return `<a href="#${escapeHtml(id)}" data-goto="${escapeHtml(id)}">${escapeHtml(label)}${badge ? `<span class="mini">${badge}</span>` : ''}</a>`
+  }
 
   const tokenSide = model.layers
     .map(
       ({ layer, groups }) =>
         `<span class="cat">${LAYER_TITLES[layer]}</span>${groups
           .map((g) => sideLink(groupId(layer, g.path), g.label))
-          .join("")}`,
+          .join('')}`,
     )
-    .join("");
+    .join('')
 
   const tokenPanels = model.layers
     .map(({ layer, groups }) => {
-      const total = groups.reduce((sum, g) => sum + g.tokens.length, 0);
+      const total = groups.reduce((sum, g) => sum + g.tokens.length, 0)
       const content =
         groups.length === 0
           ? `<p class="empty">No ${LAYER_TITLES[layer].toLowerCase()} tokens defined.</p>`
-          : groups.map((g) => groupHtml(layer, g)).join("\n");
+          : groups.map((g) => groupHtml(layer, g)).join('\n')
+
       return `<div id="${layerKey(layer)}" class="layer">
   <h2 class="title">${LAYER_TITLES[layer]}</h2>
-  <p class="sub">${total} token${total === 1 ? "" : "s"}</p>
+  <p class="sub">${total} token${total === 1 ? '' : 's'}</p>
   ${content}
-</div>`;
+</div>`
     })
-    .join("\n");
+    .join('\n')
 
   const tokensView = hasTokens
     ? `<div data-view="tokens">
@@ -1234,50 +1314,52 @@ ${tokenPanels}
     </main>
   </div>
 </div>`
-    : "";
+    : ''
 
-  const categories = groupByCategory(model.components);
-  const status = (c: ComponentInfo) =>
-    c.deprecated ? "deprecated" : c.experimental ? "experimental" : "";
+  const categories = groupByCategory(model.components)
+  function status(c: ComponentInfo) {
+    return c.deprecated ? 'deprecated' : c.experimental ? 'experimental' : ''
+  }
 
   const componentsView = hasComponents
     ? `<div data-view="components" hidden>
   <div class="layout">
     <aside class="side">
       ${sideToggle}
-      <nav aria-label="Components">${sideLink("components-overview", "Overview")}${categories
+      <nav aria-label="Components">${sideLink('components-overview', 'Overview')}${categories
         .map(
           ({ category, components }) =>
-            (category ? `<span class="cat">${escapeHtml(category)}</span>` : "") +
-            components.map((c) => sideLink(componentId(c.name), c.name, status(c))).join(""),
+            (category ? `<span class="cat">${escapeHtml(category)}</span>` : '') +
+            components.map((c) => sideLink(componentId(c.name), c.name, status(c))).join(''),
         )
-        .join("")}</nav>
+        .join('')}</nav>
     </aside>
     <main>
       <div class="group" id="components-overview" data-page>
         <h2 class="title">Components</h2>
-        <p class="sub">${model.components.length} component${model.components.length === 1 ? "" : "s"}</p>
+        <p class="sub">${model.components.length} component${model.components.length === 1 ? '' : 's'}</p>
 ${categories
   .map(
     ({ category, components }) =>
       `<section class="category">
   ${
     category || categories.length > 1
-      ? `<h2 class="category-title">${escapeHtml(category ?? "Other")} <span class="count">${components.length}</span></h2>`
-      : ""
+      ? `<h2 class="category-title">${escapeHtml(category ?? 'Other')} <span class="count">${components.length}</span></h2>`
+      : ''
   }
-  <div class="comp-grid">${components.map(componentCardHtml).join("")}</div>
+  <div class="comp-grid">${components.map(componentCardHtml).join('')}</div>
 </section>`,
   )
-  .join("\n")}
+  .join('\n')}
       </div>
-${model.components.map((c) => componentHtml(c, gitBaseUrl, stories.get(c.name), storybookUrl)).join("\n")}
+${model.components.map((c) => componentHtml(c, gitBaseUrl, stories.get(c.name), storybookUrl)).join('\n')}
     </main>
   </div>
 </div>`
-    : "";
+    : ''
 
-  const safeColor = color && /^[^;{}<>\\\r\n]+$/.test(color.trim()) ? color.trim() : undefined;
+  const safeColor = color && /^[^;{}<>\\\r\n]+$/.test(color.trim()) ? color.trim() : undefined
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1285,7 +1367,7 @@ ${model.components.map((c) => componentHtml(c, gitBaseUrl, stories.get(c.name), 
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>${title}</title>
 <script>${MODE_INIT}</script>
-<style>${STYLES}</style>${safeColor ? `\n<style>:root, :root[data-mode="dark"] { --hig-accent: ${safeColor}; }</style>` : ""}
+<style>${STYLES}</style>${safeColor ? `\n<style>:root, :root[data-mode="dark"] { --hig-accent: ${safeColor}; }</style>` : ''}
 <style>
 ${tokenCss(ctx)}
 </style>
@@ -1293,7 +1375,7 @@ ${tokenCss(ctx)}
 <body>
 <header class="bar">
   <h1>${title}</h1>
-  <div class="views" role="tablist" aria-label="Sections">${hasTokens ? viewTab("tokens", "Design tokens", model.tokenCount) : ""}${hasComponents ? viewTab("components", "Components", model.components.length) : ""}</div>
+  <div class="views" role="tablist" aria-label="Sections">${hasTokens ? viewTab('tokens', 'Design tokens', model.tokenCount) : ''}${hasComponents ? viewTab('components', 'Components', model.components.length) : ''}</div>
   <div class="bar-end">
     <button type="button" class="search-btn" id="palette-open" aria-haspopup="dialog"><span>Search</span><kbd>⌘K</kbd></button>
     ${themePicker}
@@ -1316,5 +1398,5 @@ ${componentsView}
 <script>${SCRIPT}</script>
 </body>
 </html>
-`;
+`
 }

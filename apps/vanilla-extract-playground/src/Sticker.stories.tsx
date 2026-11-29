@@ -1,22 +1,23 @@
-import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Sticker } from "./components";
+import { Meta, StoryObj } from '@storybook/react-vite'
 
-const meta = { title: "Sticker", component: Sticker } satisfies Meta<typeof Sticker>;
+import { Sticker } from './components'
 
-export default meta;
+const meta = { title: 'Sticker', component: Sticker } satisfies Meta<typeof Sticker>
 
-type Story = StoryObj<typeof meta>;
+export default meta
 
-export const Basic: Story = { args: { children: "New" } };
+type Story = StoryObj<typeof meta>
 
-export const Tilted: Story = { args: { tilt: "left", children: "Sale" } };
+export const Basic: Story = { args: { children: 'New' } }
+
+export const Tilted: Story = { args: { tilt: 'left', children: 'Sale' } }
 
 export const InACard: Story = {
-  name: "In a card",
+  name: 'In a card',
   render: () => (
     <div>
       <Sticker tilt="right">Hot</Sticker>
       <p>Summer collection</p>
     </div>
   ),
-};
+}

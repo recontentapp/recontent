@@ -1,3 +1,10 @@
+import { serializeCompositeCss, serializeValueCss, MemberResolver } from '../serialize/values.js'
+import {
+  CircularAliasError,
+  getEntry,
+  resolveEntryValue,
+  themeCombinations,
+} from '../token-model/alias.js'
 /**
  * StyleX cannot reference a var from a different `defineVars` group, so all
  * three token layers live in ONE `defineVars` call with flat, layer-prefixed
@@ -18,45 +25,33 @@ import {
   expandedMembers,
   isCompositeType,
   isExpandedComposite,
-} from "../token-model/composite.js";
-import { pathKey } from "../token-model/guards.js";
-import { type PluginDiagnostic, type RecontentPlugin } from "./types.js";
-import { type ThemeAxis, type ThemeOverride, type TokenEntry } from "../token-model/registry.js";
-import { type TokenTypeMap } from "../token-model/values.js";
-import type { OutputFile } from "./shared/context.js";
-import {
-  serializeCompositeCss,
-  serializeValueCss,
-  type MemberResolver,
-} from "../serialize/values.js";
-import {
-  CircularAliasError,
-  getEntry,
-  resolveEntryValue,
-  themeCombinations,
-} from "../token-model/alias.js";
-import type { GeneratorContext } from "./shared/context.js";
+} from '../token-model/composite.js'
+import { pathKey } from '../token-model/guards.js'
+import { ThemeAxis, ThemeOverride, TokenEntry } from '../token-model/registry.js'
+import { TokenTypeMap } from '../token-model/values.js'
+import { escapeString, escapeTemplateLiteral, propertyAccess, quotedKey } from '../ts-source.js'
+import { outputPlugin } from './factory.js'
+import { GeneratorContext, OutputFile } from './shared/context.js'
 import {
   themeNameDiagnostics,
   validateIdentifierGuards,
   validateThemeNames,
-} from "./shared/theme-source.js";
-import { escapeString, escapeTemplateLiteral, propertyAccess, quotedKey } from "../ts-source.js";
+} from './shared/theme-source.js'
 import {
   capitalize,
   entryPath,
   scaleDocComment,
   scaleExportsForConfig,
-  type ScaleExport,
-} from "./shared/ts-source.js";
-import { outputPlugin } from "./factory.js";
+  ScaleExport,
+} from './shared/ts-source.js'
+import { PluginDiagnostic, RecontentPlugin } from './types.js'
 
 function sanitizeSegment(segment: string): string {
-  return segment.replace(/[^a-zA-Z0-9]/g, "");
+  return segment.replaceAll(/[^a-zA-Z0-9]/g, '')
 }
 
 function capitalizeSegment(segment: string): string {
-  return capitalize(sanitizeSegment(segment));
+  return capitalize(sanitizeSegment(segment))
 }
 
 /**
@@ -65,10 +60,11 @@ function capitalizeSegment(segment: string): string {
  * `refColorGray900`; `["ref", "spacing", "0-5"]` becomes `refSpacing05`.
  */
 function flatKey(path: readonly string[]): string {
-  const [first, ...rest] = path;
-  const firstSanitized = sanitizeSegment(first ?? "");
-  const firstKey = firstSanitized.charAt(0).toLowerCase() + firstSanitized.slice(1);
-  return firstKey + rest.map(capitalizeSegment).join("");
+  const [first, ...rest] = path
+  const firstSanitized = sanitizeSegment(first ?? '')
+  const firstKey = firstSanitized.charAt(0).toLowerCase() + firstSanitized.slice(1)
+
+  return firstKey + rest.map(capitalizeSegment).join('')
 }
 
 /**
@@ -84,56 +80,64 @@ function flatKey(path: readonly string[]): string {
  * the generated keys are effectively public API for consumers.
  */
 function buildKeyMap(config: GeneratorContext): Map<string, string> {
-  const keys = new Map<string, string>();
-  const owners = new Map<string, string>();
+  const keys = new Map<string, string>()
+  const owners = new Map<string, string>()
 
   function register(id: string, path: readonly string[]): void {
-    const key = flatKey(path);
-    const owner = owners.get(key);
+    const key = flatKey(path)
+    const owner = owners.get(key)
+
     if (owner !== undefined && owner !== id) {
       throw new Error(
         `StyleX key collision: token paths "${owner}" and "${id}" both flatten to "${key}". ` +
-          "Rename one of these tokens to avoid an ambiguous generated key.",
-      );
+          'Rename one of these tokens to avoid an ambiguous generated key.',
+      )
     }
-    owners.set(key, id);
-    keys.set(id, key);
+
+    owners.set(key, id)
+    keys.set(id, key)
   }
 
   for (const entry of config.registry.values()) {
-    const base = [entry.layer, ...entryPath(entry)];
+    const base = [entry.layer, ...entryPath(entry)]
+
     if (isExpandedComposite(entry.$type)) {
-      const type = entry.$type as "typography" | "transition";
+      const type = entry.$type
+
       for (const { cssProperty } of expandedMembers(
         type,
         entry.$value as TokenTypeMap[typeof type],
       )) {
-        register(`${pathKey(entry.path)}.${cssProperty}`, [...base, cssProperty]);
+        register(`${pathKey(entry.path)}.${cssProperty}`, [...base, cssProperty])
       }
-      continue;
+
+      continue
     }
-    register(pathKey(entry.path), base);
+
+    register(pathKey(entry.path), base)
   }
 
-  return keys;
+  return keys
 }
 
-type VarLine = { key: string; expression: string };
+type VarLine = { key: string; expression: string }
 
 function quoteLiteral(value: string): string {
-  return `'${escapeString(value)}'`;
+  return `'${escapeString(value)}'`
 }
 
 function derivedTemplate(reference: string): string {
-  return `() => \`\${${reference}}\``;
+  return `() => \`\${${reference}}\``
 }
 
 function resolveVariableReference(keys: Map<string, string>, target: TokenEntry): string {
-  const flat = keys.get(pathKey(target.path));
+  const flat = keys.get(pathKey(target.path))
+
   if (!flat) {
-    throw new Error(`Missing generated StyleX key for token path: ${pathKey(target.path)}`);
+    throw new Error(`Missing generated StyleX key for token path: ${pathKey(target.path)}`)
   }
-  return `vars.${flat}`;
+
+  return `vars.${flat}`
 }
 
 /**
@@ -143,85 +147,99 @@ function resolveVariableReference(keys: Map<string, string>, target: TokenEntry)
  * function reads already exists earlier in the same literal.
  */
 function topologicalEntries(config: GeneratorContext): TokenEntry[] {
-  const { registry } = config;
-  const visiting = new Set<string>();
-  const visited = new Set<string>();
-  const order: TokenEntry[] = [];
+  const { registry } = config
+  const visiting = new Set<string>()
+  const visited = new Set<string>()
+  const order: TokenEntry[] = []
 
   function dependencies(entry: TokenEntry): string[] {
     if (entry.alias) {
-      return [pathKey(entry.alias)];
+      return [pathKey(entry.alias)]
     }
+
     if (isExpandedComposite(entry.$type)) {
-      const type = entry.$type as "typography" | "transition";
+      const type = entry.$type
+
       return expandedMembers(type, entry.$value as TokenTypeMap[typeof type])
         .filter(({ member }) => member.alias)
-        .map(({ member }) => pathKey(member.alias!));
+        .map(({ member }) => pathKey(member.alias!))
     }
+
     if (isCompositeType(entry.$type)) {
-      const type = entry.$type as "shadow" | "border" | "gradient";
+      const type = entry.$type
       const value = entry.$value as
-        | TokenTypeMap["shadow"]
-        | TokenTypeMap["border"]
-        | TokenTypeMap["gradient"];
-      const members = collectCompositeMemberAliases(type, value);
-      return members;
+        | TokenTypeMap['shadow']
+        | TokenTypeMap['border']
+        | TokenTypeMap['gradient']
+      const members = collectCompositeMemberAliases(type, value)
+
+      return members
     }
-    return [];
+
+    return []
   }
 
   // Explicit stack rather than recursive `visit`, so alias chains far deeper
   // than the JS call stack (or a cycle, until it's caught) don't overflow it.
-  type Frame = { key: string; entry: TokenEntry; deps: string[]; index: number };
+  type Frame = { key: string; entry: TokenEntry; deps: string[]; index: number }
 
   function visit(startKey: string): void {
-    if (visited.has(startKey)) return;
-    const startEntry = getEntry(registry, startKey);
-    visiting.add(startKey);
+    if (visited.has(startKey)) {
+      return
+    }
+
+    const startEntry = getEntry(registry, startKey)
+    visiting.add(startKey)
     const stack: Frame[] = [
       { key: startKey, entry: startEntry, deps: dependencies(startEntry), index: 0 },
-    ];
+    ]
 
     while (stack.length > 0) {
-      const frame = stack[stack.length - 1]!;
+      const frame = stack.at(-1)!
+
       if (frame.index < frame.deps.length) {
-        const dependency = frame.deps[frame.index]!;
-        frame.index++;
-        if (visited.has(dependency)) continue;
-        if (visiting.has(dependency)) {
-          throw new CircularAliasError(dependency);
+        const dependency = frame.deps[frame.index]
+        frame.index++
+
+        if (visited.has(dependency)) {
+          continue
         }
-        const dependencyEntry = getEntry(registry, dependency);
-        visiting.add(dependency);
+
+        if (visiting.has(dependency)) {
+          throw new CircularAliasError(dependency)
+        }
+
+        const dependencyEntry = getEntry(registry, dependency)
+        visiting.add(dependency)
         stack.push({
           key: dependency,
           entry: dependencyEntry,
           deps: dependencies(dependencyEntry),
           index: 0,
-        });
+        })
       } else {
-        stack.pop();
-        visiting.delete(frame.key);
-        visited.add(frame.key);
-        order.push(frame.entry);
+        stack.pop()
+        visiting.delete(frame.key)
+        visited.add(frame.key)
+        order.push(frame.entry)
       }
     }
   }
 
   for (const key of registry.keys()) {
-    visit(key);
+    visit(key)
   }
 
-  return order;
+  return order
 }
 
 function collectCompositeMemberAliases(
-  type: "shadow" | "border" | "gradient",
-  value: TokenTypeMap["shadow"] | TokenTypeMap["border"] | TokenTypeMap["gradient"],
+  type: 'shadow' | 'border' | 'gradient',
+  value: TokenTypeMap['shadow'] | TokenTypeMap['border'] | TokenTypeMap['gradient'],
 ): string[] {
   return compositeMembers(type, value)
     .filter(({ member }) => member.alias)
-    .map(({ member }) => pathKey(member.alias!));
+    .map(({ member }) => pathKey(member.alias!))
 }
 
 function expandedVarLines(
@@ -229,40 +247,46 @@ function expandedVarLines(
   keys: Map<string, string>,
   entry: TokenEntry,
 ): VarLine[] {
-  const type = entry.$type as "typography" | "transition";
-  const base = pathKey(entry.path);
+  const type = entry.$type as 'typography' | 'transition'
+  const base = pathKey(entry.path)
 
   if (entry.alias) {
     // Reference the immediate alias target so theme overrides on intermediate tokens propagate.
-    const target = getEntry(config.registry, entry.alias);
-    const targetBase = pathKey(target.path);
+    const target = getEntry(config.registry, entry.alias)
+    const targetBase = pathKey(target.path)
+
     return expandedMembers(type, entry.$value as TokenTypeMap[typeof type]).map(
       ({ cssProperty }) => {
-        const flat = keys.get(`${base}.${cssProperty}`)!;
-        const targetFlat = keys.get(`${targetBase}.${cssProperty}`);
+        const flat = keys.get(`${base}.${cssProperty}`)!
+        const targetFlat = keys.get(`${targetBase}.${cssProperty}`)
+
         if (!targetFlat) {
           throw new Error(
             `Missing generated StyleX key for token path: ${targetBase}.${cssProperty}`,
-          );
+          )
         }
-        return { key: flat, expression: derivedTemplate(`vars.${targetFlat}`) };
+
+        return { key: flat, expression: derivedTemplate(`vars.${targetFlat}`) }
       },
-    );
+    )
   }
 
   return expandedMembers(type, entry.$value as TokenTypeMap[typeof type]).map(
     ({ cssProperty, type: memberType, member }) => {
-      const flat = keys.get(`${base}.${cssProperty}`)!;
+      const flat = keys.get(`${base}.${cssProperty}`)!
+
       if (member.alias) {
-        const reference = resolveVariableReference(keys, getEntry(config.registry, member.alias));
-        return { key: flat, expression: derivedTemplate(reference) };
+        const reference = resolveVariableReference(keys, getEntry(config.registry, member.alias))
+
+        return { key: flat, expression: derivedTemplate(reference) }
       }
+
       return {
         key: flat,
         expression: quoteLiteral(serializeValueCss(memberType, member.$value)),
-      };
+      }
     },
-  );
+  )
 }
 
 function inlineCompositeVarLine(
@@ -270,43 +294,53 @@ function inlineCompositeVarLine(
   keys: Map<string, string>,
   entry: TokenEntry,
 ): VarLine {
-  const type = entry.$type as "shadow" | "border" | "gradient";
-  const flat = keys.get(pathKey(entry.path))!;
+  const type = entry.$type as 'shadow' | 'border' | 'gradient'
+  const flat = keys.get(pathKey(entry.path))!
 
   if (entry.alias) {
-    const reference = resolveVariableReference(keys, getEntry(config.registry, entry.alias));
-    return { key: flat, expression: derivedTemplate(reference) };
+    const reference = resolveVariableReference(keys, getEntry(config.registry, entry.alias))
+
+    return { key: flat, expression: derivedTemplate(reference) }
   }
 
   const value = entry.$value as
-    | TokenTypeMap["shadow"]
-    | TokenTypeMap["border"]
-    | TokenTypeMap["gradient"];
-  const resolveGradient = (member: { alias?: string[]; $value: unknown }) =>
-    (member.alias
-      ? resolveEntryValue(config.registry, getEntry(config.registry, member.alias))
-      : member.$value) as TokenTypeMap["gradient"];
-  let hasAlias = false;
+    | TokenTypeMap['shadow']
+    | TokenTypeMap['border']
+    | TokenTypeMap['gradient']
+  function resolveGradient(member: { alias?: string[]; $value: unknown }) {
+    return (
+      member.alias
+        ? resolveEntryValue(config.registry, getEntry(config.registry, member.alias))
+        : member.$value
+    ) as TokenTypeMap['gradient']
+  }
+
+  let hasAlias = false
   const detectAndResolve: MemberResolver = (memberType, member) => {
     if (!member.alias) {
-      return serializeValueCss(memberType, member.$value);
+      return serializeValueCss(memberType, member.$value)
     }
-    hasAlias = true;
-    return `\${${resolveVariableReference(keys, getEntry(config.registry, member.alias))}}`;
-  };
-  const plain = serializeCompositeCss(type, value, detectAndResolve, resolveGradient);
+
+    hasAlias = true
+
+    return `\${${resolveVariableReference(keys, getEntry(config.registry, member.alias))}}`
+  }
+  const plain = serializeCompositeCss(type, value, detectAndResolve, resolveGradient)
 
   if (!hasAlias) {
-    return { key: flat, expression: quoteLiteral(plain) };
+    return { key: flat, expression: quoteLiteral(plain) }
   }
+
   const templateResolve: MemberResolver = (memberType, member) => {
     if (!member.alias) {
-      return escapeTemplateLiteral(serializeValueCss(memberType, member.$value));
+      return escapeTemplateLiteral(serializeValueCss(memberType, member.$value))
     }
-    return `\${${resolveVariableReference(keys, getEntry(config.registry, member.alias))}}`;
-  };
-  const template = serializeCompositeCss(type, value, templateResolve, resolveGradient);
-  return { key: flat, expression: `() => \`${template}\`` };
+
+    return `\${${resolveVariableReference(keys, getEntry(config.registry, member.alias))}}`
+  }
+  const template = serializeCompositeCss(type, value, templateResolve, resolveGradient)
+
+  return { key: flat, expression: `() => \`${template}\`` }
 }
 
 function scalarVarLine(
@@ -314,41 +348,53 @@ function scalarVarLine(
   keys: Map<string, string>,
   entry: TokenEntry,
 ): VarLine {
-  const flat = keys.get(pathKey(entry.path))!;
+  const flat = keys.get(pathKey(entry.path))!
+
   if (entry.alias) {
-    const reference = resolveVariableReference(keys, getEntry(config.registry, entry.alias));
-    return { key: flat, expression: derivedTemplate(reference) };
+    const reference = resolveVariableReference(keys, getEntry(config.registry, entry.alias))
+
+    return { key: flat, expression: derivedTemplate(reference) }
   }
+
   return {
     key: flat,
     expression: quoteLiteral(serializeValueCss(entry.$type, entry.$value)),
-  };
+  }
 }
 
 function tokenVarLines(config: GeneratorContext, keys: Map<string, string>): VarLine[] {
-  const lines: VarLine[] = [];
+  const lines: VarLine[] = []
+
   for (const entry of topologicalEntries(config)) {
     if (isExpandedComposite(entry.$type)) {
-      lines.push(...expandedVarLines(config, keys, entry));
-      continue;
+      lines.push(...expandedVarLines(config, keys, entry))
+      continue
     }
+
     if (isCompositeType(entry.$type)) {
-      lines.push(inlineCompositeVarLine(config, keys, entry));
-      continue;
+      lines.push(inlineCompositeVarLine(config, keys, entry))
+      continue
     }
-    lines.push(scalarVarLine(config, keys, entry));
+
+    lines.push(scalarVarLine(config, keys, entry))
   }
-  return lines;
+
+  return lines
 }
 
-function formatVarLines(lines: readonly VarLine[], indent = "  "): string {
-  if (lines.length === 0) return "{}";
-  const body = lines.map(({ key, expression }) => `${indent}${key}: ${expression},`).join("\n");
-  return `{\n${body}\n${indent.slice(2)}}`;
+function formatVarLines(lines: readonly VarLine[], indent = '  '): string {
+  if (lines.length === 0) {
+    return '{}'
+  }
+
+  const body = lines.map(({ key, expression }) => `${indent}${key}: ${expression},`).join('\n')
+
+  return `{\n${body}\n${indent.slice(2)}}`
 }
 
 function generateVarsSource(config: GeneratorContext, keys: Map<string, string>): string {
-  const lines = tokenVarLines(config, keys);
+  const lines = tokenVarLines(config, keys)
+
   return [
     // Derived entries (`() => \`${vars.other}\``) reference `vars` from inside
     // its own initializer. TS's real `defineVars` generic (unlike a plain
@@ -356,12 +402,12 @@ function generateVarsSource(config: GeneratorContext, keys: Map<string, string>)
     // the call's return type, which makes that self-reference circular and
     // raises TS7022. `@ts-nocheck` is the standard escape hatch for generated
     // files hitting inference limits like this one.
-    "// @ts-nocheck",
+    '// @ts-nocheck',
     'import * as stylex from "@stylexjs/stylex";',
-    "",
+    '',
     `export const vars = stylex.defineVars(${formatVarLines(lines)});`,
-    "",
-  ].join("\n");
+    '',
+  ].join('\n')
 }
 
 function themeOverrideLines(
@@ -369,103 +415,128 @@ function themeOverrideLines(
   keys: Map<string, string>,
   override: ThemeOverride,
 ): VarLine[] {
-  const lines: VarLine[] = [];
-  const paths = [...override.keys()].sort();
+  const lines: VarLine[] = []
+  const paths = [...override.keys()].toSorted()
 
   for (const path of paths) {
-    const entry = config.registry.get(path);
+    const entry = config.registry.get(path)
+
     if (!entry) {
-      throw new Error(`Theme override references an unknown token path: ${path}`);
+      throw new Error(`Theme override references an unknown token path: ${path}`)
     }
+
     // `createTheme` needs literals, so an aliased override is flattened to its target's value.
-    const value = resolveEntryValue(config.registry, entry, override);
+    const value = resolveEntryValue(config.registry, entry, override)
 
     if (isExpandedComposite(entry.$type)) {
-      const type = entry.$type as "typography" | "transition";
+      const type = entry.$type
+
       for (const { cssProperty, type: memberType, member } of expandedMembers(
         type,
         value as TokenTypeMap[typeof type],
       )) {
-        const flat = keys.get(`${path}.${cssProperty}`);
+        const flat = keys.get(`${path}.${cssProperty}`)
+
         if (!flat) {
-          throw new Error(`Missing generated StyleX key for token path: ${path}.${cssProperty}`);
+          throw new Error(`Missing generated StyleX key for token path: ${path}.${cssProperty}`)
         }
+
         const memberValue = member.alias
           ? resolveEntryValue(config.registry, getEntry(config.registry, member.alias), override)
-          : member.$value;
+          : member.$value
         lines.push({
           key: flat,
           expression: quoteLiteral(serializeValueCss(memberType, memberValue as never)),
-        });
+        })
       }
-      continue;
+
+      continue
     }
 
     if (isCompositeType(entry.$type)) {
-      const type = entry.$type as "shadow" | "border" | "gradient";
-      const flat = keys.get(path);
+      const type = entry.$type
+      const flat = keys.get(path)
+
       if (!flat) {
-        throw new Error(`Missing generated StyleX key for token path: ${path}`);
+        throw new Error(`Missing generated StyleX key for token path: ${path}`)
       }
-      const resolveGradient = (member: { alias?: string[]; $value: unknown }) =>
-        (member.alias
-          ? resolveEntryValue(config.registry, getEntry(config.registry, member.alias), override)
-          : member.$value) as TokenTypeMap["gradient"];
+
+      function resolveGradient(member: { alias?: string[]; $value: unknown }) {
+        return (
+          member.alias
+            ? resolveEntryValue(config.registry, getEntry(config.registry, member.alias), override)
+            : member.$value
+        ) as TokenTypeMap['gradient']
+      }
+
       const resolve: MemberResolver = (memberType, member) => {
         const memberValue = member.alias
           ? resolveEntryValue(config.registry, getEntry(config.registry, member.alias), override)
-          : member.$value;
-        if (memberType === "shadow") {
+          : member.$value
+
+        if (memberType === 'shadow') {
           return serializeCompositeCss(
-            "shadow",
-            memberValue as TokenTypeMap["shadow"],
+            'shadow',
+            memberValue as TokenTypeMap['shadow'],
             resolve,
             resolveGradient,
-          );
+          )
         }
-        return serializeValueCss(memberType, memberValue as never);
-      };
+
+        return serializeValueCss(memberType, memberValue as never)
+      }
       const literal = serializeCompositeCss(
         type,
-        value as TokenTypeMap["shadow"] | TokenTypeMap["border"] | TokenTypeMap["gradient"],
+        value as TokenTypeMap['shadow'] | TokenTypeMap['border'] | TokenTypeMap['gradient'],
         resolve,
         resolveGradient,
-      );
-      lines.push({ key: flat, expression: quoteLiteral(literal) });
-      continue;
+      )
+      lines.push({ key: flat, expression: quoteLiteral(literal) })
+      continue
     }
 
-    const flat = keys.get(path);
+    const flat = keys.get(path)
+
     if (!flat) {
-      throw new Error(`Missing generated StyleX key for token path: ${path}`);
+      throw new Error(`Missing generated StyleX key for token path: ${path}`)
     }
+
     lines.push({
       key: flat,
       expression: quoteLiteral(
         serializeValueCss(entry.$type, value as TokenTypeMap[typeof entry.$type]),
       ),
-    });
+    })
   }
 
-  return lines;
+  return lines
 }
 
-const DEFAULT_MAX_COMBINATIONS = 64;
+const DEFAULT_MAX_COMBINATIONS = 64
 
 function stylexCombinationError(
   themes: readonly ThemeAxis[],
   maxCombinations: number,
 ): string | undefined {
   if (!Number.isInteger(maxCombinations) || maxCombinations < 1) {
-    return `Invalid stylex maxCombinations (${maxCombinations}): expected a positive integer.`;
+    return `Invalid stylex maxCombinations (${maxCombinations}): expected a positive integer.`
   }
-  if (themes.length <= 1) return undefined;
-  const total = themes.reduce((acc, axis) => acc * (1 + Object.keys(axis.contexts).length), 1);
-  if (total <= maxCombinations) return undefined;
+
+  if (themes.length <= 1) {
+    return undefined
+  }
+
+  const total = themes.reduce((acc, axis) => acc * (1 + Object.keys(axis.contexts).length), 1)
+
+  if (total <= maxCombinations) {
+    return undefined
+  }
+
   const breakdown = themes
     .map((axis) => `${axis.name} (${1 + Object.keys(axis.contexts).length})`)
-    .join(" × ");
-  return `Multi-axis StyleX output requires materializing ${total} theme combinations (${breakdown}), exceeding maxCombinations (${maxCombinations}). StyleX createTheme() overrides on a single VarGroup are mutually exclusive; raise \`maxCombinations\` in stylex() options or reduce theme axes.`;
+    .join(' × ')
+
+  return `Multi-axis StyleX output requires materializing ${total} theme combinations (${breakdown}), exceeding maxCombinations (${maxCombinations}). StyleX createTheme() overrides on a single VarGroup are mutually exclusive; raise \`maxCombinations\` in stylex() options or reduce theme axes.`
 }
 
 function generateThemesSource(
@@ -474,93 +545,98 @@ function generateThemesSource(
   maxCombinations = DEFAULT_MAX_COMBINATIONS,
 ): string {
   if (config.themes.length === 0) {
-    return "export {};\n";
+    return 'export {};\n'
   }
 
   if (config.themes.length === 1) {
-    const axis = config.themes[0]!;
-    const themeNames = Object.keys(axis.contexts).sort();
+    const axis = config.themes[0]
+    const themeNames = Object.keys(axis.contexts).toSorted()
+
     if (themeNames.length === 0) {
-      return "export {};\n";
+      return 'export {};\n'
     }
-    validateThemeNames(themeNames, "stylex");
+
+    validateThemeNames(themeNames, 'stylex')
 
     const lines = [
       'import * as stylex from "@stylexjs/stylex";',
       'import { vars } from "./tokens.stylex.js";',
-      "",
-    ];
+      '',
+    ]
 
     for (const themeName of themeNames) {
-      const override = axis.contexts[themeName]!;
-      const tokenLines = themeOverrideLines(config, keys, override);
+      const override = axis.contexts[themeName]
+      const tokenLines = themeOverrideLines(config, keys, override)
       lines.push(
         `export const ${themeName}Theme = stylex.createTheme(vars, ${formatVarLines(tokenLines)});`,
-        "",
-      );
+        '',
+      )
     }
 
-    return lines.join("\n");
+    return lines.join('\n')
   }
 
-  const comboError = stylexCombinationError(config.themes, maxCombinations);
+  const comboError = stylexCombinationError(config.themes, maxCombinations)
+
   if (comboError) {
-    throw new Error(comboError);
+    throw new Error(comboError)
   }
 
   const lines = [
     'import * as stylex from "@stylexjs/stylex";',
     'import { vars } from "./tokens.stylex.js";',
-    "",
-  ];
+    '',
+  ]
 
   const nonDefaultCombos = themeCombinations(config.themes).filter(
     (combo) => combo.override !== undefined,
-  );
+  )
 
-  const mapEntries: string[] = [];
+  const mapEntries: string[] = []
+
   for (const [index, combo] of nonDefaultCombos.entries()) {
-    const varName = `_theme${index}`;
-    const tokenLines = themeOverrideLines(config, keys, combo.override!);
-    lines.push(`const ${varName} = stylex.createTheme(vars, ${formatVarLines(tokenLines)});`, "");
-    const comboKey = config.themes.map((axis) => combo.selection[axis.name]!).join("|");
-    mapEntries.push(`  ${JSON.stringify(comboKey)}: ${varName},`);
+    const varName = `_theme${index}`
+    const tokenLines = themeOverrideLines(config, keys, combo.override!)
+    lines.push(`const ${varName} = stylex.createTheme(vars, ${formatVarLines(tokenLines)});`, '')
+    const comboKey = config.themes.map((axis) => combo.selection[axis.name]).join('|')
+    mapEntries.push(`  ${JSON.stringify(comboKey)}: ${varName},`)
   }
 
   const selectionFields = config.themes.map((axis) => {
-    const prop = /^[A-Za-z_$][\w$]*$/.test(axis.name) ? axis.name : JSON.stringify(axis.name);
+    const prop = /^[A-Za-z_$][\w$]*$/.test(axis.name) ? axis.name : JSON.stringify(axis.name)
     const union = [axis.default, ...Object.keys(axis.contexts)]
       .map((name) => JSON.stringify(name))
-      .join(" | ");
-    return `  ${prop}?: ${union};`;
-  });
+      .join(' | ')
+
+    return `  ${prop}?: ${union};`
+  })
 
   const keyParts = config.themes
     .map(
       (axis) =>
-        `\${${propertyAccess("selection", [axis.name])} ?? ${JSON.stringify(axis.default)}}`,
+        `\${${propertyAccess('selection', [axis.name])} ?? ${JSON.stringify(axis.default)}}`,
     )
-    .join("|");
+    .join('|')
 
   lines.push(
-    "export type ThemeSelection = {",
+    'export type ThemeSelection = {',
     ...selectionFields,
-    "};",
-    "",
-    "const combinations = {",
+    '};',
+    '',
+    'const combinations = {',
     ...mapEntries,
-    "} as const;",
-    "",
-    "export function getTheme(",
-    "  selection: ThemeSelection = {},",
-    "): (typeof combinations)[keyof typeof combinations] | undefined {",
+    '} as const;',
+    '',
+    'export function getTheme(',
+    '  selection: ThemeSelection = {},',
+    '): (typeof combinations)[keyof typeof combinations] | undefined {',
     `  const key = \`${keyParts}\`;`,
-    "  return (combinations as Record<string, (typeof combinations)[keyof typeof combinations] | undefined>)[key];",
-    "}",
-    "",
-  );
+    '  return (combinations as Record<string, (typeof combinations)[keyof typeof combinations] | undefined>)[key];',
+    '}',
+    '',
+  )
 
-  return lines.join("\n");
+  return lines.join('\n')
 }
 
 /**
@@ -571,78 +647,86 @@ function generateThemesSource(
  * per-property vars directly.
  */
 function generateScaleSource(keys: Map<string, string>, scale: ScaleExport): string {
-  const type = scale.metadata.keys.map(quotedKey).join(" | ");
-  const doc = scaleDocComment(scale.metadata);
-  const typeDeclaration = `${doc}export type ${scale.typeName} = ${type};`;
+  const type = scale.metadata.keys.map(quotedKey).join(' | ')
+  const doc = scaleDocComment(scale.metadata)
+  const typeDeclaration = `${doc}export type ${scale.typeName} = ${type};`
 
   if (isExpandedComposite(scale.metadata.type)) {
-    return typeDeclaration;
+    return typeDeclaration
   }
 
   const entries = scale.metadata.keys.map((key) => {
-    const path = [...scale.metadata.path, key];
-    const flat = keys.get(pathKey(path));
-    if (!flat) {
-      throw new Error(`Missing generated StyleX key for scale member: ${pathKey(path)}`);
-    }
-    return `  ${quotedKey(key)}: vars.${flat},`;
-  });
+    const path = [...scale.metadata.path, key]
+    const flat = keys.get(pathKey(path))
 
-  return `${typeDeclaration}\n\n${doc}export const ${scale.exportName} = {\n${entries.join("\n")}\n} as const;`;
+    if (!flat) {
+      throw new Error(`Missing generated StyleX key for scale member: ${pathKey(path)}`)
+    }
+
+    return `  ${quotedKey(key)}: vars.${flat},`
+  })
+
+  return `${typeDeclaration}\n\n${doc}export const ${scale.exportName} = {\n${entries.join('\n')}\n} as const;`
 }
 
 function generateScalesSource(config: GeneratorContext, keys: Map<string, string>): string {
-  const scaleExports = scaleExportsForConfig(config);
-  validateIdentifierGuards(config, "stylex", scaleExports);
+  const scaleExports = scaleExportsForConfig(config)
+  validateIdentifierGuards(config, 'stylex', scaleExports)
+
   if (scaleExports.length === 0) {
-    return "export {};\n";
+    return 'export {};\n'
   }
-  const needsVars = scaleExports.some((scale) => !isExpandedComposite(scale.metadata.type));
-  const lines = needsVars ? ['import { vars } from "./tokens.stylex.js";', ""] : [];
+
+  const needsVars = scaleExports.some((scale) => !isExpandedComposite(scale.metadata.type))
+  const lines = needsVars ? ['import { vars } from "./tokens.stylex.js";', ''] : []
+
   for (const scale of scaleExports) {
-    lines.push(generateScaleSource(keys, scale), "");
+    lines.push(generateScaleSource(keys, scale), '')
   }
-  return lines.join("\n");
+
+  return lines.join('\n')
 }
 
 export type StylexPluginOptions = {
-  outDir: string;
+  outDir: string
   /** Maximum number of multi-axis theme combinations to materialize (default: 64). */
-  maxCombinations?: number;
-};
+  maxCombinations?: number
+}
 
 export function generateStylexFiles(
   config: GeneratorContext,
   options?: Partial<StylexPluginOptions>,
 ): OutputFile[] {
-  const keys = buildKeyMap(config);
+  const keys = buildKeyMap(config)
 
   return [
-    { filename: "tokens.stylex.ts", content: generateVarsSource(config, keys) },
+    { filename: 'tokens.stylex.ts', content: generateVarsSource(config, keys) },
     {
-      filename: "themes.ts",
+      filename: 'themes.ts',
       content: generateThemesSource(config, keys, options?.maxCombinations),
     },
-    { filename: "scales.ts", content: generateScalesSource(config, keys) },
-  ];
+    { filename: 'scales.ts', content: generateScalesSource(config, keys) },
+  ]
 }
 
 export function stylex(options: StylexPluginOptions): RecontentPlugin {
-  const checkNames = themeNameDiagnostics("stylex");
+  const checkNames = themeNameDiagnostics('stylex')
+
   return outputPlugin(
-    "recontent:stylex",
-    ["tokens"],
+    'recontent:stylex',
+    ['tokens'],
     options,
     generateStylexFiles,
     (ctx): PluginDiagnostic[] => {
       const comboError = stylexCombinationError(
         ctx.themes,
         options.maxCombinations ?? DEFAULT_MAX_COMBINATIONS,
-      );
+      )
+
       return [
         ...checkNames(ctx),
-        ...(comboError ? [{ severity: "error" as const, message: comboError }] : []),
-      ];
+        ...(comboError ? [{ severity: 'error' as const, message: comboError }] : []),
+      ]
     },
-  );
+  )
 }

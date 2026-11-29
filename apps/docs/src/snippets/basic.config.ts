@@ -4,22 +4,22 @@ import {
   defineSystemTokens,
   defineTheme,
   tokens,
-} from "recontent";
-import { css } from "recontent/plugins";
+} from 'recontent'
+import { css } from 'recontent/plugins'
 
 const ref = defineReferenceTokens({
   color: {
-    blue: tokens.generateColorScale({ base: "#2563eb" }),
+    blue: tokens.generateColorScale({ base: '#2563eb' }),
     gray: tokens.colorScale({
-      50: "#fafafa",
-      900: "#18181b",
+      50: '#fafafa',
+      900: '#18181b',
     }),
   },
   spacing: tokens.dimensionScale({
-    sm: "8px",
-    md: "16px",
+    sm: '8px',
+    md: '16px',
   }),
-});
+})
 
 const system = defineSystemTokens({
   color: {
@@ -28,17 +28,17 @@ const system = defineSystemTokens({
     accent: ref.color.blue[9],
   },
   spacing: ref.spacing,
-});
+})
 
 const dark = defineTheme(system, {
   color: {
     background: ref.color.gray[900],
     text: ref.color.gray[50],
   },
-});
+})
 
 export default defineConfig({
   tokens: { ref, system },
   themes: { dark },
-  plugins: [css({ outDir: "src/generated" })],
-});
+  plugins: [css({ outDir: 'src/generated' })],
+})

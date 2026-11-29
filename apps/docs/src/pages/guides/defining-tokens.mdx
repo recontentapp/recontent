@@ -1,6 +1,6 @@
 ---
-title: "Defining tokens"
-description: "Write reference, system and component tokens, alias between layers and document them."
+title: 'Defining tokens'
+description: 'Write reference, system and component tokens, alias between layers and document them.'
 ---
 
 # Defining tokens
@@ -10,21 +10,16 @@ Declare tokens in `recontent.config.ts` with three functions, one per layer. Eac
 ## The three layers
 
 ```ts twoslash
-import {
-  defineComponentTokens,
-  defineReferenceTokens,
-  defineSystemTokens,
-  tokens,
-} from "recontent";
+import { defineComponentTokens, defineReferenceTokens, defineSystemTokens, tokens } from 'recontent'
 
 // Raw values: the vocabulary.
 const ref = defineReferenceTokens({
   color: {
-    blue: tokens.colorScale({ 500: "#3b82f6", 700: "#1d4ed8" }),
-    white: tokens.color("#ffffff"),
+    blue: tokens.colorScale({ 500: '#3b82f6', 700: '#1d4ed8' }),
+    white: tokens.color('#ffffff'),
   },
-  spacing: tokens.dimensionScale({ sm: "8px", md: "16px" }),
-});
+  spacing: tokens.dimensionScale({ sm: '8px', md: '16px' }),
+})
 
 // Meaning: what the values are for.
 const system = defineSystemTokens({
@@ -33,7 +28,7 @@ const system = defineSystemTokens({
     onAccent: ref.color.white,
   },
   spacing: ref.spacing,
-});
+})
 
 // Decisions that belong to one component.
 const components = defineComponentTokens({
@@ -42,7 +37,7 @@ const components = defineComponentTokens({
     foreground: system.color.onAccent,
     paddingX: system.spacing.md,
   },
-});
+})
 ```
 
 Create values with the `tokens.*` factories; see the [Tokens reference](/config/primitives) for every type. Nest objects freely inside a layer because every group name becomes part of the token path.
@@ -66,23 +61,23 @@ Pass a token from `defineReferenceTokens` or `defineSystemTokens` as another tok
 Use a raw value (`tokens.color("#ffffff")`) when a token has no reason to reference another token. Composites alias their members the same way:
 
 ```ts twoslash
-import { defineReferenceTokens, defineSystemTokens, tokens } from "recontent";
+import { defineReferenceTokens, defineSystemTokens, tokens } from 'recontent'
 
 const ref = defineReferenceTokens({
-  fontFamily: { sans: tokens.fontFamily("Inter, system-ui, sans-serif") },
-  fontSize: { base: tokens.dimension("1rem") },
-});
+  fontFamily: { sans: tokens.fontFamily('Inter, system-ui, sans-serif') },
+  fontSize: { base: tokens.dimension('1rem') },
+})
 
 const system = defineSystemTokens({
   typography: {
     body: tokens.typography({
       fontFamily: ref.fontFamily.sans,
       fontSize: ref.fontSize.base,
-      fontWeight: "regular",
+      fontWeight: 'regular',
       lineHeight: 1.5,
     }),
   },
-});
+})
 ```
 
 ## Scales
@@ -92,13 +87,13 @@ A scale groups tokens of one type under fixed keys, such as a spacing scale or a
 `tokens.generateColorScale()` builds a 12-step color scale from one base color:
 
 ```ts twoslash
-import { defineReferenceTokens, tokens } from "recontent";
+import { defineReferenceTokens, tokens } from 'recontent'
 
 const ref = defineReferenceTokens({
-  color: { brand: tokens.generateColorScale({ base: "#2563eb" }) },
-});
+  color: { brand: tokens.generateColorScale({ base: '#2563eb' }) },
+})
 
-const accent = ref.color.brand[9]; // your base color, used verbatim
+const accent = ref.color.brand[9] // your base color, used verbatim
 ```
 
 ## Descriptions and deprecations
@@ -106,15 +101,15 @@ const accent = ref.color.brand[9]; // your base color, used verbatim
 Every token and scale provides three chainable methods:
 
 ```ts twoslash
-import { defineSystemTokens, tokens } from "recontent";
+import { defineSystemTokens, tokens } from 'recontent'
 
 const system = defineSystemTokens({
   color: {
-    surface: tokens.color("#ffffff").describe("Default page background"),
-    legacyBlue: tokens.color("#0000ff").deprecate("Use color.accent"),
-    brand: tokens.color("#2563eb").extend("figma", { variableId: "VariableID:1:2" }),
+    surface: tokens.color('#ffffff').describe('Default page background'),
+    legacyBlue: tokens.color('#0000ff').deprecate('Use color.accent'),
+    brand: tokens.color('#2563eb').extend('figma', { variableId: 'VariableID:1:2' }),
   },
-});
+})
 ```
 
 | Method                     | Effect                                                                         |

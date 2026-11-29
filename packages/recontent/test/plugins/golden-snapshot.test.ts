@@ -1,12 +1,13 @@
-import { describe, expect, test } from "@jest/globals";
-import { generateCss } from "../../src/plugins/css.js";
-import { generateTypeScriptFiles } from "../../src/plugins/typescript.js";
-import { generateTypeScriptNativeFiles } from "../../src/plugins/typescript-native.js";
-import { generateStylexFiles } from "../../src/plugins/stylex.js";
-import { generateVanillaExtractFiles } from "../../src/plugins/vanilla-extract/generate.js";
-import { generateDtcgFiles } from "../../src/plugins/dtcg.js";
-import { goldenConfig } from "../helpers/fixtures.js";
-import type { OutputFile } from "../../src/plugins/shared/context.js";
+import { describe, expect, test } from '@jest/globals'
+
+import { generateCss } from '../../src/plugins/css.js'
+import { generateDtcgFiles } from '../../src/plugins/dtcg.js'
+import { OutputFile } from '../../src/plugins/shared/context.js'
+import { generateStylexFiles } from '../../src/plugins/stylex.js'
+import { generateTypeScriptNativeFiles } from '../../src/plugins/typescript-native.js'
+import { generateTypeScriptFiles } from '../../src/plugins/typescript.js'
+import { generateVanillaExtractFiles } from '../../src/plugins/vanilla-extract/generate.js'
+import { goldenConfig } from '../helpers/fixtures.js'
 
 /**
  * One config exercising every token kind and layer, and 2 themes overriding
@@ -16,39 +17,39 @@ import type { OutputFile } from "../../src/plugins/shared/context.js";
  */
 
 function joinFiles(files: OutputFile[]): string {
-  return files.map((file) => `// ---- ${file.filename} ----\n${file.content}`).join("\n\n");
+  return files.map((file) => `// ---- ${file.filename} ----\n${file.content}`).join('\n\n')
 }
 
-describe("golden snapshots", () => {
-  test("css", () => {
-    const { config } = goldenConfig();
-    expect(generateCss(config)).toMatchSnapshot();
-  });
+describe('golden snapshots', () => {
+  test('css', () => {
+    const { config } = goldenConfig()
+    expect(generateCss(config)).toMatchSnapshot()
+  })
 
-  test("typescript", () => {
-    const { config } = goldenConfig();
-    expect(joinFiles(generateTypeScriptFiles(config, { outDir: "dist-test" }))).toMatchSnapshot();
-  });
+  test('typescript', () => {
+    const { config } = goldenConfig()
+    expect(joinFiles(generateTypeScriptFiles(config, { outDir: 'dist-test' }))).toMatchSnapshot()
+  })
 
-  test("typescript-native", () => {
-    const { config } = goldenConfig();
+  test('typescript-native', () => {
+    const { config } = goldenConfig()
     expect(
-      joinFiles(generateTypeScriptNativeFiles(config, { outDir: "dist-test" })),
-    ).toMatchSnapshot();
-  });
+      joinFiles(generateTypeScriptNativeFiles(config, { outDir: 'dist-test' })),
+    ).toMatchSnapshot()
+  })
 
-  test("stylex", () => {
-    const { config } = goldenConfig();
-    expect(joinFiles(generateStylexFiles(config))).toMatchSnapshot();
-  });
+  test('stylex', () => {
+    const { config } = goldenConfig()
+    expect(joinFiles(generateStylexFiles(config))).toMatchSnapshot()
+  })
 
-  test("vanilla-extract", () => {
-    const { config } = goldenConfig();
-    expect(joinFiles(generateVanillaExtractFiles(config))).toMatchSnapshot();
-  });
+  test('vanilla-extract', () => {
+    const { config } = goldenConfig()
+    expect(joinFiles(generateVanillaExtractFiles(config))).toMatchSnapshot()
+  })
 
-  test("dtcg", () => {
-    const { config } = goldenConfig();
-    expect(joinFiles(generateDtcgFiles(config, { outDir: "dist-test" }))).toMatchSnapshot();
-  });
-});
+  test('dtcg', () => {
+    const { config } = goldenConfig()
+    expect(joinFiles(generateDtcgFiles(config, { outDir: 'dist-test' }))).toMatchSnapshot()
+  })
+})

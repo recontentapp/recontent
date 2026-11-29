@@ -1,5 +1,9 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "semi": false,
+  "singleQuote": true,
+  "sortImports": true,
+  "sortPackageJson": true,
   "ignorePatterns": [
     "**/dist/**",
     "**/.vocs/**",
@@ -7,6 +11,7 @@
     "**/*.gen.tsx",
     "**/*.gen.css.ts",
     "**/generated/**",
-    "apps/vanilla-extract-playground/docs/**"
+    "apps/vanilla-extract-playground/docs/**",
+    "**/test/fixtures/**"
   ]
 }

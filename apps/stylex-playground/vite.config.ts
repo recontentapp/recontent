@@ -1,6 +1,6 @@
-import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
-import stylexPlugin from "@stylexjs/rollup-plugin";
+import stylexPlugin from '@stylexjs/rollup-plugin'
+import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vite'
 
 export default defineConfig({
   plugins: [
@@ -9,11 +9,11 @@ export default defineConfig({
     // (no separate CSS extraction/import step is needed).
     stylexPlugin({
       runtimeInjection: true,
-      unstable_moduleResolution: { type: "commonJS", rootDir: __dirname },
+      unstable_moduleResolution: { type: 'commonJS', rootDir: __dirname },
     }),
     react(),
   ],
   optimizeDeps: {
-    include: ["react", "react-dom", "react-dom/client", "react/jsx-runtime"],
+    include: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime'],
   },
-});
+})

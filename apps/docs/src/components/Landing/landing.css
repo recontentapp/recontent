@@ -480,7 +480,7 @@
 }
 
 .lp-pain-item::before {
-  content: "";
+  content: '';
   position: absolute;
   left: 0;
   top: 0.42em;
@@ -658,7 +658,7 @@
   }
 
   .lp-layer:not(:last-child)::after {
-    content: "";
+    content: '';
     position: absolute;
     top: 50%;
     right: -2.9rem;

@@ -1,6 +1,6 @@
 ---
-title: "Introspecting components"
-description: "Let Recontent read your React components, their props and the types they use."
+title: 'Introspecting components'
+description: 'Let Recontent read your React components, their props and the types they use.'
 ---
 
 # Introspecting components
@@ -15,12 +15,12 @@ Add `introspection` to your config file and point `entry` at the barrel file tha
 export default defineConfig({
   tokens: { ref, system, components },
   introspection: {
-    entry: "src/components/index.ts",
-    exclude: ["ThemeProvider"],
-    importPath: "@acme/ds",
+    entry: 'src/components/index.ts',
+    exclude: ['ThemeProvider'],
+    importPath: '@acme/ds',
   },
-  plugins: [docs({ outDir: "docs" })],
-});
+  plugins: [docs({ outDir: 'docs' })],
+})
 ```
 
 Verify the introspected components with `recontent inspect`:
@@ -62,9 +62,9 @@ Tokens are optional when you configure `introspection`. A project can document i
 
 ```ts
 export default defineConfig({
-  introspection: { entry: "src/components/index.ts", importPath: "@acme/ds" },
-  plugins: [docs({ outDir: "docs" })],
-});
+  introspection: { entry: 'src/components/index.ts', importPath: '@acme/ds' },
+  plugins: [docs({ outDir: 'docs' })],
+})
 ```
 
 `defineConfig` throws when you omit both `tokens` and `introspection`.

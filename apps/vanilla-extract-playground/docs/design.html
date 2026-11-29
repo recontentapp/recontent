@@ -2523,7 +2523,7 @@ body[data-density="compact"] {
     <div class="comp-intro">
       <h2 class="title">Sticker</h2>
       <p class="lead">Playful label stuck on the corner of a card or an image.</p>
-      <div class="tags"><span class="capsule exp has-tip" tabindex="0" data-tip="The API may change while we collect feedback.">Experimental</span><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/src/Sticker.tsx#L29" target="_blank" rel="noopener noreferrer">Source code ↗</a><a class="tag" href="https://figma.com/docs/sticker" target="_blank" rel="noopener noreferrer">Figma ↗</a></div>
+      <div class="tags"><span class="capsule exp has-tip" tabindex="0" data-tip="The API may change while we collect feedback.">Experimental</span><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/src/Sticker.tsx#L30" target="_blank" rel="noopener noreferrer">Source code ↗</a><a class="tag" href="https://figma.com/docs/sticker" target="_blank" rel="noopener noreferrer">Figma ↗</a></div>
     </div>
   </header>
   <div class="comp-section">
@@ -2555,20 +2555,26 @@ sparingly: one tilted sticker per surface keeps it feeling spontaneous.</p>
   <div class="comp-section tabbed" id="c-Sticker-examples">
   <h4>Examples</h4>
   <div class="ex-tabs" role="tablist" aria-label="Examples"><button type="button" role="tab" data-ex-tab="0" aria-selected="true">Basic</button><button type="button" role="tab" data-ex-tab="1" aria-selected="false">Tilted</button><button type="button" role="tab" data-ex-tab="2" aria-selected="false">In a card</button></div>
-  <div class="ex-panel code-box" role="tabpanel" data-ex-panel="0"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { Sticker } <span class="tk-keyword">from</span> <span class="tk-string">"../components"</span>;
+  <div class="ex-panel code-box" role="tabpanel" data-ex-panel="0"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { Sticker } <span class="tk-keyword">from</span> <span class="tk-string">'../components'</span>
 
-<span class="tk-keyword">export</span> <span class="tk-keyword">const</span> Basic = () =&gt; &lt;<span class="tk-tag">Sticker</span>&gt;New&lt;/<span class="tk-tag">Sticker</span>&gt;;</code></pre></div>
-  <div class="ex-panel code-box" role="tabpanel" data-ex-panel="1" hidden><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { Sticker } <span class="tk-keyword">from</span> <span class="tk-string">"../components"</span>;
+<span class="tk-keyword">export</span> <span class="tk-keyword">function</span> <span class="tk-fn">Basic</span>() {
+  <span class="tk-keyword">return</span> &lt;<span class="tk-tag">Sticker</span>&gt;New&lt;/<span class="tk-tag">Sticker</span>&gt;
+}</code></pre></div>
+  <div class="ex-panel code-box" role="tabpanel" data-ex-panel="1" hidden><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { Sticker } <span class="tk-keyword">from</span> <span class="tk-string">'../components'</span>
 
-<span class="tk-keyword">export</span> <span class="tk-keyword">const</span> Tilted = () =&gt; &lt;<span class="tk-tag">Sticker</span> <span class="tk-attr">tilt</span>=<span class="tk-string">"left"</span>&gt;Sale&lt;/<span class="tk-tag">Sticker</span>&gt;;</code></pre></div>
-  <div class="ex-panel code-box" role="tabpanel" data-ex-panel="2" hidden><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { Sticker } <span class="tk-keyword">from</span> <span class="tk-string">"../components"</span>;
+<span class="tk-keyword">export</span> <span class="tk-keyword">function</span> <span class="tk-fn">Tilted</span>() {
+  <span class="tk-keyword">return</span> &lt;<span class="tk-tag">Sticker</span> <span class="tk-attr">tilt</span>=<span class="tk-string">"left"</span>&gt;Sale&lt;/<span class="tk-tag">Sticker</span>&gt;
+}</code></pre></div>
+  <div class="ex-panel code-box" role="tabpanel" data-ex-panel="2" hidden><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { Sticker } <span class="tk-keyword">from</span> <span class="tk-string">'../components'</span>
 
-<span class="tk-keyword">export</span> <span class="tk-keyword">const</span> InACard = () =&gt; (
-  &lt;<span class="tk-tag">div</span>&gt;
-    &lt;<span class="tk-tag">Sticker</span> <span class="tk-attr">tilt</span>=<span class="tk-string">"right"</span>&gt;Hot&lt;/<span class="tk-tag">Sticker</span>&gt;
-    &lt;<span class="tk-tag">p</span>&gt;Summer collection&lt;/<span class="tk-tag">p</span>&gt;
-  &lt;/<span class="tk-tag">div</span>&gt;
-);</code></pre></div>
+<span class="tk-keyword">export</span> <span class="tk-keyword">function</span> <span class="tk-fn">InACard</span>() {
+  <span class="tk-keyword">return</span> (
+    &lt;<span class="tk-tag">div</span>&gt;
+      &lt;<span class="tk-tag">Sticker</span> <span class="tk-attr">tilt</span>=<span class="tk-string">"right"</span>&gt;Hot&lt;/<span class="tk-tag">Sticker</span>&gt;
+      &lt;<span class="tk-tag">p</span>&gt;Summer collection&lt;/<span class="tk-tag">p</span>&gt;
+    &lt;/<span class="tk-tag">div</span>&gt;
+  )
+}</code></pre></div>
   </div>
   <div class="comp-section tabbed">
   <h4>Stories</h4>
@@ -2590,7 +2596,7 @@ sparingly: one tilted sticker per surface keeps it feeling spontaneous.</p>
 <tr>
   <td><code class="">tilt</code></td>
   <td class="type"><code>&quot;none&quot; |<wbr> &quot;left&quot; |<wbr> &quot;right&quot;</code></td>
-  <td><code>&quot;none&quot;</code></td>
+  <td><code>'none'</code></td>
   <td><p class="desc">Rotation applied to the sticker.</p></td>
 </tr></tbody>
 </table></div>

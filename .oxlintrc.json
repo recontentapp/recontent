@@ -1,8 +1,201 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["typescript", "react", "unicorn", "oxc"],
-  "categories": {
-    "correctness": "error"
+  "plugins": ["typescript", "react", "unicorn", "oxc", "import", "jest", "promise", "node"],
+  "env": {
+    "node": true
   },
-  "ignorePatterns": ["**/dist/**", "**/.vocs/**", "**/*.gen.ts", "**/*.gen.tsx", "**/*.gen.css.ts"]
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "error"
+  },
+  "options": {
+    "reportUnusedDisableDirectives": "error",
+    "denyWarnings": true,
+    "typeAware": true
+  },
+  "rules": {
+    "react/react-in-jsx-scope": "off",
+    "eslint/no-underscore-dangle": "off",
+    "eslint/no-await-in-loop": "off",
+    "oxc/no-map-spread": "off",
+    "unicorn/consistent-function-scoping": "off",
+    "promise/always-return": "off",
+    "unicorn/prefer-add-event-listener": "off",
+    "jest/expect-expect": [
+      "error",
+      {
+        "assertFunctionNames": ["expect", "assertParses", "assertTypechecks"]
+      }
+    ],
+    "import/no-cycle": "error",
+    "import/no-default-export": "error",
+    "eslint/no-duplicate-imports": "error",
+    "typescript/consistent-type-definitions": ["error", "type"],
+    "typescript/array-type": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/ban-ts-comment": "error",
+    "typescript/no-empty-object-type": "error",
+    "eslint/prefer-template": "error",
+    "eslint/prefer-exponentiation-operator": "error",
+    "eslint/no-console": "error",
+    "unicorn/prefer-string-replace-all": "error",
+    "unicorn/prefer-at": "error",
+    "unicorn/prefer-number-properties": "error",
+    "unicorn/switch-case-braces": "error",
+    "unicorn/text-encoding-identifier-case": "error",
+    "unicorn/prefer-type-error": "error",
+    "unicorn/filename-case": [
+      "error",
+      {
+        "case": "kebabCase"
+      }
+    ],
+    "jest/consistent-test-it": [
+      "error",
+      {
+        "fn": "test",
+        "withinDescribe": "test"
+      }
+    ],
+    "jest/prefer-to-have-length": "error",
+    "jest/no-standalone-expect": "error",
+    "typescript/no-unsafe-type-assertion": "off",
+    "typescript/consistent-return": "off",
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/await-thenable": "error",
+    "typescript/switch-exhaustiveness-check": [
+      "error",
+      {
+        "considerDefaultExhaustiveForUnions": true
+      }
+    ],
+    "typescript/no-unnecessary-type-assertion": "error",
+    "typescript/prefer-nullish-coalescing": "off",
+    "typescript/prefer-optional-chain": "error",
+    "typescript/no-deprecated": "off",
+    "typescript/restrict-template-expressions": [
+      "error",
+      {
+        "allowNumber": true,
+        "allowNever": true
+      }
+    ],
+    "typescript/unbound-method": "off",
+    "typescript/no-base-to-string": "off",
+    "typescript/no-unsafe-enum-assignment": "off",
+    "typescript/no-useless-default-assignment": "off",
+    "typescript/consistent-type-exports": "error",
+    "eslint/func-style": [
+      "error",
+      "declaration",
+      {
+        "allowTypeAnnotation": true
+      }
+    ],
+    "recontent/blank-line-padding": [
+      "error",
+      {
+        "statements": [
+          "IfStatement",
+          "ForStatement",
+          "ForInStatement",
+          "ForOfStatement",
+          "WhileStatement",
+          "SwitchStatement",
+          "TryStatement",
+          "ReturnStatement",
+          "FunctionDeclaration"
+        ]
+      }
+    ],
+    "eslint/curly": "error"
+  },
+  "overrides": [
+    {
+      "files": ["apps/**"],
+      "rules": {
+        "react/no-array-index-key": "off",
+        "import/no-unassigned-import": "off",
+        "import/no-default-export": "off",
+        "unicorn/filename-case": "off",
+        "eslint/no-console": "off"
+      }
+    },
+    {
+      "files": ["**/*.config.ts", "**/*.config.mjs", "**/test/helpers/**", "tools/**"],
+      "rules": {
+        "import/no-default-export": "off",
+        "unicorn/filename-case": "off"
+      }
+    },
+    {
+      "files": ["**/test/**"],
+      "rules": {
+        "eslint/no-shadow": "off",
+        "eslint/no-console": "off",
+        "typescript/no-explicit-any": "off",
+        "typescript/no-implied-eval": "off"
+      }
+    },
+    {
+      "files": ["packages/recontent/src/cli/**", "packages/recontent/src/logger.ts"],
+      "rules": {
+        "eslint/no-console": "off"
+      }
+    },
+    {
+      "files": ["packages/recontent/src/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/test/**"],
+                "message": "Source code must not import from tests."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/recontent/src/token-model/**",
+        "packages/recontent/src/plugins/**",
+        "packages/recontent/src/serialize/**",
+        "packages/recontent/src/color/**",
+        "packages/recontent/src/authoring/**"
+      ],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/test/**"],
+                "message": "Source code must not import from tests."
+              },
+              {
+                "group": ["**/cli/**"],
+                "message": "The CLI sits on top of the library: lower layers must not depend on it."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/.vocs/**",
+    "**/*.gen.ts",
+    "**/*.gen.tsx",
+    "**/*.gen.css.ts",
+    "**/generated/**",
+    "**/test/fixtures/**"
+  ],
+  "jsPlugins": ["./tools/oxlint-plugin.mjs"]
 }

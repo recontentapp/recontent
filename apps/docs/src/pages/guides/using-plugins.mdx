@@ -1,6 +1,6 @@
 ---
-title: "Using plugins"
-description: "Configure outputs with plugins, combine them and rebuild while you work."
+title: 'Using plugins'
+description: 'Configure outputs with plugins, combine them and rebuild while you work.'
 ---
 
 # Using plugins
@@ -8,21 +8,21 @@ description: "Configure outputs with plugins, combine them and rebuild while you
 Tokens in a config file do nothing until plugins emit files from them. Import built-in plugins from `recontent/plugins` and list them in `defineConfig`:
 
 ```ts twoslash
-import { defineConfig, defineReferenceTokens, tokens } from "recontent";
-import { css, dtcg, typescript } from "recontent/plugins";
+import { defineConfig, defineReferenceTokens, tokens } from 'recontent'
+import { css, dtcg, typescript } from 'recontent/plugins'
 
 const ref = defineReferenceTokens({
-  color: { white: tokens.color("#ffffff") },
-});
+  color: { white: tokens.color('#ffffff') },
+})
 
 export default defineConfig({
   tokens: { ref },
   plugins: [
-    css({ outDir: "src/generated/css" }),
-    typescript({ outDir: "src/generated/ts" }),
-    dtcg({ outDir: "tokens" }),
+    css({ outDir: 'src/generated/css' }),
+    typescript({ outDir: 'src/generated/ts' }),
+    dtcg({ outDir: 'tokens' }),
   ],
-});
+})
 ```
 
 Each plugin has its own reference page under **Plugins reference** in the sidebar.

@@ -2,8 +2,8 @@ packages:
   - packages/*
   - apps/*
 allowBuilds:
-  "@parcel/watcher": false
-  "@swc/core": true
+  '@parcel/watcher': false
+  '@swc/core': true
   es5-ext: false
   esbuild: true
   lefthook: true

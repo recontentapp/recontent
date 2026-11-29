@@ -6,7 +6,7 @@
 // workers are forked: assigning to `process.env` inside a test sandbox never
 // reaches the `git` processes the tests spawn.
 export default function isolateGit(): void {
-  process.env.GIT_CONFIG_GLOBAL = "/dev/null";
-  process.env.GIT_CONFIG_NOSYSTEM = "1";
-  process.env.GIT_TERMINAL_PROMPT = "0";
+  process.env.GIT_CONFIG_GLOBAL = '/dev/null'
+  process.env.GIT_CONFIG_NOSYSTEM = '1'
+  process.env.GIT_TERMINAL_PROMPT = '0'
 }
