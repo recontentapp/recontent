@@ -1,0 +1,42 @@
+@import '../generated/tokens.css';
+
+:root {
+  /* Surfaces */
+  --vocs-background-color-primary: var(--system-color-background);
+  --vocs-background-color-surface: var(--system-color-chassis);
+  --vocs-background-color-surfaceMuted: var(--system-color-bay);
+  --vocs-background-color-surfaceTint: var(--system-color-bay);
+  --vocs-background-color-code-block: var(--system-color-background);
+  --vocs-background-color-code-highlighted: var(--system-color-line);
+  --vocs-background-color-inline-code: var(--system-color-codeBg);
+
+  /* Text */
+  --vocs-text-color-heading: var(--system-color-foreground);
+  --vocs-text-color-primary: var(--system-color-foreground);
+  --vocs-text-color-secondary: var(--system-color-muted);
+  --vocs-text-color-muted: var(--system-color-subtle);
+  --vocs-text-color-link: var(--system-color-foreground);
+  --vocs-text-color-link-hover: var(--system-color-muted);
+  --vocs-text-color-quote: var(--system-color-muted);
+
+  /* Borders */
+  --vocs-border-color-primary: var(--system-color-line);
+  --vocs-border-color-secondary: var(--system-color-lineStrong);
+  --vocs-border-color-code-highlighted: var(--system-color-lineStrong);
+
+  /* Semantic accents */
+  --vocs-color-red: var(--system-color-accent-coral);
+  --vocs-color-blue: var(--system-color-accent-blue);
+  --vocs-color-green: var(--system-color-accent-green);
+  --vocs-color-yellow: var(--system-color-accent-yellow);
+  --vocs-color-note: var(--system-color-muted);
+}
+
+[data-v-logo-image] {
+  height: 20px;
+  max-height: 20px;
+}
+
+table[data-v] th {
+  background-color: transparent;
+}

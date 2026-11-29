@@ -1,24 +1,23 @@
 import { ReactNode } from 'react'
 
-export type Line = { code: string; squiggle?: string }
+export type CodeLine = { code: string; squiggle?: string }
 
-export function lines(source: string): Line[] {
+export type CodeLanguage = 'ts' | 'css' | 'sh'
+
+export function lines(source: string): CodeLine[] {
   return source.split('\n').map((code) => ({ code }))
 }
 
-type Language = 'ts' | 'css' | 'sh'
-
-// Each capture group is colored by the class at the same position: comment, string, keyword, name.
-const grammars: Record<Language, RegExp> = {
-  ts: /(\/\/.*$|\/\*.*\*\/|^\s*(?:\/\*\*?|\*).*$)|("[^"]*")|(\b(?:const|export|default|as|type|keyof|typeof|function)\b)|(\b(?:defineReferenceTokens|defineSystemTokens|defineComponentTokens|defineThemeAxis|defineTheme|defineConfig|tokens|css|tailwind|vanillaExtract|stylex|typescript|typescriptNative|dtcg|docs|designMD|inspect|contrast)\b(?!:))/g,
-  // Terminal sessions: dim source lines, strings, prompt/error/bold markers, and headings.
-  sh: /(^(?:Import|Source|Also accepts):.*$)|("[^"]*")|(^\$|^Next:|^error:|\*\*[\w ]+\*\*)|(^#+ .*$)/g,
+// Each capture group maps to a syntax class: comment, string, keyword, symbol.
+const grammars: Record<CodeLanguage, RegExp> = {
+  ts: /(\/\/.*$|\/\*.*\*\/|^\s*(?:\/\*\*?|\*).*$)|("[^"]*")|(\b(?:import|from|const|export|default|as|type|keyof|typeof|function)\b)|(\b(?:defineReferenceTokens|defineSystemTokens|defineComponentTokens|defineThemeAxis|defineTheme|defineConfig|tokens|css|tailwind|vanillaExtract|stylex|typescript|typescriptNative|dtcg|docs|designMD|inspect|contrast|swift)\b(?!:))/g,
+  sh: /(^(?:Import|Source|Also accepts|Package):.*$)|("[^"]*")|(^\$|^Next:|^error:|^→|\*\*[\w ]+\*\*)|(^#+ .*$)/g,
   css: /(\/\*.*\*\/)|(#[0-9a-fA-F]{3,8}\b)|(^[.:][\w-]+|\bvar(?=\())|(--[\w-]+)/g,
 }
-const classNames = ['lp-c', 'lp-s', 'lp-k', 'lp-f']
 
-/** Tiny syntax coloring: comments, strings or colors, keywords or selectors, and names. */
-function Code({ line, language }: { line: string; language: Language }) {
+const tokenClasses = ['lp-tok-c', 'lp-tok-s', 'lp-tok-k', 'lp-tok-f']
+
+function HighlightedText({ line, language }: { line: string; language: CodeLanguage }) {
   const parts: ReactNode[] = []
   let last = 0
 
@@ -29,8 +28,9 @@ function Code({ line, language }: { line: string; language: Language }) {
       parts.push(line.slice(last, start))
     }
 
+    const groupIndex = match.findIndex((group, i) => i > 0 && group) - 1
     parts.push(
-      <span key={start} className={classNames[match.findIndex((group, i) => i > 0 && group) - 1]}>
+      <span key={start} className={tokenClasses[groupIndex]}>
         {match[0]}
       </span>,
     )
@@ -44,52 +44,47 @@ function Code({ line, language }: { line: string; language: Language }) {
   return <>{parts}</>
 }
 
-function CodeLine({ line, language }: { line: Line; language: Language }) {
+function RenderedLine({ line, language }: { line: CodeLine; language: CodeLanguage }) {
   const at = line.squiggle ? line.code.indexOf(line.squiggle) : -1
 
   if (!line.squiggle || at < 0) {
-    return <Code line={line.code} language={language} />
+    return <HighlightedText line={line.code} language={language} />
   }
 
   return (
     <>
-      <Code line={line.code.slice(0, at)} language={language} />
-      <span className="lp-squiggle">{line.squiggle}</span>
-      <Code line={line.code.slice(at + line.squiggle.length)} language={language} />
+      <HighlightedText line={line.code.slice(0, at)} language={language} />
+      <span className="lp-tok-squiggle">{line.squiggle}</span>
+      <HighlightedText line={line.code.slice(at + line.squiggle.length)} language={language} />
     </>
   )
 }
 
-export function CodePanel({
-  title,
+export function CodeLines({
   code,
   language = 'ts',
-  error,
-  tone,
+  showLineNumbers = false,
 }: {
-  title?: string
-  code: Line[]
-  language?: Language
-  error?: string
-  tone?: 'coral' | 'blue'
+  code: CodeLine[]
+  language?: CodeLanguage
+  showLineNumbers?: boolean
 }) {
   return (
-    <figure className={`lp-code${tone ? ` lp-code-${tone}` : ''}`}>
-      {title ? <figcaption className="lp-code-title">{title}</figcaption> : null}
-      <pre>
-        <code>
-          {code.map((line, index) => (
-            <span key={index} className="lp-line">
-              <CodeLine line={line} language={language} />
+    <pre className="lp-code-pre">
+      <code>
+        {code.map((line, index) => (
+          <span key={index} className="lp-code-line">
+            {showLineNumbers ? (
+              <span className="lp-code-ln" aria-hidden="true">
+                {String(index + 1).padStart(2, ' ')}
+              </span>
+            ) : null}
+            <span className="lp-code-text">
+              <RenderedLine line={line} language={language} />
             </span>
-          ))}
-        </code>
-      </pre>
-      {error ? (
-        <p className="lp-error">
-          <strong>error</strong> {error}
-        </p>
-      ) : null}
-    </figure>
+          </span>
+        ))}
+      </code>
+    </pre>
   )
 }

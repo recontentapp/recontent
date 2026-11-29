@@ -2,16 +2,18 @@
 
 import { useEffect, useState } from 'react'
 
-const agentPrompt = `Set up Recontent (https://recontent.app/introduction/installation/) as our design system toolchain:
+import { CheckIcon, CopyIcon } from './Icons.tsx'
+
+const AGENT_PROMPT = `Set up Recontent (https://recontent.app/introduction/installation/) as our design system toolchain:
 1. Install \`recontent\` as a dev dependency
 2. Scaffold \`recontent.config.ts\`
   2.a. Design tokens can be populated from existing files (e.g., CSS, TS, or JSON token files) if explicitly approved
   2.b. Introspection can be configured using project's UI components if explicitly approved
-3. Add appropriate plugins from \`recontent/plugins\` (such as \`css()\`, \`tailwind()\`, \`docs()\`, \`designMD()\`, \`contrast()\`)
+3. Add appropriate plugins from \`recontent/plugins\` (such as \`css()\`, \`tailwind()\`, \`docs()\`, \`designMD()\`, \`inspect()\`, \`contrast()\`)
 4. Run \`npx recontent build\` and verify \`npx recontent inspect\` works
-5. Add instructions to AGENTS.md if explicitly approved telling coding agents to query \`recontent inspect\` before writing UI`
+5. Run \`npx recontent init --skill --agents-md\` (or \`--mcp <client>\`) if explicitly approved so coding agents query Recontent before writing UI`
 
-export function CopyAgentPrompt() {
+export function useClipboard(text: string, durationMs = 2000) {
   const [copied, setCopied] = useState(false)
 
   useEffect(() => {
@@ -19,28 +21,35 @@ export function CopyAgentPrompt() {
       return
     }
 
-    const timer = setTimeout(() => setCopied(false), 2000)
+    const timer = setTimeout(() => setCopied(false), durationMs)
 
     return () => clearTimeout(timer)
-  }, [copied])
+  }, [copied, durationMs])
 
-  async function handleCopy() {
+  async function copy() {
     try {
-      await navigator.clipboard.writeText(agentPrompt)
+      await navigator.clipboard.writeText(text)
       setCopied(true)
     } catch {
       // Clipboard API unavailable in non-secure contexts.
     }
   }
 
+  return { copied, copy }
+}
+
+export function CopyAgentPrompt() {
+  const { copied, copy } = useClipboard(AGENT_PROMPT)
+
   return (
     <button
       type="button"
-      className="lp-btn lp-btn-dark"
-      onClick={() => void handleCopy()}
+      className="lp-key lp-key-yellow"
+      onClick={() => void copy()}
       aria-live="polite"
     >
-      {copied ? 'Prompt copied!' : 'Copy prompt to agent'}
+      <span className="lp-icon">{copied ? <CheckIcon /> : <CopyIcon />}</span>
+      <span>{copied ? 'PROMPT COPIED' : 'COPY AGENT PROMPT'}</span>
     </button>
   )
 }
