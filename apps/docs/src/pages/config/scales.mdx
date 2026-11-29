@@ -1,6 +1,6 @@
 ---
-title: "Scales"
-description: "Group tokens of one type into a scale, or generate a color scale from one color."
+title: 'Scales'
+description: 'Group tokens of one type into a scale, or generate a color scale from one color.'
 ---
 
 # Scales
@@ -14,18 +14,18 @@ A scale groups tokens of one type under fixed keys, such as a spacing scale, typ
 Pass an object whose keys are strings or numbers. Each step accepts either a raw [primitive](/config/primitives) or [composite](/config/composites) input, or an existing token (creating an alias):
 
 ```ts twoslash
-import { defineReferenceTokens, defineSystemTokens, tokens } from "recontent";
+import { defineReferenceTokens, defineSystemTokens, tokens } from 'recontent'
 
 const ref = defineReferenceTokens({
   spacing: tokens.dimensionScale({
-    sm: "8px", // a raw input
-    md: tokens.dimension("16px"), // a token
-    lg: "24px",
+    sm: '8px', // a raw input
+    md: tokens.dimension('16px'), // a token
+    lg: '24px',
   }),
-});
+})
 
 // A scale from an earlier layer becomes a scale of aliases.
-const system = defineSystemTokens({ spacing: ref.spacing });
+const system = defineSystemTokens({ spacing: ref.spacing })
 ```
 
 Scales also support `.describe()`, `.deprecate()`, and `.extend()`, attaching metadata to the scale as a whole.
@@ -35,17 +35,17 @@ Scales also support `.describe()`, `.deprecate()`, and `.extend()`, attaching me
 Plain nested objects carry no metadata. Wrap a group in `tokens.group()` to attach descriptions, deprecations, or extensions:
 
 ```ts twoslash
-import { defineReferenceTokens, tokens } from "recontent";
+import { defineReferenceTokens, tokens } from 'recontent'
 
 const ref = defineReferenceTokens({
   brand: tokens
     .group({
-      primary: tokens.color("#2563eb"),
-      secondary: tokens.color("#7c3aed"),
+      primary: tokens.color('#2563eb'),
+      secondary: tokens.color('#7c3aed'),
     })
-    .describe("Brand colors.")
-    .deprecate("Use system.colors instead."),
-});
+    .describe('Brand colors.')
+    .deprecate('Use system.colors instead.'),
+})
 ```
 
 Descriptions and deprecations appear on the group in DTCG, Docs, and `DESIGN.md` outputs. Unlike a scale, a group has no fixed type or key set, so themes can override any token inside it.
@@ -72,28 +72,28 @@ Descriptions and deprecations appear on the group in DTCG, Docs, and `DESIGN.md`
 ## generateColorScale
 
 ```ts twoslash
-import { tokens } from "recontent";
+import { tokens } from 'recontent'
 
-const brand = tokens.generateColorScale({ base: "#2563eb" });
-const neutral = tokens.generateColorScale({ base: "#71717a", neutral: true });
-const darkBrand = tokens.generateColorScale({ base: "#2563eb", appearance: "dark" });
+const brand = tokens.generateColorScale({ base: '#2563eb' })
+const neutral = tokens.generateColorScale({ base: '#71717a', neutral: true })
+const darkBrand = tokens.generateColorScale({ base: '#2563eb', appearance: 'dark' })
 const named = tokens.generateColorScale({
-  base: "#2563eb",
+  base: '#2563eb',
   steps: [
-    "bg",
-    "bgSubtle",
-    "tint",
-    "tintHover",
-    "tintActive",
-    "line",
-    "lineStrong",
-    "lineStronger",
-    "solid",
-    "solidHover",
-    "textMuted",
-    "text",
+    'bg',
+    'bgSubtle',
+    'tint',
+    'tintHover',
+    'tintActive',
+    'line',
+    'lineStrong',
+    'lineStronger',
+    'solid',
+    'solidHover',
+    'textMuted',
+    'text',
   ],
-});
+})
 ```
 
 `generateColorScale` builds a 12-step UI color scale from one base color. It blends the two closest hand-tuned reference scales, shifts hue to match `base`, adapts the steps to the page background, fits them into the sRGB gamut, and outputs `oklch` colors.

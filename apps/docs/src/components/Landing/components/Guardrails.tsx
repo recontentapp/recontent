@@ -1,5 +1,6 @@
-import { Link } from "vocs";
-import { CodePanel, lines } from "./CodePanel.tsx";
+import { Link } from 'vocs'
+
+import { CodePanel, lines } from './CodePanel.tsx'
 
 // Real output of `recontent diff`, in the format the CLI prints.
 const diffOutput = lines(`$ recontent diff origin/main --fail-on-breaking
@@ -15,7 +16,7 @@ const diffOutput = lines(`$ recontent diff origin/main --fail-on-breaking
 ## Breaking (1)
 
 - \`Button\`
-  - **prop** \`variant\`: removed value \`"ghost"\``);
+  - **prop** \`variant\`: removed value \`"ghost"\``)
 
 /** CI guardrails: diff, WCAG contrast checks, and stale-output verification. */
 export function Guardrails() {
@@ -26,8 +27,8 @@ export function Guardrails() {
           Break a token, prop, or contrast. <span className="lp-hl">CI catches</span> it.
         </h2>
         <p className="lp-sub">
-          <code>recontent diff</code> compares tokens and components against any git revision,{" "}
-          <code>contrast()</code> enforces WCAG ratios across every theme, and{" "}
+          <code>recontent diff</code> compares tokens and components against any git revision,{' '}
+          <code>contrast()</code> enforces WCAG ratios across every theme, and{' '}
           <code>recontent build --check</code> fails when generated files go stale.
         </p>
         <p className="lp-more">
@@ -45,5 +46,5 @@ export function Guardrails() {
         </div>
       </div>
     </section>
-  );
+  )
 }

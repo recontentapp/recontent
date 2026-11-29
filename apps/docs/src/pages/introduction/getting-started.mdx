@@ -1,6 +1,6 @@
 ---
-title: "Getting started"
-description: "Scaffold a config from a preset, generate outputs and let Recontent read your components."
+title: 'Getting started'
+description: 'Scaffold a config from a preset, generate outputs and let Recontent read your components.'
 ---
 
 # Getting started
@@ -27,16 +27,16 @@ If you already have DTCG token files, import them with [`recontent init --dtcg`]
 The scaffolded config file defines tokens and themes without any outputs. Add a plugin from `recontent/plugins`:
 
 ```ts [recontent.config.ts]
-import { defineConfig /* ... */ } from "recontent";
-import { css } from "recontent/plugins";
+import { defineConfig /* ... */ } from 'recontent'
+import { css } from 'recontent/plugins'
 
 // ref, system and dark are defined above
 
 export default defineConfig({
   tokens: { ref, system },
   themes: { dark },
-  plugins: [css({ outDir: "src/generated" })],
-});
+  plugins: [css({ outDir: 'src/generated' })],
+})
 ```
 
 ## 3. Build
@@ -57,7 +57,7 @@ Wrote 1 file
 Import the generated stylesheet once, then reference the CSS variables:
 
 ```css
-@import "./generated/tokens.css";
+@import './generated/tokens.css';
 
 body {
   background: var(--system-color-background);
@@ -75,9 +75,9 @@ Point Recontent at the barrel file that exports your React components:
 export default defineConfig({
   tokens: { ref, system },
   themes: { dark },
-  introspection: { entry: "src/components/index.ts", importPath: "@acme/ds" },
-  plugins: [css({ outDir: "src/generated" })],
-});
+  introspection: { entry: 'src/components/index.ts', importPath: '@acme/ds' },
+  plugins: [css({ outDir: 'src/generated' })],
+})
 ```
 
 ## 6. Inspect

@@ -1,28 +1,22 @@
-import { expandedMembers, isExpandedComposite } from "../token-model/composite.js";
-import { type PluginDiagnostic, type RecontentPlugin } from "./types.js";
-import {
-  type ThemeAxis,
-  type ThemeOverride,
-  type TokenEntry,
-  type TokenRegistry,
-} from "../token-model/registry.js";
-import { type TokenLayer } from "../token-model/model.js";
-import { type GradientValue, type TokenTypeMap } from "../token-model/values.js";
-import type { OutputFile } from "./shared/context.js";
-import { cssVarName, serializeValueCss, type GradientResolver } from "../serialize/values.js";
-import type { GeneratorContext } from "./shared/context.js";
-import { validateThemeAttribute } from "./shared/theme-source.js";
-import { outputPlugin } from "./factory.js";
-import { getEntry, resolveEntryValue, themedEntry } from "../token-model/alias.js";
+import { cssVarName, serializeValueCss, GradientResolver } from '../serialize/values.js'
+import { getEntry, resolveEntryValue, themedEntry } from '../token-model/alias.js'
+import { expandedMembers, isExpandedComposite } from '../token-model/composite.js'
+import { TokenLayer } from '../token-model/model.js'
+import { ThemeAxis, ThemeOverride, TokenEntry, TokenRegistry } from '../token-model/registry.js'
+import { GradientValue, TokenTypeMap } from '../token-model/values.js'
+import { outputPlugin } from './factory.js'
+import { GeneratorContext, OutputFile } from './shared/context.js'
+import { validateThemeAttribute } from './shared/theme-source.js'
+import { PluginDiagnostic, RecontentPlugin } from './types.js'
 
 export type CssGeneratorOptions = {
-  themeAttribute?: string;
-  themeSelector?: "attribute" | "class";
+  themeAttribute?: string
+  themeSelector?: 'attribute' | 'class'
   /** Namespaces the variables (`--<prefix>-ref-color-blue`), so they cannot collide with the host app's. Letters, digits, hyphens and underscores, starting with a letter. */
-  prefix?: string;
-};
+  prefix?: string
+}
 
-const PREFIX_RE = /^[A-Za-z][A-Za-z0-9_-]*$/;
+const PREFIX_RE = /^[A-Za-z][A-Za-z0-9_-]*$/
 
 function entryCssValue(
   entry: TokenEntry,
@@ -30,9 +24,10 @@ function entryCssValue(
   resolveGradient: GradientResolver,
 ): string {
   if (entry.alias) {
-    return `var(${cssVarName(entry.alias, prefix)})`;
+    return `var(${cssVarName(entry.alias, prefix)})`
   }
-  return serializeValueCss(entry.$type, entry.$value, prefix, resolveGradient);
+
+  return serializeValueCss(entry.$type, entry.$value, prefix, resolveGradient)
 }
 
 function expandedEntryDeclarations(
@@ -41,23 +36,25 @@ function expandedEntryDeclarations(
   prefix: string | undefined,
   aliasPath?: string[],
 ): Record<string, string> {
-  const declarations: Record<string, string> = {};
+  const declarations: Record<string, string> = {}
 
   for (const { varSuffix, type, member } of expandedMembers(
-    entry.$type as "typography" | "transition",
-    value as TokenTypeMap["typography"] | TokenTypeMap["transition"],
+    entry.$type as 'typography' | 'transition',
+    value as TokenTypeMap['typography'] | TokenTypeMap['transition'],
   )) {
-    const varName = cssVarName([...entry.path, varSuffix], prefix);
+    const varName = cssVarName([...entry.path, varSuffix], prefix)
+
     if (aliasPath) {
-      declarations[varName] = `var(${cssVarName([...aliasPath, varSuffix], prefix)})`;
-      continue;
+      declarations[varName] = `var(${cssVarName([...aliasPath, varSuffix], prefix)})`
+      continue
     }
+
     declarations[varName] = member.alias
       ? `var(${cssVarName(member.alias, prefix)})`
-      : serializeValueCss(type, member.$value, prefix);
+      : serializeValueCss(type, member.$value, prefix)
   }
 
-  return declarations;
+  return declarations
 }
 
 function entryDeclarations(
@@ -66,10 +63,10 @@ function entryDeclarations(
   resolveGradient: GradientResolver,
 ): Record<string, string> {
   if (!isExpandedComposite(entry.$type)) {
-    return { [cssVarName(entry.path, prefix)]: entryCssValue(entry, prefix, resolveGradient) };
+    return { [cssVarName(entry.path, prefix)]: entryCssValue(entry, prefix, resolveGradient) }
   }
 
-  return expandedEntryDeclarations(entry, entry.$value, prefix, entry.alias);
+  return expandedEntryDeclarations(entry, entry.$value, prefix, entry.alias)
 }
 
 export function formatRule(
@@ -78,22 +75,24 @@ export function formatRule(
   comments: Record<string, string> = {},
 ): string {
   const lines = Object.entries(declarations).flatMap(([name, value]) => {
-    const comment = comments[name];
+    const comment = comments[name]
+
     return [
-      ...(comment ? [`  /* ${comment.replaceAll("*/", "*\\/")} */`] : []),
+      ...(comment ? [`  /* ${comment.replaceAll('*/', '*\\/')} */`] : []),
       `  ${name}: ${value};`,
-    ];
-  });
-  return `${selector} {\n${lines.join("\n")}\n}`;
+    ]
+  })
+
+  return `${selector} {\n${lines.join('\n')}\n}`
 }
 
-type LayerDeclarations = { declarations: Record<string, string>; comments: Record<string, string> };
+type LayerDeclarations = { declarations: Record<string, string>; comments: Record<string, string> }
 
 function makeGradientResolver(registry: TokenRegistry, override?: ThemeOverride): GradientResolver {
   return (member) =>
     member.alias
       ? (resolveEntryValue(registry, getEntry(registry, member.alias), override) as GradientValue)
-      : (member.$value as GradientValue);
+      : member.$value
 }
 
 function collectAllLayerDeclarations(
@@ -104,33 +103,38 @@ function collectAllLayerDeclarations(
     ref: { declarations: {}, comments: {} },
     system: { declarations: {}, comments: {} },
     components: { declarations: {}, comments: {} },
-  };
-  const owners = new Map<string, string>();
-  const resolveGradient = makeGradientResolver(registry);
+  }
+  const owners = new Map<string, string>()
+  const resolveGradient = makeGradientResolver(registry)
 
   for (const entry of registry.values()) {
-    const bucket = byLayer[entry.layer];
-    const decls = entryDeclarations(entry, prefix, resolveGradient);
-    const entryPathKey = entry.path.join(".");
+    const bucket = byLayer[entry.layer]
+    const decls = entryDeclarations(entry, prefix, resolveGradient)
+    const entryPathKey = entry.path.join('.')
+
     for (const [varName, value] of Object.entries(decls)) {
-      const existingOwner = owners.get(varName);
+      const existingOwner = owners.get(varName)
+
       if (existingOwner && existingOwner !== entryPathKey) {
         throw new Error(
           `CSS custom property collision at "${varName}": both "${existingOwner}" and "${entryPathKey}" map to it.`,
-        );
+        )
       }
-      owners.set(varName, entryPathKey);
-      bucket.declarations[varName] = value;
+
+      owners.set(varName, entryPathKey)
+      bucket.declarations[varName] = value
     }
+
     if (entry.$description) {
-      const firstDecl = Object.keys(decls)[0];
+      const firstDecl = Object.keys(decls)[0]
+
       if (firstDecl) {
-        bucket.comments[firstDecl] = entry.$description;
+        bucket.comments[firstDecl] = entry.$description
       }
     }
   }
 
-  return byLayer;
+  return byLayer
 }
 
 export function contextSelectorFor(
@@ -140,84 +144,93 @@ export function contextSelectorFor(
   multiAxis: boolean,
 ): string {
   if (multiAxis) {
-    return options.themeSelector === "class"
+    return options.themeSelector === 'class'
       ? `.${axis.name}-${contextName}`
-      : `[data-${axis.name}="${contextName}"]`;
+      : `[data-${axis.name}="${contextName}"]`
   }
-  if (options.themeSelector === "class") {
-    return `.${contextName}`;
+
+  if (options.themeSelector === 'class') {
+    return `.${contextName}`
   }
+
   const themeAttribute =
-    options.themeAttribute ?? (axis.name === "theme" ? "data-theme" : `data-${axis.name}`);
-  return `[${themeAttribute}="${contextName}"]`;
+    options.themeAttribute ?? (axis.name === 'theme' ? 'data-theme' : `data-${axis.name}`)
+
+  return `[${themeAttribute}="${contextName}"]`
 }
 
 export function generateCss(config: GeneratorContext, options: CssGeneratorOptions = {}): string {
-  const { registry, themes } = config;
-  const blocks: string[] = [];
+  const { registry, themes } = config
+  const blocks: string[] = []
 
   if (options.themeAttribute !== undefined) {
-    validateThemeAttribute(options.themeAttribute, "css");
+    validateThemeAttribute(options.themeAttribute, 'css')
   }
 
   if (options.prefix !== undefined && !PREFIX_RE.test(options.prefix)) {
     throw new Error(
       `prefix "${options.prefix}" cannot be used for CSS variables: it must match ${PREFIX_RE}.`,
-    );
+    )
   }
 
-  const selectorErrors = selectorCollisionDiagnostics(themes, options);
+  const selectorErrors = selectorCollisionDiagnostics(themes, options)
+
   if (selectorErrors.length > 0) {
-    throw new Error(selectorErrors[0]!.message);
+    throw new Error(selectorErrors[0].message)
   }
 
-  const byLayer = collectAllLayerDeclarations(registry, options.prefix);
+  const byLayer = collectAllLayerDeclarations(registry, options.prefix)
 
   if (Object.keys(byLayer.ref.declarations).length > 0) {
-    blocks.push(formatRule(":root", byLayer.ref.declarations, byLayer.ref.comments));
+    blocks.push(formatRule(':root', byLayer.ref.declarations, byLayer.ref.comments))
   }
 
   if (Object.keys(byLayer.system.declarations).length > 0) {
-    blocks.push(formatRule(":root", byLayer.system.declarations, byLayer.system.comments));
+    blocks.push(formatRule(':root', byLayer.system.declarations, byLayer.system.comments))
   }
 
   if (Object.keys(byLayer.components.declarations).length > 0) {
-    blocks.push(formatRule(":root", byLayer.components.declarations, byLayer.components.comments));
+    blocks.push(formatRule(':root', byLayer.components.declarations, byLayer.components.comments))
   }
 
   // Theme blocks come last in resolutionOrder: they share `:root`'s specificity,
   // so later axes follow earlier ones and win on overlapping tokens.
-  const multiAxis = themes.length > 1;
+  const multiAxis = themes.length > 1
+
   for (const axis of themes) {
     for (const [contextName, override] of Object.entries(axis.contexts)) {
-      const themeDeclarations: Record<string, string> = {};
-      const resolveGradient = makeGradientResolver(registry, override);
+      const themeDeclarations: Record<string, string> = {}
+      const resolveGradient = makeGradientResolver(registry, override)
+
       for (const key of override.keys()) {
-        const entry = registry.get(key);
+        const entry = registry.get(key)
+
         if (!entry) {
-          throw new Error(`Theme override references an unknown token path: ${key}`);
+          throw new Error(`Theme override references an unknown token path: ${key}`)
         }
+
         Object.assign(
           themeDeclarations,
           entryDeclarations(themedEntry(entry, override), options.prefix, resolveGradient),
-        );
+        )
       }
+
       if (Object.keys(themeDeclarations).length > 0) {
         blocks.push(
           formatRule(contextSelectorFor(axis, contextName, options, multiAxis), themeDeclarations),
-        );
+        )
       }
     }
   }
 
-  return blocks.length > 0 ? `${blocks.join("\n\n")}\n` : "";
+  return blocks.length > 0 ? `${blocks.join('\n\n')}\n` : ''
 }
 
 export type CssPluginOptions = CssGeneratorOptions & {
-  outDir: string;
+  outDir: string
   /** Defaults to `tokens.css`. */
-  filename?: string;
-};
+  filename?: string
+}
 
 export function generateCssFiles(
   config: GeneratorContext,
@@ -225,65 +238,75 @@ export function generateCssFiles(
 ): OutputFile[] {
   return [
     {
-      filename: options.filename ?? "tokens.css",
-      content: generateCss(config, { ...options, themeSelector: options.themeSelector ?? "class" }),
+      filename: options.filename ?? 'tokens.css',
+      content: generateCss(config, { ...options, themeSelector: options.themeSelector ?? 'class' }),
     },
-  ];
+  ]
 }
 
 function selectorCollisionDiagnostics(
   themes: readonly ThemeAxis[],
   options: CssGeneratorOptions,
 ): PluginDiagnostic[] {
-  if (themes.length <= 1) return [];
-  const diagnostics: PluginDiagnostic[] = [];
-  const seen = new Map<string, string>();
+  if (themes.length <= 1) {
+    return []
+  }
+
+  const diagnostics: PluginDiagnostic[] = []
+  const seen = new Map<string, string>()
+
   for (const axis of themes) {
     for (const contextName of Object.keys(axis.contexts)) {
-      const selector = contextSelectorFor(axis, contextName, options, true);
-      const label = `${axis.name}=${contextName}`;
-      const previous = seen.get(selector);
+      const selector = contextSelectorFor(axis, contextName, options, true)
+      const label = `${axis.name}=${contextName}`
+      const previous = seen.get(selector)
+
       if (previous) {
         diagnostics.push({
-          severity: "error",
+          severity: 'error',
           message: `Theme contexts "${previous}" and "${label}" both produce CSS selector "${selector}"; rename an axis or context.`,
-        });
+        })
       } else {
-        seen.set(selector, label);
+        seen.set(selector, label)
       }
     }
   }
-  return diagnostics;
+
+  return diagnostics
 }
 
 export function cssOptionDiagnostics(
   options: CssGeneratorOptions,
   themes: readonly ThemeAxis[] = [],
 ): PluginDiagnostic[] {
-  const diagnostics: PluginDiagnostic[] = [...themeSelectorWarnings(options, themes)];
+  const diagnostics: PluginDiagnostic[] = [...themeSelectorWarnings(options, themes)]
+
   if (options.prefix !== undefined && !PREFIX_RE.test(options.prefix)) {
     diagnostics.push({
-      severity: "error",
+      severity: 'error',
       message: `prefix "${options.prefix}" cannot be used for CSS variables: it must match ${PREFIX_RE}.`,
-    });
+    })
   }
+
   if (options.themeAttribute !== undefined) {
     try {
-      validateThemeAttribute(options.themeAttribute, "css");
+      validateThemeAttribute(options.themeAttribute, 'css')
     } catch (error) {
       diagnostics.push({
-        severity: "error",
+        severity: 'error',
         message: error instanceof Error ? error.message : String(error),
-      });
+      })
     }
   }
+
   diagnostics.push(
     ...selectorCollisionDiagnostics(themes, {
       ...options,
-      themeSelector: options.themeSelector ?? "class",
+      themeSelector: options.themeSelector ?? 'class',
     }),
-  );
-  return diagnostics;
+  )
+
+  return diagnostics
 }
 
 /** `themeAttribute` only applies to single-axis "attribute" selectors. */
@@ -291,28 +314,33 @@ function themeSelectorWarnings(
   options: CssGeneratorOptions,
   themes: readonly ThemeAxis[],
 ): PluginDiagnostic[] {
-  if (options.themeAttribute === undefined) return [];
-  if (options.themeSelector !== "attribute") {
+  if (options.themeAttribute === undefined) {
+    return []
+  }
+
+  if (options.themeSelector !== 'attribute') {
     return [
       {
-        severity: "warning",
+        severity: 'warning',
         message: `\`themeAttribute\` is ignored: themes are selected by class unless you set \`themeSelector: "attribute"\`.`,
       },
-    ];
+    ]
   }
+
   if (themes.length > 1) {
     return [
       {
-        severity: "warning",
+        severity: 'warning',
         message: `\`themeAttribute\` is ignored when multiple theme axes are configured: each axis uses its own \`data-<axis>\` attribute.`,
       },
-    ];
+    ]
   }
-  return [];
+
+  return []
 }
 
 export function css(options: CssPluginOptions): RecontentPlugin {
-  return outputPlugin("recontent:css", ["tokens"], options, generateCssFiles, (ctx) =>
+  return outputPlugin('recontent:css', ['tokens'], options, generateCssFiles, (ctx) =>
     cssOptionDiagnostics(options, ctx?.themes ?? []),
-  );
+  )
 }

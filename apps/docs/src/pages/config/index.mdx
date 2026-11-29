@@ -1,6 +1,6 @@
 ---
-title: "Configuration"
-description: "Reference for defineConfig, the define* token functions and defineTheme."
+title: 'Configuration'
+description: 'Reference for defineConfig, the define* token functions and defineTheme.'
 ---
 
 # Configuration
@@ -8,18 +8,18 @@ description: "Reference for defineConfig, the define* token functions and define
 Configure a project in `recontent.config.ts`. Export the result of `defineConfig()` as the default export (Recontent also accepts a named `config` export).
 
 ```ts twoslash
-import { defineConfig, defineReferenceTokens, defineSystemTokens, tokens } from "recontent";
-import { css } from "recontent/plugins";
+import { defineConfig, defineReferenceTokens, defineSystemTokens, tokens } from 'recontent'
+import { css } from 'recontent/plugins'
 
-const ref = defineReferenceTokens({ color: { white: tokens.color("#ffffff") } });
-const system = defineSystemTokens({ color: { background: ref.color.white } });
+const ref = defineReferenceTokens({ color: { white: tokens.color('#ffffff') } })
+const system = defineSystemTokens({ color: { background: ref.color.white } })
 
 export default defineConfig({
   tokens: { ref, system },
   themes: {},
-  plugins: [css({ outDir: "src/generated" })],
-  logLevel: "info",
-});
+  plugins: [css({ outDir: 'src/generated' })],
+  logLevel: 'info',
+})
 ```
 
 Recontent loads config files with [jiti](https://github.com/unjs/jiti), so TypeScript works with no build step. It resolves `recontent` and `recontent/plugins` from the config file's directory and honors `paths` aliases from the nearest parent `tsconfig.json`. See [config discovery](/cli#config-discovery) for accepted filenames.
@@ -58,12 +58,12 @@ Configures React component introspection so [`recontent inspect`](/cli/inspect) 
 export default defineConfig({
   tokens: { ref, system, components },
   introspection: {
-    entry: "src/components/index.ts",
-    exclude: ["ThemeProvider"],
-    importPath: "@acme/ds",
+    entry: 'src/components/index.ts',
+    exclude: ['ThemeProvider'],
+    importPath: '@acme/ds',
   },
-  plugins: [docs({ outDir: "docs" })],
-});
+  plugins: [docs({ outDir: 'docs' })],
+})
 ```
 
 | Field        | Description                                                                                                                                                                        |
@@ -178,13 +178,13 @@ token.extend(namespace: string, data: Record<string, unknown>)
 Tokens from `tokens.*` factories expose the same methods. On scales, metadata attaches to the scale rather than individual steps.
 
 ```ts twoslash
-import { defineSystemTokens, tokens } from "recontent";
+import { defineSystemTokens, tokens } from 'recontent'
 
 const system = defineSystemTokens({
   color: {
-    surface: tokens.color("#ffffff").describe("Default page background").deprecate("Use card"),
+    surface: tokens.color('#ffffff').describe('Default page background').deprecate('Use card'),
   },
-});
+})
 ```
 
 ### defineTheme & defineThemeAxis
@@ -210,14 +210,14 @@ defineThemeAxis(input: {
 `defineTheme` returns a `ThemeOverride` mapping dotted token paths to their overriding values (and alias targets). Register it in [`themes`](#themes) directly (`themes: { dark }`) or inside an axis (`themes: { mode: defineThemeAxis({ default: "light", contexts: { dark } }) }`).
 
 ```ts twoslash
-import { defineReferenceTokens, defineTheme, defineThemeAxis, tokens } from "recontent";
+import { defineReferenceTokens, defineTheme, defineThemeAxis, tokens } from 'recontent'
 
 const ref = defineReferenceTokens({
-  color: { background: tokens.color("#ffffff") },
-});
+  color: { background: tokens.color('#ffffff') },
+})
 
-const dark = defineTheme(ref, { color: { background: tokens.color("#18181b") } });
-const mode = defineThemeAxis({ default: "light", contexts: { dark } });
+const dark = defineTheme(ref, { color: { background: tokens.color('#18181b') } })
+const mode = defineThemeAxis({ default: 'light', contexts: { dark } })
 ```
 
 TypeScript enforces these rules on `overrides`:
@@ -233,9 +233,9 @@ An override path matching no token throws `Theme override at "<path>" does not m
 ## Types
 
 ```ts twoslash
-import type { DefineConfigInput } from "recontent";
+import type { DefineConfigInput } from 'recontent'
 
-const input: DefineConfigInput = { logLevel: "debug", plugins: [] };
+const input: DefineConfigInput = { logLevel: 'debug', plugins: [] }
 ```
 
 Recontent exports `DefineConfigInput`, `DefineThemesInput`, `Config`, `IntrospectionConfigInput`, `LogLevel`, `ThemeOverride`, `ThemeAxis`, `ThemeAxisInput`, `ThemeAxisDefinition`, `ThemeSelection`, `RawToken`, `StampedToken`, `TokenScale`, `TokenGroup`, and `TokenLayer` for programmatic config generation.

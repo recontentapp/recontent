@@ -1,4 +1,4 @@
-import type { InitPreset } from "./index.js";
+import { InitPreset } from './types.js'
 
 const source = `import {
   defineConfig,
@@ -173,10 +173,10 @@ export default defineConfig({
   tokens: { ref, system },
   themes: { dark },
 });
-`;
+`
 
 export const neutral: InitPreset = {
-  name: "neutral",
+  name: 'neutral',
   description: 'shadcn/ui "neutral" base color: OKLCH color roles, radius, shadows, light and dark',
   source,
-};
+}

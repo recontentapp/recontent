@@ -1,7 +1,6 @@
-import type { Config } from "../../src/config/types.js";
-import type { ThemeOverride } from "../../src/token-model/registry.js";
-import type { TokenBinding, TokenLayer } from "../../src/token-model/model.js";
-import ts from "typescript";
+import ts from 'typescript'
+
+import { Config } from '../../src/config/types.js'
 import {
   defineComponentTokens,
   defineConfig,
@@ -9,25 +8,28 @@ import {
   defineSystemTokens,
   defineTheme,
   tokens,
-} from "../../src/index.js";
+} from '../../src/index.js'
+import { TokenBinding, TokenLayer } from '../../src/token-model/model.js'
+import { ThemeOverride } from '../../src/token-model/registry.js'
 
 /**
  * Parses generated vanilla-extract source with the TS parser and asserts it
  * has no syntax errors - catches quoting/escaping regressions the content
  * regexes in individual tests would miss.
  */
-export function assertParses(source: string, fileName = "tokens.css.ts"): void {
-  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.ESNext, true);
+export function assertParses(source: string, fileName = 'tokens.css.ts'): void {
+  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.ESNext, true)
   const diagnostics = (file as unknown as { parseDiagnostics?: readonly unknown[] })
-    .parseDiagnostics;
+    .parseDiagnostics
+
   if (diagnostics && diagnostics.length > 0) {
     throw new Error(
       `Generated source failed to parse:\n${JSON.stringify(diagnostics, null, 2)}\n\n${source}`,
-    );
+    )
   }
 }
 
-const libCache = new Map<string, ts.SourceFile>();
+const libCache = new Map<string, ts.SourceFile>()
 
 const TYPECHECK_COMPILER_OPTIONS: ts.CompilerOptions = {
   strict: true,
@@ -36,7 +38,7 @@ const TYPECHECK_COMPILER_OPTIONS: ts.CompilerOptions = {
   module: ts.ModuleKind.ESNext,
   moduleResolution: ts.ModuleResolutionKind.Bundler,
   skipLibCheck: true,
-};
+}
 
 /**
  * Typechecks generated source in-memory (no disk I/O, no module resolution -
@@ -44,51 +46,63 @@ const TYPECHECK_COMPILER_OPTIONS: ts.CompilerOptions = {
  * (TS2448/2454) and duplicate-identifier (TS2300) bugs in the alias-ordering
  * algorithm that assertParses (syntax-only) cannot see.
  */
-export function assertTypechecks(source: string, fileName = "tokens.ts"): void {
-  const sourceFile = ts.createSourceFile(fileName, source, ts.ScriptTarget.ESNext, true);
+export function assertTypechecks(source: string, fileName = 'tokens.ts'): void {
+  const sourceFile = ts.createSourceFile(fileName, source, ts.ScriptTarget.ESNext, true)
 
   const host: ts.CompilerHost = {
     getSourceFile(name, languageVersion) {
-      if (name === fileName) return sourceFile;
-      const cached = libCache.get(name);
-      if (cached) return cached;
-      const text = ts.sys.readFile(name);
-      if (text === undefined) return undefined;
-      const lib = ts.createSourceFile(name, text, languageVersion, true);
-      libCache.set(name, lib);
-      return lib;
+      if (name === fileName) {
+        return sourceFile
+      }
+
+      const cached = libCache.get(name)
+
+      if (cached) {
+        return cached
+      }
+
+      const text = ts.sys.readFile(name)
+
+      if (text === undefined) {
+        return
+      }
+
+      const lib = ts.createSourceFile(name, text, languageVersion, true)
+      libCache.set(name, lib)
+
+      return lib
     },
     getDefaultLibFileName: (options) => ts.getDefaultLibFilePath(options),
     writeFile: () => {},
-    getCurrentDirectory: () => "/",
+    getCurrentDirectory: () => '/',
     getCanonicalFileName: (name) => name,
     useCaseSensitiveFileNames: () => true,
-    getNewLine: () => "\n",
+    getNewLine: () => '\n',
     fileExists: (name) => name === fileName || ts.sys.fileExists(name),
     readFile: (name) => (name === fileName ? source : ts.sys.readFile(name)),
     directoryExists: (name) => ts.sys.directoryExists(name),
     getDirectories: (name) => ts.sys.getDirectories(name),
-  };
+  }
 
-  const program = ts.createProgram([fileName], TYPECHECK_COMPILER_OPTIONS, host);
+  const program = ts.createProgram([fileName], TYPECHECK_COMPILER_OPTIONS, host)
   const diagnostics = [
     ...program.getSyntacticDiagnostics(sourceFile),
     ...program.getSemanticDiagnostics(sourceFile),
-  ];
+  ]
 
   if (diagnostics.length > 0) {
     const formatted = ts.formatDiagnosticsWithColorAndContext(diagnostics, {
-      getCurrentDirectory: () => "/",
+      getCurrentDirectory: () => '/',
       getCanonicalFileName: (name) => name,
-      getNewLine: () => "\n",
-    });
-    throw new Error(`Generated source failed to typecheck:\n${formatted}\n\n${source}`);
+      getNewLine: () => '\n',
+    })
+    throw new Error(`Generated source failed to typecheck:\n${formatted}\n\n${source}`)
   }
 }
 
 /** A config holding only reference tokens, the shape most plugin specs need. */
 export function refOnlyConfig(ref: ReturnType<typeof defineReferenceTokens>): Config {
-  return defineConfig({ tokens: { ref, system: defineSystemTokens({}), components: {} } });
+  return defineConfig({ tokens: { ref, system: defineSystemTokens({}), components: {} } })
 }
 
 /**
@@ -97,24 +111,29 @@ export function refOnlyConfig(ref: ReturnType<typeof defineReferenceTokens>): Co
  * taken from `path` when it exists, else from `target`.
  */
 export function withAlias(config: Config, path: string, target: string): Config {
-  const entry = config.registry.get(path) ?? config.registry.get(target);
-  if (!entry) throw new Error(`withAlias: neither ${path} nor ${target} is registered`);
-  const segments = path.split(".");
+  const entry = config.registry.get(path) ?? config.registry.get(target)
+
+  if (!entry) {
+    throw new Error(`withAlias: neither ${path} nor ${target} is registered`)
+  }
+
+  const segments = path.split('.')
   config.registry.set(path, {
     ...entry,
     path: segments,
-    alias: target.split("."),
+    alias: target.split('.'),
     layer: segments[0] as TokenLayer,
-  });
-  return config;
+  })
+
+  return config
 }
 
 export type FixtureRef = {
-  color: { black: TokenBinding<"color"> };
-  fontFamily: { body: TokenBinding<"fontFamily"> };
-};
+  color: { black: TokenBinding<'color'> }
+  fontFamily: { body: TokenBinding<'fontFamily'> }
+}
 
-export type Fixture = { config: Config; ref: FixtureRef };
+export type Fixture = { config: Config; ref: FixtureRef }
 
 /**
  * A 3-hop alias chain: component -> system -> ref, all resolving to the same
@@ -122,17 +141,17 @@ export type Fixture = { config: Config; ref: FixtureRef };
  */
 export function aliasChainConfig(): Fixture {
   const ref = defineReferenceTokens({
-    color: { black: tokens.color("#000000") },
-    fontFamily: { body: tokens.fontFamily("Arial") },
-  });
-  const system = defineSystemTokens({ colors: { accent: ref.color.black } });
-  const components = defineComponentTokens({ button: { background: system.colors.accent } });
+    color: { black: tokens.color('#000000') },
+    fontFamily: { body: tokens.fontFamily('Arial') },
+  })
+  const system = defineSystemTokens({ colors: { accent: ref.color.black } })
+  const components = defineComponentTokens({ button: { background: system.colors.accent } })
 
   const config = defineConfig({
     tokens: { ref, system, components },
-  });
+  })
 
-  return { config, ref };
+  return { config, ref }
 }
 
 /**
@@ -141,47 +160,47 @@ export function aliasChainConfig(): Fixture {
  */
 export function compositeConfig(): Fixture {
   const ref = defineReferenceTokens({
-    color: { black: tokens.color("#000000") },
-    fontFamily: { body: tokens.fontFamily("Arial") },
-  });
+    color: { black: tokens.color('#000000') },
+    fontFamily: { body: tokens.fontFamily('Arial') },
+  })
   const system = defineSystemTokens({
     shadow: {
       card: tokens.shadow({
         color: ref.color.black,
-        offsetX: "0px",
-        offsetY: "2px",
-        blur: "4px",
-        spread: "0px",
+        offsetX: '0px',
+        offsetY: '2px',
+        blur: '4px',
+        spread: '0px',
       }),
     },
     border: {
-      default: tokens.border({ color: ref.color.black, width: "1px" }),
+      default: tokens.border({ color: ref.color.black, width: '1px' }),
     },
     transition: {
-      standard: tokens.transition({ duration: "200ms", timingFunction: [0.4, 0, 0.2, 1] }),
+      standard: tokens.transition({ duration: '200ms', timingFunction: [0.4, 0, 0.2, 1] }),
     },
     gradient: {
       accent: tokens.gradient({
         stops: [
           { color: ref.color.black, position: 0 },
-          { color: "#ffffff", position: 1 },
+          { color: '#ffffff', position: 1 },
         ],
       }),
     },
     typography: {
       body: tokens.typography({
         fontFamily: ref.fontFamily.body,
-        fontSize: "16px",
-        fontWeight: "regular",
+        fontSize: '16px',
+        fontWeight: 'regular',
       }),
     },
-  });
+  })
 
   const config = defineConfig({
     tokens: { ref, system, components: {} },
-  });
+  })
 
-  return { config, ref };
+  return { config, ref }
 }
 
 /**
@@ -190,17 +209,17 @@ export function compositeConfig(): Fixture {
  */
 export function scaleConfig(): Fixture {
   const ref = defineReferenceTokens({
-    spacing: tokens.dimensionScale({ 0: "0px", "0-5": "2px", 1: "4px" }),
-    colors: tokens.colorScale({ 100: "#111111", 200: "#222222" }),
-    color: { black: tokens.color("#000000") },
-    fontFamily: { body: tokens.fontFamily("Arial") },
-  });
+    spacing: tokens.dimensionScale({ 0: '0px', '0-5': '2px', 1: '4px' }),
+    colors: tokens.colorScale({ 100: '#111111', 200: '#222222' }),
+    color: { black: tokens.color('#000000') },
+    fontFamily: { body: tokens.fontFamily('Arial') },
+  })
 
   const config = defineConfig({
     tokens: { ref, system: defineSystemTokens({}), components: {} },
-  });
+  })
 
-  return { config, ref };
+  return { config, ref }
 }
 
 /**
@@ -208,36 +227,37 @@ export function scaleConfig(): Fixture {
  * overriding the requested layer's token in the chain.
  */
 export function themedConfig(options: {
-  layer: "ref" | "system" | "components";
+  layer: 'ref' | 'system' | 'components'
   /** The theme's name; "dark" by default. */
-  name?: string;
+  name?: string
   /** The "system" theme aliases `ref.color.white` instead of overriding with a literal. */
-  alias?: boolean;
+  alias?: boolean
 }): Fixture {
   const ref = defineReferenceTokens({
-    color: { black: tokens.color("#000000"), white: tokens.color("#ffffff") },
-    fontFamily: { body: tokens.fontFamily("Arial") },
-  });
-  const system = defineSystemTokens({ colors: { accent: ref.color.black } });
-  const components = defineComponentTokens({ button: { background: system.colors.accent } });
+    color: { black: tokens.color('#000000'), white: tokens.color('#ffffff') },
+    fontFamily: { body: tokens.fontFamily('Arial') },
+  })
+  const system = defineSystemTokens({ colors: { accent: ref.color.black } })
+  const components = defineComponentTokens({ button: { background: system.colors.accent } })
 
-  let dark: ThemeOverride;
-  if (options.layer === "ref") {
-    dark = defineTheme(ref, { color: { black: tokens.color("#111111") } });
-  } else if (options.layer === "system") {
+  let dark: ThemeOverride
+
+  if (options.layer === 'ref') {
+    dark = defineTheme(ref, { color: { black: tokens.color('#111111') } })
+  } else if (options.layer === 'system') {
     dark = defineTheme(system, {
-      colors: { accent: options.alias ? ref.color.white : tokens.color("#111111") },
-    });
+      colors: { accent: options.alias ? ref.color.white : tokens.color('#111111') },
+    })
   } else {
-    dark = defineTheme(components, { button: { background: tokens.color("#111111") } });
+    dark = defineTheme(components, { button: { background: tokens.color('#111111') } })
   }
 
   const config = defineConfig({
     tokens: { ref, system, components },
-    themes: { [options.name ?? "dark"]: dark },
-  });
+    themes: { [options.name ?? 'dark']: dark },
+  })
 
-  return { config, ref };
+  return { config, ref }
 }
 
 /**
@@ -248,36 +268,36 @@ export function themedConfig(options: {
  */
 export function goldenConfig(): Fixture {
   const ref = defineReferenceTokens({
-    color: { black: tokens.color("#000000"), white: tokens.color("#ffffff") },
-    fontFamily: { body: tokens.fontFamily("Arial") },
+    color: { black: tokens.color('#000000'), white: tokens.color('#ffffff') },
+    fontFamily: { body: tokens.fontFamily('Arial') },
     weight: { brand: tokens.fontWeight(500) },
     motion: {
-      duration: tokens.duration("200ms"),
+      duration: tokens.duration('200ms'),
       easing: tokens.cubicBezier([0.4, 0, 0.2, 1]),
     },
-    spacing: tokens.dimensionScale({ 0: "0px", 1: "4px", 2: "8px" }),
-    palette: tokens.colorScale({ 100: "#111111", 200: "#222222" }),
-  });
+    spacing: tokens.dimensionScale({ 0: '0px', 1: '4px', 2: '8px' }),
+    palette: tokens.colorScale({ 100: '#111111', 200: '#222222' }),
+  })
 
   const system = defineSystemTokens({
     colors: {
-      accent: ref.color.black.describe("Primary accent color."),
+      accent: ref.color.black.describe('Primary accent color.'),
       surface: ref.color.white,
     },
     shadow: {
       elevated: tokens.shadow([
         {
           color: ref.color.black,
-          offsetX: "0px",
-          offsetY: "2px",
-          blur: "4px",
-          spread: "0px",
+          offsetX: '0px',
+          offsetY: '2px',
+          blur: '4px',
+          spread: '0px',
           inset: true,
         },
-        { color: "#111111", offsetX: "0px", offsetY: "1px", blur: "2px", spread: "0px" },
+        { color: '#111111', offsetX: '0px', offsetY: '1px', blur: '2px', spread: '0px' },
       ]),
     },
-    border: { default: tokens.border({ color: ref.color.black, width: "1px" }) },
+    border: { default: tokens.border({ color: ref.color.black, width: '1px' }) },
     transition: {
       standard: tokens.transition({
         duration: ref.motion.duration,
@@ -286,8 +306,8 @@ export function goldenConfig(): Fixture {
     },
     gradient: {
       accent: tokens.gradient({
-        kind: "linear",
-        angle: "90deg",
+        kind: 'linear',
+        angle: '90deg',
         stops: [
           { color: ref.color.black, position: 0 },
           { color: ref.color.white, position: 1 },
@@ -297,29 +317,29 @@ export function goldenConfig(): Fixture {
     typography: {
       body: tokens.typography({
         fontFamily: ref.fontFamily.body,
-        fontSize: "16px",
-        fontWeight: "regular",
+        fontSize: '16px',
+        fontWeight: 'regular',
       }),
     },
-  });
+  })
 
   const components = defineComponentTokens({
     button: {
-      background: system.colors.accent.deprecate("Use system.colors.surface instead."),
+      background: system.colors.accent.deprecate('Use system.colors.surface instead.'),
       border: system.border.default,
     },
-  });
+  })
 
-  const dark = defineTheme(ref, { color: { black: tokens.color("#eeeeee") } });
+  const dark = defineTheme(ref, { color: { black: tokens.color('#eeeeee') } })
   // `surface` is aliased to a ref token rather than given a literal.
   const highContrast = defineTheme(system, {
-    colors: { accent: tokens.color("#ff0000"), surface: ref.color.black },
-  });
+    colors: { accent: tokens.color('#ff0000'), surface: ref.color.black },
+  })
 
   const config = defineConfig({
     tokens: { ref, system, components },
     themes: { dark, highContrast },
-  });
+  })
 
-  return { config, ref };
+  return { config, ref }
 }

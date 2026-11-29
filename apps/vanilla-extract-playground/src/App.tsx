@@ -1,4 +1,7 @@
-import { useState } from "react";
+import { useState } from 'react'
+
+import { Sticker } from './components'
+
 import {
   axisGroup,
   axisLabel,
@@ -19,22 +22,21 @@ import {
   pillRow,
   showcase,
   title,
-} from "./App.css";
-import { Sticker } from "./components";
-import { brandThemes, densityThemes, modeThemes, themeClass } from "./generated/tokens.css";
+} from './App.css'
+import { brandThemes, densityThemes, modeThemes, themeClass } from './generated/tokens.css'
 
-type Mode = keyof typeof modeThemes;
-type Brand = keyof typeof brandThemes;
-type Density = keyof typeof densityThemes;
+type Mode = keyof typeof modeThemes
+type Brand = keyof typeof brandThemes
+type Density = keyof typeof densityThemes
 
-const modes = Object.keys(modeThemes) as Mode[];
-const brands = Object.keys(brandThemes) as Brand[];
-const densities = Object.keys(densityThemes) as Density[];
+const modes = Object.keys(modeThemes) as Mode[]
+const brands = Object.keys(brandThemes) as Brand[]
+const densities = Object.keys(densityThemes) as Density[]
 
 export function App() {
-  const [mode, setMode] = useState<Mode>("light");
-  const [brand, setBrand] = useState<Brand>("neutral");
-  const [density, setDensity] = useState<Density>("comfortable");
+  const [mode, setMode] = useState<Mode>('light')
+  const [brand, setBrand] = useState<Brand>('neutral')
+  const [density, setDensity] = useState<Density>('comfortable')
 
   const activeThemeClasses = [
     themeClass,
@@ -44,7 +46,7 @@ export function App() {
     page,
   ]
     .filter(Boolean)
-    .join(" ");
+    .join(' ')
 
   return (
     <main className={activeThemeClasses}>
@@ -57,7 +59,7 @@ export function App() {
         <div className={header}>
           <h1 className={title}>recontent playground</h1>
           <p className={copy}>
-            Edit <code className={code}>recontent.config.ts</code>, then run{" "}
+            Edit <code className={code}>recontent.config.ts</code>, then run{' '}
             <code className={code}>pnpm dev:tokens</code> to regenerate the tokens, the docs and
             DESIGN.md.
           </p>
@@ -136,5 +138,5 @@ export function App() {
         </div>
       </div>
     </main>
-  );
+  )
 }

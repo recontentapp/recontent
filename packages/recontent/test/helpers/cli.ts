@@ -12,19 +12,20 @@
  * finds this workspace's `node_modules/recontent` symlink by walking up
  * parent directories.
  */
-import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll } from "@jest/globals";
+import { spawnSync } from 'node:child_process'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const dirname = path.dirname(fileURLToPath(import.meta.url));
-export const packageRoot = path.resolve(dirname, "../..");
-export const binPath = path.join(packageRoot, "dist/cli/bin.mjs");
-const fixturesDir = path.join(packageRoot, "test/fixtures");
-export const scratchRoot = path.join(packageRoot, "test/.e2e-tmp");
+import { afterAll, beforeAll } from '@jest/globals'
 
-const created: string[] = [];
+const dirname = path.dirname(fileURLToPath(import.meta.url))
+export const packageRoot = path.resolve(dirname, '../..')
+export const binPath = path.join(packageRoot, 'dist/cli/bin.mjs')
+const fixturesDir = path.join(packageRoot, 'test/fixtures')
+export const scratchRoot = path.join(packageRoot, 'test/.e2e-tmp')
+
+const created: string[] = []
 
 /**
  * Registers the hooks every CLI spec needs: fail early when the binary is not
@@ -35,37 +36,41 @@ const created: string[] = [];
 export function useCliScratch(): void {
   beforeAll(() => {
     if (!existsSync(binPath)) {
-      throw new Error(`${binPath} does not exist. Run "pnpm build" before running this test file.`);
+      throw new Error(`${binPath} does not exist. Run "pnpm build" before running this test file.`)
     }
-  });
+  })
 
   afterAll(() => {
-    for (const dir of created.splice(0)) rmSync(dir, { recursive: true, force: true });
-  });
+    for (const dir of created.splice(0)) {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 }
 
 export function makeScratchDir(prefix: string): string {
-  mkdirSync(scratchRoot, { recursive: true });
-  const dir = mkdtempSync(path.join(scratchRoot, `${prefix}-`));
-  created.push(dir);
-  return dir;
+  mkdirSync(scratchRoot, { recursive: true })
+  const dir = mkdtempSync(path.join(scratchRoot, `${prefix}-`))
+  created.push(dir)
+
+  return dir
 }
 
 export function copyFixture(name: string, destDir: string): void {
-  cpSync(path.join(fixturesDir, name), destDir, { recursive: true });
+  cpSync(path.join(fixturesDir, name), destDir, { recursive: true })
 }
 
 export function runCli(args: string[], options?: { cwd?: string; env?: NodeJS.ProcessEnv }) {
-  const result = spawnSync("node", [binPath, ...args], {
+  const result = spawnSync('node', [binPath, ...args], {
     cwd: options?.cwd ?? packageRoot,
-    encoding: "utf-8",
+    encoding: 'utf8',
     env: options?.env ? { ...process.env, ...options.env } : process.env,
-  });
+  })
+
   return {
     status: result.status,
-    stdout: result.stdout ?? "",
-    stderr: result.stderr ?? "",
-  };
+    stdout: result.stdout ?? '',
+    stderr: result.stderr ?? '',
+  }
 }
 
 /**
@@ -74,9 +79,9 @@ export function runCli(args: string[], options?: { cwd?: string; env?: NodeJS.Pr
  * introspection has something to find.
  */
 export function linkReactTypes(dir: string): void {
-  mkdirSync(path.join(dir, "node_modules/@types"), { recursive: true });
+  mkdirSync(path.join(dir, 'node_modules/@types'), { recursive: true })
   symlinkSync(
-    path.join(packageRoot, "node_modules/@types/react"),
-    path.join(dir, "node_modules/@types/react"),
-  );
+    path.join(packageRoot, 'node_modules/@types/react'),
+    path.join(dir, 'node_modules/@types/react'),
+  )
 }

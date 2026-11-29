@@ -1,8 +1,10 @@
-import { Sticker } from "../components";
+import { Sticker } from '../components'
 
-export const InACard = () => (
-  <div>
-    <Sticker tilt="right">Hot</Sticker>
-    <p>Summer collection</p>
-  </div>
-);
+export function InACard() {
+  return (
+    <div>
+      <Sticker tilt="right">Hot</Sticker>
+      <p>Summer collection</p>
+    </div>
+  )
+}

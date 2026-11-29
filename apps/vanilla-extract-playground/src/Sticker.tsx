@@ -1,13 +1,14 @@
-import type { HTMLAttributes, ReactNode } from "react";
-import { sticker } from "./Sticker.css";
+import { HTMLAttributes, ReactNode } from 'react'
 
-type StickerTilt = "none" | "left" | "right";
+import { sticker } from './Sticker.css'
 
-export interface StickerProps extends HTMLAttributes<HTMLSpanElement> {
+type StickerTilt = 'none' | 'left' | 'right'
+
+export type StickerProps = {
   /** Rotation applied to the sticker. */
-  tilt?: StickerTilt;
-  children?: ReactNode;
-}
+  tilt?: StickerTilt
+  children?: ReactNode
+} & HTMLAttributes<HTMLSpanElement>
 
 /**
  * Playful label stuck on the corner of a card or an image.
@@ -26,7 +27,7 @@ export interface StickerProps extends HTMLAttributes<HTMLSpanElement> {
  *
  * @category Data display
  */
-export function Sticker({ tilt = "none", className, children, ...props }: StickerProps) {
+export function Sticker({ tilt = 'none', className, children, ...props }: StickerProps) {
   return (
     <span
       {...props}
@@ -36,5 +37,5 @@ export function Sticker({ tilt = "none", className, children, ...props }: Sticke
     >
       {children}
     </span>
-  );
+  )
 }

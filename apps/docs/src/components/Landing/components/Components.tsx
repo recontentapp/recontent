@@ -1,5 +1,6 @@
-import { Link } from "vocs";
-import { CodePanel, lines } from "./CodePanel.tsx";
+import { Link } from 'vocs'
+
+import { CodePanel, lines } from './CodePanel.tsx'
 
 const jsdoc = lines(`/**
  * Triggers an action.
@@ -14,30 +15,30 @@ const jsdoc = lines(`/**
 export function Button(props: ButtonProps) {}
 
 /** @deprecated Use {@link Button} instead. */
-export function PrimaryButton(props: ButtonProps) {}`);
+export function PrimaryButton(props: ButtonProps) {}`)
 
 const outputs = [
   {
-    name: "recontent inspect",
-    to: "/cli/inspect",
-    text: "exact props, defaults, usage notes, and examples on demand",
+    name: 'recontent inspect',
+    to: '/cli/inspect',
+    text: 'exact props, defaults, usage notes, and examples on demand',
   },
   {
-    name: "design.html",
-    to: "/plugins/docs",
-    text: "searchable (⌘K) static site with theme switcher and embedded Storybook stories",
+    name: 'design.html',
+    to: '/plugins/docs',
+    text: 'searchable (⌘K) static site with theme switcher and embedded Storybook stories',
   },
   {
-    name: "DESIGN.md",
-    to: "/plugins/design-md",
-    text: "compact component list coding agents load up front",
+    name: 'DESIGN.md',
+    to: '/plugins/design-md',
+    text: 'compact component list coding agents load up front',
   },
   {
-    name: "recontent diff",
-    to: "/guides/diffs",
-    text: "removed props and narrowed unions caught in CI",
+    name: 'recontent diff',
+    to: '/guides/diffs',
+    text: 'removed props and narrowed unions caught in CI',
   },
-];
+]
 
 /** Components: documentation lives next to the code, and reaches every output. */
 export function Components() {
@@ -72,5 +73,5 @@ export function Components() {
         </div>
       </div>
     </section>
-  );
+  )
 }

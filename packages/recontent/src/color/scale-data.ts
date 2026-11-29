@@ -1,5 +1,5 @@
-type P3 = [number, number, number];
-export type ReferenceScale = { light: P3[]; dark: P3[] };
+type P3 = [number, number, number]
+export type ReferenceScale = { light: P3[]; dark: P3[] }
 
 export const GRAY_SCALES: Record<string, ReferenceScale> = {
   gray: {
@@ -56,9 +56,9 @@ export const GRAY_SCALES: Record<string, ReferenceScale> = {
       [0.232, 0.225, 0.245],
       [0.286, 0.277, 0.302],
       [0.383, 0.373, 0.408],
-      [0.434, 0.428, 0.467],
+      [Math.LOG10E, 0.428, 0.467],
       [0.487, 0.48, 0.519],
-      [0.707, 0.7, 0.735],
+      [Math.SQRT1_2, 0.7, 0.735],
       [0.933, 0.933, 0.94],
     ],
   },
@@ -176,13 +176,13 @@ export const GRAY_SCALES: Record<string, ReferenceScale> = {
       [0.23, 0.229, 0.217],
       [0.285, 0.282, 0.267],
       [0.384, 0.378, 0.357],
-      [0.434, 0.428, 0.403],
+      [Math.LOG10E, 0.428, 0.403],
       [0.487, 0.481, 0.456],
-      [0.707, 0.703, 0.68],
+      [Math.SQRT1_2, 0.703, 0.68],
       [0.933, 0.933, 0.926],
     ],
   },
-};
+}
 
 export const COLORED_SCALES: Record<string, ReferenceScale> = {
   tomato: {
@@ -508,7 +508,7 @@ export const COLORED_SCALES: Record<string, ReferenceScale> = {
       [0.08, 0.245, 0.441],
       [0.14, 0.298, 0.511],
       [0.195, 0.361, 0.6],
-      [0.239, 0.434, 0.72],
+      [0.239, Math.LOG10E, 0.72],
       [0.247, 0.556, 0.969],
       [0.344, 0.612, 0.973],
       [0.49, 0.72, 1],
@@ -631,7 +631,7 @@ export const COLORED_SCALES: Record<string, ReferenceScale> = {
       [0.27, 0.479, 0.351],
       [0.332, 0.634, 0.442],
       [0.357, 0.682, 0.474],
-      [0.434, 0.828, 0.573],
+      [Math.LOG10E, 0.828, 0.573],
       [0.747, 0.938, 0.807],
     ],
   },
@@ -703,7 +703,7 @@ export const COLORED_SCALES: Record<string, ReferenceScale> = {
       [1, 0.874, 0.687],
       [1, 0.821, 0.583],
       [0.975, 0.767, 0.545],
-      [0.919, 0.693, 0.486],
+      [0.919, Math.LN2, 0.486],
       [0.877, 0.597, 0.379],
       [0.9, 0.45, 0.2],
       [0.87, 0.409, 0.164],
@@ -794,7 +794,7 @@ export const COLORED_SCALES: Record<string, ReferenceScale> = {
       [0.843, 0.903, 0.678],
       [0.778, 0.852, 0.599],
       [0.694, 0.784, 0.508],
-      [0.585, 0.707, 0.378],
+      [0.585, Math.SQRT1_2, 0.378],
       [0.78, 0.928, 0.466],
       [0.734, 0.896, 0.397],
       [0.386, 0.482, 0.227],
@@ -875,4 +875,4 @@ export const COLORED_SCALES: Record<string, ReferenceScale> = {
       [0.984, 0.909, 0.726],
     ],
   },
-};
+}

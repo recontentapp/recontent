@@ -1,19 +1,23 @@
-import fs from "node:fs";
-import path from "node:path";
-import ts from "typescript";
+import fs from 'node:fs'
+import path from 'node:path'
+
+import ts from 'typescript'
 
 function isRelativeSpecifier(specifier: string): boolean {
   return (
-    specifier === "." ||
-    specifier === ".." ||
-    specifier.startsWith("./") ||
-    specifier.startsWith("../")
-  );
+    specifier === '.' ||
+    specifier === '..' ||
+    specifier.startsWith('./') ||
+    specifier.startsWith('../')
+  )
 }
 
 function collectFromNode(node: ts.Node, specifiers: Set<string>): void {
   if (ts.isImportDeclaration(node)) {
-    if (node.importClause?.isTypeOnly) return;
+    if (node.importClause?.isTypeOnly) {
+      return
+    }
+
     if (
       !node.importClause?.name &&
       node.importClause?.namedBindings &&
@@ -21,20 +25,26 @@ function collectFromNode(node: ts.Node, specifiers: Set<string>): void {
       node.importClause.namedBindings.elements.length > 0 &&
       node.importClause.namedBindings.elements.every((element) => element.isTypeOnly)
     ) {
-      return;
+      return
     }
+
     if (ts.isStringLiteral(node.moduleSpecifier)) {
-      specifiers.add(node.moduleSpecifier.text);
+      specifiers.add(node.moduleSpecifier.text)
     }
-    return;
+
+    return
   }
 
   if (ts.isExportDeclaration(node)) {
-    if (node.isTypeOnly) return;
-    if (node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
-      specifiers.add(node.moduleSpecifier.text);
+    if (node.isTypeOnly) {
+      return
     }
-    return;
+
+    if (node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+      specifiers.add(node.moduleSpecifier.text)
+    }
+
+    return
   }
 
   if (ts.isImportEqualsDeclaration(node)) {
@@ -42,59 +52,66 @@ function collectFromNode(node: ts.Node, specifiers: Set<string>): void {
       ts.isExternalModuleReference(node.moduleReference) &&
       ts.isStringLiteral(node.moduleReference.expression)
     ) {
-      specifiers.add(node.moduleReference.expression.text);
+      specifiers.add(node.moduleReference.expression.text)
     }
-    return;
+
+    return
   }
 
   if (ts.isCallExpression(node)) {
-    const isDynamicImport = node.expression.kind === ts.SyntaxKind.ImportKeyword;
-    const isRequire = ts.isIdentifier(node.expression) && node.expression.text === "require";
+    const isDynamicImport = node.expression.kind === ts.SyntaxKind.ImportKeyword
+    const isRequire = ts.isIdentifier(node.expression) && node.expression.text === 'require'
+
     if (
       (isDynamicImport || isRequire) &&
       node.arguments.length > 0 &&
-      ts.isStringLiteral(node.arguments[0]!)
+      ts.isStringLiteral(node.arguments[0])
     ) {
-      specifiers.add(node.arguments[0]!.text);
+      specifiers.add(node.arguments[0].text)
     }
   }
 
-  ts.forEachChild(node, (child) => collectFromNode(child, specifiers));
+  ts.forEachChild(node, (child) => collectFromNode(child, specifiers))
 }
 
 function collectAllSpecifiers(source: string, fileName: string): string[] {
-  const sourceFile = ts.createSourceFile(fileName, source, ts.ScriptTarget.ESNext, true);
-  const specifiers = new Set<string>();
-  ts.forEachChild(sourceFile, (node) => collectFromNode(node, specifiers));
-  return Array.from(specifiers);
+  const sourceFile = ts.createSourceFile(fileName, source, ts.ScriptTarget.ESNext, true)
+  const specifiers = new Set<string>()
+  ts.forEachChild(sourceFile, (node) => collectFromNode(node, specifiers))
+
+  return Array.from(specifiers)
 }
 
-const RESOLVABLE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
+const RESOLVABLE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']
 const JS_TO_TS_EXTENSION: Record<string, string[]> = {
-  ".js": [".ts", ".tsx"],
-  ".jsx": [".tsx", ".ts"],
-  ".mjs": [".mts"],
-  ".cjs": [".cts"],
-};
+  '.js': ['.ts', '.tsx'],
+  '.jsx': ['.tsx', '.ts'],
+  '.mjs': ['.mts'],
+  '.cjs': ['.cts'],
+}
 
 function resolveRelativeFile(fromFile: string, specifier: string): string | undefined {
-  const base = path.resolve(path.dirname(fromFile), specifier);
-  const ext = path.extname(base);
+  const base = path.resolve(path.dirname(fromFile), specifier)
+  const ext = path.extname(base)
   const remapped =
-    JS_TO_TS_EXTENSION[ext]?.map((tsExt) => `${base.slice(0, -ext.length)}${tsExt}`) ?? [];
-  const candidates = [base, ...remapped, ...RESOLVABLE_EXTENSIONS.map((e) => `${base}${e}`)];
+    JS_TO_TS_EXTENSION[ext]?.map((tsExt) => `${base.slice(0, -ext.length)}${tsExt}`) ?? []
+  const candidates = [base, ...remapped, ...RESOLVABLE_EXTENSIONS.map((e) => `${base}${e}`)]
+
   for (const candidate of candidates) {
     if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
-      return candidate;
+      return candidate
     }
   }
+
   for (const e of RESOLVABLE_EXTENSIONS) {
-    const indexCandidate = path.join(base, `index${e}`);
+    const indexCandidate = path.join(base, `index${e}`)
+
     if (fs.existsSync(indexCandidate) && fs.statSync(indexCandidate).isFile()) {
-      return indexCandidate;
+      return indexCandidate
     }
   }
-  return undefined;
+
+  return undefined
 }
 
 /**
@@ -106,31 +123,44 @@ function resolveRelativeFile(fromFile: string, specifier: string): string | unde
  * design system.
  */
 export function collectLocalImports(entry: string): Set<string> {
-  const visited = new Set<string>();
-  const queue = [path.resolve(entry)];
+  const visited = new Set<string>()
+  const queue = [path.resolve(entry)]
 
   while (queue.length > 0) {
-    const current = queue.pop()!;
-    if (visited.has(current)) continue;
-    if (!fs.existsSync(current)) continue;
-    visited.add(current);
+    const current = queue.pop()!
 
-    let source: string;
-    try {
-      source = fs.readFileSync(current, "utf-8");
-    } catch {
-      continue;
+    if (visited.has(current)) {
+      continue
     }
 
-    const specifiers = collectAllSpecifiers(source, current);
+    if (!fs.existsSync(current)) {
+      continue
+    }
+
+    visited.add(current)
+
+    let source: string
+
+    try {
+      source = fs.readFileSync(current, 'utf8')
+    } catch {
+      continue
+    }
+
+    const specifiers = collectAllSpecifiers(source, current)
+
     for (const specifier of specifiers) {
-      if (!isRelativeSpecifier(specifier)) continue;
-      const resolved = resolveRelativeFile(current, specifier);
+      if (!isRelativeSpecifier(specifier)) {
+        continue
+      }
+
+      const resolved = resolveRelativeFile(current, specifier)
+
       if (resolved && !visited.has(resolved)) {
-        queue.push(resolved);
+        queue.push(resolved)
       }
     }
   }
 
-  return visited;
+  return visited
 }

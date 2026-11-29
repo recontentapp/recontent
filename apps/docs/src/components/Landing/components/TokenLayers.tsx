@@ -1,42 +1,43 @@
-import { Link } from "vocs";
-import { ButtonIcon, PaletteIcon, TagIcon, Underline } from "../doodles.tsx";
-import { CodePanel, lines, type Line } from "./CodePanel.tsx";
+import { Link } from 'vocs'
+
+import { ButtonIcon, PaletteIcon, TagIcon, Underline } from '../doodles.tsx'
+import { CodePanel, lines, Line } from './CodePanel.tsx'
 
 const chain = [
   {
-    layer: "Reference",
-    fn: "defineReferenceTokens",
-    token: "ref.color.blue[9]",
-    value: "#2563eb",
-    holds: "Raw values. The vocabulary.",
+    layer: 'Reference',
+    fn: 'defineReferenceTokens',
+    token: 'ref.color.blue[9]',
+    value: '#2563eb',
+    holds: 'Raw values. The vocabulary.',
     icon: <PaletteIcon />,
-    tone: "coral",
+    tone: 'coral',
   },
   {
-    layer: "System",
-    fn: "defineSystemTokens",
-    token: "system.color.accent",
-    value: "→ ref.color.blue[9]",
-    holds: "Meaning. What a value is for.",
+    layer: 'System',
+    fn: 'defineSystemTokens',
+    token: 'system.color.accent',
+    value: '→ ref.color.blue[9]',
+    holds: 'Meaning. What a value is for.',
     icon: <TagIcon />,
-    tone: "yellow",
+    tone: 'yellow',
   },
   {
-    layer: "Components",
-    fn: "defineComponentTokens",
-    token: "button.background",
-    value: "→ system.color.accent",
-    holds: "Decisions that belong to one component.",
+    layer: 'Components',
+    fn: 'defineComponentTokens',
+    token: 'button.background',
+    value: '→ system.color.accent',
+    holds: 'Decisions that belong to one component.',
     icon: <ButtonIcon />,
-    tone: "blue",
+    tone: 'blue',
   },
-];
+]
 
 const chainCss = lines(`:root {
   --ref-color-blue-9: #2563eb;
   --system-color-accent: var(--ref-color-blue-9);
   --button-background: var(--system-color-accent);
-}`);
+}`)
 
 const themesCode = lines(`const blue = tokens.generateColorScale({ base: "#2563eb" });
 
@@ -51,31 +52,31 @@ const compact = defineTheme(system, {
 export default defineConfig({
   tokens: { ref, system },
   themes: { mode: { dark }, density: { compact } },
-});`);
+});`)
 
 // Errors are real TypeScript diagnostics from recontent, shortened to their first line.
 // A rename in the system layer is caught in every component still using the old name.
 const renameLines: Line[] = [
-  { code: "const system = defineSystemTokens({" },
-  { code: "  color: { primary: ref.color.blue[9] }, // was: accent" },
-  { code: "});" },
-  { code: "" },
-  { code: "const components = defineComponentTokens({" },
-  { code: "  button: { background: system.color.accent },", squiggle: "accent" },
-  { code: "  link: { color: system.color.accent },", squiggle: "accent" },
-  { code: "});" },
-];
+  { code: 'const system = defineSystemTokens({' },
+  { code: '  color: { primary: ref.color.blue[9] }, // was: accent' },
+  { code: '});' },
+  { code: '' },
+  { code: 'const components = defineComponentTokens({' },
+  { code: '  button: { background: system.color.accent },', squiggle: 'accent' },
+  { code: '  link: { color: system.color.accent },', squiggle: 'accent' },
+  { code: '});' },
+]
 
 /** Layers: follow one token through the chain, compose themes, then rename a token. */
 export function TokenLayers() {
   return (
     <section className="lp-section lp-wrap">
       <h2 className="lp-h2">
-        Tokens that{" "}
+        Tokens that{' '}
         <span className="lp-underlined">
           type-check.
           <Underline color="#2563eb" />
-        </span>{" "}
+        </span>{' '}
         Themes that follow.
       </h2>
       <p className="lp-sub">
@@ -86,8 +87,8 @@ export function TokenLayers() {
       <p className="lp-more">
         <Link to="/guides/defining-tokens" className="lp-link">
           Defining tokens
-        </Link>{" "}
-        ·{" "}
+        </Link>{' '}
+        ·{' '}
         <Link to="/guides/working-with-themes" className="lp-link">
           Working with themes
         </Link>
@@ -137,5 +138,5 @@ export function TokenLayers() {
         </p>
       </div>
     </section>
-  );
+  )
 }

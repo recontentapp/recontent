@@ -1,26 +1,7 @@
-import type { Config } from "../config/types.js";
-import type { IntrospectionConfigInput } from "../introspection/model.js";
-import type { LogLevel } from "../logger.js";
-import type {
-  RawToken,
-  StampedToken,
-  TokenGroup,
-  TokenGroupKey,
-  TokenLayer,
-  TokenMetadata,
-  TokenScale,
-} from "../token-model/model.js";
-import type { RecontentPlugin } from "../plugins/types.js";
-import type {
-  ThemeAxis,
-  ThemeOverride,
-  TokenGroups,
-  TokenRegistry,
-  TokenScaleMetadata,
-} from "../token-model/registry.js";
-import type { TokenType } from "../token-model/values.js";
-import { diagnoseTokenTrees } from "./diagnostics.js";
-import { isThemeAxisDefinition, isThemeOverride, type ThemeAxisDefinition } from "./theme.js";
+import { Config } from '../config/types.js'
+import { IntrospectionConfigInput } from '../introspection/model.js'
+import { LogLevel } from '../logger.js'
+import { RecontentPlugin } from '../plugins/types.js'
 import {
   isRawToken,
   isStampedToken,
@@ -28,17 +9,37 @@ import {
   isTokenLeaf,
   isTokenScale,
   pathKey,
-} from "../token-model/guards.js";
-import { withScaleMethods, withStampedTokenMethods, type ChainableMethods } from "./metadata.js";
+} from '../token-model/guards.js'
+import {
+  RawToken,
+  StampedToken,
+  TokenGroup,
+  TokenGroupKey,
+  TokenLayer,
+  TokenMetadata,
+  TokenScale,
+} from '../token-model/model.js'
+import {
+  ThemeAxis,
+  ThemeOverride,
+  TokenGroups,
+  TokenRegistry,
+  TokenScaleMetadata,
+} from '../token-model/registry.js'
+import { TokenType } from '../token-model/values.js'
+import { assertWithinMaxDepth } from './depth.js'
+import { diagnoseTokenTrees } from './diagnostics.js'
+import { withScaleMethods, withStampedTokenMethods, ChainableMethods } from './metadata.js'
+import { isThemeAxisDefinition, isThemeOverride, ThemeAxisDefinition } from './theme.js'
 
-type TokenTree = Record<string, unknown>;
+type TokenTree = Record<string, unknown>
 
 function metadataFields(source: TokenMetadata): TokenMetadata {
   return {
     ...(source.$description !== undefined ? { $description: source.$description } : {}),
     ...(source.$deprecated !== undefined ? { $deprecated: source.$deprecated } : {}),
     ...(source.$extensions !== undefined ? { $extensions: source.$extensions } : {}),
-  };
+  }
 }
 
 type StampTree<T, Layer extends TokenLayer> =
@@ -48,33 +49,33 @@ type StampTree<T, Layer extends TokenLayer> =
         Token,
         StampedToken<Token, Layer> & ChainableMethods<StampedToken<Token, Layer>>
       >
-    : T extends RawToken<infer U> | StampedToken<infer U, TokenLayer>
+    : T extends RawToken<infer U> | StampedToken<infer U>
       ? StampedToken<U, Layer> & ChainableMethods<StampedToken<U, Layer>>
-      : T extends { readonly _kind: "group" }
+      : T extends { readonly _kind: 'group' }
         ? TokenGroup<{ [K in Exclude<keyof T, TokenGroupKey>]: StampTree<T[K], Layer> }>
         : T extends object
           ? { [K in keyof T]: StampTree<T[K], Layer> }
-          : T;
+          : T
 
 function stampToken<T extends TokenType, Layer extends TokenLayer>(
-  token: RawToken<T> | StampedToken<T, TokenLayer>,
+  token: RawToken<T> | StampedToken<T>,
   path: string[],
   layer: Layer,
 ): StampedToken<T, Layer> {
   const stamped: StampedToken<T, Layer> = {
-    _kind: "stamped",
+    _kind: 'stamped',
     $type: token.$type,
     $value: token.$value,
     _path: path,
     _layer: layer,
     ...metadataFields(token),
-  };
-
-  if (isStampedToken(token)) {
-    stamped._alias = token._path;
   }
 
-  return withStampedTokenMethods(stamped);
+  if (isStampedToken(token)) {
+    stamped._alias = token._path
+  }
+
+  return withStampedTokenMethods(stamped)
 }
 
 function stampScale<T extends TokenType, Layer extends TokenLayer>(
@@ -83,47 +84,34 @@ function stampScale<T extends TokenType, Layer extends TokenLayer>(
   layer: Layer,
 ): TokenScale<string | number, T, StampedToken<T, Layer>> {
   const result: Record<string | number, StampedToken<T, Layer>> = Object.fromEntries(
-    (Object.entries(scale) as Array<[string, RawToken<T> | StampedToken<T>]>).map(
-      ([key, value]) => [key, stampToken(value, [...path, key], layer)],
-    ),
-  );
+    (Object.entries(scale) as [string, RawToken<T> | StampedToken<T>][]).map(([key, value]) => [
+      key,
+      stampToken(value, [...path, key], layer),
+    ]),
+  )
   Object.defineProperties(result, {
-    _kind: { value: "scale", enumerable: false },
+    _kind: { value: 'scale', enumerable: false },
     $type: { value: scale.$type, enumerable: false },
     _path: { value: path, enumerable: false },
     _layer: { value: layer, enumerable: false },
-  });
-  return withScaleMethods(result, scale) as TokenScale<string | number, T, StampedToken<T, Layer>>;
+  })
+
+  return withScaleMethods(result, scale) as TokenScale<string | number, T, StampedToken<T, Layer>>
 }
 
-const MAX_TOKEN_TREE_DEPTH = 64;
-
-export function assertWithinMaxDepth(depth: number, path: string[]): void {
-  if (depth > MAX_TOKEN_TREE_DEPTH) {
-    throw new Error(
-      `Token tree nesting exceeds ${MAX_TOKEN_TREE_DEPTH} levels at "${path.join(".")}"; check for a self-referencing object.`,
-    );
-  }
-}
-
-function walkAndStamp<Layer extends TokenLayer>(
-  input: unknown,
-  path: string[],
-  layer: Layer,
-  depth = 0,
-): unknown {
-  assertWithinMaxDepth(depth, path);
+function walkAndStamp(input: unknown, path: string[], layer: TokenLayer, depth = 0): unknown {
+  assertWithinMaxDepth(depth, path)
 
   if (isTokenScale(input)) {
-    return stampScale(input, path, layer);
+    return stampScale(input, path, layer)
   }
 
   if (isTokenLeaf(input)) {
-    return stampToken(input, path, layer);
+    return stampToken(input, path, layer)
   }
 
-  if (typeof input !== "object" || input === null || Array.isArray(input)) {
-    return input;
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    return input
   }
 
   // fromEntries defines own properties, so a "__proto__" key survives to be rejected by collectEntries.
@@ -132,36 +120,45 @@ function walkAndStamp<Layer extends TokenLayer>(
       key,
       walkAndStamp(value, [...path, key], layer, depth + 1),
     ]),
-  );
-  if (!isTokenGroup(input)) return result;
-  Object.defineProperty(result, "_kind", { value: "group", enumerable: false });
-  return withScaleMethods(result, input);
+  )
+
+  if (!isTokenGroup(input)) {
+    return result
+  }
+
+  Object.defineProperty(result, '_kind', { value: 'group', enumerable: false })
+
+  return withScaleMethods(result, input)
 }
 
-const INVALID_NAME_CHARS = /[.{}:\t\r\n;]/;
-const RESERVED_NAMES = new Set(["__proto__", "constructor", "prototype"]);
+const INVALID_NAME_CHARS = /[.{}:\t\r\n;]/
+const RESERVED_NAMES = new Set(['__proto__', 'constructor', 'prototype'])
 
 function validateTokenName(name: string, path: string[]): void {
-  if (name === "") {
+  if (name === '') {
     throw new Error(
-      `Invalid token/group name "" at "${[...path, name].join(".")}": names cannot be empty.`,
-    );
+      `Invalid token/group name "" at "${[...path, name].join('.')}": names cannot be empty.`,
+    )
   }
-  const match = name.match(INVALID_NAME_CHARS);
+
+  const match = name.match(INVALID_NAME_CHARS)
+
   if (match) {
     throw new Error(
-      `Invalid token/group name "${name}" at "${[...path, name].join(".")}": names cannot contain ${JSON.stringify(match[0])}.`,
-    );
+      `Invalid token/group name "${name}" at "${[...path, name].join('.')}": names cannot contain ${JSON.stringify(match[0])}.`,
+    )
   }
-  if (name.startsWith("$")) {
+
+  if (name.startsWith('$')) {
     throw new Error(
-      `Invalid token/group name "${name}" at "${[...path, name].join(".")}": names cannot start with "$".`,
-    );
+      `Invalid token/group name "${name}" at "${[...path, name].join('.')}": names cannot start with "$".`,
+    )
   }
+
   if (RESERVED_NAMES.has(name)) {
     throw new Error(
-      `Invalid token/group name "${name}" at "${[...path, name].join(".")}": "${name}" is a reserved name.`,
-    );
+      `Invalid token/group name "${name}" at "${[...path, name].join('.')}": "${name}" is a reserved name.`,
+    )
   }
 }
 
@@ -174,7 +171,7 @@ function collectEntries(
   scale?: TokenScaleMetadata,
   depth = 0,
 ): void {
-  assertWithinMaxDepth(depth, path);
+  assertWithinMaxDepth(depth, path)
 
   if (isTokenScale(node)) {
     const scaleMetadata: TokenScaleMetadata = {
@@ -183,19 +180,20 @@ function collectEntries(
       type: node.$type,
       keys: Object.keys(node),
       ...metadataFields(node),
-    };
+    }
 
     for (const [key, value] of Object.entries(node)) {
-      validateTokenName(key, path);
-      collectEntries(value, [...path, key], layer, registry, groups, scaleMetadata, depth + 1);
+      validateTokenName(key, path)
+      collectEntries(value, [...path, key], layer, registry, groups, scaleMetadata, depth + 1)
     }
-    return;
+
+    return
   }
 
   if (isRawToken(node) || isStampedToken(node)) {
     const alias = isStampedToken(node)
       ? (node._alias ?? (pathKey(node._path) !== pathKey(path) ? node._path : undefined))
-      : undefined;
+      : undefined
     registry.set(pathKey(path), {
       path,
       $type: node.$type,
@@ -204,244 +202,285 @@ function collectEntries(
       layer,
       ...(scale ? { scale } : {}),
       ...metadataFields(node),
-    });
-    return;
+    })
+
+    return
   }
 
-  if (typeof node !== "object" || node === null || Array.isArray(node)) {
-    return;
+  if (typeof node !== 'object' || node === null || Array.isArray(node)) {
+    return
   }
 
   if (isTokenGroup(node)) {
-    const metadata = metadataFields(node);
+    const metadata = metadataFields(node)
+
     if (Object.keys(metadata).length > 0) {
-      groups.set(pathKey(path), { path, layer, ...metadata });
+      groups.set(pathKey(path), { path, layer, ...metadata })
     }
   }
 
   for (const [key, value] of Object.entries(node)) {
-    validateTokenName(key, path);
-    collectEntries(value, [...path, key], layer, registry, groups, undefined, depth + 1);
+    validateTokenName(key, path)
+    collectEntries(value, [...path, key], layer, registry, groups, undefined, depth + 1)
   }
 }
 
-export function defineReferenceTokens<T extends TokenTree>(input: T): StampTree<T, "ref"> {
-  return walkAndStamp(input, ["ref"], "ref") as StampTree<T, "ref">;
+export function defineReferenceTokens<T extends TokenTree>(input: T): StampTree<T, 'ref'> {
+  return walkAndStamp(input, ['ref'], 'ref') as StampTree<T, 'ref'>
 }
 
-export function defineSystemTokens<T extends TokenTree>(input: T): StampTree<T, "system"> {
-  return walkAndStamp(input, ["system"], "system") as StampTree<T, "system">;
+export function defineSystemTokens<T extends TokenTree>(input: T): StampTree<T, 'system'> {
+  return walkAndStamp(input, ['system'], 'system') as StampTree<T, 'system'>
 }
 
-export function defineComponentTokens<T extends TokenTree>(input: T): StampTree<T, "components"> {
-  return walkAndStamp(input, [], "components") as StampTree<T, "components">;
+export function defineComponentTokens<T extends TokenTree>(input: T): StampTree<T, 'components'> {
+  return walkAndStamp(input, [], 'components') as StampTree<T, 'components'>
 }
 
 export type DefineThemesInput =
   | Record<string, ThemeOverride>
-  | Record<string, Record<string, ThemeOverride> | ThemeAxisDefinition>;
+  | Record<string, Record<string, ThemeOverride> | ThemeAxisDefinition>
 
 export type DefineConfigInput = {
   tokens?: {
-    ref?: TokenTree;
-    system?: TokenTree;
-    components?: TokenTree;
-  };
-  themes?: DefineThemesInput;
-  plugins?: RecontentPlugin | RecontentPlugin[];
-  logLevel?: LogLevel;
-  introspection?: IntrospectionConfigInput;
-};
+    ref?: TokenTree
+    system?: TokenTree
+    components?: TokenTree
+  }
+  themes?: DefineThemesInput
+  plugins?: RecontentPlugin | RecontentPlugin[]
+  logLevel?: LogLevel
+  introspection?: IntrospectionConfigInput
+}
 
 function normalizePlugins(
   plugins: RecontentPlugin | RecontentPlugin[] | undefined,
 ): RecontentPlugin[] {
   if (!plugins) {
-    return [];
+    return []
   }
-  const list = Array.isArray(plugins) ? plugins : [plugins];
+
+  const list = Array.isArray(plugins) ? plugins : [plugins]
+
   for (const plugin of list) {
     if (
-      typeof plugin !== "object" ||
+      typeof plugin !== 'object' ||
       plugin === null ||
-      typeof plugin.name !== "string" ||
-      plugin.name.trim() === ""
+      typeof plugin.name !== 'string' ||
+      plugin.name.trim() === ''
     ) {
       throw new Error(
         "defineConfig's `plugins` must be RecontentPlugin instances (objects with a non-empty `name` string).",
-      );
+      )
     }
-    if (plugin.dependsOn === undefined) continue;
-    const expected = `Plugin "${plugin.name}": \`dependsOn\` must be an array of "tokens", "introspection" and/or "introspection?".`;
+
+    if (plugin.dependsOn === undefined) {
+      continue
+    }
+
+    const expected = `Plugin "${plugin.name}": \`dependsOn\` must be an array of "tokens", "introspection" and/or "introspection?".`
+
     if (!Array.isArray(plugin.dependsOn)) {
-      throw new Error(expected);
+      throw new TypeError(expected)
     }
+
     for (const input of plugin.dependsOn as string[]) {
-      if (input === "components" || input === "components?") {
+      if (input === 'components' || input === 'components?') {
         throw new Error(
-          `Plugin "${plugin.name}": dependsOn "${input}" was renamed to "${input.replace("components", "introspection")}".`,
-        );
+          `Plugin "${plugin.name}": dependsOn "${input}" was renamed to "${input.replace('components', 'introspection')}".`,
+        )
       }
-      if (input !== "tokens" && input !== "introspection" && input !== "introspection?") {
-        throw new Error(expected);
+
+      if (input !== 'tokens' && input !== 'introspection' && input !== 'introspection?') {
+        throw new Error(expected)
       }
     }
   }
-  return list;
+
+  return list
 }
 
 function normalizeIntrospection(
   introspection: IntrospectionConfigInput | undefined,
 ): IntrospectionConfigInput | undefined {
-  if (introspection === undefined) return undefined;
-  if (typeof introspection !== "object" || introspection === null) {
-    throw new Error("defineConfig's `introspection` must be an object.");
+  if (introspection === undefined) {
+    return undefined
   }
-  const { entry, tsconfig, exclude, importPath } = introspection;
-  if (typeof entry !== "string" || entry === "") {
-    throw new Error("defineConfig's `introspection.entry` must be a non-empty string.");
+
+  if (typeof introspection !== 'object' || introspection === null) {
+    throw new Error("defineConfig's `introspection` must be an object.")
   }
-  if (tsconfig !== undefined && (typeof tsconfig !== "string" || tsconfig === "")) {
-    throw new Error("defineConfig's `introspection.tsconfig` must be a non-empty string.");
+
+  const { entry, tsconfig, exclude, importPath } = introspection
+
+  if (typeof entry !== 'string' || entry === '') {
+    throw new Error("defineConfig's `introspection.entry` must be a non-empty string.")
   }
+
+  if (tsconfig !== undefined && (typeof tsconfig !== 'string' || tsconfig === '')) {
+    throw new Error("defineConfig's `introspection.tsconfig` must be a non-empty string.")
+  }
+
   if (
     exclude !== undefined &&
-    (!Array.isArray(exclude) || exclude.some((n) => typeof n !== "string"))
+    (!Array.isArray(exclude) || exclude.some((n) => typeof n !== 'string'))
   ) {
-    throw new Error("defineConfig's `introspection.exclude` must be an array of export names.");
+    throw new Error("defineConfig's `introspection.exclude` must be an array of export names.")
   }
+
   const validImportPath =
-    typeof importPath === "string"
-      ? importPath !== ""
-      : typeof importPath === "object" &&
+    typeof importPath === 'string'
+      ? importPath !== ''
+      : typeof importPath === 'object' &&
         importPath !== null &&
-        typeof importPath.root === "string" &&
-        importPath.root.trim() !== "" &&
-        (importPath.prefix === undefined || typeof importPath.prefix === "string");
+        typeof importPath.root === 'string' &&
+        importPath.root.trim() !== '' &&
+        (importPath.prefix === undefined || typeof importPath.prefix === 'string')
+
   if (!validImportPath) {
     throw new Error(
       "defineConfig's `introspection.importPath` must be a module specifier or `{ root: string; prefix?: string }`.",
-    );
+    )
   }
+
   return {
     entry,
     ...(tsconfig !== undefined ? { tsconfig } : {}),
     ...(exclude !== undefined ? { exclude } : {}),
     importPath,
-  };
+  }
 }
 
 function normalizeLogLevel(logLevel: LogLevel | undefined): LogLevel {
   if (logLevel === undefined) {
-    return "info";
+    return 'info'
   }
 
-  if (logLevel !== "info" && logLevel !== "debug") {
-    throw new Error(`Invalid logLevel "${logLevel}". Expected "info" or "debug".`);
+  if (logLevel !== 'info' && logLevel !== 'debug') {
+    throw new Error(`Invalid logLevel "${logLevel}". Expected "info" or "debug".`)
   }
 
-  return logLevel;
+  return logLevel
 }
 
 /** Safe as a file name, a CSS class or attribute value, and a path segment, for every output. */
-const THEME_NAME_RE = /^[A-Za-z_][\w-]*$/;
+const THEME_NAME_RE = /^[A-Za-z_][\w-]*$/
 
 function validateThemeIdentifier(
   name: string,
-  kind: "theme" | "theme axis" | "context" | "default context",
+  kind: 'theme' | 'theme axis' | 'context' | 'default context',
   axisName?: string,
 ): void {
-  const scope = axisName ? ` on theme axis "${axisName}"` : "";
+  const scope = axisName ? ` on theme axis "${axisName}"` : ''
   const pluralKind =
-    kind === "theme" ? "theme names" : kind === "theme axis" ? "axis names" : "context names";
+    kind === 'theme' ? 'theme names' : kind === 'theme axis' ? 'axis names' : 'context names'
+
   if (!THEME_NAME_RE.test(name)) {
     throw new Error(
       `Invalid ${kind} name "${name}"${scope}: ${pluralKind} must contain only letters, digits, underscores, and hyphens, and cannot start with a digit or hyphen.`,
-    );
+    )
   }
+
   if (RESERVED_NAMES.has(name)) {
-    throw new Error(`Invalid ${kind} name "${name}"${scope}: "${name}" is a reserved name.`);
+    throw new Error(`Invalid ${kind} name "${name}"${scope}: "${name}" is a reserved name.`)
   }
 }
 
 function normalizeThemes(input?: DefineThemesInput): ThemeAxis[] {
-  if (input === undefined) return [];
-  if (typeof input !== "object" || input === null || Array.isArray(input)) {
-    throw new Error("defineConfig's `themes` must be an object.");
+  if (input === undefined) {
+    return []
   }
 
-  const entries = Object.entries(input);
-  if (entries.length === 0) return [];
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    throw new Error("defineConfig's `themes` must be an object.")
+  }
 
-  const flatCount = entries.filter(([, value]) => isThemeOverride(value)).length;
+  const entries = Object.entries(input)
+
+  if (entries.length === 0) {
+    return []
+  }
+
+  const flatCount = entries.filter(([, value]) => isThemeOverride(value)).length
   const axisObjectCount = entries.filter(
     ([, value]) =>
       isThemeAxisDefinition(value) ||
-      (typeof value === "object" &&
+      (typeof value === 'object' &&
         value !== null &&
         !Array.isArray(value) &&
         !isThemeOverride(value)),
-  ).length;
+  ).length
 
   if (flatCount > 0 && axisObjectCount > 0) {
     throw new Error(
       "Cannot mix flat themes and theme axes in defineConfig's `themes`. Move flat themes into an axis (e.g. `mode: { ... }`).",
-    );
+    )
   }
 
   if (flatCount === entries.length) {
-    const contexts: Record<string, ThemeOverride> = {};
+    const contexts: Record<string, ThemeOverride> = {}
+
     for (const [name, value] of entries) {
-      validateThemeIdentifier(name, "theme");
-      if (name === "default") {
+      validateThemeIdentifier(name, 'theme')
+
+      if (name === 'default') {
         throw new Error(
           'Theme "default" is reserved for the base tokens; choose another theme name (or set a custom `default` with defineThemeAxis()).',
-        );
+        )
       }
-      contexts[name] = value as ThemeOverride;
+
+      contexts[name] = value as ThemeOverride
     }
-    return [{ name: "theme", default: "default", contexts }];
+
+    return [{ name: 'theme', default: 'default', contexts }]
   }
 
-  const axes: ThemeAxis[] = [];
+  const axes: ThemeAxis[] = []
+
   for (const [axisName, rawAxis] of entries) {
-    validateThemeIdentifier(axisName, "theme axis");
+    validateThemeIdentifier(axisName, 'theme axis')
+
     if (
       !isThemeAxisDefinition(rawAxis) &&
-      (typeof rawAxis !== "object" || rawAxis === null || Array.isArray(rawAxis))
+      (typeof rawAxis !== 'object' || rawAxis === null || Array.isArray(rawAxis))
     ) {
       throw new Error(
         `Invalid theme "${axisName}": expected a ThemeOverride from defineTheme() or a theme axis.`,
-      );
+      )
     }
 
-    const defaultName = isThemeAxisDefinition(rawAxis) ? rawAxis.default : "default";
-    const description = isThemeAxisDefinition(rawAxis) ? rawAxis.description : undefined;
+    const defaultName = isThemeAxisDefinition(rawAxis) ? rawAxis.default : 'default'
+    const description = isThemeAxisDefinition(rawAxis) ? rawAxis.description : undefined
     const rawContexts = isThemeAxisDefinition(rawAxis)
       ? rawAxis.contexts
-      : (rawAxis as Record<string, unknown>);
+      : (rawAxis as Record<string, unknown>)
 
-    validateThemeIdentifier(defaultName, "default context", axisName);
+    validateThemeIdentifier(defaultName, 'default context', axisName)
 
-    const contextEntries = Object.entries(rawContexts);
+    const contextEntries = Object.entries(rawContexts)
+
     if (contextEntries.length === 0) {
-      throw new Error(`Theme axis "${axisName}" must define at least one non-default context.`);
+      throw new Error(`Theme axis "${axisName}" must define at least one non-default context.`)
     }
 
-    const contexts: Record<string, ThemeOverride> = {};
+    const contexts: Record<string, ThemeOverride> = {}
+
     for (const [ctxName, override] of contextEntries) {
-      validateThemeIdentifier(ctxName, "context", axisName);
+      validateThemeIdentifier(ctxName, 'context', axisName)
+
       if (ctxName === defaultName) {
         throw new Error(
           `Theme axis "${axisName}" cannot use "${defaultName}" as both its default and a context name.`,
-        );
+        )
       }
+
       if (!isThemeOverride(override)) {
         throw new Error(
           `Invalid context "${ctxName}" on theme axis "${axisName}": expected a ThemeOverride from defineTheme().`,
-        );
+        )
       }
-      contexts[ctxName] = override;
+
+      contexts[ctxName] = override
     }
 
     axes.push({
@@ -449,38 +488,48 @@ function normalizeThemes(input?: DefineThemesInput): ThemeAxis[] {
       default: defaultName,
       ...(description !== undefined ? { description } : {}),
       contexts,
-    });
+    })
   }
 
-  return axes;
+  return axes
 }
 
 export function defineConfig(input: DefineConfigInput): Config {
-  const themes = normalizeThemes(input.themes);
+  const themes = normalizeThemes(input.themes)
 
-  const registry: TokenRegistry = new Map();
-  const groups: TokenGroups = new Map();
-  const diagnostics = input.tokens ? diagnoseTokenTrees(input.tokens) : [];
+  const registry: TokenRegistry = new Map()
+  const groups: TokenGroups = new Map()
+  const diagnostics = input.tokens ? diagnoseTokenTrees(input.tokens) : []
 
   if (input.tokens) {
-    const { ref, system, components } = input.tokens;
-    if (ref) collectEntries(ref, ["ref"], "ref", registry, groups);
-    if (system) collectEntries(system, ["system"], "system", registry, groups);
+    const { ref, system, components } = input.tokens
+
+    if (ref) {
+      collectEntries(ref, ['ref'], 'ref', registry, groups)
+    }
+
+    if (system) {
+      collectEntries(system, ['system'], 'system', registry, groups)
+    }
+
     if (components) {
-      for (const reserved of ["ref", "system"]) {
+      for (const reserved of ['ref', 'system']) {
         if (Object.hasOwn(components, reserved)) {
           throw new Error(
             `Invalid component group name "${reserved}": component tokens live at the registry root, so "${reserved}" would overwrite the ${reserved} layer.`,
-          );
+          )
         }
       }
-      collectEntries(components, [], "components", registry, groups);
+
+      collectEntries(components, [], 'components', registry, groups)
     }
   }
+
   const hasLayer =
-    input.tokens && (input.tokens.ref || input.tokens.system || input.tokens.components);
+    input.tokens && (input.tokens.ref || input.tokens.system || input.tokens.components)
+
   if (!hasLayer && !input.introspection) {
-    throw new Error("defineConfig requires either tokens or an introspection block.");
+    throw new Error('defineConfig requires either tokens or an introspection block.')
   }
 
   return {
@@ -491,5 +540,5 @@ export function defineConfig(input: DefineConfigInput): Config {
     plugins: normalizePlugins(input.plugins),
     logLevel: normalizeLogLevel(input.logLevel),
     introspection: normalizeIntrospection(input.introspection),
-  };
+  }
 }

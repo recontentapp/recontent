@@ -4,22 +4,22 @@ import {
   defineSystemTokens,
   defineTheme,
   tokens,
-} from "recontent";
-import { stylex } from "recontent/plugins";
+} from 'recontent'
+import { stylex } from 'recontent/plugins'
 
 const ref = defineReferenceTokens({
   color: {
     gray: tokens.colorScale({
-      50: "#fafafa",
-      500: "#71717a",
-      900: "#18181b",
+      50: '#fafafa',
+      500: '#71717a',
+      900: '#18181b',
     }),
   },
   spacing: tokens.dimensionScale({
-    sm: "8px",
-    md: "16px",
+    sm: '8px',
+    md: '16px',
   }),
-});
+})
 
 const system = defineSystemTokens({
   color: {
@@ -28,22 +28,22 @@ const system = defineSystemTokens({
     muted: ref.color.gray[500],
   },
   spacing: ref.spacing,
-  fontFamily: tokens.fontFamily("Inter, system-ui, sans-serif"),
-});
+  fontFamily: tokens.fontFamily('Inter, system-ui, sans-serif'),
+})
 
 const dark = defineTheme(system, {
   color: {
     background: ref.color.gray[900],
     text: ref.color.gray[50],
   },
-});
+})
 
 export default defineConfig({
   tokens: { ref, system },
   themes: { dark },
   plugins: [
     stylex({
-      outDir: "src/generated",
+      outDir: 'src/generated',
     }),
   ],
-});
+})

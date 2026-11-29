@@ -1,22 +1,22 @@
 /** @type {import('jest').Config} */
 export default {
-  testEnvironment: "node",
-  extensionsToTreatAsEsm: [".ts"],
-  globalSetup: "<rootDir>/test/helpers/isolate-git.ts",
-  testMatch: ["<rootDir>/test/**/*.test.ts"],
+  testEnvironment: 'node',
+  extensionsToTreatAsEsm: ['.ts'],
+  globalSetup: '<rootDir>/test/helpers/isolate-git.ts',
+  testMatch: ['<rootDir>/test/**/*.test.ts'],
   transform: {
-    "^.+\\.ts$": [
-      "@swc/jest",
+    '^.+\\.ts$': [
+      '@swc/jest',
       {
-        module: { type: "es6" },
+        module: { type: 'es6' },
         jsc: {
-          parser: { syntax: "typescript" },
-          target: "es2022",
+          parser: { syntax: 'typescript' },
+          target: 'es2022',
         },
       },
     ],
   },
   moduleNameMapper: {
-    "^(\\.{1,2}/.*)\\.js$": "$1",
+    '^(\\.{1,2}/.*)\\.js$': '$1',
   },
-};
+}

@@ -1,4 +1,4 @@
-import type { InitPreset } from "./index.js";
+import { InitPreset } from './types.js'
 
 const source = `import {
   defineConfig,
@@ -369,11 +369,11 @@ export default defineConfig({
   tokens: { ref, system },
   themes: { dark },
 });
-`;
+`
 
 export const material: InitPreset = {
-  name: "material",
+  name: 'material',
   description:
-    "Material 3 baseline (seed #6750A4): tonal palettes, color roles, type scale, elevation, motion",
+    'Material 3 baseline (seed #6750A4): tonal palettes, color roles, type scale, elevation, motion',
   source,
-};
+}

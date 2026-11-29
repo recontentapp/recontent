@@ -1,20 +1,20 @@
 // Hand-authored SVG doodles for the landing page. Colors mirror the CSS custom properties in
 // landing.css (SVG attributes are kept as plain hex so they never depend on the cascade).
 // The exception: strokes drawn straight onto the page use currentColor, so they follow the theme.
-const PAGE = "currentColor";
+const PAGE = 'currentColor'
 
-const INK = "#1b1a17";
-const PAPER = "#fff9e6";
-const YELLOW = "#ffd84d";
-const GREEN = "#2db87c";
-const CORAL = "#f05a3c";
-const BLUE = "#2563eb";
+const INK = '#1b1a17'
+const PAPER = '#fff9e6'
+const YELLOW = '#ffd84d'
+const GREEN = '#2db87c'
+const CORAL = '#f05a3c'
+const BLUE = '#2563eb'
 
 const stroke = {
   stroke: INK,
-  strokeLinecap: "round",
-  strokeLinejoin: "round",
-} as const;
+  strokeLinecap: 'round',
+  strokeLinejoin: 'round',
+} as const
 
 /** A wobbly marker underline, stretched under whatever it is placed in. */
 export function Underline({ color = CORAL }: { color?: string }) {
@@ -43,7 +43,7 @@ export function Underline({ color = CORAL }: { color?: string }) {
         vectorEffect="non-scaling-stroke"
       />
     </svg>
-  );
+  )
 }
 
 /** A marker circle that overshoots where it started, as if drawn in one go. */
@@ -66,7 +66,7 @@ export function MarkerCircle({ color = CORAL }: { color?: string }) {
         vectorEffect="non-scaling-stroke"
       />
     </svg>
-  );
+  )
 }
 
 /** The mascot's sprout, body and face. */
@@ -99,7 +99,7 @@ function BuddyHead() {
       <circle cx="62" cy="128" r="9" fill={CORAL} opacity="0.55" stroke="none" />
       <circle cx="162" cy="128" r="9" fill={CORAL} opacity="0.55" stroke="none" />
     </>
-  );
+  )
 }
 
 /** The mascot: a friendly config file. Drawn in a -10 0 250 260 box. */
@@ -118,7 +118,7 @@ function Buddy() {
       <circle cx="211" cy="56" r="10" fill={PAPER} strokeWidth="5" />
       <BuddyHead />
     </g>
-  );
+  )
 }
 
 /** The footer mascot, on its own. */
@@ -127,7 +127,7 @@ export function BuddyArt() {
     <svg viewBox="-10 -14 250 280" aria-hidden="true" focusable="false">
       <Buddy />
     </svg>
-  );
+  )
 }
 
 /** The top of the mascot, for peeking out from behind something that hides its lower edge. */
@@ -138,7 +138,7 @@ export function BuddyPeekArt() {
         <BuddyHead />
       </g>
     </svg>
-  );
+  )
 }
 
 /** Reference layer: a paint palette. */
@@ -157,7 +157,7 @@ export function PaletteIcon() {
       <circle cx="76" cy="40" r="8" fill={GREEN} {...stroke} strokeWidth="3.5" />
       <circle cx="28" cy="62" r="8" fill={BLUE} {...stroke} strokeWidth="3.5" />
     </svg>
-  );
+  )
 }
 
 /** System layer: a label that says what a value is for. */
@@ -180,7 +180,7 @@ export function TagIcon() {
         strokeWidth="3.5"
       />
     </svg>
-  );
+  )
 }
 
 /** Components layer: a button being clicked. */
@@ -203,5 +203,5 @@ export function ButtonIcon() {
         strokeWidth="3.5"
       />
     </svg>
-  );
+  )
 }

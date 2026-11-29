@@ -1,3 +1,5 @@
-import { Sticker } from "../components";
+import { Sticker } from '../components'
 
-export const Basic = () => <Sticker>New</Sticker>;
+export function Basic() {
+  return <Sticker>New</Sticker>
+}
