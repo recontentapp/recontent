@@ -1,10 +1,35 @@
-'use client'
-
-import { useState } from 'react'
 import { Link } from 'vocs'
 
 import { CodeLines, lines } from './CodePanel.tsx'
 import { ArrowUpRightIcon } from './Icons.tsx'
+
+type DiffLine = {
+  kind: 'meta' | 'ctx' | 'del' | 'add'
+  text: string
+}
+
+const GIT_DIFF_LINES: DiffLine[] = [
+  { kind: 'meta', text: 'diff --git a/recontent.config.ts b/recontent.config.ts' },
+  { kind: 'meta', text: '@@ -8,3 +8,3 @@' },
+  { kind: 'ctx', text: ' const system = defineSystemTokens({' },
+  {
+    kind: 'del',
+    text: '-  color: { accent: ref.color.blue[9], surface: tokens.color("#ffffff") },',
+  },
+  {
+    kind: 'add',
+    text: '+  color: { brand: ref.color.blue[9], surface: tokens.color("#ffffff") },',
+  },
+  { kind: 'ctx', text: ' });' },
+  { kind: 'ctx', text: '' },
+  { kind: 'meta', text: 'diff --git a/src/components/Button.tsx b/src/components/Button.tsx' },
+  { kind: 'meta', text: '@@ -2,4 +2,4 @@' },
+  { kind: 'ctx', text: ' export interface ButtonProps {' },
+  { kind: 'ctx', text: '   label: string;' },
+  { kind: 'del', text: '-  variant?: "primary" | "ghost";' },
+  { kind: 'add', text: '+  variant?: "primary";' },
+  { kind: 'ctx', text: ' }' },
+]
 
 const DIFF_OUTPUT = lines(`$ recontent diff origin/main --fail-on-breaking
 
@@ -28,7 +53,8 @@ const CI_CHECKS = [
   },
   {
     command: 'recontent diff origin/main --fail-on-breaking',
-    detail: 'Compares tokens, component props, and union types against any git revision.',
+    detail:
+      'Compares tokens, props, and unions against git history. Pipe clean markdown to PR comments or pass --format json.',
   },
   {
     command: 'contrast({ rules })',
@@ -36,111 +62,51 @@ const CI_CHECKS = [
   },
 ] as const
 
-/** CH.03 // Live WCAG contrast calibration bay, breaking-diff gate, and CI command strip. */
+/** CH.05 // Side-by-side git diff vs breaking-diff CI gate and CI command strip. */
 export function GuardrailsBay() {
-  const [simulateFail, setSimulateFail] = useState(false)
-
-  const contrastMeters = [
-    {
-      pair: 'foreground / background',
-      ratio: '16.4:1',
-      pct: 92,
-      status: 'AAA',
-      pass: true,
-      bg: '#faf5e6',
-      fg: '#1b1a17',
-    },
-    {
-      pair: 'onAccent / accent.blue',
-      ratio: simulateFail ? '2.6:1' : '5.1:1',
-      pct: simulateFail ? 26 : 64,
-      status: simulateFail ? 'FAIL' : 'AA',
-      pass: !simulateFail,
-      bg: simulateFail ? '#93b4fd' : '#2563eb',
-      fg: '#ffffff',
-    },
-    {
-      pair: 'dark.fg / dark.chassis',
-      ratio: '15.8:1',
-      pct: 89,
-      status: 'AAA',
-      pass: true,
-      bg: '#171613',
-      fg: '#f7f1df',
-    },
-  ]
-
   return (
     <section className="lp-rack-band" id="guardrails">
       <div className="lp-chassis lp-rack">
         <div className="lp-rack-head">
           <div>
-            <span className="lp-mono-tag">CH.03 // CI GUARDRAILS &amp; CONTRAST METER</span>
-            <h2 className="lp-h2">Break a token, prop, or contrast ratio. CI blocks it.</h2>
+            <span className="lp-mono-tag">CI guardrails &amp; diffs</span>
+            <h2 className="lp-h2">
+              Catch breaking token, prop, and contrast regressions before merge
+            </h2>
+            <p className="lp-sub">
+              Compare tokens and component APIs against git history, fail builds when generated
+              files drift, and verify WCAG contrast across every theme combination.
+            </p>
           </div>
           <div className="lp-rack-links">
             <Link to="/guides/diffs" className="lp-link">
               <span>Catching breaking changes</span>
               <ArrowUpRightIcon />
             </Link>
-            <button
-              type="button"
-              className={`lp-sim-toggle${simulateFail ? ' is-active' : ''}`}
-              onClick={() => setSimulateFail((current) => !current)}
-            >
-              <span className="lp-led-dot" aria-hidden="true" />
-              <span>
-                {simulateFail ? 'SIMULATING WCAG FAIL (EXIT 1)' : 'SIMULATE WCAG FAILURE'}
-              </span>
-            </button>
           </div>
         </div>
 
         <div className="lp-ci-grid">
-          <div className="lp-meter-bay">
+          <div className="lp-sub-bay lp-sub-bay-dark">
             <div className="lp-bay-head">
-              <span className="lp-mono-file">WCAG 2.1 CALIBRATION // contrast()</span>
-              <span className={`lp-bay-status${simulateFail ? ' is-err' : ' is-ok'}`}>
-                {simulateFail ? '1 VIOLATION' : 'ALL PASS'}
-              </span>
+              <span className="lp-mono-file">git diff origin/main</span>
             </div>
-            <div className="lp-meter-body">
-              {contrastMeters.map((m) => (
-                <div key={m.pair} className="lp-meter-row">
-                  <div className="lp-meter-info">
-                    <span className="lp-meter-sample" style={{ background: m.bg, color: m.fg }}>
-                      Aa
+            <div className="lp-bay-screen">
+              <pre className="lp-code-pre lp-diff-pre">
+                <code>
+                  {GIT_DIFF_LINES.map((line, index) => (
+                    <span key={index} className={`lp-code-line lp-diff-line is-${line.kind}`}>
+                      <span className="lp-code-text">{line.text}</span>
                     </span>
-                    <code>{m.pair}</code>
-                    <span className="lp-meter-ratio">{m.ratio}</span>
-                    <span className={`lp-meter-grade${m.pass ? ' is-pass' : ' is-fail'}`}>
-                      {m.status}
-                    </span>
-                  </div>
-                  <div className="lp-meter-track" aria-hidden="true">
-                    <span
-                      className={`lp-meter-fill${m.pass ? ' is-pass' : ' is-fail'}`}
-                      style={{ width: `${m.pct}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
-              {simulateFail ? (
-                <p className="lp-bay-err lp-meter-err">
-                  <strong>CONTRAST</strong>
-                  <span>
-                    onAccent on accent.blue is 2.6:1 (requires ≥ 4.5:1 for AA). Build aborted (exit
-                    1).
-                  </span>
-                </p>
-              ) : null}
+                  ))}
+                </code>
+              </pre>
             </div>
           </div>
 
           <div className="lp-sub-bay lp-sub-bay-dark">
             <div className="lp-bay-head">
-              <span className="lp-mono-file">GIT DIFF GATE // recontent diff</span>
-              <span className="lp-bay-status is-err">EXIT 1</span>
+              <span className="lp-mono-file">recontent diff</span>
             </div>
             <div className="lp-bay-screen">
               <CodeLines code={DIFF_OUTPUT} language="sh" />

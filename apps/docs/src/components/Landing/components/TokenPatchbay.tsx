@@ -3,38 +3,17 @@
 import { useState } from 'react'
 import { Link } from 'vocs'
 
-import { CodeLine, CodeLines } from './CodePanel.tsx'
 import { ArrowUpRightIcon } from './Icons.tsx'
 
 type ModeAxis = 'light' | 'dark'
 type DensityAxis = 'default' | 'compact'
 
-const OKLCH_RAMP = [
-  { step: '100', l: '0.91', hex: '#d3e2ff' },
-  { step: '300', l: '0.76', hex: '#93b4fd' },
-  { step: '500', l: '0.62', hex: '#4f82f6' },
-  { step: '600', l: '0.53', hex: '#2563eb' },
-  { step: '800', l: '0.39', hex: '#1d46a8' },
-] as const
-
-const RENAME_ERROR_LINES: CodeLine[] = [
-  { code: 'const system = defineSystemTokens({' },
-  { code: '  color: { primary: ref.color.blue[9] }, // was: accent' },
-  { code: '});' },
-  { code: '' },
-  { code: 'const components = defineComponentTokens({' },
-  { code: '  button: { background: system.color.accent },', squiggle: 'accent' },
-  { code: '  link: { color: system.color.accent },', squiggle: 'accent' },
-  { code: '});' },
-]
-
-const RENAME_ERROR_MSG = "Property 'accent' does not exist on type '{ primary: … }'. (2 errors)"
-
-/** CH.01 // Interactive 2-axis orthogonal theme patchbay, OKLCH ramp, and compile-time safety. */
+/** CH.01 // Interactive 2-axis orthogonal theme patchbay and 3-layer alias chain. */
 export function TokenPatchbay() {
   const [modeAxis, setModeAxis] = useState<ModeAxis>('dark')
   const [densityAxis, setDensityAxis] = useState<DensityAxis>('default')
 
+  const blueStep = modeAxis === 'dark' ? '7' : '9'
   const specimenBg = modeAxis === 'dark' ? '#141311' : '#faf5e6'
   const specimenFg = modeAxis === 'dark' ? '#f7f1df' : '#1b1a17'
   const specimenAccent = modeAxis === 'dark' ? '#60a5fa' : '#2563eb'
@@ -59,11 +38,12 @@ export function TokenPatchbay() {
       <div className="lp-chassis lp-rack">
         <div className="lp-rack-head">
           <div>
-            <span className="lp-mono-tag">CH.01 // TYPED TOKEN GRAPH &amp; ORTHOGONAL AXES</span>
-            <h2 className="lp-h2">Three typed layers. Orthogonal themes that compose.</h2>
+            <span className="lp-mono-tag">Tokens typed layers</span>
+            <h2 className="lp-h2">Stop duplicating tokens for every theme combination</h2>
             <p className="lp-sub">
-              Aliases stay <code>var(--...)</code> references in generated CSS. Combine independent
-              axes—mode, density, or brand—without touching component code.
+              Structure tokens across <code>ref</code>, <code>system</code>, and{' '}
+              <code>components</code> layers while keeping aliases as CSS variables. Mix mode,
+              density, or brand themes without editing component code.
             </p>
           </div>
           <div className="lp-rack-links">
@@ -81,15 +61,17 @@ export function TokenPatchbay() {
               <div className="lp-switch-pair" role="group" aria-label="Mode theme axis">
                 <button
                   type="button"
+                  aria-pressed={modeAxis === 'light'}
                   className={`lp-sw${modeAxis === 'light' ? ' is-on is-yellow' : ''}`}
-                  onClick={() => setModeAxis('light')}
+                  onClick={() => setModeAxis((prev) => (prev === 'light' ? 'dark' : 'light'))}
                 >
                   LIGHT
                 </button>
                 <button
                   type="button"
+                  aria-pressed={modeAxis === 'dark'}
                   className={`lp-sw${modeAxis === 'dark' ? ' is-on is-blue' : ''}`}
-                  onClick={() => setModeAxis('dark')}
+                  onClick={() => setModeAxis((prev) => (prev === 'dark' ? 'light' : 'dark'))}
                 >
                   DARK
                 </button>
@@ -101,15 +83,21 @@ export function TokenPatchbay() {
               <div className="lp-switch-pair" role="group" aria-label="Density theme axis">
                 <button
                   type="button"
+                  aria-pressed={densityAxis === 'default'}
                   className={`lp-sw${densityAxis === 'default' ? ' is-on is-coral' : ''}`}
-                  onClick={() => setDensityAxis('default')}
+                  onClick={() =>
+                    setDensityAxis((prev) => (prev === 'default' ? 'compact' : 'default'))
+                  }
                 >
                   DEFAULT
                 </button>
                 <button
                   type="button"
+                  aria-pressed={densityAxis === 'compact'}
                   className={`lp-sw${densityAxis === 'compact' ? ' is-on is-green' : ''}`}
-                  onClick={() => setDensityAxis('compact')}
+                  onClick={() =>
+                    setDensityAxis((prev) => (prev === 'compact' ? 'default' : 'compact'))
+                  }
                 >
                   COMPACT
                 </button>
@@ -129,7 +117,7 @@ export function TokenPatchbay() {
                   <span className="lp-mono-sm">01 // REFERENCE</span>
                   <code>defineReferenceTokens</code>
                 </div>
-                <strong>ref.color.blue[{modeAxis === 'dark' ? '400' : '600'}]</strong>
+                <strong>ref.color.blue[{blueStep}]</strong>
                 <div className="lp-chain-val">
                   <span
                     className="lp-chip"
@@ -146,7 +134,7 @@ export function TokenPatchbay() {
                 </div>
                 <strong>system.color.accent · spacing.md</strong>
                 <code>
-                  var(--ref-color-blue-{modeAxis === 'dark' ? '400' : '600'}) · {specimenSpacingVal}
+                  var(--ref-color-blue-{blueStep}) · {specimenSpacingVal}
                 </code>
               </div>
               <div className="lp-chain-slot is-coral">
@@ -181,52 +169,6 @@ export function TokenPatchbay() {
                   bg: {specimenAccent} · pad: {specimenSpacingVal}
                 </span>
               </div>
-            </div>
-          </div>
-
-          <div className="lp-sub-bays">
-            <div className="lp-sub-bay">
-              <div className="lp-bay-head">
-                <span className="lp-mono-file">OKLCH CALIBRATION // generateColorScale()</span>
-                <span className="lp-bay-status">LIGHT &amp; DARK</span>
-              </div>
-              <div className="lp-oklch-wrap">
-                <div className="lp-oklch-strip">
-                  {OKLCH_RAMP.map((item) => (
-                    <div key={item.step} className="lp-oklch-cell">
-                      <span
-                        className="lp-oklch-bar"
-                        style={{ background: item.hex }}
-                        aria-hidden="true"
-                      />
-                      <div className="lp-oklch-meta">
-                        <strong>{item.step}</strong>
-                        <span>L {item.l}</span>
-                        <code>{item.hex}</code>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                <p className="lp-bay-note">
-                  Generate perceptually uniform light and dark ramps from one base color with{' '}
-                  <code>appearance: &quot;dark&quot;</code>, aligned with W3C DTCG 2025.10
-                  resolvers.
-                </p>
-              </div>
-            </div>
-
-            <div className="lp-sub-bay lp-sub-bay-dark">
-              <div className="lp-bay-head">
-                <span className="lp-mono-file">COMPILE CHECK // recontent.config.ts</span>
-                <span className="lp-bay-status is-err">TS2339</span>
-              </div>
-              <div className="lp-bay-screen">
-                <CodeLines code={RENAME_ERROR_LINES} language="ts" />
-              </div>
-              <p className="lp-bay-err">
-                <strong>TYPECHECK</strong>
-                <span>{RENAME_ERROR_MSG}</span>
-              </p>
             </div>
           </div>
         </div>

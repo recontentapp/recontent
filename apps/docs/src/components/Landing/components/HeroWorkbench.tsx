@@ -5,12 +5,12 @@ import { Link } from 'vocs'
 
 import { CodeLines, lines } from './CodePanel.tsx'
 import { CopyAgentPrompt } from './CopyAgentPrompt.tsx'
-import { ArrowRightIcon, ArrowUpRightIcon } from './Icons.tsx'
+import { ArrowRightIcon, ArrowUpRightIcon, LogoMark } from './Icons.tsx'
 
 const INPUT_BAYS = [
   {
     id: 'config',
-    codeTag: 'IN.01',
+    kind: 'ts' as const,
     file: 'recontent.config.ts',
     code: lines(`import { defineConfig, defineReferenceTokens, defineSystemTokens, tokens } from "recontent";
 import { contrast, css, designMD, docs, inspect, tailwind } from "recontent/plugins";
@@ -31,7 +31,7 @@ export default defineConfig({
   },
   {
     id: 'button',
-    codeTag: 'IN.02',
+    kind: 'tsx' as const,
     file: 'src/components/Button.tsx',
     code: lines(`/**
  * Triggers an action.
@@ -54,7 +54,7 @@ const OUTPUT_BAYS = [
   {
     id: 'inspect',
     label: 'recontent inspect',
-    bus: 'CLI',
+    kind: 'sh' as const,
     language: 'sh' as const,
     code: lines(`$ recontent inspect components Button
 
@@ -81,7 +81,7 @@ Also accepts: \`ButtonHTMLAttributes\` (288 props from @types/react)`),
   {
     id: 'css',
     label: 'tokens.css',
-    bus: 'CSS',
+    kind: 'css' as const,
     language: 'css' as const,
     code: lines(`:root {
   --ref-color-blue-9: #2563eb;
@@ -100,7 +100,7 @@ Also accepts: \`ButtonHTMLAttributes\` (288 props from @types/react)`),
   {
     id: 'mcp',
     label: 'recontent mcp',
-    bus: 'MCP',
+    kind: 'sh' as const,
     language: 'sh' as const,
     code: lines(`$ recontent mcp
 
@@ -116,7 +116,7 @@ Also accepts: \`ButtonHTMLAttributes\` (288 props from @types/react)`),
   {
     id: 'diff',
     label: 'recontent diff',
-    bus: 'CI',
+    kind: 'sh' as const,
     language: 'sh' as const,
     code: lines(`$ recontent diff origin/main --fail-on-breaking
 
@@ -183,15 +183,20 @@ export function HeroWorkbench() {
                 <i className="is-yellow" />
                 <i className="is-coral" />
               </span>
-              <span>CH.00 // DESIGN SYSTEM COMPILER</span>
             </div>
             <h1 className="lp-h1">The design system toolchain for humans &amp; agents.</h1>
+            <div className="lp-hero-why">
+              <Link to="/introduction/why-recontent" className="lp-link">
+                <span>Why Recontent</span>
+                <ArrowUpRightIcon />
+              </Link>
+            </div>
           </div>
 
           <div className="lp-hero-right">
             <p className="lp-lede">
               No more token drift across tools, stale component docs, coding agents guessing your
-              APIs, or breaking changes slipping past review.
+              APIs or breaking changes slipping past review.
             </p>
             <div className="lp-key-row">
               <CopyAgentPrompt />
@@ -207,23 +212,22 @@ export function HeroWorkbench() {
 
         <div className="lp-bench">
           <div className="lp-bay">
-            <div className="lp-bay-head">
-              <div className="lp-bay-tabs" role="tablist" aria-label="Input source bays">
-                {INPUT_BAYS.map((bay, index) => (
-                  <button
-                    key={bay.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={index === inIdx}
-                    className={`lp-bay-tab${index === inIdx ? ' is-active' : ''}`}
-                    onClick={() => setInIdx(index)}
-                  >
-                    <span className="lp-bay-code">{bay.codeTag}</span>
-                    <span>{bay.file}</span>
-                  </button>
-                ))}
-              </div>
-              <span className="lp-bay-status">INPUT</span>
+            <div className="lp-editor-tabbar" role="tablist" aria-label="Input source files">
+              {INPUT_BAYS.map((bay, index) => (
+                <button
+                  key={bay.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={index === inIdx}
+                  className={`lp-editor-tab${index === inIdx ? ' is-active' : ''}`}
+                  onClick={() => setInIdx(index)}
+                >
+                  <span className={`lp-tab-glyph is-${bay.kind}`} aria-hidden="true">
+                    {bay.kind === 'tsx' ? 'TSX' : 'TS'}
+                  </span>
+                  <span>{bay.file}</span>
+                </button>
+              ))}
             </div>
             <div className="lp-bay-screen">
               <CodeLines code={currentIn.code} language="ts" showLineNumbers />
@@ -231,39 +235,33 @@ export function HeroWorkbench() {
           </div>
 
           <div className="lp-router" aria-hidden="true">
-            <span className="lp-router-label">BUS</span>
-            <div className="lp-router-nodes">
-              {OUTPUT_BAYS.map((bay, index) => (
-                <span key={bay.id} className={`lp-router-node${index === outIdx ? ' is-lit' : ''}`}>
-                  <i />
-                  <span>{bay.bus}</span>
-                </span>
-              ))}
+            <span className="lp-router-rail" />
+            <div className="lp-router-core">
+              <span className="lp-router-pulse" />
+              <div className="lp-router-hub">
+                <LogoMark className="lp-router-logo" />
+              </div>
             </div>
-            <span className="lp-router-arrow">→</span>
+            <span className="lp-router-rail" />
           </div>
 
           <div className="lp-bay">
-            <div className="lp-bay-head">
-              <div className="lp-bay-tabs" role="tablist" aria-label="Output target bays">
-                {OUTPUT_BAYS.map((bay, index) => (
-                  <button
-                    key={bay.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={index === outIdx}
-                    className={`lp-bay-tab${index === outIdx ? ' is-active' : ''}`}
-                    onClick={() => setOutIdx(index)}
-                  >
-                    <span>{bay.label}</span>
-                  </button>
-                ))}
-              </div>
-              <span
-                className={`lp-bay-status${'error' in currentOut && currentOut.error ? ' is-err' : ' is-ok'}`}
-              >
-                {'error' in currentOut && currentOut.error ? 'EXIT 1' : 'EXIT 0'}
-              </span>
+            <div className="lp-editor-tabbar" role="tablist" aria-label="Output target tabs">
+              {OUTPUT_BAYS.map((bay, index) => (
+                <button
+                  key={bay.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={index === outIdx}
+                  className={`lp-editor-tab${index === outIdx ? ' is-active' : ''}`}
+                  onClick={() => setOutIdx(index)}
+                >
+                  <span className={`lp-tab-glyph is-${bay.kind}`} aria-hidden="true">
+                    {bay.kind === 'css' ? '#' : '$'}
+                  </span>
+                  <span>{bay.label}</span>
+                </button>
+              ))}
             </div>
             <div className="lp-bay-screen">
               <CodeLines code={currentOut.code} language={currentOut.language} />
@@ -282,20 +280,11 @@ export function HeroWorkbench() {
             <div key={fault.id} className={`lp-diag-cell is-${fault.tone}`}>
               <div className="lp-diag-top">
                 <span className="lp-diag-led" aria-hidden="true" />
-                <span className="lp-mono-sm">FAULT.{fault.id} RESOLVED</span>
+                <h2 className="lp-h3">{fault.title}</h2>
               </div>
-              <h2 className="lp-h3">{fault.title}</h2>
               <p>{fault.text}</p>
             </div>
           ))}
-        </div>
-
-        <div className="lp-diag-foot">
-          <span className="lp-mono-sm">ONE SOURCE OF TRUTH · ZERO DRIFT</span>
-          <Link to="/introduction/why-recontent" className="lp-link">
-            <span>Why Recontent</span>
-            <ArrowUpRightIcon />
-          </Link>
         </div>
       </div>
     </section>

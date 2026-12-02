@@ -2,7 +2,7 @@ import { ReactNode } from 'react'
 
 export type CodeLine = { code: string; squiggle?: string }
 
-export type CodeLanguage = 'ts' | 'css' | 'sh'
+export type CodeLanguage = 'ts' | 'css' | 'sh' | 'json'
 
 export function lines(source: string): CodeLine[] {
   return source.split('\n').map((code) => ({ code }))
@@ -10,9 +10,10 @@ export function lines(source: string): CodeLine[] {
 
 // Each capture group maps to a syntax class: comment, string, keyword, symbol.
 const grammars: Record<CodeLanguage, RegExp> = {
-  ts: /(\/\/.*$|\/\*.*\*\/|^\s*(?:\/\*\*?|\*).*$)|("[^"]*")|(\b(?:import|from|const|export|default|as|type|keyof|typeof|function)\b)|(\b(?:defineReferenceTokens|defineSystemTokens|defineComponentTokens|defineThemeAxis|defineTheme|defineConfig|tokens|css|tailwind|vanillaExtract|stylex|typescript|typescriptNative|dtcg|docs|designMD|inspect|contrast|swift)\b(?!:))/g,
+  ts: /(\/\/.*$|\/\*.*\*\/|^\s*(?:\/\*\*?|\*).*$)|("[^"]*")|(\b(?:import|from|const|export|default|as|type|keyof|typeof|function|interface|return|async|await)\b)|(\b(?:defineReferenceTokens|defineSystemTokens|defineComponentTokens|defineThemeAxis|defineTheme|defineConfig|tokens|css|tailwind|vanillaExtract|stylex|typescript|typescriptNative|dtcg|docs|designMD|inspect|contrast|resolveValue|aliasChain)\b(?!:))/g,
   sh: /(^(?:Import|Source|Also accepts|Package):.*$)|("[^"]*")|(^\$|^Next:|^error:|^→|\*\*[\w ]+\*\*)|(^#+ .*$)/g,
   css: /(\/\*.*\*\/)|(#[0-9a-fA-F]{3,8}\b)|(^[.:][\w-]+|\bvar(?=\())|(--[\w-]+)/g,
+  json: /(\/\/.*$)|("(?:[^"\\]|\\.)*")(?=\s*:)|(\b(?:true|false|null)\b|-?\b\d+(?:\.\d+)?\b)|("(?:[^"\\]|\\.)*")/g,
 }
 
 const tokenClasses = ['lp-tok-c', 'lp-tok-s', 'lp-tok-k', 'lp-tok-f']

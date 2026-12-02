@@ -8,20 +8,17 @@ import { ArrowUpRightIcon } from './Icons.tsx'
 
 type SeqStep = {
   id: string
-  index: string
   title: string
   summary: string
   command: string
   tone: 'blue' | 'yellow' | 'green' | 'coral'
   code: CodeLine[]
   error?: string
-  exitCode?: number
 }
 
 const AGENT_STEPS: SeqStep[] = [
   {
     id: 'orient',
-    index: '01',
     title: 'Orient',
     summary: 'Inspect themes, token counts, and exported components in one call.',
     command: 'recontent inspect',
@@ -41,7 +38,6 @@ Next: \`recontent inspect components Button\``),
   },
   {
     id: 'search',
-    index: '02',
     title: 'Search',
     summary: 'Query tokens, components, and types by keyword, CSS variable, or raw hex.',
     command: 'recontent inspect search danger "#ef4444"',
@@ -66,7 +62,6 @@ Next: \`recontent inspect components Alert\``),
   },
   {
     id: 'drill',
-    index: '03',
     title: 'Drill down',
     summary: 'Read exact import path, source line, prop types, defaults, and usage notes.',
     command: 'recontent inspect components Select',
@@ -89,18 +84,15 @@ Source: \`src/components/Select.tsx:17\`
   },
   {
     id: 'recover',
-    index: '04',
     title: 'Recover',
     summary: 'Unknown paths exit with code 2 and print closest matches so agents retry.',
     command: 'recontent inspect tokens system.colr',
     tone: 'coral',
     code: lines(`$ recontent inspect tokens system.colr`),
     error: 'No token or group matches "system.colr". Did you mean `system.color`? (exit 2)',
-    exitCode: 2,
   },
   {
     id: 'mcp',
-    index: '05',
     title: 'MCP Stdio',
     summary: 'Serve 6 read-only tools over stdio for Claude Code, Cursor, and VS Code.',
     command: 'recontent mcp',
@@ -118,9 +110,9 @@ Source: \`src/components/Select.tsx:17\`
   },
   {
     id: 'consumer',
-    index: '06',
     title: 'Consumer',
-    summary: 'Query a published npm package snapshot with --from—no TypeScript build required.',
+    summary:
+      'Query a published npm package snapshot with --from (CLI or MCP)—no TypeScript build required.',
     command: 'recontent inspect --from @acme/ds',
     tone: 'green',
     code: lines(`$ recontent inspect --from @acme/ds
@@ -140,34 +132,7 @@ Next: \`recontent inspect components Button --from @acme/ds\``),
   },
 ]
 
-const COMPONENT_OUTPUTS = [
-  {
-    name: 'recontent inspect',
-    badge: 'CLI / MCP',
-    to: '/cli/inspect',
-    text: 'Exact props, defaults, usage notes, and examples on demand.',
-  },
-  {
-    name: 'design.html',
-    badge: 'Docs',
-    to: '/plugins/docs',
-    text: 'Searchable (⌘K) static catalog with theme switcher and embedded Storybook stories.',
-  },
-  {
-    name: 'DESIGN.md',
-    badge: 'Context',
-    to: '/plugins/design-md',
-    text: 'Compact token and component reference coding agents load up front.',
-  },
-  {
-    name: 'recontent diff',
-    badge: 'CI',
-    to: '/guides/diffs',
-    text: 'Removed props, narrowed unions, and renamed tokens caught before merge.',
-  },
-] as const
-
-/** CH.02 // Agent command sequencer (CLI, MCP, and --from consumers) plus JSDoc fan-out. */
+/** CH.04 // Agent command sequencer (CLI, MCP, and --from consumers). */
 export function AgentSequencer() {
   const [seqIdx, setSeqIdx] = useState(0)
   const current = AGENT_STEPS[seqIdx]
@@ -177,12 +142,14 @@ export function AgentSequencer() {
       <div className="lp-chassis lp-rack">
         <div className="lp-rack-head">
           <div>
-            <span className="lp-mono-tag">CH.02 // AGENTS, MCP &amp; CONSUMERS</span>
-            <h2 className="lp-h2">Exact APIs on demand. Local repos or published packages.</h2>
+            <span className="lp-mono-tag">Agent CLI &amp; MCP</span>
+            <h2 className="lp-h2">
+              Prevent coding agents from guessing props and hardcoding colors
+            </h2>
             <p className="lp-sub">
-              Progressive disclosure keeps context windows lean. Ship a <code>recontent.json</code>{' '}
-              snapshot with your npm package so consuming apps inspect it with <code>--from</code>
-              —zero source access needed.
+              Let agents query tokens, props, and usage notes on demand over CLI or MCP. Ship a{' '}
+              <code>recontent.json</code> snapshot in your npm package so consuming repos can
+              inspect it with <code>--from</code>.
             </p>
           </div>
           <div className="lp-rack-links">
@@ -205,9 +172,8 @@ export function AgentSequencer() {
             >
               <div className="lp-seq-top">
                 <span className="lp-seq-led" aria-hidden="true" />
-                <span className="lp-mono-sm">STEP.{step.index}</span>
+                <strong>{step.title}</strong>
               </div>
-              <strong>{step.title}</strong>
               <code>{step.command}</code>
             </button>
           ))}
@@ -217,9 +183,6 @@ export function AgentSequencer() {
           <div className="lp-bay-head">
             <span className="lp-mono-file">
               $ {current.command} — {current.summary}
-            </span>
-            <span className={`lp-bay-status${current.exitCode ? ' is-err' : ' is-ok'}`}>
-              {current.exitCode ? `EXIT ${current.exitCode}` : 'EXIT 0'}
             </span>
           </div>
           <div className="lp-bay-screen">
@@ -231,25 +194,6 @@ export function AgentSequencer() {
               <span>{current.error}</span>
             </p>
           ) : null}
-        </div>
-
-        <div className="lp-jsdoc-strip">
-          <div className="lp-jsdoc-head">
-            <span className="lp-mono-sm">
-              WRITE JSDOC NEXT TO CODE (@usage · @example · @stories · @deprecated) → PUBLISHED TO
-            </span>
-          </div>
-          <div className="lp-jsdoc-grid">
-            {COMPONENT_OUTPUTS.map((out) => (
-              <Link key={out.name} to={out.to} className="lp-jsdoc-cell">
-                <div className="lp-jsdoc-top">
-                  <code>{out.name}</code>
-                  <span>{out.badge}</span>
-                </div>
-                <p>{out.text}</p>
-              </Link>
-            ))}
-          </div>
         </div>
       </div>
     </section>
