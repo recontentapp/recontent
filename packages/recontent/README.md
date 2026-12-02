@@ -131,7 +131,3 @@ Good places to start:
 Bug reports, ideas and pull requests are welcome. Read
 [CONTRIBUTING.md](https://github.com/recontentapp/recontent/blob/master/CONTRIBUTING.md) to get the
 repository running locally.
-
-<p align="left">
-  <img src="https://github.com/recontentapp/recontent/blob/master/.github/avatar.png?raw=true" alt="Recontent" width="120" />
-</p>

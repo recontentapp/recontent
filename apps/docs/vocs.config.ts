@@ -8,6 +8,8 @@ export default defineConfig({
     'Define typed tokens, introspect React components, and serve both from one CLI to your team, coding agents, and CI.',
   baseUrl: process.env.DOCS_BASE_URL, // set once hosting is chosen
   renderStrategy: 'full-static',
+  colorScheme: 'light dark',
+  accentColor: 'var(--system-color-accent-coral)',
   logoUrl: { light: '/logo-light.svg', dark: '/logo-dark.svg' },
   iconUrl: '/favicon.png',
   editLink: {
