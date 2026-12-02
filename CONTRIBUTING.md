@@ -88,14 +88,14 @@ A release is a GitHub release. Publishing it runs `.github/workflows/publish.yml
 
 1. Set the new version in `packages/recontent/package.json`.
 2. Run `pnpm build`, `pnpm typecheck`, `pnpm test`, `pnpm lint`, `pnpm format:check` and `pnpm knip`.
-   Commit the change with the version as the message (`0.3.0`), and merge it into `master`.
+   Commit the change with the version as the message (`0.4.0`), and merge it into `master`.
 3. Copy [.github/RELEASE_TEMPLATE.md](.github/RELEASE_TEMPLATE.md) to `release-notes.md` and fill it
    in. Use `git log PREVIOUS..HEAD` for the changes, and delete the sections and comments that do not
    apply.
 4. Create the release. This creates the tag and starts the publish workflow:
 
    ```bash
-   gh release create 0.3.0 --target master --title 0.3.0 --notes-file release-notes.md
+   gh release create 0.4.0 --target master --title 0.4.0 --notes-file release-notes.md
    ```
 
 ## License
