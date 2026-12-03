@@ -3,9 +3,9 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals'
+import { TokenEntry } from '@recontentapp/core'
 
 import { runDiff } from '../../../src/cli/commands/diff/index.js'
-import { TokenEntry } from '../../../src/token-model/registry.js'
 import { commitAll, git } from '../../helpers/git.js'
 
 const COLORS_BASE = `import { tokens } from "recontent";

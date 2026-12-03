@@ -1,6 +1,7 @@
+import { RecontentPlugin } from '@recontentapp/core'
+
 import { outputPlugin } from '../factory.js'
 import { themeNameDiagnostics } from '../shared/theme-source.js'
-import { RecontentPlugin } from '../types.js'
 import {
   generateVanillaExtractFiles,
   VANILLA_EXTRACT_RESERVED_EXPORTS,

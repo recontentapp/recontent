@@ -1,5 +1,4 @@
-import { RawToken, StampedToken, TokenLayer } from '../token-model/model.js'
-import { ColorValue, TokenType } from '../token-model/values.js'
+import { RawToken, StampedToken, TokenLayer, ColorValue, TokenType } from '@recontentapp/core'
 
 export type ChainableMethods<Token> = {
   describe(description: string): Token & ChainableMethods<Token>

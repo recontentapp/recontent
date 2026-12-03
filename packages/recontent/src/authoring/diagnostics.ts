@@ -1,6 +1,12 @@
-import { isRawToken, isStampedToken, isTokenGroup, isTokenScale } from '../token-model/guards.js'
-import { TokenLayer } from '../token-model/model.js'
-import { TokenDiagnostic } from '../token-model/registry.js'
+import {
+  isRawToken,
+  isStampedToken,
+  isTokenGroup,
+  isTokenScale,
+  TokenLayer,
+  TokenDiagnostic,
+} from '@recontentapp/core'
+
 import { isNumericKey } from '../ts-source.js'
 import { assertWithinMaxDepth } from './depth.js'
 

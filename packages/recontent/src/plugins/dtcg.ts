@@ -1,13 +1,27 @@
-import { entryToDtcgNode, setNested } from '../serialize/values.js'
-import { themedEntry } from '../token-model/alias.js'
-import { compositeMembers, isCompositeType, CompositeTokenType } from '../token-model/composite.js'
-import { pathKey } from '../token-model/guards.js'
-import { TokenMetadata } from '../token-model/model.js'
-import { ThemeOverride, TokenGroups, TokenRegistry } from '../token-model/registry.js'
-import { DimensionValue, StrokeStyleValue, TokenType, TokenTypeMap } from '../token-model/values.js'
+import {
+  entryToDtcgNode,
+  setNested,
+  themedEntry,
+  compositeMembers,
+  isCompositeType,
+  CompositeTokenType,
+  pathKey,
+  TokenMetadata,
+  ThemeOverride,
+  TokenGroups,
+  TokenRegistry,
+  DimensionValue,
+  StrokeStyleValue,
+  TokenType,
+  TokenTypeMap,
+  GeneratorContext,
+  OutputFile,
+  PluginContext,
+  PluginDiagnostic,
+  RecontentPlugin,
+} from '@recontentapp/core'
+
 import { outputPlugin } from './factory.js'
-import { GeneratorContext, OutputFile } from './shared/context.js'
-import { PluginContext, PluginDiagnostic, RecontentPlugin } from './types.js'
 
 export type DtcgOutput = Record<string, unknown>
 

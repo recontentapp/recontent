@@ -3,16 +3,17 @@ import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 
-import { Command, CommanderError, Option } from 'commander'
-
+import { LogLevel } from '@recontentapp/core'
 import {
   ConfigLoadError,
   discoverConfigPath,
   findConfigInDirectory,
   resolveConfigPath,
-} from '../config/load.js'
-import { LogLevel } from '../logger.js'
-import { isSnapshotFilePath, readSnapshot } from '../snapshot/snapshot.js'
+  isSnapshotFilePath,
+  readSnapshot,
+} from '@recontentapp/core/node'
+import { Command, CommanderError, Option } from 'commander'
+
 import { runBuild } from './commands/build.js'
 import { DIFF_FORMATS, formatDiffError, DiffFormat } from './commands/diff/format.js'
 import { runDiff } from './commands/diff/index.js'

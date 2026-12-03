@@ -4,15 +4,23 @@ import {
   renderTypeMarkdown,
   Brevity,
   ComponentView,
-} from '../../../introspection/markdown.js'
-import { ComponentInfo, PropInfo, TypeInfo } from '../../../introspection/model.js'
-import { typeClosure } from '../../../introspection/types.js'
-import { code, escapeText } from '../../../markdown.js'
-import { resolveDocTokenValue, DocToken, SnapshotThemeAxis } from '../../../snapshot/doc-token.js'
-import { SCHEMA_VERSION } from '../../../snapshot/snapshot.js'
-import { TokenLayer } from '../../../token-model/model.js'
+  ComponentInfo,
+  PropInfo,
+  TypeInfo,
+  typeClosure,
+  code,
+  escapeText,
+  resolveDocTokenValue,
+  DocToken,
+  SnapshotThemeAxis,
+  SCHEMA_VERSION,
+  TokenLayer,
+  parseThemeSpec,
+  Hit,
+  SearchResult,
+} from '@recontentapp/core'
+
 import { plural } from '../../utils/format.js'
-import { parseThemeSpec, Hit, SearchResult } from './select.js'
 
 export type Format = 'markdown' | 'json'
 export const FORMATS: Format[] = ['markdown', 'json']

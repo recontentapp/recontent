@@ -2,58 +2,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { ComponentInfo, TypeInfo } from '../introspection/model.js'
-import { pathKey } from '../token-model/guards.js'
-import { ThemeAxis, TokenRegistry } from '../token-model/registry.js'
-import { buildToken, DocToken, SnapshotThemeAxis } from './doc-token.js'
-
-/** Shared by the snapshot and every `recontent inspect --format json` output. */
-export const SCHEMA_VERSION = '2'
-
-export type Introspected = { components: ComponentInfo[]; types: TypeInfo[] }
-
-/**
- * Everything `recontent inspect` knows, in a portable form: a design system
- * publishes it (see the `inspect()` plugin) so that its consumers can browse
- * tokens, components and types without its config. `components` and `types` are
- * absent when the design system has no `introspection`.
- */
-export type Snapshot = {
-  schemaVersion: string
-  kind: 'snapshot'
-  themes: SnapshotThemeAxis[]
-  tokens: DocToken[]
-} & Partial<Introspected>
-
-const numericCollator = new Intl.Collator('en', { numeric: true })
-export function numericCompare(a: string, b: string) {
-  return numericCollator.compare(a, b)
-}
-
-export function toSnapshotThemes(axes: readonly ThemeAxis[]): SnapshotThemeAxis[] {
-  return axes.map((axis) => ({
-    name: axis.name,
-    default: axis.default,
-    ...(axis.description !== undefined ? { description: axis.description } : {}),
-    contexts: Object.keys(axis.contexts),
-  }))
-}
-
-export function createSnapshot(
-  config: { registry: TokenRegistry; themes: ThemeAxis[] },
-  introspected?: Introspected,
-): Snapshot {
-  return {
-    schemaVersion: SCHEMA_VERSION,
-    kind: 'snapshot',
-    themes: toSnapshotThemes(config.themes),
-    tokens: [...config.registry.values()]
-      .map((entry) => ({ key: pathKey(entry.path), entry }))
-      .toSorted((a, b) => numericCompare(a.key, b.key))
-      .map(({ entry }) => buildToken(config, entry)),
-    ...(introspected ? { components: introspected.components, types: introspected.types } : {}),
-  }
-}
+import { SnapshotThemeAxis } from './doc-token.js'
+import { SCHEMA_VERSION, Snapshot } from './types.js'
 
 /** A path rather than a package name: relative, absolute, tilde-home, or `.json`. */
 export function isSnapshotFilePath(from: string): boolean {

@@ -1,13 +1,13 @@
-import { Config } from '../../../config/types.js'
-import { pathKey } from '../../../token-model/guards.js'
 import {
+  Config,
+  pathKey,
   ThemeAxis,
   ThemeOverride,
   ThemeValue,
   TokenEntry,
   TokenRegistry,
-} from '../../../token-model/registry.js'
-import { TokenType } from '../../../token-model/values.js'
+  TokenType,
+} from '@recontentapp/core'
 
 /** `type` is the overridden token's, when it is still in the config. */
 type ThemeOverrideDiff = {

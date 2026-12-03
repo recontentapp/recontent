@@ -1,15 +1,20 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+import {
+  ComponentInfo,
+  TypeInfo,
+  LogLevel,
+  Logger,
+  createLogger,
+  EmittedFile,
+  diagnoseRegistry,
+} from '@recontentapp/core'
+import { loadIntrospection, loadProject, Components } from '@recontentapp/core/node'
 import ts from 'typescript'
 
-import { ComponentInfo, TypeInfo } from '../../introspection/model.js'
-import { LogLevel, Logger, createLogger } from '../../logger.js'
 import { needsIntrospection, runPlugins } from '../../plugins/runner.js'
-import { EmittedFile } from '../../plugins/types.js'
-import { diagnoseRegistry } from '../../token-model/alias.js'
 import { collectLocalImports } from '../config-graph.js'
-import { loadIntrospection, loadProject, Components } from '../project.js'
 import { exitWithError, reportError, summarizeDiagnostics } from '../utils/exit.js'
 import { plural } from '../utils/format.js'
 import { checkOutputFile, displayPath, writeOutputFile } from '../utils/fs.js'

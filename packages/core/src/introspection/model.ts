@@ -120,3 +120,25 @@ export type TypeInfo = Documentation & {
   /** Ids of the project types this one mentions directly, sorted. */
   references: string[]
 }
+
+/** The types with these ids and everything they reference, transitively, each once, the given ones first. */
+export function typeClosure(ids: string[], types: TypeInfo[]): TypeInfo[] {
+  const byId = new Map(types.map((type) => [type.id, type]))
+  const closure: TypeInfo[] = []
+  const seen = new Set<string>()
+  const queue = [...ids]
+
+  for (let index = 0; index < queue.length; index++) {
+    const type = byId.get(queue[index])
+
+    if (!type || seen.has(type.id)) {
+      continue
+    }
+
+    seen.add(type.id)
+    closure.push(type)
+    queue.push(...type.references)
+  }
+
+  return closure
+}

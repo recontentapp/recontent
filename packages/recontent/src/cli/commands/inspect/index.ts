@@ -1,10 +1,26 @@
-import { IntrospectionWarning } from '../../../introspection/analysis.js'
-import { typeClosure } from '../../../introspection/types.js'
-import { Logger, LogLevel } from '../../../logger.js'
-import { createSnapshot, readSnapshot, Snapshot } from '../../../snapshot/snapshot.js'
-import { diagnoseRegistry } from '../../../token-model/alias.js'
-import { TokenLayer } from '../../../token-model/model.js'
-import { loadIntrospection, loadProject, Components, Project } from '../../project.js'
+import {
+  typeClosure,
+  Logger,
+  LogLevel,
+  createSnapshot,
+  Snapshot,
+  diagnoseRegistry,
+  TokenLayer,
+  searchSnapshot,
+  selectComponents,
+  selectTokens,
+  selectTypes,
+  SearchScope,
+} from '@recontentapp/core'
+import {
+  IntrospectionWarning,
+  readSnapshot,
+  loadIntrospection,
+  loadProject,
+  Components,
+  Project,
+} from '@recontentapp/core/node'
+
 import { exitWithError } from '../../utils/exit.js'
 import { displayPath } from '../../utils/fs.js'
 import {
@@ -18,13 +34,6 @@ import {
   Format,
   InspectError,
 } from './render.js'
-import {
-  searchSnapshot,
-  selectComponents,
-  selectTokens,
-  selectTypes,
-  SearchScope,
-} from './select.js'
 
 export type InspectTarget =
   | { kind: 'overview' }

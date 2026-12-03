@@ -1,6 +1,6 @@
+import { OutputFile, PluginContext, RecontentPlugin } from '@recontentapp/core'
+
 import { outputPlugin } from '../factory.js'
-import { OutputFile } from '../shared/context.js'
-import { PluginContext, RecontentPlugin } from '../types.js'
 import { renderHtml } from './html.js'
 import { buildDocsModel } from './model.js'
 import { loadStories, StorybookOptions } from './storybook.js'

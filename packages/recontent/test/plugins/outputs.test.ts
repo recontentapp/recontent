@@ -1,4 +1,5 @@
 import { expect, test } from '@jest/globals'
+import { PluginContext, RecontentPlugin } from '@recontentapp/core'
 
 import {
   css,
@@ -11,7 +12,6 @@ import {
   typescriptNative,
   vanillaExtract,
 } from '../../src/plugins/index.js'
-import { PluginContext, RecontentPlugin } from '../../src/plugins/types.js'
 import { themedConfig } from '../helpers/fixtures.js'
 
 const { config } = themedConfig({ layer: 'ref' })

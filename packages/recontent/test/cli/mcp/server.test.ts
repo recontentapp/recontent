@@ -1,7 +1,7 @@
 import { describe, expect, jest, test } from '@jest/globals'
+import { TOKEN_LAYERS, TOKEN_TYPES } from '@recontentapp/core'
 
 import { InspectExecution, InspectTarget } from '../../../src/cli/commands/inspect/index.js'
-import { TOKEN_LAYERS, TOKEN_TYPES } from '../../../src/cli/commands/inspect/select.js'
 import { createMcpServer } from '../../../src/cli/commands/mcp/server.js'
 
 type Message = Record<string, any>

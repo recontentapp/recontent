@@ -1,7 +1,7 @@
 import { describe, expect, test } from '@jest/globals'
+import { Config, OutputFile } from '@recontentapp/core'
 import ts from 'typescript'
 
-import { Config } from '../../src/config/types.js'
 import {
   defineComponentTokens,
   defineConfig,
@@ -11,7 +11,6 @@ import {
   defineThemeAxis,
   tokens,
 } from '../../src/index.js'
-import { OutputFile } from '../../src/plugins/shared/context.js'
 import { generateTypeScriptFiles, TypeScriptPluginOptions } from '../../src/plugins/typescript.js'
 import {
   assertParses,

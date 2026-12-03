@@ -1,11 +1,10 @@
 import { describe, expect, test } from '@jest/globals'
+import { Config, PluginContext, RecontentPlugin } from '@recontentapp/core'
 
-import { Config } from '../../src/config/types.js'
 import { defineConfig, defineReferenceTokens, tokens } from '../../src/index.js'
 import { stylex, typescript, typescriptNative, vanillaExtract } from '../../src/plugins/index.js'
 import { needsIntrospection, runPlugins } from '../../src/plugins/runner.js'
 import { generateStylexFiles } from '../../src/plugins/stylex.js'
-import { PluginContext, RecontentPlugin } from '../../src/plugins/types.js'
 import { generateTypeScriptNativeFiles } from '../../src/plugins/typescript-native.js'
 import { generateTypeScriptFiles } from '../../src/plugins/typescript.js'
 import { generateVanillaExtractFiles } from '../../src/plugins/vanilla-extract/generate.js'

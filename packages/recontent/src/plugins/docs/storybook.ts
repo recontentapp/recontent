@@ -1,8 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { PluginContext } from '../types.js'
-
+import { PluginContext } from '@recontentapp/core'
 export type StorybookOptions = {
   /**
    * Storybook's build output (`storybook build`), relative to the config file. Its `index.json` is read to

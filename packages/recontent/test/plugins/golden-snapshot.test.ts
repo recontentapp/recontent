@@ -1,8 +1,8 @@
 import { describe, expect, test } from '@jest/globals'
+import { OutputFile } from '@recontentapp/core'
 
 import { generateCss } from '../../src/plugins/css.js'
 import { generateDtcgFiles } from '../../src/plugins/dtcg.js'
-import { OutputFile } from '../../src/plugins/shared/context.js'
 import { generateStylexFiles } from '../../src/plugins/stylex.js'
 import { generateTypeScriptNativeFiles } from '../../src/plugins/typescript-native.js'
 import { generateTypeScriptFiles } from '../../src/plugins/typescript.js'

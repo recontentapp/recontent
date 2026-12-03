@@ -1,13 +1,12 @@
 import { describe, expect, test } from '@jest/globals'
-
-import { defineReferenceTokens, tokens } from '../../src/index.js'
 import {
   entryToDtcgNode,
   serializeColorCss,
   serializeValueCss,
   serializeValueDtcg,
-} from '../../src/serialize/values.js'
+} from '@recontentapp/core'
 
+import { defineReferenceTokens, tokens } from '../../src/index.js'
 test('serializeColorCss keeps a bare 6-digit hex for opaque sRGB colors', () => {
   expect(serializeColorCss(tokens.color('#0064e0').$value)).toBe('#0064e0')
 })

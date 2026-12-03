@@ -1,4 +1,5 @@
 import { describe, expect, test } from '@jest/globals'
+import { ComponentInfo, PropInfo, DocToken, SnapshotThemeAxis } from '@recontentapp/core'
 
 import {
   renderComponents,
@@ -7,8 +8,6 @@ import {
   renderTokens,
   sharedDeclarations,
 } from '../../../src/cli/commands/inspect/render.js'
-import { ComponentInfo, PropInfo } from '../../../src/introspection/model.js'
-import { DocToken, SnapshotThemeAxis } from '../../../src/snapshot/doc-token.js'
 import { component, prop, token, typeInfo } from '../../helpers/inspect-model.js'
 
 describe('renderComponents', () => {

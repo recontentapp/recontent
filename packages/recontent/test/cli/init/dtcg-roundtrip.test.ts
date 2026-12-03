@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { expect, test } from '@jest/globals'
+import { FONT_WEIGHT_NUMERIC } from '@recontentapp/core'
 
 import { flattenDocument } from '../../../src/cli/commands/init/dtcg-import/flatten.js'
 import { loadSources } from '../../../src/cli/commands/init/dtcg-import/load.js'
@@ -11,7 +12,6 @@ import {
   lookupToken,
   TokenMap,
 } from '../../../src/cli/commands/init/dtcg-import/types.js'
-import { FONT_WEIGHT_NUMERIC } from '../../../src/token-model/values.js'
 import { copyFixture, makeScratchDir, runCli, useCliScratch } from '../../helpers/cli.js'
 
 useCliScratch()

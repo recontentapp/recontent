@@ -1,8 +1,13 @@
-import { groupByCategory, propCount } from '../../introspection/markdown.js'
-import { ComponentInfo, PropInfo } from '../../introspection/model.js'
-import { DocToken } from '../../snapshot/doc-token.js'
+import {
+  groupByCategory,
+  propCount,
+  ComponentInfo,
+  PropInfo,
+  DocToken,
+  GeneratorContext,
+} from '@recontentapp/core'
+
 import { generateCss } from '../css.js'
-import { GeneratorContext } from '../shared/context.js'
 import { highlight } from './highlight.js'
 import { DocGroup, DocsModel } from './model.js'
 import { Story } from './storybook.js'

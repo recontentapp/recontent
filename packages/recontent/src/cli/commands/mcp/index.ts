@@ -2,12 +2,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio'
+import { LogLevel, createSnapshot } from '@recontentapp/core'
+import { Components, Project } from '@recontentapp/core/node'
 import ts from 'typescript'
 
-import { LogLevel } from '../../../logger.js'
-import { createSnapshot } from '../../../snapshot/snapshot.js'
 import { collectLocalImports } from '../../config-graph.js'
-import { Components, Project } from '../../project.js'
 import { displayPath } from '../../utils/fs.js'
 import {
   executeInspect,

@@ -1,11 +1,12 @@
 import { expect, test } from '@jest/globals'
-
 import {
   compositeMembers,
   isCompositeType,
   isExpandedComposite,
-} from '../../src/token-model/composite.js'
-import { GradientValue, ShadowValue, TokenMember } from '../../src/token-model/values.js'
+  GradientValue,
+  ShadowValue,
+  TokenMember,
+} from '@recontentapp/core'
 
 function member(value: unknown): TokenMember<any> {
   return { $value: value } as TokenMember<any>

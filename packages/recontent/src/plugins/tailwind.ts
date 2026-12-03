@@ -1,8 +1,21 @@
-import { cssVarName, serializeValueCss } from '../serialize/values.js'
-import { isStampedToken, pathKey } from '../token-model/guards.js'
-import { ScaleBinding, TokenBinding } from '../token-model/model.js'
-import { TokenEntry, ThemeAxis, TokenRegistry } from '../token-model/registry.js'
-import { TokenType } from '../token-model/values.js'
+import {
+  cssVarName,
+  serializeValueCss,
+  isStampedToken,
+  pathKey,
+  ScaleBinding,
+  TokenBinding,
+  TokenEntry,
+  ThemeAxis,
+  TokenRegistry,
+  TokenType,
+  GeneratorContext,
+  OutputFile,
+  PluginContext,
+  PluginDiagnostic,
+  RecontentPlugin,
+} from '@recontentapp/core'
+
 import {
   contextSelectorFor,
   cssOptionDiagnostics,
@@ -11,8 +24,6 @@ import {
   CssGeneratorOptions,
 } from './css.js'
 import { outputPlugin } from './factory.js'
-import { GeneratorContext, OutputFile } from './shared/context.js'
-import { PluginContext, PluginDiagnostic, RecontentPlugin } from './types.js'
 
 // Dot-separated CSS identifiers, e.g. `theme` or `base.tokens`.
 const CSS_LAYER_NAME_RE = /^[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*$/

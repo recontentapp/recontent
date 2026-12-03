@@ -1,7 +1,7 @@
 import { describe, expect, jest, test } from '@jest/globals'
+import { Config, OutputFile } from '@recontentapp/core'
 import ts from 'typescript'
 
-import { Config } from '../../src/config/types.js'
 import {
   defineConfig,
   defineReferenceTokens,
@@ -9,7 +9,6 @@ import {
   defineTheme,
   tokens,
 } from '../../src/index.js'
-import { OutputFile } from '../../src/plugins/shared/context.js'
 import {
   generateTypeScriptNativeFiles,
   TypeScriptNativePluginOptions,

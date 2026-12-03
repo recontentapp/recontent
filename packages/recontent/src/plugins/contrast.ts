@@ -1,9 +1,20 @@
-import { colorLuminance, relativeLuminance, toSrgb } from '../color/convert.js'
-import { resolveEntryValue, themeCombinations, themedEntry } from '../token-model/alias.js'
-import { pathKey } from '../token-model/guards.js'
-import { ThemeAxis, ThemeOverride, TokenEntry, TokenRegistry } from '../token-model/registry.js'
-import { ColorValue } from '../token-model/values.js'
-import { PluginContext, PluginDiagnostic, RecontentPlugin } from './types.js'
+import {
+  colorLuminance,
+  relativeLuminance,
+  toSrgb,
+  resolveEntryValue,
+  themeCombinations,
+  themedEntry,
+  pathKey,
+  ThemeAxis,
+  ThemeOverride,
+  TokenEntry,
+  TokenRegistry,
+  ColorValue,
+  PluginContext,
+  PluginDiagnostic,
+  RecontentPlugin,
+} from '@recontentapp/core'
 
 type ContrastRule = {
   /** A color token, or a group (every color token at or below the key), e.g. `system.color.text`. */

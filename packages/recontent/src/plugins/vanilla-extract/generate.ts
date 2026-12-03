@@ -1,12 +1,20 @@
-import { serializeCompositeCss, serializeValueCss, MemberResolver } from '../../serialize/values.js'
-import { getEntry, resolveEntryValue, themedEntry } from '../../token-model/alias.js'
 import {
+  serializeCompositeCss,
+  serializeValueCss,
+  MemberResolver,
+  getEntry,
+  resolveEntryValue,
+  themedEntry,
   expandedMembers,
   isCompositeType,
   isExpandedComposite,
-} from '../../token-model/composite.js'
-import { TokenEntry, ThemeOverride } from '../../token-model/registry.js'
-import { TokenTypeMap } from '../../token-model/values.js'
+  TokenEntry,
+  ThemeOverride,
+  TokenTypeMap,
+  GeneratorContext,
+  OutputFile,
+} from '@recontentapp/core'
+
 import {
   escapeString,
   escapeTemplateLiteral,
@@ -16,7 +24,6 @@ import {
   setTreeValue,
   SourceTree,
 } from '../../ts-source.js'
-import { GeneratorContext, OutputFile } from '../shared/context.js'
 import { validateIdentifierGuards } from '../shared/theme-source.js'
 import {
   entryPath,

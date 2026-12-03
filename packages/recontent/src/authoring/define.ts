@@ -1,16 +1,14 @@
-import { Config } from '../config/types.js'
-import { IntrospectionConfigInput } from '../introspection/model.js'
-import { LogLevel } from '../logger.js'
-import { RecontentPlugin } from '../plugins/types.js'
 import {
+  Config,
+  IntrospectionConfigInput,
+  LogLevel,
+  RecontentPlugin,
   isRawToken,
   isStampedToken,
   isTokenGroup,
   isTokenLeaf,
   isTokenScale,
   pathKey,
-} from '../token-model/guards.js'
-import {
   RawToken,
   StampedToken,
   TokenGroup,
@@ -18,15 +16,14 @@ import {
   TokenLayer,
   TokenMetadata,
   TokenScale,
-} from '../token-model/model.js'
-import {
   ThemeAxis,
   ThemeOverride,
   TokenGroups,
   TokenRegistry,
   TokenScaleMetadata,
-} from '../token-model/registry.js'
-import { TokenType } from '../token-model/values.js'
+  TokenType,
+} from '@recontentapp/core'
+
 import { assertWithinMaxDepth } from './depth.js'
 import { diagnoseTokenTrees } from './diagnostics.js'
 import { withScaleMethods, withStampedTokenMethods, ChainableMethods } from './metadata.js'

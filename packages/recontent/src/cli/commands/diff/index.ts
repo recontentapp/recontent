@@ -2,10 +2,9 @@ import fs, { promises as fsp } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { loadConfig } from '../../../config/load.js'
-import { LogLevel } from '../../../logger.js'
-import { Introspected } from '../../../snapshot/snapshot.js'
-import { diagnoseRegistry } from '../../../token-model/alias.js'
+import { LogLevel, Introspected, diagnoseRegistry } from '@recontentapp/core'
+import { loadConfig, loadIntrospection, loadProject } from '@recontentapp/core/node'
+
 import {
   archiveRevision,
   assertAncestorOfHead,
@@ -14,7 +13,6 @@ import {
   linkNodeModules,
   resolveGitRoot,
 } from '../../git.js'
-import { loadIntrospection, loadProject } from '../../project.js'
 import { exitWithError, reportError } from '../../utils/exit.js'
 import { plural } from '../../utils/format.js'
 import { diffComponents, ComponentsDiff } from './components.js'

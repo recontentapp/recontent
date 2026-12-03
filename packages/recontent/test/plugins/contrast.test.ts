@@ -1,4 +1,5 @@
 import { describe, expect, test } from '@jest/globals'
+import { PluginContext, PluginDiagnostic } from '@recontentapp/core'
 
 import {
   defineConfig,
@@ -8,8 +9,6 @@ import {
   tokens,
 } from '../../src/index.js'
 import { contrast } from '../../src/plugins/contrast.js'
-import { PluginContext, PluginDiagnostic } from '../../src/plugins/types.js'
-
 function ctxOf(config: ReturnType<typeof defineConfig>): PluginContext {
   return {
     registry: config.registry,
