@@ -1,13 +1,16 @@
-import { isRawToken, isStampedToken, pathKey } from '../token-model/guards.js'
 import {
+  isRawToken,
+  isStampedToken,
+  pathKey,
   RawToken,
   StampedToken,
   TokenGroup,
   TokenGroupKey,
   TokenScale,
-} from '../token-model/model.js'
-import { ThemeOverride } from '../token-model/registry.js'
-import { TokenType } from '../token-model/values.js'
+  ThemeOverride,
+  TokenType,
+} from '@recontentapp/core'
+
 import { assertWithinMaxDepth } from './depth.js'
 
 type TokenTree = Record<string, unknown>

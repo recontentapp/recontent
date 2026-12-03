@@ -1,7 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { createLogger, LogLevel } from '../../../logger.js'
+import { createLogger, LogLevel } from '@recontentapp/core'
+
 import { exitWithError } from '../../utils/exit.js'
 import { plural } from '../../utils/format.js'
 import { displayPath, writeOutputFile } from '../../utils/fs.js'

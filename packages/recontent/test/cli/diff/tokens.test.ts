@@ -1,15 +1,15 @@
 import { expect, test } from '@jest/globals'
-
-import { countBreakingChanges, formatDiff } from '../../../src/cli/commands/diff/format.js'
-import { diffConfigs, hasBreakingChanges } from '../../../src/cli/commands/diff/tokens.js'
-import { Config } from '../../../src/config/types.js'
 import {
+  Config,
   ThemeAxis,
   ThemeOverride,
   ThemeValue,
   TokenEntry,
   TokenRegistry,
-} from '../../../src/token-model/registry.js'
+} from '@recontentapp/core'
+
+import { countBreakingChanges, formatDiff } from '../../../src/cli/commands/diff/format.js'
+import { diffConfigs, hasBreakingChanges } from '../../../src/cli/commands/diff/tokens.js'
 
 function entry(path: string[], overrides: Partial<TokenEntry> = {}): TokenEntry {
   return {

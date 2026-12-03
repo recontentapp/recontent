@@ -140,13 +140,13 @@
       }
     },
     {
-      "files": ["packages/recontent/src/cli/**", "packages/recontent/src/logger.ts"],
+      "files": ["packages/recontent/src/cli/**", "packages/core/src/logger.ts"],
       "rules": {
         "eslint/no-console": "off"
       }
     },
     {
-      "files": ["packages/recontent/src/**"],
+      "files": ["packages/recontent/src/**", "packages/core/src/**"],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",

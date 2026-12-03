@@ -1,7 +1,7 @@
-import { ComponentInfo, TypeInfo } from '../../../introspection/model.js'
-import { DocToken, SnapshotThemeAxis } from '../../../snapshot/doc-token.js'
-import { TokenLayer } from '../../../token-model/model.js'
-import { TokenType } from '../../../token-model/values.js'
+import { ComponentInfo, TypeInfo } from '../introspection/model.js'
+import { DocToken, SnapshotThemeAxis } from '../snapshot/doc-token.js'
+import { TokenLayer } from '../token-model/model.js'
+import { TokenType } from '../token-model/values.js'
 
 /** Every token type; the keys are checked against `TokenType` in both directions. */
 export const TOKEN_TYPES = Object.keys({

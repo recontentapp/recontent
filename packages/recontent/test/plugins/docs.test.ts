@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 
 import { afterAll, describe, expect, test } from '@jest/globals'
+import { ComponentInfo, PluginContext } from '@recontentapp/core'
 
 import {
   defineConfig,
@@ -12,9 +13,7 @@ import {
   defineThemeAxis,
   tokens,
 } from '../../src/index.js'
-import { ComponentInfo } from '../../src/introspection/model.js'
 import { generateDocsFiles, DocsPluginOptions } from '../../src/plugins/docs/index.js'
-import { PluginContext } from '../../src/plugins/types.js'
 import { goldenConfig } from '../helpers/fixtures.js'
 
 type Config = ReturnType<typeof goldenConfig>['config']

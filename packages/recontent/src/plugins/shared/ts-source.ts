@@ -1,8 +1,6 @@
-import { pathKey } from '../../token-model/guards.js'
-import { TokenLayer } from '../../token-model/model.js'
-import { TokenScaleMetadata } from '../../token-model/registry.js'
+import { pathKey, TokenLayer, TokenScaleMetadata, GeneratorContext } from '@recontentapp/core'
+
 import { propertyAccess, quotedKey } from '../../ts-source.js'
-import { GeneratorContext } from './context.js'
 
 export type ScaleExport = {
   metadata: TokenScaleMetadata

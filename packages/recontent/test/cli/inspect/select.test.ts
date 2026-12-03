@@ -1,5 +1,4 @@
 import { describe, expect, test } from '@jest/globals'
-
 import {
   closestMatches,
   parseThemeSpec,
@@ -7,10 +6,13 @@ import {
   selectComponents,
   selectTokens,
   selectTypes,
-} from '../../../src/cli/commands/inspect/select.js'
-import { ComponentInfo, TypeInfo } from '../../../src/introspection/model.js'
-import { typeClosure } from '../../../src/introspection/types.js'
-import { DocToken, SnapshotThemeAxis } from '../../../src/snapshot/doc-token.js'
+  ComponentInfo,
+  TypeInfo,
+  typeClosure,
+  DocToken,
+  SnapshotThemeAxis,
+} from '@recontentapp/core'
+
 import { component, prop, token, typeInfo } from '../../helpers/inspect-model.js'
 
 const tokens = [

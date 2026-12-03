@@ -3,10 +3,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { beforeAll, describe, expect, test } from '@jest/globals'
-
-import { IntrospectionWarning } from '../../src/introspection/analysis.js'
-import { introspect } from '../../src/introspection/index.js'
-import { ComponentInfo, PropInfo, TypeInfo } from '../../src/introspection/model.js'
+import { ComponentInfo, PropInfo, TypeInfo } from '@recontentapp/core'
+import { IntrospectionWarning, introspect } from '@recontentapp/core/node'
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '../fixtures/introspection')
 const logger = { info() {}, warn() {}, error() {}, debug() {} }

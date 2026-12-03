@@ -1,13 +1,27 @@
-import { cssVarName, serializeValueCss, GradientResolver } from '../serialize/values.js'
-import { getEntry, resolveEntryValue, themedEntry } from '../token-model/alias.js'
-import { expandedMembers, isExpandedComposite } from '../token-model/composite.js'
-import { TokenLayer } from '../token-model/model.js'
-import { ThemeAxis, ThemeOverride, TokenEntry, TokenRegistry } from '../token-model/registry.js'
-import { GradientValue, TokenTypeMap } from '../token-model/values.js'
+import {
+  cssVarName,
+  serializeValueCss,
+  GradientResolver,
+  getEntry,
+  resolveEntryValue,
+  themedEntry,
+  expandedMembers,
+  isExpandedComposite,
+  TokenLayer,
+  ThemeAxis,
+  ThemeOverride,
+  TokenEntry,
+  TokenRegistry,
+  GradientValue,
+  TokenTypeMap,
+  GeneratorContext,
+  OutputFile,
+  PluginDiagnostic,
+  RecontentPlugin,
+} from '@recontentapp/core'
+
 import { outputPlugin } from './factory.js'
-import { GeneratorContext, OutputFile } from './shared/context.js'
 import { validateThemeAttribute } from './shared/theme-source.js'
-import { PluginDiagnostic, RecontentPlugin } from './types.js'
 
 export type CssGeneratorOptions = {
   themeAttribute?: string

@@ -1,12 +1,13 @@
 import { expect, test } from '@jest/globals'
-
-import { diagnoseRegistry, resolveEntryValue, terminalEntry } from '../../src/token-model/alias.js'
 import {
+  diagnoseRegistry,
+  resolveEntryValue,
+  terminalEntry,
   ThemeAxis,
   ThemeOverride,
   TokenEntry,
   TokenRegistry,
-} from '../../src/token-model/registry.js'
+} from '@recontentapp/core'
 
 function entry(path: string[], overrides: Partial<TokenEntry> = {}): TokenEntry {
   return {

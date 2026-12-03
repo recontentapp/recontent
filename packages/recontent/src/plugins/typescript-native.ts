@@ -1,17 +1,8 @@
-import { createLogger } from '../logger.js'
 import {
-  serializeColorNative,
-  serializeCubicBezierNative,
-  serializeDimensionNative,
-  serializeDurationNative,
-  serializeFontFamilyNative,
-  serializeFontWeightNative,
-  serializeStrokeStyleNative,
-} from '../serialize/native.js'
-import { roundTo } from '../serialize/values.js'
-import { pathKey } from '../token-model/guards.js'
-import { TokenEntry } from '../token-model/registry.js'
-import {
+  createLogger,
+  roundTo,
+  pathKey,
+  TokenEntry,
   BorderValue,
   ColorValue,
   GradientValue,
@@ -22,10 +13,22 @@ import {
   TokenTypeMap,
   TransitionValue,
   TypographyValue,
-} from '../token-model/values.js'
+  GeneratorContext,
+  OutputFile,
+  RecontentPlugin,
+} from '@recontentapp/core'
+
+import {
+  serializeColorNative,
+  serializeCubicBezierNative,
+  serializeDimensionNative,
+  serializeDurationNative,
+  serializeFontFamilyNative,
+  serializeFontWeightNative,
+  serializeStrokeStyleNative,
+} from '../serialize/native.js'
 import { escapeString, SourceTree, SourceValue } from '../ts-source.js'
 import { outputPlugin } from './factory.js'
-import { GeneratorContext, OutputFile } from './shared/context.js'
 import {
   generateThemeSource,
   themeNameDiagnostics,
@@ -33,7 +36,6 @@ import {
   ThemeTargetSpec,
 } from './shared/theme-source.js'
 import { generateThemeModule, scaleExportsForConfig } from './shared/ts-source.js'
-import { RecontentPlugin } from './types.js'
 
 const DEFAULT_ROOT_FONT_SIZE = 16
 

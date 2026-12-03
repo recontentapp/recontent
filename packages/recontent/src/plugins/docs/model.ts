@@ -1,9 +1,15 @@
-import { ComponentInfo } from '../../introspection/model.js'
-import { buildToken, deprecation, DocToken, SnapshotThemeAxis } from '../../snapshot/doc-token.js'
-import { numericCompare, toSnapshotThemes } from '../../snapshot/snapshot.js'
-import { pathKey } from '../../token-model/guards.js'
-import { TokenLayer } from '../../token-model/model.js'
-import { PluginContext } from '../types.js'
+import {
+  ComponentInfo,
+  buildToken,
+  deprecation,
+  DocToken,
+  SnapshotThemeAxis,
+  numericCompare,
+  toSnapshotThemes,
+  pathKey,
+  TokenLayer,
+  PluginContext,
+} from '@recontentapp/core'
 
 const DOC_LAYERS: TokenLayer[] = ['ref', 'system', 'components']
 

@@ -1,12 +1,11 @@
 import { describe, expect, test } from '@jest/globals'
+import { ComponentInfo, PropInfo, TypeInfo } from '@recontentapp/core'
 
 import {
   countComponentBreakingChanges,
   diffComponents,
 } from '../../../src/cli/commands/diff/components.js'
 import { formatDiff } from '../../../src/cli/commands/diff/format.js'
-import { ComponentInfo, PropInfo, TypeInfo } from '../../../src/introspection/model.js'
-
 function prop(name: string, overrides: Partial<PropInfo> = {}): PropInfo {
   return { name, type: 'string', required: false, ...overrides }
 }

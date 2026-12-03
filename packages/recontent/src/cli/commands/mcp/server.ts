@@ -1,9 +1,8 @@
 import { McpServer } from '@modelcontextprotocol/server'
+import { SEARCH_SCOPES, TOKEN_LAYERS, TOKEN_TYPES } from '@recontentapp/core'
 import { z } from 'zod'
 
 import { InspectExecution, InspectTarget } from '../inspect/index.js'
-import { SEARCH_SCOPES, TOKEN_LAYERS, TOKEN_TYPES } from '../inspect/select.js'
-
 const FULL_INSTRUCTIONS =
   'Query the design system before writing UI. Call `get_design_system_overview` first to see themes, token layers, components, and types, or `search_design_system` to find items by keyword, CSS variable, or raw value. Always call `get_components` before using a component to verify its exact import, props, and usage notes. If a lookup returns "Did you mean", retry with the suggested name.'
 

@@ -1,6 +1,6 @@
-import { createSnapshot } from '../snapshot/snapshot.js'
+import { createSnapshot, RecontentPlugin } from '@recontentapp/core'
+
 import { outputPlugin } from './factory.js'
-import { RecontentPlugin } from './types.js'
 
 export type InspectPluginOptions = {
   outDir: string

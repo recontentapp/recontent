@@ -1,5 +1,4 @@
-import { ComponentInfo, PropInfo, TypeInfo } from '../../src/introspection/model.js'
-import { DocToken } from '../../src/snapshot/doc-token.js'
+import { ComponentInfo, PropInfo, TypeInfo, DocToken } from '@recontentapp/core'
 
 /** Builders for the inspect model, shared by the select and render specs. */
 

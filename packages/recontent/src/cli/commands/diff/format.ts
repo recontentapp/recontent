@@ -1,13 +1,12 @@
-import { code } from '../../../markdown.js'
-import { serializeColorCss } from '../../../serialize/values.js'
 import {
+  code,
+  serializeColorCss,
   CompositeTokenType,
   compositeMembers,
   isCompositeType,
-} from '../../../token-model/composite.js'
-import { pathKey } from '../../../token-model/guards.js'
-import { ThemeValue, TokenEntry } from '../../../token-model/registry.js'
-import {
+  pathKey,
+  ThemeValue,
+  TokenEntry,
   ColorValue,
   CubicBezierValue,
   DimensionValue,
@@ -19,7 +18,8 @@ import {
   TokenMember,
   TokenType,
   TokenTypeMap,
-} from '../../../token-model/values.js'
+} from '@recontentapp/core'
+
 import {
   countComponentBreakingChanges,
   countEntityBreakingChanges,

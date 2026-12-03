@@ -1,4 +1,5 @@
 import { describe, expect, test } from '@jest/globals'
+import { ComponentInfo, PluginContext } from '@recontentapp/core'
 
 import {
   defineConfig,
@@ -7,9 +8,7 @@ import {
   defineTheme,
   tokens,
 } from '../../src/index.js'
-import { ComponentInfo } from '../../src/introspection/model.js'
 import { generateDesignMdFiles } from '../../src/plugins/design-md.js'
-import { PluginContext } from '../../src/plugins/types.js'
 import { goldenConfig } from '../helpers/fixtures.js'
 
 function ctxFor(config: ReturnType<typeof goldenConfig>['config']): PluginContext {

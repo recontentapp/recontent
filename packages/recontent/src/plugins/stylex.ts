@@ -1,10 +1,25 @@
-import { serializeCompositeCss, serializeValueCss, MemberResolver } from '../serialize/values.js'
 import {
+  serializeCompositeCss,
+  serializeValueCss,
+  MemberResolver,
   CircularAliasError,
   getEntry,
   resolveEntryValue,
   themeCombinations,
-} from '../token-model/alias.js'
+  compositeMembers,
+  expandedMembers,
+  isCompositeType,
+  isExpandedComposite,
+  pathKey,
+  ThemeAxis,
+  ThemeOverride,
+  TokenEntry,
+  TokenTypeMap,
+  GeneratorContext,
+  OutputFile,
+  PluginDiagnostic,
+  RecontentPlugin,
+} from '@recontentapp/core'
 /**
  * StyleX cannot reference a var from a different `defineVars` group, so all
  * three token layers live in ONE `defineVars` call with flat, layer-prefixed
@@ -20,18 +35,9 @@ import {
  * single upstream var (e.g. a ref color) already propagates to every token
  * that aliases it, without needing to redeclare the intermediate keys.
  */
-import {
-  compositeMembers,
-  expandedMembers,
-  isCompositeType,
-  isExpandedComposite,
-} from '../token-model/composite.js'
-import { pathKey } from '../token-model/guards.js'
-import { ThemeAxis, ThemeOverride, TokenEntry } from '../token-model/registry.js'
-import { TokenTypeMap } from '../token-model/values.js'
+
 import { escapeString, escapeTemplateLiteral, propertyAccess, quotedKey } from '../ts-source.js'
 import { outputPlugin } from './factory.js'
-import { GeneratorContext, OutputFile } from './shared/context.js'
 import {
   themeNameDiagnostics,
   validateIdentifierGuards,
@@ -44,7 +50,6 @@ import {
   scaleExportsForConfig,
   ScaleExport,
 } from './shared/ts-source.js'
-import { PluginDiagnostic, RecontentPlugin } from './types.js'
 
 function sanitizeSegment(segment: string): string {
   return segment.replaceAll(/[^a-zA-Z0-9]/g, '')

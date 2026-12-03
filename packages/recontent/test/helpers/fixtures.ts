@@ -1,6 +1,6 @@
+import { Config, TokenBinding, TokenLayer, ThemeOverride } from '@recontentapp/core'
 import ts from 'typescript'
 
-import { Config } from '../../src/config/types.js'
 import {
   defineComponentTokens,
   defineConfig,
@@ -9,8 +9,6 @@ import {
   defineTheme,
   tokens,
 } from '../../src/index.js'
-import { TokenBinding, TokenLayer } from '../../src/token-model/model.js'
-import { ThemeOverride } from '../../src/token-model/registry.js'
 
 /**
  * Parses generated vanilla-extract source with the TS parser and asserts it

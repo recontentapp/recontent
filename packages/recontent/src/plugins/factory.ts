@@ -1,7 +1,6 @@
 import path from 'node:path'
 
-import { OutputFile } from './shared/context.js'
-import { PluginContext, PluginDiagnostic, RecontentPlugin } from './types.js'
+import { OutputFile, PluginContext, PluginDiagnostic, RecontentPlugin } from '@recontentapp/core'
 
 /**
  * Builds a `RecontentPlugin` around a generator that produces `OutputFile[]`

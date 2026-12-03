@@ -1,7 +1,5 @@
 import { expect, test } from '@jest/globals'
-
-import { fitOklchToSrgb, toOklch, toSrgbHex } from '../../src/color/convert.js'
-
+import { fitOklchToSrgb, toOklch, toSrgbHex } from '@recontentapp/core'
 type Space = Parameters<typeof toSrgbHex>[0]
 type Components = Parameters<typeof toSrgbHex>[1]
 

@@ -1,11 +1,20 @@
-import { fitOklchToSrgb, toOklch, toSrgbHex } from '../color/convert.js'
-import { parseCssColor } from '../color/parse.js'
-import { generateScale, SCALE_STEPS } from '../color/scale.js'
-import { Component, componentRanges } from '../color/spaces.js'
-import { roundTo } from '../serialize/values.js'
-import { isRawToken, isStampedToken, isTokenLeaf } from '../token-model/guards.js'
-import { RawToken, StampedToken, TokenGroup, TokenScale } from '../token-model/model.js'
 import {
+  fitOklchToSrgb,
+  toOklch,
+  toSrgbHex,
+  parseCssColor,
+  generateScale,
+  SCALE_STEPS,
+  Component,
+  componentRanges,
+  roundTo,
+  isRawToken,
+  isStampedToken,
+  isTokenLeaf,
+  RawToken,
+  StampedToken,
+  TokenGroup,
+  TokenScale,
   BorderValue,
   ColorValue,
   DimensionValue,
@@ -21,7 +30,8 @@ import {
   TransitionValue,
   TypographyValue,
   FONT_WEIGHT_NUMERIC,
-} from '../token-model/values.js'
+} from '@recontentapp/core'
+
 import { assertAlpha, withRawTokenMethods, withScaleMethods, ChainableMethods } from './metadata.js'
 
 type ColorInput =

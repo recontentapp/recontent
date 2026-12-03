@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { Introspected } from '../snapshot/snapshot.js'
+import { Introspected } from '../snapshot/types.js'
 import { IntrospectionWarning } from './analysis.js'
 
 /** Bumped when the shape below changes. */

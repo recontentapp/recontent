@@ -4,8 +4,8 @@ import {
   PropInfo,
   TypeInfo,
   TypeParameterInfo,
-} from '../../../introspection/model.js'
-import { Introspected } from '../../../snapshot/snapshot.js'
+  Introspected,
+} from '@recontentapp/core'
 
 type Literal = string | number | boolean
 

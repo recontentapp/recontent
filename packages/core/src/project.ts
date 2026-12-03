@@ -2,14 +2,14 @@ import path from 'node:path'
 
 import ts from 'typescript'
 
-import { loadConfig } from '../config/load.js'
-import { Config } from '../config/types.js'
-import { IntrospectionWarning } from '../introspection/analysis.js'
-import { readCache, writeCache } from '../introspection/cache.js'
-import { introspect, watchableFiles } from '../introspection/index.js'
-import { resolveInputs } from '../introspection/program.js'
-import { Logger, LogLevel, createLogger } from '../logger.js'
-import { Introspected } from '../snapshot/snapshot.js'
+import { loadConfig } from './config/load.js'
+import { Config } from './config/types.js'
+import { IntrospectionWarning } from './introspection/analysis.js'
+import { readCache, writeCache } from './introspection/cache.js'
+import { introspect, watchableFiles } from './introspection/index.js'
+import { resolveInputs } from './introspection/program.js'
+import { Logger, LogLevel, createLogger } from './logger.js'
+import { Introspected } from './snapshot/types.js'
 
 export type Project = {
   config: Config

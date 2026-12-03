@@ -6,6 +6,7 @@ import path from 'node:path'
 import * as babel from '@babel/core'
 import { PluginItem } from '@babel/core'
 import { describe, expect, test } from '@jest/globals'
+import { OutputFile } from '@recontentapp/core'
 import ts from 'typescript'
 
 import {
@@ -16,7 +17,6 @@ import {
   defineThemeAxis,
   tokens,
 } from '../../src/index.js'
-import { OutputFile } from '../../src/plugins/shared/context.js'
 import { generateStylexFiles, stylex } from '../../src/plugins/stylex.js'
 import {
   assertParses,

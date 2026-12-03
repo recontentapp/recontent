@@ -1,6 +1,6 @@
 import { describe, expect, test } from '@jest/globals'
+import { Config, OutputFile } from '@recontentapp/core'
 
-import { Config } from '../../src/config/types.js'
 import {
   defineConfig,
   defineReferenceTokens,
@@ -9,7 +9,6 @@ import {
   defineThemeAxis,
   tokens,
 } from '../../src/index.js'
-import { OutputFile } from '../../src/plugins/shared/context.js'
 import { generateVanillaExtractFiles } from '../../src/plugins/vanilla-extract/generate.js'
 import {
   assertParses,

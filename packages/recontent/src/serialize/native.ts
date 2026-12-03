@@ -1,5 +1,4 @@
-import { StrokeStyleName, TokenTypeMap } from '../token-model/values.js'
-import { roundTo, serializeFontWeight } from './values.js'
+import { StrokeStyleName, TokenTypeMap, roundTo, serializeFontWeight } from '@recontentapp/core'
 
 export function serializeDimensionNative(
   value: TokenTypeMap['dimension'],

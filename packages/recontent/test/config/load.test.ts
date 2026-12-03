@@ -3,14 +3,12 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { expect, test } from '@jest/globals'
-
 import {
   ConfigLoadError,
   discoverConfigPath,
   loadConfig,
   resolveConfigPath,
-} from '../../src/config/load.js'
-
+} from '@recontentapp/core/node'
 const configSource = `
   import { defineConfig, tokens } from "recontent";
   export default defineConfig({

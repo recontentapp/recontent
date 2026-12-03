@@ -4,8 +4,8 @@ import path from 'node:path'
 import { styleText } from 'node:util'
 
 import * as p from '@clack/prompts'
+import { isSnapshotFilePath, readSnapshot } from '@recontentapp/core/node'
 
-import { isSnapshotFilePath, readSnapshot } from '../../../snapshot/snapshot.js'
 import { displayPath } from '../../utils/fs.js'
 import { InstructionFile, McpClient, SkillTarget } from './agents/index.js'
 import { detectMcpClients, MCP_CLIENT_NAMES, MCP_CLIENTS } from './agents/mcp.js'

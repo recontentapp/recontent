@@ -1,7 +1,5 @@
 import { expect, test } from '@jest/globals'
-
-import { componentRanges, isColorSpace } from '../../src/color/spaces.js'
-
+import { componentRanges, isColorSpace } from '@recontentapp/core'
 const UNIT = [
   { min: 0, max: 1 },
   { min: 0, max: 1 },

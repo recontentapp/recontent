@@ -1,12 +1,5 @@
 import { expect, test } from '@jest/globals'
-
-import {
-  isRawToken,
-  isStampedToken,
-  isTokenLeaf,
-  isTokenScale,
-} from '../../src/token-model/guards.js'
-
+import { isRawToken, isStampedToken, isTokenLeaf, isTokenScale } from '@recontentapp/core'
 const raw = { _kind: 'raw', $value: 1 }
 const stamped = { _kind: 'stamped', $value: 1 }
 const scale = { _kind: 'scale' }

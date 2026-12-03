@@ -1,0 +1,54 @@
+{
+  "name": "@recontentapp/core",
+  "version": "0.5.0",
+  "description": "Shared Recontent token model, color/WCAG contrast math, snapshot schemas, selectors, DESIGN.md generator, and TypeScript component introspection.",
+  "keywords": [
+    "design systems",
+    "design tokens",
+    "dtcg",
+    "recontent"
+  ],
+  "homepage": "https://recontent.app",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/recontentapp/recontent",
+    "directory": "packages/core"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "types": "./dist/index.d.mts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./node": {
+      "types": "./dist/node.d.mts",
+      "default": "./dist/node.mjs"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown src/index.ts src/node.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "NODE_OPTIONS=--experimental-vm-modules jest"
+  },
+  "dependencies": {
+    "jiti": "^2.7.0",
+    "typescript": "npm:@typescript/typescript6@^6.0.2"
+  },
+  "devDependencies": {
+    "@jest/globals": "30.5.2",
+    "@swc/core": "1.16.22",
+    "@swc/jest": "0.2.39",
+    "@types/node": "24.19.4",
+    "@typescript/native": "npm:typescript@7.0.2",
+    "jest": "30.5.2",
+    "tsdown": "0.23.7"
+  }
+}

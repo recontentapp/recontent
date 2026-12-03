@@ -1,16 +1,22 @@
-import { createLogger } from '../logger.js'
 import {
+  createLogger,
   serializeCompositeCss,
   serializeFontWeight,
   serializeValueCss,
   MemberResolver,
-} from '../serialize/values.js'
-import { expandedMembers, isExpandedComposite } from '../token-model/composite.js'
-import { TokenEntry } from '../token-model/registry.js'
-import { TokenMember, TokenType, TokenTypeMap } from '../token-model/values.js'
+  expandedMembers,
+  isExpandedComposite,
+  TokenEntry,
+  TokenMember,
+  TokenType,
+  TokenTypeMap,
+  GeneratorContext,
+  OutputFile,
+  RecontentPlugin,
+} from '@recontentapp/core'
+
 import { escapeTemplateLiteral, SourceTree, SourceValue } from '../ts-source.js'
 import { outputPlugin } from './factory.js'
-import { GeneratorContext, OutputFile } from './shared/context.js'
 import {
   generateThemeSource,
   themeNameDiagnostics,
@@ -18,7 +24,6 @@ import {
   ThemeTargetSpec,
 } from './shared/theme-source.js'
 import { generateThemeModule, scaleExportsForConfig } from './shared/ts-source.js'
-import { RecontentPlugin } from './types.js'
 
 function scalarSourceValue(type: TokenType, value: TokenTypeMap[TokenType]): SourceValue {
   switch (type) {

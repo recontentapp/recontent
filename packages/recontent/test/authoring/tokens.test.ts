@@ -1,10 +1,14 @@
 import { expect, test } from '@jest/globals'
+import {
+  toOklch,
+  isTokenScale,
+  RawToken,
+  StampedToken,
+  ColorValue,
+  ShadowLayer,
+} from '@recontentapp/core'
 
-import { toOklch } from '../../src/color/convert.js'
 import { defineReferenceTokens, tokens } from '../../src/index.js'
-import { isTokenScale } from '../../src/token-model/guards.js'
-import { RawToken, StampedToken } from '../../src/token-model/model.js'
-import { ColorValue, ShadowLayer } from '../../src/token-model/values.js'
 
 const GRADIENT_STOPS = [
   { color: '#000000', position: 0 },

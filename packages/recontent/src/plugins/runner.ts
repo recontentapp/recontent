@@ -1,9 +1,15 @@
 import path from 'node:path'
 
-import { Config } from '../config/types.js'
-import { ComponentInfo, TypeInfo } from '../introspection/model.js'
-import { Logger } from '../logger.js'
-import { EmittedFile, PluginContext, PluginDiagnostic, RecontentPlugin } from './types.js'
+import {
+  Config,
+  ComponentInfo,
+  TypeInfo,
+  Logger,
+  EmittedFile,
+  PluginContext,
+  PluginDiagnostic,
+  RecontentPlugin,
+} from '@recontentapp/core'
 
 function sortPlugins(plugins: RecontentPlugin[]): RecontentPlugin[] {
   const pre: RecontentPlugin[] = []

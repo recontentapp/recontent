@@ -1,7 +1,5 @@
 import { describe, expect, test } from '@jest/globals'
-
-import { code } from '../src/markdown.js'
-
+import { code } from '@recontentapp/core'
 describe('code', () => {
   test('wraps text in a code span, escaping what would break a table cell', () => {
     expect(code('a | b')).toBe('`a \\| b`')

@@ -1,6 +1,6 @@
+import { COLOR_SPACES, componentRanges, ColorSpace, FONT_WEIGHT_NUMERIC } from '@recontentapp/core'
+
 import { tokens } from '../../../../authoring/tokens.js'
-import { COLOR_SPACES, componentRanges, ColorSpace } from '../../../../color/spaces.js'
-import { FONT_WEIGHT_NUMERIC } from '../../../../token-model/values.js'
 import { escapeString } from '../../../../ts-source.js'
 import { aliasTarget, containsJsonPointer, isObject } from './types.js'
 

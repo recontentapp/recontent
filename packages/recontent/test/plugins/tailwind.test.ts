@@ -3,6 +3,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 
 import { describe, expect, test } from '@jest/globals'
+import { PluginContext } from '@recontentapp/core'
 
 import {
   defineConfig,
@@ -12,8 +13,6 @@ import {
   tokens,
 } from '../../src/index.js'
 import { generateTailwindFiles, tailwind } from '../../src/plugins/tailwind.js'
-import { PluginContext } from '../../src/plugins/types.js'
-
 function build() {
   const ref = defineReferenceTokens({
     color: { primary: tokens.color('#0ea5e9'), dark: tokens.color('#18181b') },
