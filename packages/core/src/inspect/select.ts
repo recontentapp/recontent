@@ -293,7 +293,13 @@ export function selectTokens(
 
 export function selectComponents(
   components: ComponentInfo[],
-  query: { names: string[]; category?: string; deprecated?: boolean; props?: string[] },
+  query: {
+    names: string[]
+    category?: string
+    deprecated?: boolean
+    undocumented?: boolean
+    props?: string[]
+  },
 ): Selection<ComponentInfo> {
   const errors: SelectionError[] = []
   let selected = components
@@ -332,6 +338,10 @@ export function selectComponents(
 
   if (query.deprecated) {
     selected = selected.filter((component) => component.deprecated)
+  }
+
+  if (query.undocumented) {
+    selected = selected.filter((component) => !component.documented)
   }
 
   if (query.props?.length) {

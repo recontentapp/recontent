@@ -2,8 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { SnapshotThemeAxis } from './doc-token.js'
-import { SCHEMA_VERSION, Snapshot } from './types.js'
+import { Snapshot, validateSnapshot } from './types.js'
 
 /** A path rather than a package name: relative, absolute, tilde-home, or `.json`. */
 export function isSnapshotFilePath(from: string): boolean {
@@ -89,37 +88,7 @@ export function readSnapshot(
     source = manifest.version ? `${from}@${manifest.version}` : from
   }
 
-  const snapshot = readJson(file) as Partial<Snapshot> | null
+  const snapshot = validateSnapshot(readJson(file), `--from: ${file}`, `--from: ${source}`)
 
-  if (
-    snapshot?.kind !== 'snapshot' ||
-    !Array.isArray(snapshot.tokens) ||
-    !Array.isArray(snapshot.themes)
-  ) {
-    throw new Error(`--from: ${file} is not a recontent snapshot.`)
-  }
-
-  if (snapshot.schemaVersion !== SCHEMA_VERSION) {
-    throw new Error(
-      Number(snapshot.schemaVersion) > Number(SCHEMA_VERSION)
-        ? `--from: ${source} has a snapshot (schema ${snapshot.schemaVersion}) newer than this recontent understands (schema ${SCHEMA_VERSION}). Upgrade recontent.`
-        : `--from: ${source} has an unsupported snapshot schema ${snapshot.schemaVersion}.`,
-    )
-  }
-
-  const validAxes = snapshot.themes.every(
-    (axis): axis is SnapshotThemeAxis =>
-      typeof axis === 'object' &&
-      axis !== null &&
-      typeof axis.name === 'string' &&
-      typeof axis.default === 'string' &&
-      Array.isArray(axis.contexts) &&
-      axis.contexts.every((c) => typeof c === 'string'),
-  )
-
-  if (!validAxes) {
-    throw new Error(`--from: ${file} is not a recontent snapshot.`)
-  }
-
-  return { snapshot: snapshot as Snapshot, source, file }
+  return { snapshot, source, file }
 }

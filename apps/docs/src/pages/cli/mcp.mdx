@@ -71,14 +71,14 @@ In an app that consumes a published design system, pass `--from`:
 
 The server exposes read-only tools that return compact markdown. Hosts can approve calls automatically.
 
-| Tool                         | Arguments                                            | Returns                                                                          |
-| ---------------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `get_design_system_overview` | none                                                 | Themes, token counts by layer, component names, and type names.                  |
-| `get_tokens`                 | `paths?`, `layer?`, `type?`, `theme?`, `deprecated?` | Token groups when called with no filters, or matching tokens with values.        |
-| `list_components`            | `category?`, `deprecated?`                           | Components grouped by category, with prop counts and short descriptions.         |
-| `get_components`             | `names` (required), `props?`                         | Import, usage notes, examples, props table, and referenced types.                |
-| `get_component_types`        | `names?`, `deprecated?`                              | Summary list of project types, or full definitions for the requested type names. |
-| `search_design_system`       | `queries` (required), `scope?`                       | Substring search across tokens, components, and types.                           |
+| Tool                         | Arguments                                            | Returns                                                                                                     |
+| ---------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `get_design_system_overview` | none                                                 | Themes, token counts by layer, component names with documentation coverage, and type names.                 |
+| `get_tokens`                 | `paths?`, `layer?`, `type?`, `theme?`, `deprecated?` | Token groups when called with no filters, or matching tokens with values.                                   |
+| `list_components`            | `category?`, `deprecated?`, `undocumented?`          | Components grouped by category, with prop counts, status tags (`undocumented`, `deprecated`), descriptions. |
+| `get_components`             | `names` (required), `props?`                         | Import, usage notes, examples, props table, and referenced types.                                           |
+| `get_component_types`        | `names?`, `deprecated?`                              | Summary list of project types, or full definitions for the requested type names.                            |
+| `search_design_system`       | `queries` (required), `scope?`                       | Substring search across tokens, components, and types.                                                      |
 
 When `--from` reads a snapshot without components, the server omits `list_components`, `get_components`, and `get_component_types`.
 

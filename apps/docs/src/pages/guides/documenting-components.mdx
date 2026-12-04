@@ -58,6 +58,16 @@ export function PrimaryButton(props: ButtonProps) {}
 
 Examples, usage notes, links, stories, and categories count as documentation rather than API, so [`recontent diff`](/cli/diff) ignores them.
 
+## Checking documentation coverage
+
+A component counts as documented (`documented: true`) when it has a non-empty `@usage` note or at least one `@example`. Descriptions, prop docs, `@link`, `@stories`, and `@category` do not count on their own.
+
+```bash
+recontent inspect                                                # overview with documented vs. undocumented counts
+recontent inspect components --undocumented                      # list components with neither @usage nor @example
+recontent inspect components --undocumented --fail-on-undocumented # fail CI when any component lacks both
+```
+
 ## Next
 
 - Browse the result with [`recontent inspect`](/cli/inspect#browsing).

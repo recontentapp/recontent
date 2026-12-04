@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals'
-import { ComponentInfo, PropInfo, TypeInfo } from '@recontentapp/core'
+import { ComponentInfo, isComponentDocumented, PropInfo, TypeInfo } from '@recontentapp/core'
 
 import {
   countComponentBreakingChanges,
@@ -15,6 +15,7 @@ function component(overrides: Partial<ComponentInfo> = {}): ComponentInfo {
     name: 'Button',
     sourceFilePath: 'src/button.tsx',
     line: 1,
+    documented: isComponentDocumented(overrides),
     props: [],
     inherits: [],
     references: [],

@@ -337,6 +337,7 @@ describe('E. wrapping external libraries', () => {
 describe('F. JSDoc', () => {
   test('F1 descriptions', () => {
     expect(component('F1').description).toBe('Primary action')
+    expect(component('F1').documented).toBe(false)
     expect(prop('F1', 'label').description).toBe('What the button says')
   })
 
@@ -368,6 +369,7 @@ describe('F. JSDoc', () => {
       'Use for short lists, configured with `F6Options`.\nNot for tables, see `Nope`.',
     )
     expect(f6.category).toBe('Data display')
+    expect(f6.documented).toBe(true)
     expect(f6.deprecated).toBe('Use `F7` instead')
     expect(f6.replacement).toBe('F7')
     // `Nope` matches nothing: plain text, no entry.
@@ -393,9 +395,11 @@ describe('F. JSDoc', () => {
 
     const usageFile = path.join(root, 'src/f-jsdoc/F8.usage.md')
     expect(component('F8').usage).toBe(readFileSync(usageFile, 'utf8').trimEnd())
+    expect(component('F8').documented).toBe(true)
     expect(component('F8').links).toBeUndefined()
     expect(files).toContain(usageFile)
     expect(component('F10').usage).toBeUndefined()
+    expect(component('F10').documented).toBe(false)
     expect(warnings).toContainEqual('F10: @usage file ./missing.md not found.')
 
     const storiesFile = path.join(root, 'src/f-jsdoc/F8.stories.tsx')

@@ -209,11 +209,19 @@ function renderPropsTable(props: PropInfo[], brevity?: Brevity): string[] {
   return lines
 }
 
-function headerLines(item: ComponentInfo | TypeInfo, headingLevel: number): string[] {
+function headerLines(
+  item: ComponentInfo | TypeInfo,
+  headingLevel: number,
+  options?: { hideUndocumentedNotice?: boolean },
+): string[] {
   const lines = [`${'#'.repeat(headingLevel)} ${escapeText(displayName(item))}`, '']
 
   if (item.description) {
     lines.push(escapeText(item.description), '')
+  }
+
+  if (!options?.hideUndocumentedNotice && 'documented' in item && !item.documented) {
+    lines.push('_No usage notes or examples yet: built from the source code only._', '')
   }
 
   if (item.deprecated) {
@@ -254,6 +262,8 @@ export type ComponentView = {
   collapsed?: CollapsedProps[]
   brevity?: Brevity
   hideInherits?: boolean
+  /** Omit the notice shown when a component has neither `@usage` nor `@example`. */
+  hideUndocumentedNotice?: boolean
 }
 
 export function renderComponentMarkdown(
@@ -262,7 +272,9 @@ export function renderComponentMarkdown(
   view: ComponentView = {},
 ): string {
   const { props = component.props, collapsed = [], brevity } = view
-  const lines = headerLines(component, headingLevel)
+  const lines = headerLines(component, headingLevel, {
+    hideUndocumentedNotice: view.hideUndocumentedNotice,
+  })
 
   if (props.length > 0) {
     lines.push(...renderPropsTable(props, brevity), '')

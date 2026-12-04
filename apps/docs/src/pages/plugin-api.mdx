@@ -143,6 +143,7 @@ type ComponentInfo = Documentation & {
   line: number // 1-based
   category?: string // @category
   stories?: string[] // @stories files, posix, relative to the config root
+  documented: boolean // true when `@usage` or at least one `@example` is present
   props: PropInfo[] // declared in your project, sorted by name
   inherits: { name: string; package?: string; props: string[] }[] // sorted prop names
   references: string[] // ids of the project types its props mention, see TypeInfo

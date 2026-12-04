@@ -44,6 +44,10 @@ const tokensInputSchema = z.strictObject({
 const listComponentsInputSchema = z.strictObject({
   category: z.string().min(1).optional().describe('Filter to components in this category.'),
   deprecated: z.boolean().optional().describe('When true, return only deprecated components.'),
+  undocumented: z
+    .boolean()
+    .optional()
+    .describe('When true, return only components with neither usage notes nor examples.'),
 })
 
 const getComponentsInputSchema = z.strictObject({
@@ -123,7 +127,7 @@ export function createMcpServer(options: {
     {
       title: 'Design System Overview',
       description: hasComponents
-        ? 'Get an overview of the design system: themes, token counts by layer, component names, and project type names. Start here to orient yourself.'
+        ? 'Get an overview of the design system: themes, token counts by layer, component names with documentation coverage, and project type names. Start here to orient yourself.'
         : 'Get an overview of the design system: themes and token counts by layer. Start here to orient yourself.',
       inputSchema: overviewInputSchema,
       annotations: READ_ONLY_ANNOTATIONS,
@@ -154,7 +158,8 @@ export function createMcpServer(options: {
         inputSchema: listComponentsInputSchema,
         annotations: READ_ONLY_ANNOTATIONS,
       },
-      ({ category, deprecated }) => run({ kind: 'components', names: [], category, deprecated }),
+      ({ category, deprecated, undocumented }) =>
+        run({ kind: 'components', names: [], category, deprecated, undocumented }),
     )
 
     server.registerTool(

@@ -146,6 +146,40 @@ export function renderOverview(overview: Overview, format: Format, hints = true)
   })
 
   if (format === 'json') {
+    let componentsJson:
+      | {
+          total: number
+          documented: number
+          undocumented: number
+          names: string[]
+          undocumentedNames: string[]
+        }
+      | { error: string }
+      | undefined
+
+    if (components) {
+      const names: string[] = []
+      const undocumentedNames: string[] = []
+
+      for (const component of components) {
+        names.push(component.name)
+
+        if (!component.documented) {
+          undocumentedNames.push(component.name)
+        }
+      }
+
+      componentsJson = {
+        total: components.length,
+        documented: components.length - undocumentedNames.length,
+        undocumented: undocumentedNames.length,
+        names,
+        undocumentedNames,
+      }
+    } else if (introspectionError !== undefined) {
+      componentsJson = { error: introspectionError }
+    }
+
     return JSON.stringify(
       {
         schemaVersion: SCHEMA_VERSION,
@@ -153,14 +187,8 @@ export function renderOverview(overview: Overview, format: Format, hints = true)
         config: overview.config,
         tokens: { total: tokens.length, layers },
         themes,
-        ...(components
-          ? {
-              components: components.map((component) => component.name),
-              types: (types ?? []).map((type) => type.id),
-            }
-          : introspectionError !== undefined
-            ? { components: { error: introspectionError } }
-            : {}),
+        ...(componentsJson ? { components: componentsJson } : {}),
+        ...(components ? { types: (types ?? []).map((type) => type.id) } : {}),
       },
       null,
       2,
@@ -173,6 +201,7 @@ export function renderOverview(overview: Overview, format: Format, hints = true)
     `Config: ${code(overview.config)}`,
     `Themes: ${formatOverviewThemes(themes)}`,
   ]
+
   lines.push('', `## Tokens (${tokens.length})`, '')
 
   if (tokens.length === 0) {
@@ -187,7 +216,27 @@ export function renderOverview(overview: Overview, format: Format, hints = true)
 
   if (components) {
     lines.push('', `## Components (${components.length})`, '')
-    lines.push(components.map((component) => code(component.name)).join(', ') || '_None found._')
+
+    if (components.length === 0) {
+      lines.push('_None found._')
+    } else {
+      let documented = 0
+
+      for (const component of components) {
+        if (component.documented) {
+          documented++
+        }
+      }
+
+      const undocumented = components.length - documented
+      lines.push(
+        undocumented === 0
+          ? `${documented} documented.`
+          : `${documented} documented, ${undocumented} without usage notes or examples.`,
+        '',
+        components.map((component) => code(component.name)).join(', '),
+      )
+    }
 
     if (types) {
       lines.push('', `## Types (${types.length})`, '', typeIds(types))
@@ -463,6 +512,7 @@ function componentLine(component: ComponentInfo): string {
       ? [`deprecated${component.replacement ? ` → ${component.replacement}` : ''}`]
       : []),
     ...(component.experimental ? ['experimental'] : []),
+    ...(!component.documented ? ['undocumented'] : []),
   ].join(', ')
   const description = component.description
     ? ` — ${escapeText(shorten(component.description))}`

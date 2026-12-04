@@ -92,6 +92,8 @@ export type ComponentInfo = Documentation & {
   category?: string
   /** One per `@stories` tag: posix paths, relative to the config root, of Storybook stories files. */
   stories?: string[]
+  /** True when the component has `@usage` or at least one `@example`; description, props and types do not count. */
+  documented: boolean
   /** Props declared outside node_modules, sorted by name. */
   props: PropInfo[]
   inherits: InheritedProps[]
@@ -119,6 +121,15 @@ export type TypeInfo = Documentation & {
   values?: (string | number | boolean)[]
   /** Ids of the project types this one mentions directly, sorted. */
   references: string[]
+}
+
+/** True when the component has `@usage` or at least one `@example`; description, props and types do not count. */
+export function isComponentDocumented(doc: Pick<Documentation, 'usage' | 'examples'>): boolean {
+  return (
+    (typeof doc.usage === 'string' && /\S/.test(doc.usage)) ||
+    (Array.isArray(doc.examples) &&
+      doc.examples.some((example) => typeof example?.code === 'string' && /\S/.test(example.code)))
+  )
 }
 
 /** The types with these ids and everything they reference, transitively, each once, the given ones first. */

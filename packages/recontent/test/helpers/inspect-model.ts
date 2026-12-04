@@ -1,4 +1,10 @@
-import { ComponentInfo, PropInfo, TypeInfo, DocToken } from '@recontentapp/core'
+import {
+  ComponentInfo,
+  isComponentDocumented,
+  PropInfo,
+  TypeInfo,
+  DocToken,
+} from '@recontentapp/core'
 
 /** Builders for the inspect model, shared by the select and render specs. */
 
@@ -32,6 +38,7 @@ export function component(name: string, extra: Partial<ComponentInfo> = {}): Com
     name,
     sourceFilePath: 'src/x.tsx',
     line: 1,
+    documented: isComponentDocumented(extra),
     props: [],
     inherits: [],
     references: [],
