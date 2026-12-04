@@ -4,14 +4,17 @@ import path from 'node:path'
 import { describe, expect, test } from '@jest/globals'
 
 import {
+  isComponentDocumented,
+  renderComponentMarkdown,
   renderDesignMdFromSnapshot,
   SCHEMA_VERSION,
   validateSnapshot,
+  type ComponentInfo,
   type Snapshot,
 } from '../src/index.js'
 
 describe('@recontentapp/core snapshot & edge boundary', () => {
-  test('validates snapshots and rejects unknown schema versions', () => {
+  test('validates snapshots, rejects malformed components, and normalizes documented', () => {
     const valid: Snapshot = {
       schemaVersion: SCHEMA_VERSION,
       kind: 'snapshot',
@@ -21,6 +24,69 @@ describe('@recontentapp/core snapshot & edge boundary', () => {
     expect(validateSnapshot(valid)).toEqual(valid)
     expect(() => validateSnapshot({ ...valid, schemaVersion: '99' })).toThrow(/newer/)
     expect(() => validateSnapshot({ kind: 'nope' })).toThrow(/not a recontent snapshot/)
+    expect(() => validateSnapshot({ ...valid, components: 'bad' })).toThrow(
+      /not a recontent snapshot/,
+    )
+    expect(() =>
+      validateSnapshot({
+        ...valid,
+        components: [
+          { name: 'Button', documented: 'false', props: [], inherits: [], references: [] },
+        ],
+      }),
+    ).toThrow(/not a recontent snapshot/)
+
+    const normalized = validateSnapshot({
+      ...valid,
+      components: [
+        {
+          name: 'Spoofed',
+          sourceFilePath: 'src/Spoofed.tsx',
+          line: 1,
+          documented: true,
+          props: [],
+          inherits: [],
+          references: [],
+        },
+        {
+          name: 'MissingFlag',
+          sourceFilePath: 'src/MissingFlag.tsx',
+          line: 1,
+          usage: 'Use for confirmations.',
+          props: [],
+          inherits: [],
+          references: [],
+        },
+      ],
+    })
+    expect(normalized.components?.map((c) => [c.name, c.documented])).toEqual([
+      ['Spoofed', false],
+      ['MissingFlag', true],
+    ])
+  })
+
+  test('isComponentDocumented ignores whitespace-only usage and examples', () => {
+    expect(isComponentDocumented({})).toBe(false)
+    expect(isComponentDocumented({ usage: '   \n\t  ' })).toBe(false)
+    expect(isComponentDocumented({ examples: [{ code: '   ' }] })).toBe(false)
+    expect(isComponentDocumented({ usage: 'Prefer a link for navigation.' })).toBe(true)
+    expect(isComponentDocumented({ examples: [{ code: '<Button />' }] })).toBe(true)
+  })
+
+  test('renderComponentMarkdown can omit the undocumented notice via ComponentView', () => {
+    const bare: ComponentInfo = {
+      name: 'Divider',
+      sourceFilePath: 'src/Divider.tsx',
+      line: 1,
+      documented: false,
+      props: [],
+      inherits: [],
+      references: [],
+    }
+    expect(renderComponentMarkdown(bare, 2)).toContain('No usage notes or examples yet')
+    expect(renderComponentMarkdown(bare, 2, { hideUndocumentedNotice: true })).not.toContain(
+      'No usage notes or examples yet',
+    )
   })
 
   test('renders DESIGN.md from a bare-React snapshot with no TokenRegistry', () => {
@@ -45,6 +111,7 @@ describe('@recontentapp/core snapshot & edge boundary', () => {
           description: 'Primary interactive button.',
           sourceFilePath: 'src/Button.tsx',
           line: 1,
+          documented: false,
           props: [
             {
               name: 'variant',

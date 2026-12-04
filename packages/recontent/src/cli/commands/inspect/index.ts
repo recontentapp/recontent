@@ -1,5 +1,6 @@
 import {
   typeClosure,
+  ComponentInfo,
   Logger,
   LogLevel,
   createSnapshot,
@@ -22,6 +23,7 @@ import {
 } from '@recontentapp/core/node'
 
 import { exitWithError } from '../../utils/exit.js'
+import { plural } from '../../utils/format.js'
 import { displayPath } from '../../utils/fs.js'
 import {
   renderComponents,
@@ -50,6 +52,7 @@ export type InspectTarget =
       names: string[]
       category?: string
       deprecated?: boolean
+      undocumented?: boolean
       props?: string[]
     }
   | { kind: 'types'; names: string[]; deprecated?: boolean }
@@ -67,22 +70,31 @@ export function needsIntrospection(target: InspectTarget): boolean {
   return true
 }
 
+export type InspectRequest =
+  | {
+      target: Extract<InspectTarget, { kind: 'components' }>
+      failOnUndocumented?: boolean
+    }
+  | {
+      target: Exclude<InspectTarget, { kind: 'components' }>
+    }
+
 export type InspectOptions = {
   cwd: string
   logLevel?: LogLevel
   format: Format
-  target: InspectTarget
-} & (
-  | {
-      configPath: string
-      /** Where the introspection cache is read and written; absent for `--no-cache`. */
-      cache?: { version: string }
-    }
-  // A design system's published snapshot, instead of its config.
-  | { from: string }
-)
+} & InspectRequest &
+  (
+    | {
+        configPath: string
+        /** Where the introspection cache is read and written; absent for `--no-cache`. */
+        cache?: { version: string }
+      }
+    // A design system's published snapshot, instead of its config.
+    | { from: string }
+  )
 
-/** Exit code for a request that matches nothing; `1` is for a project that is broken. */
+/** Exit code for a request that matches nothing; `1` is for a broken project or `--fail-on-undocumented`. */
 const NO_MATCH = 2
 
 function print(text: string): void {
@@ -111,6 +123,27 @@ export type LoadedSnapshot = {
 export type InspectExecution =
   | { ok: true; output: string; warnings: IntrospectionWarning[] }
   | { ok: false; errors: InspectError[]; exitCode: 1 | 2 }
+
+type InternalInspectExecution =
+  | {
+      ok: true
+      output: string
+      warnings: IntrospectionWarning[]
+      undocumentedCount?: number
+    }
+  | { ok: false; errors: InspectError[]; exitCode: 1 | 2 }
+
+function countUndocumented(components: readonly ComponentInfo[]): number {
+  let count = 0
+
+  for (const component of components) {
+    if (!component.documented) {
+      count++
+    }
+  }
+
+  return count
+}
 
 /**
  * Loads a config and checks its tokens: throws when it is broken, after
@@ -165,14 +198,14 @@ export function loadHeadlessSnapshot(
   return { loaded: { snapshot, source, sourceKind: 'snapshot' }, file }
 }
 
-/** Selects and renders what `target` asks for. Pure: reporting and exit codes are the caller's. */
-export function executeInspect(
+function executeInspectInternal(
   loaded: LoadedSnapshot,
   target: InspectTarget,
   format: Format,
   /** Whether markdown output includes `Next:` CLI command hints. */
   hints = true,
-): InspectExecution {
+  trackUndocumented = false,
+): InternalInspectExecution {
   const { snapshot, source, sourceKind, introspectionError, warnings = [] } = loaded
   const { tokens, themes, components, types } = snapshot
   function failure(errors: InspectError[], exitCode: 1 | 2 = NO_MATCH) {
@@ -276,8 +309,7 @@ export function executeInspect(
       }
 
       const names = new Set(selected.map((component) => component.name))
-
-      return succeed(
+      const result = succeed(
         renderComponents(selected, {
           format,
           summary: target.names.length === 0,
@@ -288,6 +320,10 @@ export function executeInspect(
         }),
         ({ component }) => component === undefined || names.has(component),
       )
+
+      return trackUndocumented
+        ? { ...result, undocumentedCount: countUndocumented(selected) }
+        : result
     }
     case 'types': {
       const { selected, errors } = selectTypes(types ?? [], target)
@@ -312,6 +348,17 @@ export function executeInspect(
       )
     }
   }
+}
+
+/** Selects and renders what `target` asks for. Pure: reporting and exit codes are the caller's. */
+export function executeInspect(
+  loaded: LoadedSnapshot,
+  target: InspectTarget,
+  format: Format,
+  /** Whether markdown output includes `Next:` CLI command hints. */
+  hints = true,
+): InspectExecution {
+  return executeInspectInternal(loaded, target, format, hints, false)
 }
 
 async function loadLocalSnapshot(
@@ -359,7 +406,11 @@ export async function runInspect(options: InspectOptions): Promise<void> {
     return
   }
 
-  const result = executeInspect(loaded, target, format)
+  const failOnUndocumented =
+    target.kind === 'components' &&
+    'failOnUndocumented' in options &&
+    Boolean(options.failOnUndocumented)
+  const result = executeInspectInternal(loaded, target, format, true, failOnUndocumented)
 
   if (!result.ok) {
     fail(format, result.errors, result.exitCode)
@@ -372,4 +423,8 @@ export async function runInspect(options: InspectOptions): Promise<void> {
   }
 
   print(result.output)
+
+  if (failOnUndocumented && (result.undocumentedCount ?? 0) > 0) {
+    exitWithError(`${plural(result.undocumentedCount!, 'undocumented component')} found`)
+  }
 }

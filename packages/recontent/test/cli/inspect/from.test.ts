@@ -124,7 +124,7 @@ describe('recontent inspect --from', () => {
     const snapshot = path.join(app, 'node_modules/@acme/ds/dist/recontent.json')
     writeFileSync(
       snapshot,
-      readFileSync(snapshot, 'utf8').replace('"schemaVersion": "2"', '"schemaVersion": "3"'),
+      readFileSync(snapshot, 'utf8').replace('"schemaVersion": "3"', '"schemaVersion": "4"'),
     )
     const newer = from('@acme/ds')
     expect(newer.status).toBe(1)

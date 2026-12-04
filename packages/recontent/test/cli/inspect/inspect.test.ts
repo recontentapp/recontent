@@ -24,7 +24,9 @@ describe('recontent inspect', () => {
       expect(result.stdout).toMatch(/\| ref \| 3 \|/)
       expect(result.stdout).toMatch(/\| system \| 4 \|/)
       expect(result.stdout).toContain('Themes: `dark`')
-      expect(result.stdout).toContain('`Button`, `Legacy`')
+      expect(result.stdout).toContain(
+        '## Components (2)\n\n1 documented, 1 without usage notes or examples.\n\n`Button`, `Legacy`',
+      )
       expect(result.stdout).toContain('## Types (3)')
       expect(result.stdout).toContain('`ButtonSize`, `IconName`, `IconSize`')
       expect(result.stdout.trimEnd().split('\n').at(-1)).toMatch(
@@ -80,7 +82,9 @@ describe('recontent inspect', () => {
       const list = runCli(['--cwd', dir, 'inspect', 'components'])
       expect(list.status).toBe(0)
       expect(list.stdout).toContain('- `Button` (4 props) — Triggers an action.')
-      expect(list.stdout).toContain('- `Legacy` (1 prop, deprecated → Button, experimental)')
+      expect(list.stdout).toContain(
+        '- `Legacy` (1 prop, deprecated → Button, experimental, undocumented)',
+      )
       // Categorised components first, under their category; the others last.
       expect(list.stdout.indexOf('## Actions')).toBeLessThan(list.stdout.indexOf('- `Button`'))
       expect(list.stdout.indexOf('- `Button`')).toBeLessThan(list.stdout.indexOf('- `Legacy`'))
@@ -89,6 +93,7 @@ describe('recontent inspect', () => {
       const detail = runCli(['--cwd', dir, 'inspect', 'components', 'Button'])
       expect(detail.status).toBe(0)
       expect(detail.stdout).toContain('## Button')
+      expect(detail.stdout).not.toContain('No usage notes or examples yet')
       expect(detail.stdout).toMatch(/Source: \[?`src\/button\.tsx:\d+`/)
       expect(detail.stdout).toContain('| `variant` | `"solid" \\| "outline"` | `"solid"` | no |')
       expect(detail.stdout).toContain('| `label` | `string` | — | yes |')
@@ -127,6 +132,9 @@ describe('recontent inspect', () => {
       const dir = inspectProject()
 
       const detail = runCli(['--cwd', dir, 'inspect', 'components', 'Legacy'])
+      expect(detail.stdout).toContain(
+        '_No usage notes or examples yet: built from the source code only._',
+      )
       expect(detail.stdout).toContain('> ⚠️ Deprecated: Use \\`Button\\` instead.')
       expect(detail.stdout).toContain('Replaced by: `Button`')
       expect(detail.stdout).toContain('> 🧪 Experimental')
@@ -217,12 +225,14 @@ describe('recontent inspect', () => {
       const dir = inspectProject()
       const [legacy] = json(['components', 'Legacy'], dir).data.components
       expect(legacy).toMatchObject({
+        documented: false,
         replacement: 'Button',
         links: ['Button'],
         experimental: true,
       })
       const [button] = json(['components', 'Button'], dir).data.components
       expect(button).toMatchObject({
+        documented: true,
         category: 'Actions',
         usage: 'Prefer it over a link when the click changes something.',
         examples: [{ title: 'Basic', code: '<Button label="Save" />' }],
@@ -236,15 +246,21 @@ describe('recontent inspect', () => {
       const overview = json([], dir)
       expect(overview.status).toBe(0)
       expect(overview.data).toMatchObject({
-        schemaVersion: '2',
+        schemaVersion: '3',
         kind: 'overview',
         themes: [{ name: 'theme', default: 'default', contexts: ['dark'] }],
-        components: ['Button', 'Legacy'],
+        components: {
+          total: 2,
+          documented: 1,
+          undocumented: 1,
+          names: ['Button', 'Legacy'],
+          undocumentedNames: ['Legacy'],
+        },
       })
       expect(overview.data.tokens.total).toBe(7)
 
       const tokens = json(['tokens'], dir)
-      expect(tokens.data).toMatchObject({ schemaVersion: '2', kind: 'tokens' })
+      expect(tokens.data).toMatchObject({ schemaVersion: '3', kind: 'tokens' })
       expect(tokens.data.tokens).toHaveLength(7)
       expect(tokens.data.tokens[0]).toHaveProperty('cssVar')
       expect(
@@ -255,7 +271,7 @@ describe('recontent inspect', () => {
       })
 
       const components = json(['components'], dir)
-      expect(components.data).toMatchObject({ schemaVersion: '2', kind: 'components' })
+      expect(components.data).toMatchObject({ schemaVersion: '3', kind: 'components' })
       expect(components.data.components.map((c: any) => c.name)).toEqual(['Button', 'Legacy'])
       expect(components.data.components[0].props.map((p: any) => p.name)).toEqual([
         'icon',
@@ -272,7 +288,7 @@ describe('recontent inspect', () => {
 
       const types = json(['types'], dir)
       expect(types.status).toBe(0)
-      expect(types.data).toMatchObject({ schemaVersion: '2', kind: 'types' })
+      expect(types.data).toMatchObject({ schemaVersion: '3', kind: 'types' })
       expect(types.data.types.map((t: any) => t.id)).toEqual(['ButtonSize', 'IconName', 'IconSize'])
       expect(overview.data.types).toEqual(['ButtonSize', 'IconName', 'IconSize'])
     })
@@ -281,6 +297,61 @@ describe('recontent inspect', () => {
       const result = json(['components', '--deprecated', 'Button'], inspectProject())
       expect(result.status).toBe(0)
       expect(result.data.components).toEqual([])
+    })
+
+    test('--undocumented filters components and --fail-on-undocumented fails CI with exit 1', () => {
+      const dir = inspectProject()
+
+      const filtered = json(['components', '--undocumented'], dir)
+      expect(filtered.status).toBe(0)
+      expect(filtered.data.components.map((c: { name: string }) => c.name)).toEqual(['Legacy'])
+
+      const intersection = json(['components', '--undocumented', '--deprecated'], dir)
+      expect(intersection.status).toBe(0)
+      expect(intersection.data.components.map((c: { name: string }) => c.name)).toEqual(['Legacy'])
+
+      const empty = json(['components', '--undocumented', 'Button'], dir)
+      expect(empty.status).toBe(0)
+      expect(empty.data.components).toEqual([])
+
+      const failedMd = runCli([
+        '--cwd',
+        dir,
+        'inspect',
+        'components',
+        '--undocumented',
+        '--fail-on-undocumented',
+      ])
+      expect(failedMd.status).toBe(1)
+      expect(failedMd.stdout).toContain('- `Legacy`')
+      expect(failedMd.stderr).toContain('error: 1 undocumented component found')
+
+      const failedJson = runCli([
+        '--cwd',
+        dir,
+        'inspect',
+        'components',
+        '--undocumented',
+        '--fail-on-undocumented',
+        '--format',
+        'json',
+      ])
+      expect(failedJson.status).toBe(1)
+      expect(JSON.parse(failedJson.stdout).components.map((c: { name: string }) => c.name)).toEqual(
+        ['Legacy'],
+      )
+      expect(failedJson.stderr).toContain('error: 1 undocumented component found')
+
+      const passing = runCli([
+        '--cwd',
+        dir,
+        'inspect',
+        'components',
+        'Button',
+        '--fail-on-undocumented',
+      ])
+      expect(passing.status).toBe(0)
+      expect(passing.stderr).toBe('')
     })
 
     test('stdout holds nothing but JSON; logs and warnings go to stderr', () => {
@@ -330,7 +401,7 @@ describe('recontent inspect', () => {
 
       expect(result.status).toBe(0)
       const data = JSON.parse(result.stdout)
-      expect(data).toMatchObject({ schemaVersion: '2', kind: 'search', queries: ['accent'] })
+      expect(data).toMatchObject({ schemaVersion: '3', kind: 'search', queries: ['accent'] })
       expect(data.tokens[0]).toMatchObject({
         path: 'system.color.accent',
         matchedIn: ['path', 'css variable', 'description'],
@@ -376,7 +447,7 @@ describe('recontent inspect', () => {
       expect(result.status).toBe(2)
       expect(result.stderr).toContain('Did you mean `system.color`?')
       expect(JSON.parse(result.stdout)).toEqual({
-        schemaVersion: '2',
+        schemaVersion: '3',
         kind: 'error',
         errors: [
           {

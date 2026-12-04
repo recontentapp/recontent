@@ -12,7 +12,10 @@ import { component, prop, token, typeInfo } from '../../helpers/inspect-model.js
 
 describe('renderComponents', () => {
   test('a long description is cut at a sentence or a word, never mid-word', () => {
-    const sentence = component('A', { description: 'Triggers an action. Then does more.' })
+    const sentence = component('A', {
+      description: 'Triggers an action. Then does more.',
+      usage: 'Use for actions.',
+    })
     const long = component('B', {
       description: `${'word '.repeat(30)}end`,
     })
@@ -23,7 +26,100 @@ describe('renderComponents', () => {
     })
 
     expect(lines).toContain('- `A` (0 props) — Triggers an action.\n')
-    expect(lines).toMatch(/- `B` \(0 props\) — (word ){10,}word…\n/)
+    expect(lines).toMatch(/- `B` \(0 props, undocumented\) — (word ){10,}word…\n/)
+  })
+
+  test('an undocumented component shows a notice directly under its description, and types never do', () => {
+    const notice = '_No usage notes or examples yet: built from the source code only._'
+    const withDesc = renderComponents([component('Badge', { description: 'Status indicator.' })], {
+      format: 'markdown',
+      summary: false,
+      types: [],
+    })
+    expect(withDesc).toContain(`## Badge\n\nStatus indicator.\n\n${notice}\n\nSource:`)
+
+    const withoutDesc = renderComponents([component('Divider')], {
+      format: 'markdown',
+      summary: false,
+      types: [],
+    })
+    expect(withoutDesc).toContain(`## Divider\n\n${notice}\n\nSource:`)
+
+    const withUsage = renderComponents([component('Button', { usage: 'Use for actions.' })], {
+      format: 'markdown',
+      summary: false,
+      types: [],
+    })
+    expect(withUsage).not.toContain(notice)
+
+    const withExample = renderComponents(
+      [component('Card', { examples: [{ code: '<Card />' }] })],
+      { format: 'markdown', summary: false, types: [] },
+    )
+    expect(withExample).not.toContain(notice)
+
+    const withType = renderComponents(
+      [
+        component('Button', {
+          usage: 'Use for actions.',
+          props: [prop('item', { references: ['Item'] })],
+          references: ['Item'],
+        }),
+      ],
+      {
+        format: 'markdown',
+        summary: false,
+        types: [typeInfo('Item', [], { members: [prop('id')] })],
+      },
+    )
+    expect(withType).not.toContain(notice)
+  })
+
+  test('overview reports component documentation coverage in markdown and json', () => {
+    const comps = [
+      component('Button', { usage: 'Use it.' }),
+      component('Badge'),
+      component('Card', { examples: [{ code: '<Card />' }] }),
+    ]
+    const md = renderOverview(
+      { config: 'recontent.config.ts', tokens: [], themes: [], components: comps, types: [] },
+      'markdown',
+    )
+    expect(md).toContain(
+      '## Components (3)\n\n2 documented, 1 without usage notes or examples.\n\n`Button`, `Badge`, `Card`',
+    )
+
+    const allDocMd = renderOverview(
+      {
+        config: 'recontent.config.ts',
+        tokens: [],
+        themes: [],
+        components: [comps[0], comps[2]],
+        types: [],
+      },
+      'markdown',
+    )
+    expect(allDocMd).toContain('## Components (2)\n\n2 documented.\n\n`Button`, `Card`')
+
+    const emptyMd = renderOverview(
+      { config: 'recontent.config.ts', tokens: [], themes: [], components: [], types: [] },
+      'markdown',
+    )
+    expect(emptyMd).toContain('## Components (0)\n\n_None found._')
+
+    const json = JSON.parse(
+      renderOverview(
+        { config: 'recontent.config.ts', tokens: [], themes: [], components: comps, types: [] },
+        'json',
+      ),
+    )
+    expect(json.components).toEqual({
+      total: 3,
+      documented: 2,
+      undocumented: 1,
+      names: ['Button', 'Badge', 'Card'],
+      undocumentedNames: ['Badge'],
+    })
   })
 
   test('an empty list still ends with a Next hint', () => {
@@ -233,8 +329,8 @@ describe('renderSearch', () => {
         '',
         '## Components (2)',
         '',
-        '- `Tooltip` (0 props)',
-        '- `Popover` (0 props) · matched in usage, prop label',
+        '- `Tooltip` (0 props, undocumented)',
+        '- `Popover` (0 props, undocumented) · matched in usage, prop label',
         '',
         'Next: `recontent inspect components Tooltip`',
       ].join('\n'),

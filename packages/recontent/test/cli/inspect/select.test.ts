@@ -170,10 +170,10 @@ describe('selectComponents --props', () => {
 
 describe('selectComponents', () => {
   const components = [
-    component('Button', { category: 'Actions' }),
-    component('Dialog.Root', { category: 'Overlays' }),
+    component('Button', { category: 'Actions', usage: 'Use for primary actions.' }),
+    component('Dialog.Root', { category: 'Overlays', examples: [{ code: '<Dialog.Root />' }] }),
     component('Dialog.Trigger', { category: 'Overlays', deprecated: true }),
-    component('Tabs'),
+    component('Tabs', { description: 'Description alone does not count.' }),
     component('Tabs.Item'),
   ]
   function select(query: Parameters<typeof selectComponents>[1]) {
@@ -207,6 +207,25 @@ describe('selectComponents', () => {
   test('--deprecated narrows, and may select nothing', () => {
     expect(names(select({ names: [], deprecated: true }).selected)).toEqual(['Dialog.Trigger'])
     expect(select({ names: ['Button'], deprecated: true })).toEqual({ selected: [], errors: [] })
+  })
+
+  test('--undocumented narrows, intersects with --deprecated and category, and may select nothing', () => {
+    expect(names(select({ names: [], undocumented: true }).selected)).toEqual([
+      'Dialog.Trigger',
+      'Tabs',
+      'Tabs.Item',
+    ])
+    expect(names(select({ names: [], undocumented: true, deprecated: true }).selected)).toEqual([
+      'Dialog.Trigger',
+    ])
+    expect(names(select({ names: [], undocumented: true, category: 'Overlays' }).selected)).toEqual(
+      ['Dialog.Trigger'],
+    )
+    expect(select({ names: ['Button'], undocumented: true })).toEqual({ selected: [], errors: [] })
+    expect(select({ names: [], undocumented: true, category: 'Actions' })).toEqual({
+      selected: [],
+      errors: [],
+    })
   })
 
   test('an unknown name suggests the closest component', () => {

@@ -4,7 +4,13 @@ import ts from 'typescript'
 
 import { resolveAlias, Analysis, Candidate } from './analysis.js'
 import { categoryOf, jsDoc } from './jsdoc.js'
-import { ComponentInfo, InheritedProps, PropInfo, TypeParameterInfo } from './model.js'
+import {
+  ComponentInfo,
+  InheritedProps,
+  isComponentDocumented,
+  PropInfo,
+  TypeParameterInfo,
+} from './model.js'
 // oxlint-disable-next-line import/no-cycle
 import { declaredTypeId, referencesOfProperty } from './types.js'
 
@@ -893,6 +899,7 @@ export function describeComponent(
     ...(category ? { category } : {}),
     ...(stories.length > 0 ? { stories } : {}),
     ...doc,
+    documented: isComponentDocumented(doc),
     props,
     inherits,
     references: [...new Set(props.flatMap((prop) => prop.references ?? []))].toSorted((a, b) =>

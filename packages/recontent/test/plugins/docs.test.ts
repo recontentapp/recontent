@@ -238,6 +238,7 @@ describe('components', () => {
       line: 12,
       import: 'import { Button } from "ui"',
       description: 'Triggers an action.',
+      documented: false,
       props: [
         {
           name: 'variant',
@@ -261,6 +262,7 @@ describe('components', () => {
       typeParameters: [{ name: 'Value', constraint: 'string' }],
       sourceFilePath: 'src/accordion.tsx',
       line: 3,
+      documented: false,
       props: [],
       inherits: [],
       references: [],
@@ -270,6 +272,7 @@ describe('components', () => {
       sourceFilePath: 'src/spacer.tsx',
       line: 1,
       deprecated: true,
+      documented: false,
       props: [],
       inherits: [],
       references: [],

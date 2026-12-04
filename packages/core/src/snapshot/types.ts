@@ -1,10 +1,10 @@
-import { ComponentInfo, TypeInfo } from '../introspection/model.js'
+import { ComponentInfo, isComponentDocumented, TypeInfo } from '../introspection/model.js'
 import { pathKey } from '../token-model/guards.js'
 import { ThemeAxis, TokenRegistry } from '../token-model/registry.js'
 import { buildToken, DocToken, SnapshotThemeAxis } from './doc-token.js'
 
 /** Shared by the snapshot and every `recontent inspect --format json` output. */
-export const SCHEMA_VERSION = '2'
+export const SCHEMA_VERSION = '3'
 
 export type Introspected = { components: ComponentInfo[]; types: TypeInfo[] }
 
@@ -52,11 +52,20 @@ export function createSnapshot(
   }
 }
 
-export function validateSnapshot(value: unknown, sourceLabel = 'snapshot'): Snapshot {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+export function validateSnapshot(
+  value: unknown,
+  sourceLabel = 'snapshot',
+  versionLabel = sourceLabel,
+): Snapshot {
   const snapshot = value as Partial<Snapshot> | null
 
   if (
-    snapshot?.kind !== 'snapshot' ||
+    !isRecord(snapshot) ||
+    snapshot.kind !== 'snapshot' ||
     !Array.isArray(snapshot.tokens) ||
     !Array.isArray(snapshot.themes)
   ) {
@@ -66,15 +75,14 @@ export function validateSnapshot(value: unknown, sourceLabel = 'snapshot'): Snap
   if (snapshot.schemaVersion !== SCHEMA_VERSION) {
     throw new Error(
       Number(snapshot.schemaVersion) > Number(SCHEMA_VERSION)
-        ? `${sourceLabel} has a snapshot (schema ${snapshot.schemaVersion}) newer than this recontent understands (schema ${SCHEMA_VERSION}). Upgrade recontent.`
-        : `${sourceLabel} has an unsupported snapshot schema ${snapshot.schemaVersion}.`,
+        ? `${versionLabel} has a snapshot (schema ${snapshot.schemaVersion}) newer than this recontent understands (schema ${SCHEMA_VERSION}). Upgrade recontent.`
+        : `${versionLabel} has an unsupported snapshot schema ${snapshot.schemaVersion}.`,
     )
   }
 
   const validAxes = snapshot.themes.every(
     (axis): axis is SnapshotThemeAxis =>
-      typeof axis === 'object' &&
-      axis !== null &&
+      isRecord(axis) &&
       typeof axis.name === 'string' &&
       typeof axis.default === 'string' &&
       Array.isArray(axis.contexts) &&
@@ -83,6 +91,38 @@ export function validateSnapshot(value: unknown, sourceLabel = 'snapshot'): Snap
 
   if (!validAxes) {
     throw new Error(`${sourceLabel} is not a recontent snapshot.`)
+  }
+
+  if (snapshot.components !== undefined) {
+    const validComponents =
+      Array.isArray(snapshot.components) &&
+      snapshot.components.every(
+        (component): component is ComponentInfo =>
+          isRecord(component) &&
+          typeof component.name === 'string' &&
+          (component.documented === undefined || typeof component.documented === 'boolean') &&
+          Array.isArray(component.props) &&
+          Array.isArray(component.inherits) &&
+          Array.isArray(component.references),
+      )
+
+    if (!validComponents) {
+      throw new Error(`${sourceLabel} is not a recontent snapshot.`)
+    }
+  }
+
+  if (snapshot.types !== undefined && !Array.isArray(snapshot.types)) {
+    throw new Error(`${sourceLabel} is not a recontent snapshot.`)
+  }
+
+  if (snapshot.components) {
+    return {
+      ...(snapshot as Snapshot),
+      components: snapshot.components.map((component) => ({
+        ...component,
+        documented: isComponentDocumented(component),
+      })),
+    }
   }
 
   return snapshot as Snapshot

@@ -23,7 +23,7 @@ import { parseSkillTargets } from './commands/init/agents/skill.js'
 import { runInit, InitOptions } from './commands/init/index.js'
 import { PRESETS, PRESET_NAMES } from './commands/init/presets/index.js'
 import { finishInitPrompt, promptInitPlan } from './commands/init/prompts.js'
-import { runInspect, InspectTarget } from './commands/inspect/index.js'
+import { runInspect, InspectRequest } from './commands/inspect/index.js'
 import { FORMATS, renderErrors, Format } from './commands/inspect/render.js'
 import { runMcp } from './commands/mcp/index.js'
 import { reportError } from './utils/exit.js'
@@ -437,10 +437,14 @@ or a path to a recontent.json). It replaces -c/--config and --no-cache, and work
 
 An unknown path, name, type or theme exits 2 and suggests the closest matches; with --format json
 the errors are also printed on stdout as { schemaVersion, kind: "error", errors }. Exit 1 is for a
-broken project.`,
+broken project, or when --fail-on-undocumented finds undocumented components.`,
   )
 
-type InspectCliOptions = { format: Format; cache: boolean; from?: string }
+type InspectCliOptions = {
+  format: Format
+  cache: boolean
+  from?: string
+}
 
 function inspectOptions(command: Command): InspectCliOptions {
   return command.optsWithGlobals<InspectCliOptions>()
@@ -472,7 +476,10 @@ function resolveSource(from: string | undefined): Source {
   }
 }
 
-async function runInspectTarget(target: InspectTarget, options: InspectCliOptions): Promise<void> {
+async function runInspectTarget(
+  request: InspectRequest,
+  options: InspectCliOptions,
+): Promise<void> {
   let source: Source
 
   try {
@@ -494,7 +501,7 @@ async function runInspectTarget(target: InspectTarget, options: InspectCliOption
   await runInspect({
     ...source,
     format: options.format,
-    target,
+    ...request,
     ...('from' in source ? {} : { cache: cacheOption(options) }),
   })
 }
@@ -511,7 +518,7 @@ inspect
   )
   .option('--no-cache', NO_CACHE_HELP)
   .action(async (options: InspectCliOptions) => {
-    await runInspectTarget({ kind: 'overview' }, options)
+    await runInspectTarget({ target: { kind: 'overview' } }, options)
   })
 
 inspect
@@ -529,7 +536,10 @@ inspect
       options: { type?: string; theme?: string; deprecated?: boolean },
       command: Command,
     ) => {
-      await runInspectTarget({ kind: 'tokens', paths, ...options }, inspectOptions(command))
+      await runInspectTarget(
+        { target: { kind: 'tokens', paths, ...options } },
+        inspectOptions(command),
+      )
     },
   )
 
@@ -539,15 +549,34 @@ inspect
     'List components, or the props of the given components (Tabs also matches Tabs.Item)',
   )
   .option('--deprecated', 'Only deprecated components')
+  .option('--undocumented', 'Only components with neither @usage nor @example')
+  .option(
+    '--fail-on-undocumented',
+    'Exit with code 1 if any selected component has neither @usage nor @example',
+  )
   .option('--props <names...>', 'Only these props, shown in full without shortening')
   .action(
     async (
       names: string[],
-      options: { deprecated?: boolean; props?: string[] },
+      options: {
+        deprecated?: boolean
+        undocumented?: boolean
+        failOnUndocumented?: boolean
+        props?: string[]
+      },
       command: Command,
     ) => {
       await runInspectTarget(
-        { kind: 'components', names, deprecated: options.deprecated, props: options.props },
+        {
+          target: {
+            kind: 'components',
+            names,
+            deprecated: options.deprecated,
+            undocumented: options.undocumented,
+            props: options.props,
+          },
+          failOnUndocumented: options.failOnUndocumented,
+        },
         inspectOptions(command),
       )
     },
@@ -559,7 +588,7 @@ inspect
   .option('--deprecated', 'Only deprecated types')
   .action(async (names: string[], options: { deprecated?: boolean }, command: Command) => {
     await runInspectTarget(
-      { kind: 'types', names, deprecated: options.deprecated },
+      { target: { kind: 'types', names, deprecated: options.deprecated } },
       inspectOptions(command),
     )
   })
@@ -570,7 +599,7 @@ inspect
     'Find tokens, components and types whose names, descriptions, usage notes or values contain any of the queries',
   )
   .action(async (queries: string[], _options: object, command: Command) => {
-    await runInspectTarget({ kind: 'search', queries }, inspectOptions(command))
+    await runInspectTarget({ target: { kind: 'search', queries } }, inspectOptions(command))
   })
 
 program

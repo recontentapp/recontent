@@ -133,8 +133,8 @@ describe('MCP server', () => {
     [
       'list components',
       'list_components',
-      { category: 'Actions', deprecated: true },
-      { kind: 'components', names: [], category: 'Actions', deprecated: true },
+      { category: 'Actions', deprecated: true, undocumented: true },
+      { kind: 'components', names: [], category: 'Actions', deprecated: true, undocumented: true },
     ],
     [
       'get components',

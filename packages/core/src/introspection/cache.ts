@@ -6,7 +6,7 @@ import { Introspected } from '../snapshot/types.js'
 import { IntrospectionWarning } from './analysis.js'
 
 /** Bumped when the shape below changes. */
-const FORMAT = 8
+const FORMAT = 9
 
 type FileStamp = [path: string, mtimeMs: number, size: number]
 
