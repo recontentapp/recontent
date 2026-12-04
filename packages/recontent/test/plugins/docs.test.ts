@@ -235,7 +235,6 @@ describe('components', () => {
     {
       name: 'Button',
       sourceFilePath: 'src/button.tsx',
-      line: 12,
       import: 'import { Button } from "ui"',
       description: 'Triggers an action.',
       documented: false,
@@ -261,7 +260,6 @@ describe('components', () => {
       name: 'Accordion',
       typeParameters: [{ name: 'Value', constraint: 'string' }],
       sourceFilePath: 'src/accordion.tsx',
-      line: 3,
       documented: false,
       props: [],
       inherits: [],
@@ -270,7 +268,6 @@ describe('components', () => {
     {
       name: 'Spacer',
       sourceFilePath: 'src/spacer.tsx',
-      line: 1,
       deprecated: true,
       documented: false,
       props: [],
@@ -506,17 +503,23 @@ describe('components', () => {
     expect(html).toContain('>https://example.com/button ↗</a>')
   })
 
-  test('gitBaseUrl adds a Source code link', () => {
-    function render(gitBaseUrl?: string) {
-      return renderCtx({ ...withComponents, components: [components[0]] }, { gitBaseUrl })
+  test('gitBaseUrl adds a Source code link and rejects traversal paths', () => {
+    function render(gitBaseUrl?: string, component = components[0]) {
+      return renderCtx({ ...withComponents, components: [component] }, { gitBaseUrl })
     }
 
-    const { sourceFilePath, line } = components[0]
+    const { sourceFilePath } = components[0]
 
     expect(render()).not.toContain('Source code')
     expect(render('https://github.com/acme/ui/blob/main/')).toContain(
-      `<a class="tag" href="https://github.com/acme/ui/blob/main/${sourceFilePath}#L${line}" target="_blank" rel="noopener noreferrer">Source code ↗</a>`,
+      `<a class="tag" href="https://github.com/acme/ui/blob/main/${sourceFilePath}" target="_blank" rel="noopener noreferrer">Source code ↗</a>`,
     )
+    expect(
+      render('https://github.com/acme/ui/blob/main/', {
+        ...components[0],
+        sourceFilePath: '../outside/button.tsx',
+      }),
+    ).not.toContain('Source code')
   })
 
   describe('storybook', () => {

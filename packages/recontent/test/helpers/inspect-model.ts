@@ -37,7 +37,6 @@ export function component(name: string, extra: Partial<ComponentInfo> = {}): Com
   return {
     name,
     sourceFilePath: 'src/x.tsx',
-    line: 1,
     documented: isComponentDocumented(extra),
     props: [],
     inherits: [],
@@ -56,7 +55,6 @@ export function typeInfo(
     name: id.replace(/ \(.*/, ''),
     kind: 'interface',
     sourceFilePath: 'src/x.ts',
-    line: 1,
     definition: `interface ${id} {}`,
     references,
     ...extra,

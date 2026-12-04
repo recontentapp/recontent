@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { FC, ReactNode } from "react";
 
 function TabsRoot(props: { value: string; children?: ReactNode }) {
   return <div>{props.children}</div>;
@@ -40,3 +40,17 @@ export const C5Provider = ({
   children: ReactNode;
   theme: "light" | "dark";
 }) => <div data-theme={theme}>{children}</div>;
+
+const C6A = Object.assign(
+  (props: { value: string }) => <div>{props.value}</div>,
+  { Item: (props: { id: string }) => <li>{props.id}</li> },
+);
+const C6B = Object.assign(
+  (props: { value: string }) => <span>{props.value}</span>,
+  { Item: (props: { id: string }) => <li>{props.id}</li> },
+);
+export const C6: typeof C6A | typeof C6B = C6A;
+
+export declare const C7:
+  | Record<"Item", FC<{ id: string }>>
+  | Record<"Item", FC<{ id: string }>>;

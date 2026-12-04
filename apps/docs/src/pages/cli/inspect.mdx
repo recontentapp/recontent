@@ -110,7 +110,7 @@ Markdown output lets coding agents use your design system accurately without rea
 | `inspect types`      | `{ schemaVersion, kind: "types", types }` with selected types and transitive references                                                                                                                                                                                                                                                                                                    |
 | `inspect search`     | `{ schemaVersion, kind: "search", queries, tokens, components, types, suggestions? }` with full hits plus `matchedIn`, and `suggestions` only on zero hits                                                                                                                                                                                                                                 |
 
-`schemaVersion` is `"3"` and bumps only on breaking schema changes.
+`schemaVersion` is `"4"` and bumps only on breaking schema changes.
 
 - **stdout** carries only the result. Logs and warnings go to stderr; `inspect components` warns only about displayed components and project-wide issues.
 - With `--theme`, every token includes that theme in `values`, falling back to its default value when not overridden.

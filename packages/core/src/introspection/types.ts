@@ -244,7 +244,6 @@ function collect(analysis: Analysis, symbol: ts.Symbol, declaration: TypeDeclara
         : 'type',
     ...(typeParameters ? { typeParameters } : {}),
     sourceFilePath,
-    line: file.getLineAndCharacterOfPosition(declaration.getStart(file)).line + 1,
     ...doc,
     definition,
     ...(described ? { members: described.props } : {}),

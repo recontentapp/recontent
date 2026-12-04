@@ -349,11 +349,20 @@ function statusBadgeHtml(
     : `<span class="${cls}">${label}</span>`
 }
 
+function isSafeSourcePath(sourceFilePath: string): boolean {
+  return (
+    Boolean(sourceFilePath) &&
+    !sourceFilePath.startsWith('/') &&
+    !/^[a-zA-Z]:[\\/]/.test(sourceFilePath) &&
+    !sourceFilePath.split(/[\\/]/).includes('..')
+  )
+}
+
 function linkTags(component: ComponentInfo, gitBaseUrl: string | undefined): string[] {
   const links: string[] = []
 
-  if (gitBaseUrl && isSafeHref(gitBaseUrl)) {
-    const href = `${gitBaseUrl.replace(/\/+$/, '')}/${encodeURI(component.sourceFilePath)}#L${component.line}`
+  if (gitBaseUrl && isSafeHref(gitBaseUrl) && isSafeSourcePath(component.sourceFilePath)) {
+    const href = `${gitBaseUrl.replace(/\/+$/, '')}/${encodeURI(component.sourceFilePath)}`
     links.push(
       `<a class="tag" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">Source code ↗</a>`,
     )

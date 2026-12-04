@@ -42,7 +42,6 @@ describe('@recontentapp/core snapshot & edge boundary', () => {
         {
           name: 'Spoofed',
           sourceFilePath: 'src/Spoofed.tsx',
-          line: 1,
           documented: true,
           props: [],
           inherits: [],
@@ -51,7 +50,6 @@ describe('@recontentapp/core snapshot & edge boundary', () => {
         {
           name: 'MissingFlag',
           sourceFilePath: 'src/MissingFlag.tsx',
-          line: 1,
           usage: 'Use for confirmations.',
           props: [],
           inherits: [],
@@ -77,13 +75,14 @@ describe('@recontentapp/core snapshot & edge boundary', () => {
     const bare: ComponentInfo = {
       name: 'Divider',
       sourceFilePath: 'src/Divider.tsx',
-      line: 1,
       documented: false,
       props: [],
       inherits: [],
       references: [],
     }
-    expect(renderComponentMarkdown(bare, 2)).toContain('No usage notes or examples yet')
+    const rendered = renderComponentMarkdown(bare, 2)
+    expect(rendered).toContain('No usage notes or examples yet')
+    expect(rendered).toContain('Source: `src/Divider.tsx`')
     expect(renderComponentMarkdown(bare, 2, { hideUndocumentedNotice: true })).not.toContain(
       'No usage notes or examples yet',
     )
@@ -110,7 +109,6 @@ describe('@recontentapp/core snapshot & edge boundary', () => {
           category: 'Actions',
           description: 'Primary interactive button.',
           sourceFilePath: 'src/Button.tsx',
-          line: 1,
           documented: false,
           props: [
             {

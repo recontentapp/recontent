@@ -45,6 +45,8 @@ export type Candidate = {
   name: string
   /** Alias-resolved symbol, pointing at the component's own declaration when possible. */
   symbol: ts.Symbol
+  /** Parent declaration fallback for synthetic subcomponent symbols (e.g. mapped/union properties) without their own declaration. */
+  fallbackDeclaration?: ts.Declaration
   type: ts.Type
   /** The signatures through which it renders, at least one. */
   matches: Match[]

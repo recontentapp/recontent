@@ -13,7 +13,7 @@ export type DocsPluginOptions = {
   title?: string
   /**
    * Where the repository's files are browsable, e.g. `https://github.com/acme/ui/blob/main`.
-   * A component's source location then links to `<gitBaseUrl>/<path>#L<line>`, the path being
+   * A component's source location then links to `<gitBaseUrl>/<path>`, the path being
    * relative to the config file: include the config's own folder if it isn't the repository root.
    */
   gitBaseUrl?: string

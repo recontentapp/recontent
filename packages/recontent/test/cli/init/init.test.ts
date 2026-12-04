@@ -286,7 +286,7 @@ describe('recontent init agent onboarding', () => {
 
     writeFileSync(
       path.join(dir, 'recontent.json'),
-      JSON.stringify({ schemaVersion: '3', kind: 'snapshot', themes: [], tokens: [] }),
+      JSON.stringify({ schemaVersion: '4', kind: 'snapshot', themes: [], tokens: [] }),
     )
     const valid = runCli([
       '--cwd',

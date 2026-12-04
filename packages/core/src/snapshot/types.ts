@@ -4,7 +4,7 @@ import { ThemeAxis, TokenRegistry } from '../token-model/registry.js'
 import { buildToken, DocToken, SnapshotThemeAxis } from './doc-token.js'
 
 /** Shared by the snapshot and every `recontent inspect --format json` output. */
-export const SCHEMA_VERSION = '3'
+export const SCHEMA_VERSION = '4'
 
 export type Introspected = { components: ComponentInfo[]; types: TypeInfo[] }
 
