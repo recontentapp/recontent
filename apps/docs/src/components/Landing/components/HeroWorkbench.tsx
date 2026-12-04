@@ -64,7 +64,7 @@ Triggers an action.
 
 Import: \`import { Button } from "@acme/ds"\`
 
-Source: \`src/components/Button.tsx:21\`
+Source: \`src/components/Button.tsx\`
 
 ### Usage
 

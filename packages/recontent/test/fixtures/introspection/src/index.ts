@@ -7,6 +7,7 @@ export { InternalBox as Box } from "./a-declarations/internal-box";
 export * from "./form/index";
 export * from "./b-wrappers/b1-b5";
 export * from "./b-wrappers/b6-b10";
+export * from "./b-wrappers/b11-wrapped";
 export * from "./c-compound/c1-c5";
 export * as Sheet from "./c-compound/sheet";
 export * from "./d-props/d1-d4";

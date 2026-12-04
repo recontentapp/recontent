@@ -175,7 +175,7 @@ describe('recontent mcp', () => {
     writeFileSync(
       snapshot,
       JSON.stringify({
-        schemaVersion: '3',
+        schemaVersion: '4',
         kind: 'snapshot',
         themes: [],
         tokens: [

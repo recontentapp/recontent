@@ -162,7 +162,7 @@ function documentationLines(
 }
 
 function sourceLine(component: ComponentInfo | TypeInfo): string {
-  return `Source: ${code(`${component.sourceFilePath}:${component.line}`)}`
+  return `Source: ${code(component.sourceFilePath)}`
 }
 
 /** Props a project type declares that are left out of the table, to be asked for with `--props`. */

@@ -14,7 +14,6 @@ function component(overrides: Partial<ComponentInfo> = {}): ComponentInfo {
   return {
     name: 'Button',
     sourceFilePath: 'src/button.tsx',
-    line: 1,
     documented: isComponentDocumented(overrides),
     props: [],
     inherits: [],
@@ -29,7 +28,6 @@ function type(overrides: Partial<TypeInfo> = {}): TypeInfo {
     name: 'Size',
     kind: 'type',
     sourceFilePath: 'src/size.ts',
-    line: 1,
     definition: 'type Size = "sm" | "md"',
     values: ['sm', 'md'],
     references: [],
@@ -217,7 +215,7 @@ describe('components', () => {
     expect(countComponentBreakingChanges(diff)).toBe(0)
   })
 
-  test("ignores line, file, date, description, references and a type's raw definition", () => {
+  test("ignores file, date, description, references and a type's raw definition", () => {
     const base = snapshot(
       [component({ props: [prop('x', { description: 'a', references: ['Size'] })] })],
       [type()],
@@ -225,14 +223,13 @@ describe('components', () => {
     const head = snapshot(
       [
         component({
-          line: 40,
           sourceFilePath: 'src/ui/button.tsx',
           description: 'Now documented.',
           references: ['Size'],
           props: [prop('x', { description: 'b' })],
         }),
       ],
-      [type({ line: 9, definition: 'type Size = | "sm" | "md" // reworded', description: 'New.' })],
+      [type({ definition: 'type Size = | "sm" | "md" // reworded', description: 'New.' })],
     )
 
     const diff = diffComponents(base, head)

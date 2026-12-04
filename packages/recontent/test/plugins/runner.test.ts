@@ -183,7 +183,6 @@ describe('dependsOn', () => {
     {
       name: 'Button',
       sourceFilePath: 'b.tsx',
-      line: 1,
       documented: false,
       props: [],
       inherits: [],

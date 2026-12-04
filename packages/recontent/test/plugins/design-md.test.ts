@@ -281,7 +281,6 @@ describe('components', () => {
     {
       name: 'Button',
       sourceFilePath: 'src/button.tsx',
-      line: 12,
       description: 'Triggers an action.\n\nSecond paragraph.',
       documented: false,
       props: [],
@@ -292,7 +291,6 @@ describe('components', () => {
       name: 'Accordion',
       typeParameters: [{ name: 'Value', constraint: 'string' }],
       sourceFilePath: 'src/accordion.tsx',
-      line: 3,
       documented: false,
       props: [],
       inherits: [],
@@ -301,7 +299,6 @@ describe('components', () => {
     {
       name: 'Spacer',
       sourceFilePath: 'src/spacer.tsx',
-      line: 1,
       deprecated: true,
       replacement: 'Button',
       documented: false,
@@ -312,7 +309,6 @@ describe('components', () => {
     {
       name: 'Row',
       sourceFilePath: 'src/row.tsx',
-      line: 1,
       deprecated: 'Use `Stack`.',
       documented: false,
       props: [],
@@ -346,7 +342,6 @@ describe('components', () => {
     {
       name: 'Dialog',
       sourceFilePath: 'src/dialog.tsx',
-      line: 1,
       description: 'Modal window.',
       category: 'Overlays',
       experimental: true,
@@ -362,7 +357,6 @@ describe('components', () => {
     {
       name: 'Button',
       sourceFilePath: 'src/button.tsx',
-      line: 1,
       category: 'Actions',
       documented: false,
       props: [],
@@ -372,7 +366,6 @@ describe('components', () => {
     {
       name: 'Stack',
       sourceFilePath: 'src/stack.tsx',
-      line: 1,
       documented: false,
       props: [],
       inherits: [],
@@ -413,7 +406,6 @@ describe('agent discovery', () => {
         {
           name: 'Button',
           sourceFilePath: 'src/button.tsx',
-          line: 1,
           documented: false,
           props: [],
           inherits: [],
@@ -435,7 +427,6 @@ describe('agent discovery', () => {
       {
         name: 'Button',
         sourceFilePath: 'src/button.tsx',
-        line: 1,
         documented: false,
         props: [],
         inherits: [],

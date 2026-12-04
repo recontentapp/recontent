@@ -63,7 +63,7 @@ Next: \`recontent inspect components Alert\``),
   {
     id: 'drill',
     title: 'Drill down',
-    summary: 'Read exact import path, source line, prop types, defaults, and usage notes.',
+    summary: 'Read exact import path, source file, prop types, defaults, and usage notes.',
     command: 'recontent inspect components Select',
     tone: 'green',
     code: lines(`$ recontent inspect components Select
@@ -74,7 +74,7 @@ Picks one option from a list.
 
 Import: \`import { Select } from "@acme/ds"\`
 
-Source: \`src/components/Select.tsx:17\`
+Source: \`src/components/Select.tsx\`
 
 | Prop | Type | Required |
 | --- | --- | --- |

@@ -139,8 +139,7 @@ type ComponentInfo = Documentation & {
   name: string // export name, "Tabs.Item" for subcomponents
   typeParameters?: { name: string; constraint?: string; default?: string }[] // generic components
   import?: string // import statement generated from `introspection.importPath`
-  sourceFilePath: string // posix, relative to the config root
-  line: number // 1-based
+  sourceFilePath: string // posix, relative to the config root (underlying project implementation file for cross-file wrappers)
   category?: string // @category
   stories?: string[] // @stories files, posix, relative to the config root
   documented: boolean // true when `@usage` or at least one `@example` is present
@@ -174,7 +173,6 @@ type TypeInfo = Documentation & {
   kind: 'interface' | 'type' | 'enum'
   typeParameters?: { name: string; constraint?: string; default?: string }[]
   sourceFilePath: string // posix, relative to the config root
-  line: number // 1-based
   definition: string // the declaration without comments or `export`
   members?: PropInfo[] // interfaces and object types, described like props
   inherits?: { name: string; package?: string; props: string[] }[] // members from outside the project

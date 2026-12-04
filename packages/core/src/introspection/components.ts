@@ -104,7 +104,7 @@ function isObjectRenderPart(checker: ts.TypeChecker, part: ts.Type): boolean {
  * Works the same for plain functions, `FC`, `memo`, `forwardRef`, `lazy` and
  * classes, because the checker has already resolved all of them.
  */
-function componentSignatures(analysis: Analysis, type: ts.Type): Match[] {
+export function componentSignatures(analysis: Analysis, type: ts.Type): Match[] {
   const { checker, reactNode } = analysis
   const matches: Match[] = []
 
@@ -155,9 +155,10 @@ function componentSignatures(analysis: Analysis, type: ts.Type): Match[] {
 }
 
 function isObjectLike(checker: ts.TypeChecker, type: ts.Type): boolean {
-  return (
-    (type.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) !== 0 &&
-    !checker.isArrayType(type)
+  return constituents(type).every(
+    (member) =>
+      (member.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) !== 0 &&
+      !checker.isArrayType(member),
   )
 }
 
@@ -178,7 +179,12 @@ export function findComponents(
     throw new Error(`introspection.entry "${entry}" has no exports.`)
   }
 
-  function visit(name: string, exported: ts.Symbol, nested: boolean) {
+  function visit(
+    name: string,
+    exported: ts.Symbol,
+    nested: boolean,
+    fallbackDeclaration?: ts.Declaration,
+  ) {
     if (skipped.has(name)) {
       logger.debug(`introspection: skipped excluded export ${name}.`)
 
@@ -199,7 +205,13 @@ export function findComponents(
     const matches = componentSignatures(analysis, type)
 
     if (matches.length > 0) {
-      found.push({ name, symbol, type, matches })
+      found.push({
+        name,
+        symbol,
+        ...(fallbackDeclaration ? { fallbackDeclaration } : {}),
+        type,
+        matches,
+      })
       const loose = matches.every((match) => match.loose) ? matches[0].loose : undefined
 
       if (loose) {
@@ -218,9 +230,11 @@ export function findComponents(
       return
     }
 
+    const parentDeclaration = symbol.valueDeclaration ?? symbol.declarations?.[0]
+
     for (const member of checker.getPropertiesOfType(type)) {
       if (PASCAL_CASE.test(member.name)) {
-        visit(`${name}.${member.name}`, member, true)
+        visit(`${name}.${member.name}`, member, true, parentDeclaration)
       }
     }
   }

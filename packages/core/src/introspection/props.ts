@@ -3,6 +3,7 @@ import path from 'node:path'
 import ts from 'typescript'
 
 import { resolveAlias, Analysis, Candidate } from './analysis.js'
+import { componentSignatures } from './components.js'
 import { categoryOf, jsDoc } from './jsdoc.js'
 import {
   ComponentInfo,
@@ -344,71 +345,136 @@ export function inSourceOrder(values: (string | number | boolean)[], text: strin
     .map(({ value }) => value)
 }
 
-function aliasText(type: ts.Type): string {
-  const declaration = type.aliasSymbol?.declarations?.[0]
+function aliasText(checker: ts.TypeChecker, type: ts.Type): string {
+  const alias = type.aliasSymbol ?? checker.getNonNullableType(type).aliasSymbol
+  const declaration = alias?.declarations?.[0]
 
   return declaration && ts.isTypeAliasDeclaration(declaration) ? declaration.type.getText() : ''
 }
 
-/** Destructuring defaults of the implementation behind the export, as written. */
-function implementationDefaults(
-  checker: ts.TypeChecker,
-  declaration: ts.Node | undefined,
-): Map<string, string> {
-  const defaults = new Map<string, string>()
+type ImplementationNode = ts.SignatureDeclaration | ts.ClassLikeDeclaration
+type ResolvedImplementation = { node: ImplementationNode; symbol?: ts.Symbol }
 
-  function findFunction(node: ts.Node | undefined, depth = 0): ts.SignatureDeclaration | undefined {
-    if (!node || depth > 5) {
-      return undefined
-    }
+function isWithinRoot(relativePath: string): boolean {
+  return relativePath !== '..' && !relativePath.startsWith('../') && !path.isAbsolute(relativePath)
+}
 
-    if (
-      ts.isFunctionDeclaration(node) ||
-      ts.isFunctionExpression(node) ||
-      ts.isArrowFunction(node)
-    ) {
-      return node
-    }
+function symbolOfDeclaration(checker: ts.TypeChecker, node: ts.Node): ts.Symbol | undefined {
+  const name = 'name' in node ? (node.name as ts.Node | undefined) : undefined
 
-    if (ts.isVariableDeclaration(node)) {
-      return findFunction(node.initializer, depth + 1)
-    }
+  if (name && typeof name === 'object' && typeof name.kind === 'number') {
+    const sym = checker.getSymbolAtLocation(name)
 
-    if (
-      ts.isPropertyAccessExpression(node) &&
-      ts.isBinaryExpression(node.parent) &&
-      node.parent.left === node &&
-      node.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken
-    ) {
-      return findFunction(node.parent.right, depth + 1)
-    }
+    return sym ? resolveAlias(checker, sym) : undefined
+  }
 
-    if (
-      ts.isParenthesizedExpression(node) ||
-      ts.isAsExpression(node) ||
-      ts.isSatisfiesExpression(node) ||
-      ts.isTypeAssertionExpression(node) ||
-      ts.isNonNullExpression(node)
-    ) {
-      return findFunction(node.expression, depth + 1)
-    }
+  return undefined
+}
 
-    // memo(X), forwardRef(fn), Object.assign(Root, { … }), withTheme(X): the wrapped component comes first.
-    if (ts.isCallExpression(node)) {
-      return findFunction(node.arguments[0], depth + 1)
-    }
+function hasJsDoc(checker: ts.TypeChecker, symbol: ts.Symbol): boolean {
+  return (
+    symbol.getDocumentationComment(checker).length > 0 || symbol.getJsDocTags(checker).length > 0
+  )
+}
 
-    if (ts.isIdentifier(node)) {
-      const symbol = checker.getSymbolAtLocation(node)
-      const target = symbol && resolveAlias(checker, symbol)
+function isComponentImplementation(analysis: Analysis, node: ImplementationNode): boolean {
+  const type = analysis.checker.getTypeAtLocation(node)
 
-      return findFunction(target && declarationOf(target), depth + 1)
-    }
+  if (ts.isClassLike(node)) {
+    const constructSignatures = type.getConstructSignatures()
+    const instance = constructSignatures.length > 0 ? constructSignatures[0].getReturnType() : type
 
+    return Boolean(instance.getProperty('render'))
+  }
+
+  return componentSignatures(analysis, type).length > 0
+}
+
+/** Walks through wrappers (`memo`, `forwardRef`, `Object.assign`, HOCs) to the underlying component implementation. */
+function findImplementation(
+  analysis: Analysis,
+  node: ts.Node | undefined,
+  currentSymbol?: ts.Symbol,
+  depth = 0,
+): ResolvedImplementation | undefined {
+  if (!node || depth > 10) {
     return undefined
   }
 
-  const first = findFunction(declaration)?.parameters[0]?.name
+  const { checker } = analysis
+
+  if (
+    ts.isFunctionDeclaration(node) ||
+    ts.isFunctionExpression(node) ||
+    ts.isArrowFunction(node) ||
+    ts.isMethodDeclaration(node) ||
+    ts.isClassLike(node)
+  ) {
+    if (!isComponentImplementation(analysis, node)) {
+      return undefined
+    }
+
+    return { node, symbol: currentSymbol ?? symbolOfDeclaration(checker, node) }
+  }
+
+  if (
+    ts.isVariableDeclaration(node) ||
+    ts.isPropertyAssignment(node) ||
+    ts.isPropertyDeclaration(node)
+  ) {
+    return findImplementation(analysis, node.initializer, currentSymbol, depth + 1)
+  }
+
+  if (ts.isExportAssignment(node)) {
+    return findImplementation(analysis, node.expression, currentSymbol, depth + 1)
+  }
+
+  if (ts.isShorthandPropertyAssignment(node)) {
+    const symbol = checker.getShorthandAssignmentValueSymbol(node)
+    const target = symbol && resolveAlias(checker, symbol)
+
+    return findImplementation(analysis, target && declarationOf(target), target, depth + 1)
+  }
+
+  if (
+    ts.isPropertyAccessExpression(node) &&
+    ts.isBinaryExpression(node.parent) &&
+    node.parent.left === node &&
+    node.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken
+  ) {
+    return findImplementation(analysis, node.parent.right, currentSymbol, depth + 1)
+  }
+
+  if (
+    ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isSatisfiesExpression(node) ||
+    ts.isTypeAssertionExpression(node) ||
+    ts.isNonNullExpression(node)
+  ) {
+    return findImplementation(analysis, node.expression, currentSymbol, depth + 1)
+  }
+
+  // memo(X), forwardRef(fn), Object.assign(Root, { … }), withTheme(X): the wrapped component comes first.
+  // Non-component first arguments (e.g. `lazy(loader)` or `withAnalytics(track, Comp)`) are rejected above.
+  if (ts.isCallExpression(node)) {
+    return findImplementation(analysis, node.arguments[0], currentSymbol, depth + 1)
+  }
+
+  if (ts.isIdentifier(node) || ts.isPropertyAccessExpression(node)) {
+    const symbol = checker.getSymbolAtLocation(node)
+    const target = symbol && resolveAlias(checker, symbol)
+
+    return findImplementation(analysis, target && declarationOf(target), target, depth + 1)
+  }
+
+  return undefined
+}
+
+/** Destructuring defaults of the implementation behind the export, as written. */
+function implementationDefaults(impl: ImplementationNode | undefined): Map<string, string> {
+  const defaults = new Map<string, string>()
+  const first = impl && !ts.isClassLike(impl) ? impl.parameters[0]?.name : undefined
 
   if (first && ts.isObjectBindingPattern(first)) {
     for (const element of first.elements) {
@@ -428,9 +494,24 @@ function implementationDefaults(
 }
 
 /** `static defaultProps = { … }` on classes. */
-function defaultPropsDefaults(checker: ts.TypeChecker, type: ts.Type): Map<string, string> {
+function defaultPropsDefaults(
+  checker: ts.TypeChecker,
+  type: ts.Type,
+  impl?: ImplementationNode,
+): Map<string, string> {
   const defaults = new Map<string, string>()
-  const declaration = checker.getPropertyOfType(type, 'defaultProps')?.valueDeclaration
+  const fromType = checker.getPropertyOfType(type, 'defaultProps')?.valueDeclaration
+  const fromClass =
+    impl && ts.isClassLike(impl)
+      ? impl.members.find(
+          (member): member is ts.PropertyDeclaration =>
+            ts.isPropertyDeclaration(member) &&
+            ts.isIdentifier(member.name) &&
+            member.name.text === 'defaultProps' &&
+            Boolean(member.modifiers?.some((mod) => mod.kind === ts.SyntaxKind.StaticKeyword)),
+        )
+      : undefined
+  const declaration = fromType ?? fromClass
   const initializer =
     declaration && ts.isPropertyDeclaration(declaration) ? declaration.initializer : undefined
 
@@ -785,7 +866,7 @@ export function describeMembers(
     const values = literals.every((list) => list !== undefined)
       ? inSourceOrder(
           [...new Set<string | number | boolean>(literals.flat())],
-          `${text} ${own.map(({ type: propType }) => aliasText(propType)).join(' ')}`,
+          `${text} ${own.map(({ type: propType }) => aliasText(checker, propType)).join(' ')}`,
         )
       : undefined
     const references = [
@@ -831,7 +912,7 @@ export function describeComponent(
   const { checker } = analysis
   const { symbol, type, matches } = candidate
   const declaration = locate(checker, symbol)
-  const located = declaration ?? declarationOf(symbol)
+  const located = declaration ?? declarationOf(symbol) ?? candidate.fallbackDeclaration
 
   if (!located) {
     throw new Error(`Cannot find the declaration of ${candidate.name}.`)
@@ -855,9 +936,10 @@ export function describeComponent(
     }
   }
 
+  const impl = findImplementation(analysis, located)
   const defaults = new Map([
-    ...defaultPropsDefaults(checker, type),
-    ...implementationDefaults(checker, located),
+    ...defaultPropsDefaults(checker, type, impl?.node),
+    ...implementationDefaults(impl?.node),
   ])
   const { props, inherits } = describeMembers(
     analysis,
@@ -867,35 +949,35 @@ export function describeComponent(
     candidate.name,
   )
 
-  const locatedSymbol = (() => {
-    const name = 'name' in located ? (located.name as ts.Node | undefined) : undefined
+  const locatedFile = located.getSourceFile()
+  const locatedPath = path.relative(root, locatedFile.fileName).split(path.sep).join('/')
+  const implFile = impl?.node.getSourceFile()
+  const implPath =
+    implFile && !isExternal(analysis, implFile) && !implFile.isDeclarationFile
+      ? path.relative(root, implFile.fileName).split(path.sep).join('/')
+      : undefined
+  const implInProject = implPath !== undefined && isWithinRoot(implPath)
+  const sourceFilePath = implInProject && implFile !== locatedFile ? implPath : locatedPath
 
-    if (name && typeof name === 'object' && typeof name.kind === 'number') {
-      const sym = checker.getSymbolAtLocation(name)
-
-      return sym ? resolveAlias(checker, sym) : undefined
-    }
-
-    return
-  })()
-  const fallbackSymbol = locatedSymbol && locatedSymbol !== symbol ? locatedSymbol : undefined
-  const category =
-    categoryOf(checker, symbol) ??
-    (fallbackSymbol ? categoryOf(checker, fallbackSymbol) : undefined)
-  const primaryDoc = jsDoc(analysis, symbol, candidate.name)
-  const fallbackDoc = fallbackSymbol ? jsDoc(analysis, fallbackSymbol, candidate.name) : undefined
-  const mergedDoc = fallbackDoc ? { ...fallbackDoc, ...primaryDoc } : primaryDoc
-  const { storiesFiles = [], ...doc } = mergedDoc
+  const locatedSymbol = symbolOfDeclaration(checker, located)
+  const implSymbol = implInProject ? impl?.symbol : undefined
+  const docCandidates = [symbol, locatedSymbol, implSymbol].filter(
+    (candidateSymbol, index, list): candidateSymbol is ts.Symbol =>
+      candidateSymbol !== undefined && list.indexOf(candidateSymbol) === index,
+  )
+  const docSymbol =
+    docCandidates.find((candidateSymbol) => hasJsDoc(checker, candidateSymbol)) ?? symbol
+  const category = categoryOf(checker, docSymbol)
+  const { storiesFiles = [], ...doc } = jsDoc(analysis, docSymbol, candidate.name)
   const stories = storiesFiles.map((file) => path.relative(root, file).split(path.sep).join('/'))
-  const file = located.getSourceFile()
+
   const typeParameters = matches
     .map(({ signature }) => typeParametersOf(checker, signature, located))
     .find((parameters) => parameters !== undefined)
   const info: ComponentInfo = {
     name: candidate.name,
     ...(typeParameters ? { typeParameters } : {}),
-    sourceFilePath: path.relative(root, file.fileName).split(path.sep).join('/'),
-    line: file.getLineAndCharacterOfPosition(located.getStart(file)).line + 1,
+    sourceFilePath,
     ...(category ? { category } : {}),
     ...(stories.length > 0 ? { stories } : {}),
     ...doc,

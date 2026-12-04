@@ -61,10 +61,7 @@ describe('components', () => {
 
   test('props are sorted by name and source paths are relative to the root', () => {
     expect(names('A1')).toEqual(['disabled', 'label'])
-    expect(component('A1')).toMatchObject({
-      sourceFilePath: 'src/a-declarations/a1-a2.tsx',
-      line: 6,
-    })
+    expect(component('A1').sourceFilePath).toBe('src/a-declarations/a1-a2.tsx')
   })
 })
 
@@ -135,6 +132,63 @@ describe('B. wrappers and HOCs', () => {
   test('B10 displayName is not a subcomponent', () => {
     expect([...byName.keys()].filter((name) => name.startsWith('B10'))).toEqual(['B10'])
   })
+
+  test('cross-file wrappers point sourceFilePath at the implementation file, fall back to impl JSDoc without mixing, and reject non-component args or paths outside root', () => {
+    // Unannotated wrapper falls back to implementation JSDoc, category, and defaults.
+    expect(component('B11')).toMatchObject({
+      sourceFilePath: 'src/b-wrappers/b11-impl.tsx',
+      description: 'Primary themed action button.',
+      usage: 'Prefer a link when navigating.',
+      category: 'Actions',
+      documented: true,
+    })
+    expect(prop('B11', 'size').defaultValue).toBe('"md"')
+
+    // Documented wrapper keeps only its own JSDoc and does not mix in impl JSDoc or category.
+    expect(component('B12')).toMatchObject({
+      sourceFilePath: 'src/b-wrappers/b11-impl.tsx',
+      description: 'Wrapper-only description.',
+      documented: false,
+    })
+    expect(component('B12').usage).toBeUndefined()
+    expect(component('B12').category).toBeUndefined()
+
+    expect(component('B13').sourceFilePath).toBe('src/b-wrappers/b11-impl.tsx')
+    expect(component('B13.Item')).toMatchObject({
+      sourceFilePath: 'src/b-wrappers/b11-impl.tsx',
+      description: 'Item inside a B13 list.',
+      usage: 'Render inside B13.',
+      documented: true,
+    })
+    expect(prop('B13.Item', 'active').defaultValue).toBe('false')
+    expect(component('B13.Plain').sourceFilePath).toBe('src/b-wrappers/b11-impl.tsx')
+
+    // Wrapped class component resolves implementation file and static defaultProps.
+    expect(component('B15').sourceFilePath).toBe('src/b-wrappers/b11-impl.tsx')
+    expect(prop('B15', 'size').defaultValue).toBe('"lg"')
+
+    // Same-file wrappers, external-library wrappers, non-component first-arg HOCs, and lazy loaders stay on the wrapper file.
+    expect(component('B1').sourceFilePath).toBe('src/b-wrappers/b1-b5.tsx')
+    expect(component('B8').sourceFilePath).toBe('src/b-wrappers/b6-b10.tsx')
+    expect(component('B14').sourceFilePath).toBe('src/b-wrappers/b11-wrapped.tsx')
+    expect(component('B16').sourceFilePath).toBe('src/b-wrappers/b11-wrapped.tsx')
+    expect(component('B17').sourceFilePath).toBe('src/b-wrappers/b11-wrapped.tsx')
+
+    // An implementation outside the config root does not escape via `../`.
+    expect(component('B18').sourceFilePath).toBe('src/a-declarations/a1-a2.tsx')
+    const scopedRoot = introspect({
+      config: {
+        entry: 'b11-wrapped.tsx',
+        tsconfig: '../../tsconfig.json',
+        importPath: '@acme/ds',
+      },
+      root: path.join(root, 'src/b-wrappers'),
+      logger,
+    })
+    expect(scopedRoot.components.find((c) => c.name === 'B18')?.sourceFilePath).toBe(
+      'b11-wrapped.tsx',
+    )
+  })
 })
 
 describe('C. compound components', () => {
@@ -167,6 +221,15 @@ describe('C. compound components', () => {
 
   test('C5 context provider is a normal component', () => {
     expect(names('C5Provider')).toEqual(['children', 'theme'])
+  })
+
+  test('C6-C7 union compound components and synthetic mapped subcomponents resolve without crashing', () => {
+    expect(names('C6')).toEqual(['value'])
+    expect(names('C6.Item')).toEqual(['id'])
+    expect(component('C6.Item').sourceFilePath).toBe('src/c-compound/c1-c5.tsx')
+
+    expect(names('C7.Item')).toEqual(['id'])
+    expect(component('C7.Item').sourceFilePath).toBe('src/c-compound/c1-c5.tsx')
   })
 })
 

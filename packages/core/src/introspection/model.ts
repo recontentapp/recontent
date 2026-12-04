@@ -82,10 +82,8 @@ export type ComponentInfo = Documentation & {
   /** Export name, dotted for subcomponents (`Tabs.Item`). */
   name: string
   typeParameters?: TypeParameterInfo[]
-  /** Posix path relative to the config root. */
+  /** Posix path relative to the config root. For cross-file wrappers, points to the underlying project implementation file. */
   sourceFilePath: string
-  /** 1-based line of the declaration. */
-  line: number
   /** The statement that imports it, e.g. `import { Button } from "@acme/ds"`. Absent when `introspection.importPath` is a `{ root }` and the component is outside it. */
   import?: string
   /** `@category`: groups components in the docs and in `recontent inspect components`. */
@@ -110,8 +108,6 @@ export type TypeInfo = Documentation & {
   typeParameters?: TypeParameterInfo[]
   /** Posix path relative to the config root. */
   sourceFilePath: string
-  /** 1-based line of the declaration. */
-  line: number
   /** The declaration as written, comments removed, without `export`. */
   definition: string
   /** Interfaces and object-literal aliases: members sorted by name, described like component props. */

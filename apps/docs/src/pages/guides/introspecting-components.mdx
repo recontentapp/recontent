@@ -37,6 +37,8 @@ Recontent treats a PascalCase export as a component when it is callable and retu
 
 Recontent reports subcomponents one level deep with dotted names. Both `Object.assign(Tabs, { Item })` and `Tabs.Item = Item` produce `Tabs.Item`, and `export * as Dialog from "./dialog"` produces `Dialog.Root` and `Dialog.Trigger`.
 
+For cross-file wrappers (`memo`, `forwardRef`, `Object.assign`, or HOCs taking the component first), `sourceFilePath` points to the implementation file inside the config root. `import` keeps pointing to the exported wrapper, and external-library wrappers stay on the wrapper file. When the wrapper has no JSDoc comment, Recontent falls back to the implementation's JSDoc without mixing both.
+
 ## Props
 
 Recontent extracts detailed prop information for every component:
