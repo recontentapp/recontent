@@ -60,11 +60,12 @@ Pass `--undocumented` to list only components with neither `@usage` nor `@exampl
 
 Default markdown output stays compact so each component fits in a few KB:
 
-- **Tokens:** Prints path, type, value, CSS variable, notes (alias, description, deprecation), and theme overrides.
+- **Tokens:** Prints path, type, value, CSS variable, notes (alias, description, deprecation), and theme overrides for active tokens, and moves deprecated tokens below in group and filter views.
 - **Components:** Prints the [import statement](/config#import-statements), source location, and a table of **own** props with project type alias expansions. Components with neither `@usage` nor `@example` carry an `undocumented` tag in summaries and search results, a notice in detail output, and a coverage count in the overview.
 - **Inherited library props:** Summarizes external attributes (such as `ButtonHTMLAttributes`) on an `Also accepts:` line instead of listing hundreds of rows (`--format json` includes every name).
-- **Shared project prop types:** Lists shared prop types (such as `BoxProps`) on `Also accepts:` unless the component itself declares that type.
+- **Shared project prop types:** Lists active shared prop types (such as `BoxProps`) on `Also accepts:` unless the component itself declares that type.
 - **Long unions and types:** Shows the first 12 literal union values (`… 30 more`) and truncates long unions cleanly between members. `## Types` expands referenced object types and lists remaining types on `More types:`.
+- **Deprecations:** Moves deprecated tokens, component props, embedded type members, components, and types out of active tables and lists into `Deprecated (do not use)` sections with struck-through identifiers and replacement guidance. Inspect full rows with exact token paths or `--deprecated` for tokens, `--props` for deprecated component props, and `inspect types <Name>` for a type's own deprecated members.
 
 A `Next:` hint points to `--props` and `inspect types` for truncated details. `--format json` never truncates output.
 

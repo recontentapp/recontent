@@ -4,10 +4,10 @@ import { z } from 'zod'
 
 import { InspectExecution, InspectTarget } from '../inspect/index.js'
 const FULL_INSTRUCTIONS =
-  'Query the design system before writing UI. Call `get_design_system_overview` first to see themes, token layers, components, and types, or `search_design_system` to find items by keyword, CSS variable, or raw value. Always call `get_components` before using a component to verify its exact import, props, and usage notes. If a lookup returns "Did you mean", retry with the suggested name.'
+  'Query the design system before writing UI. Call `get_design_system_overview` first to see themes, token layers, components, and types, or `search_design_system` to find items by keyword, CSS variable, or raw value. Always call `get_components` before using a component to verify its exact import, props, and usage notes. Avoid items in `Deprecated (do not use)` sections and follow their replacement guidance. If a lookup returns "Did you mean", retry with the suggested name.'
 
 const TOKENS_ONLY_INSTRUCTIONS =
-  'Query the design system tokens before writing UI. Call `get_design_system_overview` first to see themes and token layers, `get_tokens` to browse groups or inspect token values and CSS variables, or `search_design_system` to find tokens by keyword, CSS variable, or raw value. If a lookup returns "Did you mean", retry with the suggested name.'
+  'Query the design system tokens before writing UI. Call `get_design_system_overview` first to see themes and token layers, `get_tokens` to browse groups or inspect token values and CSS variables, or `search_design_system` to find tokens by keyword, CSS variable, or raw value. Avoid tokens in `Deprecated (do not use)` sections and follow their replacement guidance. If a lookup returns "Did you mean", retry with the suggested name.'
 
 const READ_ONLY_ANNOTATIONS = {
   readOnlyHint: true,
@@ -59,7 +59,7 @@ const getComponentsInputSchema = z.strictObject({
     .array(z.string().min(1))
     .optional()
     .describe(
-      'Return only these prop names in full without truncation (includes inherited and shared props).',
+      'Return only these prop names in full without truncation (includes deprecated, inherited, and shared props).',
     ),
 })
 
@@ -127,8 +127,8 @@ export function createMcpServer(options: {
     {
       title: 'Design System Overview',
       description: hasComponents
-        ? 'Get an overview of the design system: themes, token counts by layer, component names with documentation coverage, and project type names. Start here to orient yourself.'
-        : 'Get an overview of the design system: themes and token counts by layer. Start here to orient yourself.',
+        ? 'Get an overview of the design system: themes, active and deprecated token counts by layer, active and deprecated component names with documentation coverage, and active and deprecated project type names. Start here to orient yourself.'
+        : 'Get an overview of the design system: themes and active and deprecated token counts by layer. Start here to orient yourself.',
       inputSchema: overviewInputSchema,
       annotations: READ_ONLY_ANNOTATIONS,
     },
@@ -140,7 +140,7 @@ export function createMcpServer(options: {
     {
       title: 'Get Design Tokens',
       description:
-        'List token groups when called with no filters, or return resolved token values, theme overrides, CSS variables, aliases, and notes for tokens matching the filters.',
+        'List token groups when called with no filters, or return active tokens with resolved values, theme overrides, CSS variables, aliases, and notes (with deprecated tokens separated unless queried by exact path or deprecated: true).',
       inputSchema: tokensInputSchema,
       annotations: READ_ONLY_ANNOTATIONS,
     },
@@ -154,7 +154,7 @@ export function createMcpServer(options: {
       {
         title: 'List Components',
         description:
-          'List design system components grouped by category, with prop counts, status tags, and short descriptions. Use this to browse before calling get_components.',
+          'List active design system components grouped by category (with prop counts, status tags, and short descriptions), with deprecated components separated below. Use this to browse before calling get_components.',
         inputSchema: listComponentsInputSchema,
         annotations: READ_ONLY_ANNOTATIONS,
       },
@@ -167,7 +167,7 @@ export function createMcpServer(options: {
       {
         title: 'Get Component Details',
         description:
-          'Get full documentation for one or more components: import statement, source location, usage notes, examples, props table, and directly referenced types. A parent name like "Tabs" also includes subcomponents like "Tabs.Item".',
+          'Get full documentation for one or more components: import statement, source location, usage notes, examples, active props table, deprecated props list, and directly referenced types. A parent name like "Tabs" also includes subcomponents like "Tabs.Item".',
         inputSchema: getComponentsInputSchema,
         annotations: READ_ONLY_ANNOTATIONS,
       },
@@ -179,7 +179,7 @@ export function createMcpServer(options: {
       {
         title: 'Get Component Types',
         description:
-          'List project TypeScript types referenced by component props when called without names, or inspect specific types in full (members, literal values, and transitive type references).',
+          'List active and deprecated project TypeScript types referenced by component props when called without names, or inspect specific types in full (members, literal values, and transitive type references).',
         inputSchema: getComponentTypesInputSchema,
         annotations: READ_ONLY_ANNOTATIONS,
       },
@@ -191,7 +191,7 @@ export function createMcpServer(options: {
       {
         title: 'Search Design System',
         description:
-          'Case-insensitive substring search across tokens (paths, values, CSS variables, descriptions), components (names, categories, descriptions, usage notes, props), and types. Multiple queries match as a union (OR).',
+          'Case-insensitive substring search across tokens (paths, values, CSS variables, descriptions), components (names, categories, descriptions, usage notes, props), and types, with deprecated matches separated per section. Multiple queries match as a union (OR).',
         inputSchema: searchFullInputSchema,
         annotations: READ_ONLY_ANNOTATIONS,
       },
@@ -203,7 +203,7 @@ export function createMcpServer(options: {
       {
         title: 'Search Design System',
         description:
-          'Case-insensitive substring search across tokens (paths, values, CSS variables, aliases, descriptions). Multiple queries match as a union (OR).',
+          'Case-insensitive substring search across tokens (paths, values, CSS variables, aliases, descriptions), with deprecated matches separated. Multiple queries match as a union (OR).',
         inputSchema: searchTokensOnlyInputSchema,
         annotations: READ_ONLY_ANNOTATIONS,
       },

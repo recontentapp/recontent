@@ -36,3 +36,57 @@ export function code(text: string): string {
 
   return text.split(/\r?\n/).map(codeSpan).join('<br>')
 }
+
+function stripLeadingReplacement(text: string, replacement: string): string {
+  // Disambiguated type ids look like `Size (src/v2.ts)`, whereas JSDoc wrote `{@link Size}`.
+  const bareName = replacement.replace(/\s*\([^)]*\)$/, '')
+  const targets = bareName !== replacement ? [replacement, bareName] : [replacement]
+
+  for (const target of targets) {
+    const escaped = target.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const pattern = new RegExp(`^use\\s+\`?${escaped}\`?(?:\\s+instead)?(?:[.!?](?:\\s+|$)|$)`, 'i')
+    const match = pattern.exec(text)
+
+    if (match) {
+      return text.slice(match[0].length).trim()
+    }
+  }
+
+  return text
+}
+
+/**
+ * Formats a deprecation notice as `"Deprecated, do not use."` or
+ * `"Deprecated, use \`X\` instead."`, appending any additional reason text.
+ */
+export function deprecationNotice(
+  deprecated: true | string,
+  replacement?: string,
+  options: { bold?: boolean; newline?: string } = {},
+): string {
+  const base = replacement
+    ? `Deprecated, use ${code(replacement)} instead.`
+    : 'Deprecated, do not use.'
+  const lead = options.bold ? `**${base}**` : base
+  const raw = typeof deprecated === 'string' ? deprecated.trim() : ''
+  const reason = raw && replacement ? stripLeadingReplacement(raw, replacement) : raw
+
+  if (reason) {
+    return `${lead} ${escapeText(reason, options.newline)}`
+  }
+
+  return lead
+}
+
+/** Single-line bullet for a deprecated item (prop, member, token, component, or type). */
+export function deprecatedBullet(
+  name: string,
+  deprecated: true | string,
+  replacement?: string,
+  options: { tags?: string[] } = {},
+): string {
+  const tags = options.tags?.filter(Boolean).map((tag) => escapeText(tag))
+  const suffix = tags && tags.length > 0 ? ` (${tags.join(', ')})` : ''
+
+  return `- ~~${code(name)}~~${suffix} — ${deprecationNotice(deprecated, replacement)}`
+}

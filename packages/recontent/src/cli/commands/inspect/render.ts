@@ -7,8 +7,11 @@ import {
   ComponentInfo,
   PropInfo,
   TypeInfo,
+  TypeView,
   typeClosure,
   code,
+  deprecatedBullet,
+  deprecationNotice,
   escapeText,
   resolveDocTokenValue,
   DocToken,
@@ -104,6 +107,52 @@ function withNext(lines: string[], enabled: boolean, hints: Hint[]): string[] {
 
 function typeIds(types: TypeInfo[]) {
   return types.map((type) => code(type.id)).join(', ') || '_None._'
+}
+
+function partitionDeprecated<T extends { deprecated?: true | string }>(
+  items: readonly T[],
+): { active: T[]; deprecated: (T & { deprecated: true | string })[] } {
+  const active: T[] = []
+  const deprecated: (T & { deprecated: true | string })[] = []
+
+  for (const item of items) {
+    if (item.deprecated) {
+      deprecated.push(item as T & { deprecated: true | string })
+    } else {
+      active.push(item)
+    }
+  }
+
+  return { active, deprecated }
+}
+
+function deprecatedOverviewList(items: readonly { label: string; replacement?: string }[]): string {
+  return `Deprecated (do not use): ${items
+    .map((item) =>
+      item.replacement
+        ? `~~${code(item.label)}~~ → ${code(item.replacement)}`
+        : `~~${code(item.label)}~~`,
+    )
+    .join(', ')}`
+}
+
+function replacementHint(
+  replacement: string,
+  fallback: 'components' | 'types',
+  context: { components?: readonly ComponentInfo[]; types?: readonly TypeInfo[] } = {},
+): Hint {
+  const isComponent = context.components?.some((component) => component.name === replacement)
+  const isType = context.types?.some((type) => type.id === replacement || type.name === replacement)
+
+  if (isComponent && !isType) {
+    return { target: 'components', query: [replacement] }
+  }
+
+  if (isType && !isComponent) {
+    return { target: 'types', query: [replacement] }
+  }
+
+  return { target: fallback, query: [replacement] }
 }
 
 function formatOverviewThemes(themes: readonly SnapshotThemeAxis[]): string {
@@ -204,9 +253,15 @@ export function renderOverview(overview: Overview, format: Format, hints = true)
 
   lines.push('', `## Tokens (${tokens.length})`, '')
 
+  const { active: activeTokens, deprecated: deprecatedTokens } = partitionDeprecated(tokens)
+
   if (tokens.length === 0) {
     lines.push('_No tokens defined._')
   } else {
+    if (deprecatedTokens.length > 0) {
+      lines.push(`${activeTokens.length} active, ${deprecatedTokens.length} deprecated.`, '')
+    }
+
     lines.push('| Layer | Tokens | Types |', '| --- | --- | --- |')
 
     for (const { layer, count, types: typeCounts } of layers) {
@@ -229,31 +284,83 @@ export function renderOverview(overview: Overview, format: Format, hints = true)
       }
 
       const undocumented = components.length - documented
+      const { active: activeComponents, deprecated: deprecatedComponents } =
+        partitionDeprecated(components)
+
       lines.push(
-        undocumented === 0
-          ? `${documented} documented.`
-          : `${documented} documented, ${undocumented} without usage notes or examples.`,
-        '',
-        components.map((component) => code(component.name)).join(', '),
+        (undocumented === 0
+          ? `${documented} documented`
+          : `${documented} documented, ${undocumented} without usage notes or examples`) +
+          (deprecatedComponents.length > 0
+            ? `; ${activeComponents.length} active, ${deprecatedComponents.length} deprecated.`
+            : '.'),
       )
+
+      if (activeComponents.length > 0) {
+        lines.push('', activeComponents.map((component) => code(component.name)).join(', '))
+      }
+
+      if (deprecatedComponents.length > 0) {
+        lines.push(
+          '',
+          deprecatedOverviewList(
+            deprecatedComponents.map((component) => ({
+              label: component.name,
+              replacement: component.replacement,
+            })),
+          ),
+        )
+      }
     }
 
     if (types) {
-      lines.push('', `## Types (${types.length})`, '', typeIds(types))
+      const { active: activeTypes, deprecated: deprecatedTypes } = partitionDeprecated(types)
+
+      lines.push('', `## Types (${types.length})`)
+
+      if (types.length === 0) {
+        lines.push('', '_None._')
+      } else {
+        if (deprecatedTypes.length > 0) {
+          lines.push('', `${activeTypes.length} active, ${deprecatedTypes.length} deprecated.`)
+        }
+
+        if (activeTypes.length > 0) {
+          lines.push('', typeIds(activeTypes))
+        }
+
+        if (deprecatedTypes.length > 0) {
+          lines.push(
+            '',
+            deprecatedOverviewList(
+              deprecatedTypes.map((type) => ({
+                label: type.id,
+                replacement: type.replacement,
+              })),
+            ),
+          )
+        }
+      }
     }
   } else if (introspectionError !== undefined) {
     lines.push('', '## Components', '', `_Unavailable: ${escapeText(introspectionError)}_`)
   }
 
   const targets: Hint[] = []
-  const firstGroup = tokens.find((token) => token.layer === 'system') ?? tokens[0]
+  const firstGroup =
+    activeTokens.find((token) => token.layer === 'system') ??
+    activeTokens[0] ??
+    tokens.find((token) => token.layer === 'system') ??
+    tokens[0]
 
   if (firstGroup) {
     targets.push({ target: 'tokens', query: [groupOf(firstGroup)] })
   }
 
-  if (components?.[0]) {
-    targets.push({ target: 'components', query: [components[0].name] })
+  const firstComponent = components?.find((component) => !component.deprecated) ?? components?.[0]
+
+  if (firstComponent) {
+    targets.push({ target: 'components', query: [firstComponent.name] })
   }
 
   if (types?.[0]) {
@@ -268,20 +375,16 @@ export function renderOverview(overview: Overview, format: Format, hints = true)
 function tokenNotes(token: DocToken): string {
   const parts: string[] = []
 
+  if (token.deprecated) {
+    parts.push(deprecationNotice(token.deprecated, undefined, { bold: true, newline: '<br>' }))
+  }
+
   if (token.alias) {
     parts.push(`→ ${code(token.alias)}`)
   }
 
   if (token.description) {
     parts.push(escapeText(token.description, '<br>'))
-  }
-
-  if (token.deprecated) {
-    parts.push(
-      token.deprecated === true
-        ? '**Deprecated**'
-        : `**Deprecated**: ${escapeText(token.deprecated, '<br>')}`,
-    )
   }
 
   return parts.join('<br>')
@@ -300,7 +403,7 @@ function tokenTable(tokens: DocToken[], themes: string[]): string[] {
 
   for (const token of tokens) {
     const row = [
-      code(token.path),
+      token.deprecated ? `~~${code(token.path)}~~` : code(token.path),
       token.type,
       code(token.values.default ?? ''),
       ...themes.map((theme) => (token.values[theme] ? code(token.values[theme]) : '—')),
@@ -320,10 +423,20 @@ export function renderTokens(
     themes: readonly SnapshotThemeAxis[]
     summary: boolean
     theme?: string
+    deprecated?: boolean
+    /** Exact token paths requested by the caller; matching deprecated tokens stay in the table. */
+    exactPaths?: readonly string[]
     hints?: boolean
   },
 ): string {
-  const { format, summary, hints = true } = options
+  const {
+    format,
+    summary,
+    deprecated: deprecatedOnly = false,
+    exactPaths = [],
+    hints = true,
+  } = options
+  const filtered = deprecatedOnly ? tokens.filter((token) => token.deprecated) : tokens
   const parsedTheme =
     options.theme !== undefined ? parseThemeSpec(options.theme, options.themes).parsed : undefined
   const columns = parsedTheme
@@ -332,7 +445,7 @@ export function renderTokens(
       : [parsedTheme.label]
     : defaultThemeColumns(options.themes)
 
-  const shown = tokens.map((token) => {
+  const shown = filtered.map((token) => {
     if (!parsedTheme) {
       return token
     }
@@ -353,8 +466,13 @@ export function renderTokens(
 
   if (summary) {
     const groups = new Map<string, DocToken[]>()
+    let deprecatedCount = 0
 
-    for (const token of tokens) {
+    for (const token of filtered) {
+      if (token.deprecated) {
+        deprecatedCount++
+      }
+
       const group = groupOf(token)
       const inGroup = groups.get(group)
 
@@ -368,29 +486,65 @@ export function renderTokens(
     const lines = [
       '# Tokens',
       '',
-      `${plural(tokens.length, 'token')} in ${plural(groups.size, 'group')}.`,
+      `${plural(filtered.length, 'token')}${deprecatedCount > 0 ? ` (${deprecatedCount} deprecated)` : ''} in ${plural(groups.size, 'group')}.`,
     ]
 
-    if (tokens.length > 0) {
+    if (filtered.length > 0) {
       lines.push('', '| Group | Layer | Tokens | Types |', '| --- | --- | --- | --- |')
 
       for (const [group, inGroup] of groups) {
+        const groupDeprecated = inGroup.filter((token) => token.deprecated).length
+        const countCell = `${inGroup.length}${groupDeprecated > 0 ? ` (${groupDeprecated} deprecated)` : ''}`
+
         lines.push(
-          `| ${code(group)} | ${inGroup[0].layer} | ${inGroup.length} | ${escapeText(countList(countBy(inGroup, (token) => token.type)))} |`,
+          `| ${code(group)} | ${inGroup[0].layer} | ${countCell} | ${escapeText(countList(countBy(inGroup, (token) => token.type)))} |`,
         )
       }
     }
 
-    const first =
-      [...groups.keys()].find((group) => group.startsWith('system.')) ?? [...groups.keys()][0]
+    const groupEntries = [...groups]
+    const activeGroupEntries = groupEntries.filter(([, inGroup]) =>
+      inGroup.some((token) => !token.deprecated),
+    )
+    const pool = activeGroupEntries.length > 0 ? activeGroupEntries : groupEntries
+    const first = pool.find(([group]) => group.startsWith('system.'))?.[0] ?? pool[0]?.[0]
 
     return withNext(lines, hints, first ? [{ target: 'tokens', query: [first] }] : []).join('\n')
   }
 
-  const lines = ['# Tokens', '', `${plural(shown.length, 'token')}.`]
+  const { active, deprecated } = partitionDeprecated(shown)
+  const exact = new Set(exactPaths)
+  const tableTokens: DocToken[] = []
+  const separatedDeprecated: (DocToken & { deprecated: true | string })[] = []
 
-  if (shown.length > 0) {
-    lines.push('', ...tokenTable(shown, columns))
+  for (const token of shown) {
+    if (!token.deprecated || deprecatedOnly || exact.has(token.path)) {
+      tableTokens.push(token)
+    } else {
+      separatedDeprecated.push(token as DocToken & { deprecated: true | string })
+    }
+  }
+
+  const countLine =
+    deprecatedOnly ||
+    (tableTokens.length > 0 && active.length === 0 && separatedDeprecated.length === 0)
+      ? `${plural(shown.length, 'deprecated token')}${shown.length > 0 ? ' (do not use)' : ''}.`
+      : deprecated.length > 0
+        ? `${plural(active.length, 'active token')}, ${deprecated.length} deprecated.`
+        : `${plural(shown.length, 'token')}.`
+  const lines = ['# Tokens', '', countLine]
+
+  if (tableTokens.length > 0) {
+    lines.push('', ...tokenTable(tableTokens, columns))
+  }
+
+  if (separatedDeprecated.length > 0) {
+    lines.push(
+      '',
+      '## Deprecated (do not use)',
+      '',
+      ...separatedDeprecated.map((token) => deprecatedBullet(token.path, token.deprecated)),
+    )
   }
 
   return lines.join('\n')
@@ -412,8 +566,39 @@ function shorten(text: string, max = 100): string {
   return `${head.replace(/[,;:\s]+$/, '')}…`
 }
 
-function renderTypesSection(types: TypeInfo[]): string {
-  return ['## Types', ...types.map((type) => renderTypeMarkdown(type, 3))].join('\n\n')
+function renderTypesSection(
+  types: TypeInfo[],
+  view?: TypeView | ((type: TypeInfo) => TypeView),
+): string {
+  return [
+    '## Types',
+    ...types.map((type) =>
+      renderTypeMarkdown(type, 3, typeof view === 'function' ? view(type) : view),
+    ),
+  ].join('\n\n')
+}
+
+function activeMemberReferences(type: TypeInfo): string[] {
+  if (!type.members?.length) {
+    return type.references
+  }
+
+  const activeRefs = new Set<string>()
+  const deprecatedRefs = new Set<string>()
+
+  for (const member of type.members) {
+    const target = member.deprecated ? deprecatedRefs : activeRefs
+
+    for (const ref of member.references ?? []) {
+      target.add(ref)
+    }
+  }
+
+  if (deprecatedRefs.size === 0) {
+    return type.references
+  }
+
+  return type.references.filter((ref) => !deprecatedRefs.has(ref) || activeRefs.has(ref))
 }
 
 /** The types that declare props of two or more components: what is worth saying once instead of in every table. */
@@ -483,6 +668,20 @@ function compactView(
   typeFiles: Map<string, string>,
 ): ComponentView {
   const collapsed = new Map<string, string[]>()
+
+  for (const prop of component.props) {
+    const { declaredIn: id } = prop
+
+    if (
+      id &&
+      shared.has(id) &&
+      typeFiles.get(id) !== component.sourceFilePath &&
+      !prop.deprecated
+    ) {
+      collapsed.set(id, [...(collapsed.get(id) ?? []), prop.name])
+    }
+  }
+
   const props = component.props.filter((prop) => {
     const { declaredIn: id } = prop
 
@@ -491,9 +690,9 @@ function compactView(
       return true
     }
 
-    collapsed.set(id, [...(collapsed.get(id) ?? []), prop.name])
-
-    return false
+    // Shared types with active props are summarized on `Also accepts:`; deprecated-only shared
+    // types have no active entry there, so keep their props for the deprecated section.
+    return Boolean(prop.deprecated) && !collapsed.has(id)
   })
 
   return {
@@ -505,15 +704,31 @@ function compactView(
   }
 }
 
-function componentLine(component: ComponentInfo): string {
-  const tags = [
-    plural(component.props.length, 'prop'),
-    ...(component.deprecated
-      ? [`deprecated${component.replacement ? ` → ${component.replacement}` : ''}`]
-      : []),
+function componentStatusTags(component: ComponentInfo): string[] {
+  return [
     ...(component.experimental ? ['experimental'] : []),
     ...(!component.documented ? ['undocumented'] : []),
-  ].join(', ')
+  ]
+}
+
+function deprecatedComponentBullet(
+  component: ComponentInfo & { deprecated: true | string },
+): string {
+  return deprecatedBullet(component.name, component.deprecated, component.replacement, {
+    tags: componentStatusTags(component),
+  })
+}
+
+function deprecatedTypeBullet(type: TypeInfo & { deprecated: true | string }): string {
+  return deprecatedBullet(type.id, type.deprecated, type.replacement, {
+    tags: type.experimental ? ['experimental'] : [],
+  })
+}
+
+function componentLine(component: ComponentInfo): string {
+  const tags = [plural(component.props.length, 'prop'), ...componentStatusTags(component)].join(
+    ', ',
+  )
   const description = component.description
     ? ` — ${escapeText(shorten(component.description))}`
     : ''
@@ -526,18 +741,33 @@ export function renderComponents(
   options: {
     format: Format
     summary: boolean
+    /** Full snapshot component list, used to resolve replacement targets accurately. */
+    allComponents?: readonly ComponentInfo[]
     types: TypeInfo[]
     /** See `sharedDeclarations`, over all components, not only the selected ones. */
     shared?: Set<string>
     /** Only these props, in full. */
     props?: string[]
+    deprecated?: boolean
     hints?: boolean
   },
 ): string {
-  const { format, summary, types, shared = new Set(), props: only, hints = true } = options
+  const {
+    format,
+    summary,
+    allComponents = components,
+    types,
+    shared = new Set(),
+    props: only,
+    deprecated: deprecatedOnly = false,
+    hints = true,
+  } = options
+  const filtered = deprecatedOnly
+    ? components.filter((component) => component.deprecated)
+    : components
 
   if (format === 'json') {
-    const shown = only ? components.map((component) => narrowed(component, only)) : components
+    const shown = only ? filtered.map((component) => narrowed(component, only)) : filtered
 
     return JSON.stringify(
       {
@@ -558,56 +788,95 @@ export function renderComponents(
   }
 
   if (summary) {
-    const lines = ['# Components', '', `${plural(components.length, 'component')}.`]
-    const groups = groupByCategory(components)
+    const { active, deprecated } = partitionDeprecated(filtered)
+    const activeGroups = groupByCategory(active)
+    const lines = ['# Components', '']
 
-    for (const { category, components: inGroup } of groups) {
-      lines.push('', ...(category ? [`## ${escapeText(category)}`, ''] : []))
+    if (deprecatedOnly) {
+      lines.push(
+        `${plural(deprecated.length, 'deprecated component')}${deprecated.length > 0 ? ' (do not use)' : ''}.`,
+      )
 
-      for (const component of inGroup) {
-        lines.push(componentLine(component))
+      if (deprecated.length > 0) {
+        lines.push('', ...deprecated.map(deprecatedComponentBullet))
       }
+    } else if (deprecated.length === 0) {
+      lines.push(`${plural(filtered.length, 'component')}.`)
+
+      for (const { category, components: inGroup } of activeGroups) {
+        lines.push('', ...(category ? [`## ${escapeText(category)}`, ''] : []))
+
+        for (const component of inGroup) {
+          lines.push(componentLine(component))
+        }
+      }
+    } else {
+      lines.push(`${plural(active.length, 'active component')}, ${deprecated.length} deprecated.`)
+
+      for (const { category, components: inGroup } of activeGroups) {
+        lines.push('', ...(category ? [`## ${escapeText(category)}`, ''] : []))
+
+        for (const component of inGroup) {
+          lines.push(componentLine(component))
+        }
+      }
+
+      lines.push('', '## Deprecated (do not use)', '', ...deprecated.map(deprecatedComponentBullet))
     }
 
-    const first = groups[0]?.components[0]
-    // A link may name a type instead.
-    const link = first?.links?.find((name) => components.some((other) => other.name === name))
+    const first = deprecatedOnly ? undefined : activeGroups[0]?.components[0]
     const nextHints: Hint[] = []
 
     if (first) {
       nextHints.push({ target: 'components', query: [first.name] })
-    }
 
-    if (link) {
-      nextHints.push({ target: 'components', query: [link] })
+      // A link may name a type instead.
+      const link = first.links?.find((name) => active.some((other) => other.name === name))
+
+      if (link) {
+        nextHints.push({ target: 'components', query: [link] })
+      }
+    } else if (deprecated[0]) {
+      const replacement = deprecated.find((item) => item.replacement)?.replacement
+
+      nextHints.push(
+        replacement
+          ? replacementHint(replacement, 'components', { components: allComponents, types })
+          : { target: 'components', query: [deprecated[0].name] },
+      )
     }
 
     return withNext(lines, hints, nextHints).join('\n')
   }
 
-  if (components.length === 0) {
+  if (filtered.length === 0) {
     return 'No components.'
   }
 
   const typeFiles = new Map(types.map((type) => [type.id, type.sourceFilePath]))
-  const views = components.map((component): ComponentView =>
+  const views = filtered.map((component): ComponentView =>
     only
-      ? { props: onlyProps(component, only), hideInherits: true }
+      ? { props: onlyProps(component, only), hideInherits: true, showDeprecatedInTable: true }
       : compactView(component, shared, typeFiles),
   )
-  const sections = components.map((component, index) =>
+  const sections = filtered.map((component, index) =>
     renderComponentMarkdown(component, 2, views[index]),
   )
 
   // Types the shown props name and that have members are worth their own table; the rest says as much in the props.
   const referenced = [
     ...new Set(
-      components.flatMap((component, index) =>
-        views[index].props!.flatMap((prop) => prop.references ?? []),
+      filtered.flatMap((component, index) =>
+        views[index]
+          .props!.filter((prop) => only || !prop.deprecated)
+          .flatMap((prop) => prop.references ?? []),
       ),
     ),
   ]
-  const closure = typeClosure(referenced, types)
+  const closureTypes = only
+    ? types
+    : types.map((type) => ({ ...type, references: activeMemberReferences(type) }))
+  const closure = typeClosure(referenced, closureTypes)
   const direct = closure.filter((type) => referenced.includes(type.id) && type.members)
   const more = closure.filter((type) => !direct.includes(type))
 
@@ -616,22 +885,64 @@ export function renderComponents(
   }
 
   if (more.length > 0) {
-    sections.push(`More types: ${more.map((type) => code(type.id)).join(', ')}`)
+    sections.push(
+      `More types: ${more
+        .map((type) =>
+          type.deprecated
+            ? type.replacement
+              ? `~~${code(type.id)}~~ (deprecated → ${code(type.replacement)})`
+              : `~~${code(type.id)}~~ (deprecated)`
+            : code(type.id),
+        )
+        .join(', ')}`,
+    )
   }
 
   if (!only) {
-    const first = components[0]
-    const collapsed = views.flatMap((view) => view.collapsed ?? [])
-    const prop = collapsed[0]?.props[0] ?? views[0].props![0]?.name
-    const type = collapsed[0]?.type ?? more[0]?.id ?? direct[0]?.id
+    const first = filtered[0]
     const nextHints: Hint[] = []
+    const allDeprecatedOrChildren = filtered.every(
+      (component) =>
+        Boolean(component.deprecated) ||
+        (Boolean(first.deprecated) && component.name.startsWith(`${first.name}.`)),
+    )
+    const deprecatedReplacement = allDeprecatedOrChildren
+      ? filtered.find((component) => component.deprecated && component.replacement)?.replacement
+      : undefined
 
-    if (prop) {
-      nextHints.push({ target: 'components', query: [first.name], props: [prop] })
-    }
+    if (deprecatedReplacement) {
+      nextHints.push(
+        replacementHint(deprecatedReplacement, 'components', { components: allComponents, types }),
+      )
+    } else {
+      const primaryIndex = filtered.findIndex((component) => !component.deprecated)
+      const targetIndex = primaryIndex >= 0 ? primaryIndex : 0
+      const target = filtered[targetIndex]
+      const targetViews =
+        primaryIndex >= 0 ? views.filter((_, index) => !filtered[index].deprecated) : views
+      const collapsed = targetViews.flatMap((view) => view.collapsed ?? [])
+      const prop =
+        collapsed[0]?.props[0] ??
+        views[targetIndex].props!.find((item) => !item.deprecated)?.name ??
+        views[targetIndex].props![0]?.name
+      const deprecatedTypeIds = new Set(
+        types.filter((item) => item.deprecated).map((item) => item.id),
+      )
+      const type =
+        collapsed.find((item) => !deprecatedTypeIds.has(item.type))?.type ??
+        more.find((item) => !item.deprecated)?.id ??
+        direct.find((item) => !item.deprecated)?.id ??
+        collapsed[0]?.type ??
+        more[0]?.id ??
+        direct[0]?.id
 
-    if (type) {
-      nextHints.push({ target: 'types', query: [type] })
+      if (prop) {
+        nextHints.push({ target: 'components', query: [target.name], props: [prop] })
+      }
+
+      if (type) {
+        nextHints.push({ target: 'types', query: [type] })
+      }
     }
 
     const line = nextHints.length > 0 ? next(hints, nextHints) : undefined
@@ -651,12 +962,9 @@ function typeTags(type: TypeInfo): string {
       ? plural(type.values.length, 'value')
       : undefined
 
-  return [
-    type.kind,
-    ...(size ? [size] : []),
-    ...(type.deprecated ? ['deprecated'] : []),
-    ...(type.experimental ? ['experimental'] : []),
-  ].join(', ')
+  return [type.kind, ...(size ? [size] : []), ...(type.experimental ? ['experimental'] : [])].join(
+    ', ',
+  )
 }
 
 function typeLine(type: TypeInfo): string {
@@ -668,33 +976,103 @@ function typeLine(type: TypeInfo): string {
 /** `selected` is what was asked for; `types` adds what it references, so that the detail stands on its own. */
 export function renderTypes(
   selected: TypeInfo[],
-  options: { format: Format; summary: boolean; types: TypeInfo[]; hints?: boolean },
+  options: {
+    format: Format
+    summary: boolean
+    types: TypeInfo[]
+    /** Full snapshot type list, used to resolve replacement targets accurately. */
+    allTypes?: readonly TypeInfo[]
+    components?: readonly ComponentInfo[]
+    deprecated?: boolean
+    hints?: boolean
+  },
 ): string {
-  const { format, summary, types, hints = true } = options
+  const {
+    format,
+    summary,
+    types,
+    allTypes = types,
+    components,
+    deprecated: deprecatedOnly = false,
+    hints = true,
+  } = options
+  const filteredSelected = deprecatedOnly ? selected.filter((type) => type.deprecated) : selected
+  const filteredTypes =
+    deprecatedOnly && filteredSelected.length !== selected.length
+      ? typeClosure(
+          filteredSelected.map((type) => type.id),
+          types,
+        )
+      : types
 
   if (format === 'json') {
-    return JSON.stringify({ schemaVersion: SCHEMA_VERSION, kind: 'types', types }, null, 2)
+    return JSON.stringify(
+      { schemaVersion: SCHEMA_VERSION, kind: 'types', types: filteredTypes },
+      null,
+      2,
+    )
   }
 
   if (summary) {
-    const lines = ['# Types', '', `${plural(selected.length, 'type')}.`, '']
+    const { active, deprecated } = partitionDeprecated(filteredSelected)
+    const lines = ['# Types', '']
 
-    for (const type of selected) {
-      lines.push(typeLine(type))
+    if (deprecatedOnly) {
+      lines.push(
+        `${plural(deprecated.length, 'deprecated type')}${deprecated.length > 0 ? ' (do not use)' : ''}.`,
+      )
+
+      if (deprecated.length > 0) {
+        lines.push('', ...deprecated.map(deprecatedTypeBullet))
+      }
+    } else if (deprecated.length === 0) {
+      lines.push(`${plural(filteredSelected.length, 'type')}.`)
+
+      if (filteredSelected.length > 0) {
+        lines.push('', ...filteredSelected.map(typeLine))
+      }
+    } else {
+      lines.push(`${plural(active.length, 'active type')}, ${deprecated.length} deprecated.`)
+
+      if (active.length > 0) {
+        lines.push('', ...active.map(typeLine))
+      }
+
+      lines.push('', '## Deprecated (do not use)', '', ...deprecated.map(deprecatedTypeBullet))
     }
 
-    return withNext(
-      lines,
-      hints,
-      selected[0] ? [{ target: 'types', query: [selected[0].name] }] : [],
-    ).join('\n')
+    const firstActive = deprecatedOnly ? undefined : active[0]
+    const replacement = deprecated.find((item) => item.replacement)?.replacement
+    const nextHints: Hint[] = firstActive
+      ? [{ target: 'types', query: [firstActive.name] }]
+      : deprecated[0]
+        ? [
+            replacement
+              ? replacementHint(replacement, 'types', { components, types: allTypes })
+              : { target: 'types', query: [deprecated[0].name] },
+          ]
+        : []
+
+    return withNext(lines, hints, nextHints).join('\n')
   }
 
-  if (types.length === 0) {
+  if (filteredTypes.length === 0) {
     return 'No types.'
   }
 
-  return renderTypesSection(types)
+  const selectedIds = new Set(filteredSelected.map((type) => type.id))
+  const section = renderTypesSection(filteredTypes, (type) => ({
+    showDeprecatedInTable: selectedIds.has(type.id),
+  }))
+  const replacement =
+    filteredSelected.length > 0 && filteredSelected.every((type) => Boolean(type.deprecated))
+      ? filteredSelected.find((type) => type.replacement)?.replacement
+      : undefined
+  const nextLine = replacement
+    ? next(hints, [replacementHint(replacement, 'types', { components, types: allTypes })])
+    : undefined
+
+  return nextLine ? `${section}\n\n${nextLine}` : section
 }
 
 export function renderSearch(
@@ -703,10 +1081,19 @@ export function renderSearch(
     format: Format
     queries: string[]
     themes: readonly SnapshotThemeAxis[]
+    components?: readonly ComponentInfo[]
+    types?: readonly TypeInfo[]
     hints?: boolean
   },
 ): string {
-  const { format, queries, themes, hints = true } = options
+  const {
+    format,
+    queries,
+    themes,
+    components: allComponents,
+    types: allTypes,
+    hints = true,
+  } = options
   const columns = defaultThemeColumns(themes)
   const { tokens, components, types, suggestions } = result
   const total = tokens.length + components.length + types.length
@@ -745,41 +1132,104 @@ export function renderSearch(
   }
 
   if (tokens.length > 0) {
-    lines.push(
-      '',
-      `## Tokens (${tokens.length})`,
-      '',
-      ...tokenTable(
-        tokens.map((hit) => hit.item),
-        columns,
-      ),
-    )
+    const activeTokenHits = tokens.filter((hit) => !hit.item.deprecated)
+    const deprecatedTokenHits = tokens.filter((hit) => hit.item.deprecated)
+
+    lines.push('', `## Tokens (${tokens.length})`)
+
+    if (activeTokenHits.length > 0) {
+      lines.push(
+        '',
+        ...tokenTable(
+          activeTokenHits.map((hit) => hit.item),
+          columns,
+        ),
+      )
+    }
+
+    if (deprecatedTokenHits.length > 0) {
+      lines.push(
+        '',
+        '### Deprecated tokens (do not use)',
+        '',
+        ...deprecatedTokenHits.map(
+          (hit) => deprecatedBullet(hit.item.path, hit.item.deprecated!) + matched(hit, 'path'),
+        ),
+      )
+    }
   }
+
+  const activeComponentHits = components.filter((hit) => !hit.item.deprecated)
+  const deprecatedComponentHits = components.filter((hit) => hit.item.deprecated)
 
   if (components.length > 0) {
-    lines.push('', `## Components (${components.length})`, '')
+    lines.push('', `## Components (${components.length})`)
 
-    for (const hit of components) {
-      lines.push(componentLine(hit.item) + matched(hit, 'name'))
+    if (activeComponentHits.length > 0) {
+      lines.push(
+        '',
+        ...activeComponentHits.map((hit) => componentLine(hit.item) + matched(hit, 'name')),
+      )
+    }
+
+    if (deprecatedComponentHits.length > 0) {
+      lines.push(
+        '',
+        '### Deprecated components (do not use)',
+        '',
+        ...deprecatedComponentHits.map(
+          (hit) =>
+            deprecatedComponentBullet(hit.item as ComponentInfo & { deprecated: true | string }) +
+            matched(hit, 'name'),
+        ),
+      )
     }
   }
+
+  const activeTypeHits = types.filter((hit) => !hit.item.deprecated)
+  const deprecatedTypeHits = types.filter((hit) => hit.item.deprecated)
 
   if (types.length > 0) {
-    lines.push('', `## Types (${types.length})`, '')
+    lines.push('', `## Types (${types.length})`)
 
-    for (const hit of types) {
-      lines.push(typeLine(hit.item) + matched(hit, 'id'))
+    if (activeTypeHits.length > 0) {
+      lines.push('', ...activeTypeHits.map((hit) => typeLine(hit.item) + matched(hit, 'id')))
+    }
+
+    if (deprecatedTypeHits.length > 0) {
+      lines.push(
+        '',
+        '### Deprecated types (do not use)',
+        '',
+        ...deprecatedTypeHits.map(
+          (hit) =>
+            deprecatedTypeBullet(hit.item as TypeInfo & { deprecated: true | string }) +
+            matched(hit, 'id'),
+        ),
+      )
     }
   }
 
-  const first = components[0]?.item.name
-  const firstType = types[0]?.item.name
+  const replacementContext = { components: allComponents, types: allTypes }
+  const deprecatedComponentReplacement = deprecatedComponentHits.find((hit) => hit.item.replacement)
+    ?.item.replacement
+  const deprecatedTypeReplacement = deprecatedTypeHits.find((hit) => hit.item.replacement)?.item
+    .replacement
+  let nextHint: Hint = { target: 'overview' }
 
-  return withNext(lines, hints, [
-    first
-      ? { target: 'components', query: [first] }
-      : firstType
-        ? { target: 'types', query: [firstType] }
-        : { target: 'overview' },
-  ]).join('\n')
+  if (activeComponentHits[0]) {
+    nextHint = { target: 'components', query: [activeComponentHits[0].item.name] }
+  } else if (activeTypeHits[0]) {
+    nextHint = { target: 'types', query: [activeTypeHits[0].item.name] }
+  } else if (deprecatedComponentReplacement) {
+    nextHint = replacementHint(deprecatedComponentReplacement, 'components', replacementContext)
+  } else if (deprecatedTypeReplacement) {
+    nextHint = replacementHint(deprecatedTypeReplacement, 'types', replacementContext)
+  } else if (deprecatedComponentHits[0]) {
+    nextHint = { target: 'components', query: [deprecatedComponentHits[0].item.name] }
+  } else if (deprecatedTypeHits[0]) {
+    nextHint = { target: 'types', query: [deprecatedTypeHits[0].item.name] }
+  }
+
+  return withNext(lines, hints, [nextHint]).join('\n')
 }
