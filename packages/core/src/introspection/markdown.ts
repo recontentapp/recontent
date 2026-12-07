@@ -1,5 +1,12 @@
-import { code, escapeText } from '../markdown.js'
-import { ComponentInfo, Documentation, InheritedProps, PropInfo, TypeInfo } from './model.js'
+import { code, deprecatedBullet, deprecationNotice, escapeText } from '../markdown.js'
+import {
+  activeTypeReferences,
+  ComponentInfo,
+  Documentation,
+  InheritedProps,
+  PropInfo,
+  TypeInfo,
+} from './model.js'
 
 /** `Accordion<Value extends string>` for a generic component, else its name. */
 function displayName({ name, typeParameters }: ComponentInfo | TypeInfo): string {
@@ -82,16 +89,14 @@ function typeCell(prop: PropInfo, brevity?: Brevity): string {
 function notes(prop: PropInfo): string {
   const parts: string[] = []
 
-  if (prop.description) {
-    parts.push(escapeText(prop.description, '<br>'))
-  }
-
   if (prop.deprecated) {
     parts.push(
-      prop.deprecated === true
-        ? '**Deprecated**'
-        : `**Deprecated**: ${escapeText(prop.deprecated, '<br>')}`,
+      deprecationNotice(prop.deprecated, prop.replacement, { bold: true, newline: '<br>' }),
     )
+  }
+
+  if (prop.description) {
+    parts.push(escapeText(prop.description, '<br>'))
   }
 
   if (prop.experimental) {
@@ -197,7 +202,7 @@ function renderPropsTable(props: PropInfo[], brevity?: Brevity): string[] {
 
   for (const prop of props) {
     const row = [
-      code(prop.name),
+      prop.deprecated ? `~~${code(prop.name)}~~` : code(prop.name),
       typeCell(prop, brevity),
       prop.defaultValue ? code(prop.defaultValue) : '—',
       prop.required ? 'yes' : 'no',
@@ -209,6 +214,42 @@ function renderPropsTable(props: PropInfo[], brevity?: Brevity): string[] {
   return lines
 }
 
+function partitionProps(props: PropInfo[]): { active: PropInfo[]; deprecated: PropInfo[] } {
+  const active: PropInfo[] = []
+  const deprecated: PropInfo[] = []
+
+  for (const prop of props) {
+    if (prop.deprecated) {
+      deprecated.push(prop)
+    } else {
+      active.push(prop)
+    }
+  }
+
+  return { active, deprecated }
+}
+
+function renderDeprecatedPropsSection(
+  props: PropInfo[],
+  headingLevel: number,
+  label: 'props' | 'members',
+): string[] {
+  if (props.length === 0) {
+    return []
+  }
+
+  return [
+    `${'#'.repeat(headingLevel + 1)} Deprecated ${label} (do not use)`,
+    '',
+    ...props.map((prop) =>
+      deprecatedBullet(prop.name, prop.deprecated!, prop.replacement, {
+        tags: prop.experimental ? ['experimental'] : [],
+      }),
+    ),
+    '',
+  ]
+}
+
 function headerLines(
   item: ComponentInfo | TypeInfo,
   headingLevel: number,
@@ -216,25 +257,16 @@ function headerLines(
 ): string[] {
   const lines = [`${'#'.repeat(headingLevel)} ${escapeText(displayName(item))}`, '']
 
+  if (item.deprecated) {
+    lines.push(`> ${deprecationNotice(item.deprecated, item.replacement, { bold: true })}`, '')
+  }
+
   if (item.description) {
     lines.push(escapeText(item.description), '')
   }
 
   if (!options?.hideUndocumentedNotice && 'documented' in item && !item.documented) {
     lines.push('_No usage notes or examples yet: built from the source code only._', '')
-  }
-
-  if (item.deprecated) {
-    lines.push(
-      item.deprecated === true
-        ? '> ⚠️ Deprecated'
-        : `> ⚠️ Deprecated: ${escapeText(item.deprecated)}`,
-      '',
-    )
-
-    if (item.replacement) {
-      lines.push(`Replaced by: ${code(item.replacement)}`, '')
-    }
   }
 
   if (item.experimental) {
@@ -255,15 +287,23 @@ function headerLines(
   return lines
 }
 
-/** What of a component to print; all of it by default. */
+/** What of a component to print; deprecated props are split out by default. */
 export type ComponentView = {
-  /** The props of the table, in the order given. */
+  /** The props to render, in the order given (deprecated props move below unless `showDeprecatedInTable` is true). */
   props?: PropInfo[]
   collapsed?: CollapsedProps[]
   brevity?: Brevity
   hideInherits?: boolean
   /** Omit the notice shown when a component has neither `@usage` nor `@example`. */
   hideUndocumentedNotice?: boolean
+  /** Keep deprecated props inline in the table instead of splitting them into a separate section. */
+  showDeprecatedInTable?: boolean
+}
+
+/** What of a type to print; deprecated members are split out by default. */
+export type TypeView = {
+  /** Keep deprecated members inline in the table instead of splitting them into a separate section. */
+  showDeprecatedInTable?: boolean
 }
 
 export function renderComponentMarkdown(
@@ -275,11 +315,23 @@ export function renderComponentMarkdown(
   const lines = headerLines(component, headingLevel, {
     hideUndocumentedNotice: view.hideUndocumentedNotice,
   })
+  let deprecatedProps: PropInfo[] = []
 
-  if (props.length > 0) {
-    lines.push(...renderPropsTable(props, brevity), '')
-  } else if (collapsed.length === 0 && !view.hideInherits) {
-    lines.push('_No own props._', '')
+  if (view.showDeprecatedInTable) {
+    if (props.length > 0) {
+      lines.push(...renderPropsTable(props, brevity), '')
+    } else if (collapsed.length === 0 && !view.hideInherits) {
+      lines.push('_No own props._', '')
+    }
+  } else {
+    const { active, deprecated } = partitionProps(props)
+    deprecatedProps = deprecated
+
+    if (active.length > 0) {
+      lines.push(...renderPropsTable(active, brevity), '')
+    } else if (deprecated.length === 0 && collapsed.length === 0 && !view.hideInherits) {
+      lines.push('_No own props._', '')
+    }
   }
 
   const inherits = view.hideInherits ? undefined : inheritsLine(component.inherits, collapsed)
@@ -288,14 +340,30 @@ export function renderComponentMarkdown(
     lines.push(inherits, '')
   }
 
+  lines.push(...renderDeprecatedPropsSection(deprecatedProps, headingLevel, 'props'))
+
   return lines.join('\n').trimEnd()
 }
 
-export function renderTypeMarkdown(type: TypeInfo, headingLevel: number): string {
+export function renderTypeMarkdown(
+  type: TypeInfo,
+  headingLevel: number,
+  view: TypeView = {},
+): string {
   const lines = headerLines(type, headingLevel)
+  let deprecatedMembers: PropInfo[] = []
 
   if (type.members?.length) {
-    lines.push(...renderPropsTable(type.members), '')
+    if (view.showDeprecatedInTable) {
+      lines.push(...renderPropsTable(type.members), '')
+    } else {
+      const { active, deprecated } = partitionProps(type.members)
+      deprecatedMembers = deprecated
+
+      if (active.length > 0) {
+        lines.push(...renderPropsTable(active), '')
+      }
+    }
   } else if (type.values && type.kind !== 'enum') {
     lines.push(`Values: ${type.values.map((value) => code(JSON.stringify(value))).join(', ')}`, '')
   } else {
@@ -309,9 +377,13 @@ export function renderTypeMarkdown(type: TypeInfo, headingLevel: number): string
     lines.push(inherits, '')
   }
 
-  if (type.references.length > 0) {
-    lines.push(`References: ${type.references.map(code).join(', ')}`, '')
+  const references = view.showDeprecatedInTable ? type.references : activeTypeReferences(type)
+
+  if (references.length > 0) {
+    lines.push(`References: ${references.map(code).join(', ')}`, '')
   }
+
+  lines.push(...renderDeprecatedPropsSection(deprecatedMembers, headingLevel, 'members'))
 
   return lines.join('\n').trimEnd()
 }

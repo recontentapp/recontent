@@ -272,7 +272,14 @@ function executeInspectInternal(
           queries,
           target.scope,
         ),
-        { format, queries, themes, hints },
+        {
+          format,
+          queries,
+          themes,
+          components: components ?? [],
+          types: types ?? [],
+          hints,
+        },
       )
       const result = succeed(output)
 
@@ -298,7 +305,15 @@ function executeInspectInternal(
         !target.deprecated
 
       return succeed(
-        renderTokens(selected, { format, themes, theme: target.theme, summary, hints }),
+        renderTokens(selected, {
+          format,
+          themes,
+          theme: target.theme,
+          summary,
+          deprecated: target.deprecated,
+          exactPaths: target.paths,
+          hints,
+        }),
       )
     }
     case 'components': {
@@ -313,9 +328,11 @@ function executeInspectInternal(
         renderComponents(selected, {
           format,
           summary: target.names.length === 0,
+          allComponents: components ?? [],
           types: types ?? [],
           shared: sharedDeclarations(components ?? []),
           props: target.props,
+          deprecated: target.deprecated,
           hints,
         }),
         ({ component }) => component === undefined || names.has(component),
@@ -342,6 +359,9 @@ function executeInspectInternal(
           format,
           summary: target.names.length === 0,
           types: closure,
+          allTypes: types ?? [],
+          components: components ?? [],
+          deprecated: target.deprecated,
           hints,
         }),
         ({ component }) => component === undefined,

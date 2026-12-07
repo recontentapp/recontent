@@ -4,13 +4,16 @@ import path from 'node:path'
 import { describe, expect, test } from '@jest/globals'
 
 import {
+  deprecationNotice,
   isComponentDocumented,
   renderComponentMarkdown,
   renderDesignMdFromSnapshot,
+  renderTypeMarkdown,
   SCHEMA_VERSION,
   validateSnapshot,
   type ComponentInfo,
   type Snapshot,
+  type TypeInfo,
 } from '../src/index.js'
 
 describe('@recontentapp/core snapshot & edge boundary', () => {
@@ -85,6 +88,131 @@ describe('@recontentapp/core snapshot & edge boundary', () => {
     expect(rendered).toContain('Source: `src/Divider.tsx`')
     expect(renderComponentMarkdown(bare, 2, { hideUndocumentedNotice: true })).not.toContain(
       'No usage notes or examples yet',
+    )
+  })
+
+  test('renderComponentMarkdown and renderTypeMarkdown separate deprecated items and lead with the notice', () => {
+    const legacy: ComponentInfo = {
+      name: 'LegacyButton',
+      description: 'Old button component.',
+      deprecated: 'Use `Button` instead. Removed in v3.',
+      replacement: 'Button',
+      sourceFilePath: 'src/LegacyButton.tsx',
+      documented: false,
+      props: [
+        { name: 'label', type: 'string', required: true },
+        {
+          name: 'color',
+          type: 'string',
+          required: false,
+          description: 'Legacy color.',
+          deprecated: 'Use tone instead.',
+          experimental: true,
+        },
+      ],
+      inherits: [{ name: 'ButtonHTMLAttributes', package: '@types/react', props: ['id'] }],
+      references: [],
+    }
+
+    const defaultMd = renderComponentMarkdown(legacy, 2)
+    expect(defaultMd).toContain(
+      '## LegacyButton\n\n> **Deprecated, use `Button` instead.** Removed in v3.\n\nOld button component.\n\n_No usage notes or examples yet: built from the source code only._',
+    )
+    expect(defaultMd).toContain('| `label` |')
+    expect(defaultMd).not.toContain('| `color` |')
+    expect(defaultMd).not.toContain('| ~~`color`~~ |')
+    expect(defaultMd).toContain(
+      '### Deprecated props (do not use)\n\n- ~~`color`~~ (experimental) — Deprecated, do not use. Use tone instead.',
+    )
+    // Active inherited props stay above the deprecated heading.
+    expect(defaultMd.indexOf('Also accepts: `ButtonHTMLAttributes`')).toBeLessThan(
+      defaultMd.indexOf('### Deprecated props (do not use)'),
+    )
+
+    const inlineMd = renderComponentMarkdown(legacy, 2, { showDeprecatedInTable: true })
+    expect(inlineMd).toContain(
+      '| ~~`color`~~ | `string` | — | no | **Deprecated, do not use.** Use tone instead.<br>Legacy color.<br>**Experimental** |',
+    )
+    expect(inlineMd).not.toContain('### Deprecated props (do not use)')
+
+    const allDeprecatedProps: ComponentInfo = {
+      name: 'OldOnly',
+      sourceFilePath: 'src/OldOnly.tsx',
+      documented: true,
+      props: [
+        {
+          name: 'oldProp',
+          type: 'string',
+          required: false,
+          deprecated: 'Use `NewType` instead.',
+          replacement: 'NewType',
+        },
+      ],
+      inherits: [],
+      references: [],
+    }
+    const allDepMd = renderComponentMarkdown(allDeprecatedProps, 2)
+    expect(allDepMd).not.toContain('| Prop |')
+    expect(allDepMd).not.toContain('_No own props._')
+    expect(allDepMd).toContain(
+      '### Deprecated props (do not use)\n\n- ~~`oldProp`~~ — Deprecated, use `NewType` instead.',
+    )
+
+    const deprecatedType: TypeInfo = {
+      id: 'OldOptions',
+      name: 'OldOptions',
+      kind: 'interface',
+      definition: 'interface OldOptions extends Base { active: Size; legacy?: LegacySub }',
+      sourceFilePath: 'src/types.ts',
+      description: 'Legacy options.',
+      deprecated: true,
+      members: [
+        { name: 'active', type: 'Size', required: true, references: ['Size'] },
+        {
+          name: 'legacy',
+          type: 'LegacySub',
+          required: false,
+          deprecated: true,
+          experimental: true,
+          references: ['LegacySub'],
+        },
+      ],
+      inherits: [{ name: 'HTMLAttributes', package: '@types/react', props: ['id'] }],
+      references: ['Base', 'LegacySub', 'Size'],
+    }
+    const typeMd = renderTypeMarkdown(deprecatedType, 3)
+    expect(typeMd).toContain('### OldOptions\n\n> **Deprecated, do not use.**\n\nLegacy options.')
+    expect(typeMd).toContain('| `active` |')
+    expect(typeMd).not.toContain('| `legacy` |')
+    expect(typeMd).toContain(
+      '#### Deprecated members (do not use)\n\n- ~~`legacy`~~ (experimental) — Deprecated, do not use.',
+    )
+    expect(typeMd).toContain('References: `Base`, `Size`')
+    expect(typeMd).not.toContain('LegacySub')
+    expect(typeMd.indexOf('Also accepts: `HTMLAttributes`')).toBeLessThan(
+      typeMd.indexOf('#### Deprecated members (do not use)'),
+    )
+    expect(typeMd.indexOf('References: `Base`, `Size`')).toBeLessThan(
+      typeMd.indexOf('#### Deprecated members (do not use)'),
+    )
+
+    const inlineTypeMd = renderTypeMarkdown(deprecatedType, 3, { showDeprecatedInTable: true })
+    expect(inlineTypeMd).toContain(
+      '| ~~`legacy`~~ | `LegacySub` | — | no | **Deprecated, do not use.**<br>**Experimental** |',
+    )
+    expect(inlineTypeMd).toContain('References: `Base`, `LegacySub`, `Size`')
+    expect(inlineTypeMd).not.toContain('#### Deprecated members (do not use)')
+    expect(deprecationNotice('   ')).toBe('Deprecated, do not use.')
+    expect(deprecationNotice('Use `Size` instead.', 'Size (src/v2.ts)')).toBe(
+      'Deprecated, use `Size (src/v2.ts)` instead.',
+    )
+    expect(deprecationNotice('Use `Button` for primary actions.', 'Button')).toBe(
+      'Deprecated, use `Button` instead. Use \\`Button\\` for primary actions.',
+    )
+    expect(
+      deprecationNotice('Use Button? It does not support keyboard shortcuts yet.', 'Button'),
+    ).toBe(
+      'Deprecated, use `Button` instead. Use Button? It does not support keyboard shortcuts yet.',
     )
   })
 

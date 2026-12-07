@@ -11,16 +11,16 @@ Write usage notes, examples, and deprecations next to the component code they de
 
 In addition to the main description, `@deprecated`, and `@default` (or `@defaultValue`), Recontent supports these JSDoc tags:
 
-| Tag                         | Target                | Effect                                                                                                                                      |
-| --------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@example`                  | component, prop, type | Adds a titled example (`<caption>Title</caption>`) and strips outer fences. Relative paths (`./Button.basic.tsx`) inline the file verbatim. |
-| `@usage`                    | component, type       | Adds markdown guidance outside the one-line summary. Relative paths (`./Button.usage.md`) inline the file verbatim.                         |
-| `@link`                     | component, prop, type | Links an `http(s)` URL with an optional `<caption>`. Recontent warns on other schemes and renders valid links in [docs](/plugins/docs).     |
-| `@stories`                  | component             | Points to a relative Storybook file (`./Button.stories.tsx`), one per tag. Embeds stories when [`docs()`](/plugins/docs) has `storybook`.   |
-| `{@link Name}`              | anywhere in text      | References a component or type in `links`. Unmatched names stay plain text.                                                                 |
-| `@deprecated Use {@link X}` | component, prop, type | Uses the first `{@link}` as `replacement`, shown as `deprecated → X` in summaries.                                                          |
-| `@experimental`             | component, prop, type | Marks the item experimental with an optional note, shown as a callout and summary badge.                                                    |
-| `@category`                 | component             | Groups components in `inspect components` and docs navigation. Uncategorized components appear last.                                        |
+| Tag                         | Target                | Effect                                                                                                                                                                                  |
+| --------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@example`                  | component, prop, type | Adds a titled example (`<caption>Title</caption>`) and strips outer fences. Relative paths (`./Button.basic.tsx`) inline the file verbatim.                                             |
+| `@usage`                    | component, type       | Adds markdown guidance outside the one-line summary. Relative paths (`./Button.usage.md`) inline the file verbatim.                                                                     |
+| `@link`                     | component, prop, type | Links an `http(s)` URL with an optional `<caption>`. Recontent warns on other schemes and renders valid links in [docs](/plugins/docs).                                                 |
+| `@stories`                  | component             | Points to a relative Storybook file (`./Button.stories.tsx`), one per tag. Embeds stories when [`docs()`](/plugins/docs) has `storybook`.                                               |
+| `{@link Name}`              | anywhere in text      | References a component or type in `links`. Unmatched names stay plain text.                                                                                                             |
+| `@deprecated Use {@link X}` | component, prop, type | Uses the first `{@link}` as `replacement`, shown as ``Deprecated, use `X` instead.`` in callouts and `Deprecated (do not use)` sections (or `→ X` in overview and `More types:` lists). |
+| `@experimental`             | component, prop, type | Marks the item experimental with an optional note, shown as a callout and summary badge.                                                                                                |
+| `@category`                 | component             | Groups components in `inspect components` and docs navigation. Uncategorized components appear last.                                                                                    |
 
 For props, `recontent inspect` displays one-line `@example` snippets and omits multi-line ones; `--format json` includes all examples.
 

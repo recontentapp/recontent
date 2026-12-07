@@ -71,14 +71,16 @@ In an app that consumes a published design system, pass `--from`:
 
 The server exposes read-only tools that return compact markdown. Hosts can approve calls automatically.
 
-| Tool                         | Arguments                                            | Returns                                                                                                     |
-| ---------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `get_design_system_overview` | none                                                 | Themes, token counts by layer, component names with documentation coverage, and type names.                 |
-| `get_tokens`                 | `paths?`, `layer?`, `type?`, `theme?`, `deprecated?` | Token groups when called with no filters, or matching tokens with values.                                   |
-| `list_components`            | `category?`, `deprecated?`, `undocumented?`          | Components grouped by category, with prop counts, status tags (`undocumented`, `deprecated`), descriptions. |
-| `get_components`             | `names` (required), `props?`                         | Import, usage notes, examples, props table, and referenced types.                                           |
-| `get_component_types`        | `names?`, `deprecated?`                              | Summary list of project types, or full definitions for the requested type names.                            |
-| `search_design_system`       | `queries` (required), `scope?`                       | Substring search across tokens, components, and types.                                                      |
+| Tool                         | Arguments                                            | Returns                                                                                                                                         |
+| ---------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_design_system_overview` | none                                                 | Themes, active/deprecated token totals and per-layer counts, component names with documentation coverage, and active and deprecated type names. |
+| `get_tokens`                 | `paths?`, `layer?`, `type?`, `theme?`, `deprecated?` | Token groups when called with no filters, or active tokens with values and deprecated tokens separated below.                                   |
+| `list_components`            | `category?`, `deprecated?`, `undocumented?`          | Active components grouped by category (prop counts, status tags, descriptions), with deprecated components separated below.                     |
+| `get_components`             | `names` (required), `props?`                         | Import, usage notes, examples, active props table, deprecated props list, and referenced types.                                                 |
+| `get_component_types`        | `names?`, `deprecated?`                              | Summary list of active and deprecated project types, or full definitions for the requested type names.                                          |
+| `search_design_system`       | `queries` (required), `scope?`                       | Substring search across tokens, components, and types, with deprecated matches separated per section.                                           |
+
+Deprecated items appear in separate `Deprecated (do not use)` sections with replacement guidance. Pass exact token `paths` or `deprecated: true` to `get_tokens`, or `props` to `get_components`, for full deprecated rows. Pass exact `names` to `get_components` for deprecated component details, or to `get_component_types` for full type definitions including deprecated members.
 
 When `--from` reads a snapshot without components, the server omits `list_components`, `get_components`, and `get_component_types`.
 

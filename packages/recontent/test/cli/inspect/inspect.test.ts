@@ -24,8 +24,9 @@ describe('recontent inspect', () => {
       expect(result.stdout).toMatch(/\| ref \| 3 \|/)
       expect(result.stdout).toMatch(/\| system \| 4 \|/)
       expect(result.stdout).toContain('Themes: `dark`')
+      expect(result.stdout).toContain('## Tokens (7)\n\n6 active, 1 deprecated.')
       expect(result.stdout).toContain(
-        '## Components (2)\n\n1 documented, 1 without usage notes or examples.\n\n`Button`, `Legacy`',
+        '## Components (2)\n\n1 documented, 1 without usage notes or examples; 1 active, 1 deprecated.\n\n`Button`\n\nDeprecated (do not use): ~~`Legacy`~~ → `Button`',
       )
       expect(result.stdout).toContain('## Types (3)')
       expect(result.stdout).toContain('`ButtonSize`, `IconName`, `IconSize`')
@@ -38,21 +39,46 @@ describe('recontent inspect', () => {
       const result = runCli(['--cwd', inspectProject(), 'inspect', 'tokens'])
 
       expect(result.status).toBe(0)
-      expect(result.stdout).toContain('| `system.color` | system | 3 |')
+      expect(result.stdout).toContain('| `system.color` | system | 3 (1 deprecated) |')
       expect(result.stdout).not.toContain('system.color.accent')
       expect(result.stdout).toContain('Next: `recontent inspect tokens system')
     })
 
     test('tokens with a path lists the subtree with CSS variables and theme values', () => {
-      const result = runCli(['--cwd', inspectProject(), 'inspect', 'tokens', 'system.color'])
+      const dir = inspectProject()
+      const result = runCli(['--cwd', dir, 'inspect', 'tokens', 'system.color'])
 
       expect(result.status).toBe(0)
+      expect(result.stdout).toContain('2 active tokens, 1 deprecated.')
       expect(result.stdout).toContain('| Token | Type | Value | dark | CSS variable | Notes |')
       expect(result.stdout).toContain('`system.color.accent`')
       expect(result.stdout).toContain('var(--system-color-accent)')
       expect(result.stdout).toContain('`#60a5fa`')
-      expect(result.stdout).toContain('**Deprecated**: Use system.color.accent.')
+      expect(result.stdout).not.toContain('var(--system-color-legacy)')
+      expect(result.stdout).toContain(
+        '## Deprecated (do not use)\n\n- ~~`system.color.legacy`~~ — Deprecated, do not use. Use system.color.accent.',
+      )
       expect(result.stdout).not.toContain('system.spacing')
+
+      // Exact-path lookup of a deprecated token still renders its full table row (even alongside a group).
+      const exact = runCli(['--cwd', dir, 'inspect', 'tokens', 'system.color.legacy'])
+      expect(exact.status).toBe(0)
+      expect(exact.stdout).toContain('1 deprecated token (do not use).')
+      expect(exact.stdout).toContain('~~`system.color.legacy`~~')
+      expect(exact.stdout).toContain('var(--system-color-legacy)')
+      expect(exact.stdout).toContain('**Deprecated, do not use.** Use system.color.accent.')
+
+      const mixed = runCli([
+        '--cwd',
+        dir,
+        'inspect',
+        'tokens',
+        'system.spacing',
+        'system.color.legacy',
+      ])
+      expect(mixed.status).toBe(0)
+      expect(mixed.stdout).toContain('1 active token, 1 deprecated.')
+      expect(mixed.stdout).toContain('var(--system-color-legacy)')
     })
 
     test('search finds tokens, components and types together, and any query may match', () => {
@@ -72,7 +98,8 @@ describe('recontent inspect', () => {
       expect(dimension.stdout).not.toContain('system.color')
 
       const deprecated = runCli(['--cwd', dir, 'inspect', 'tokens', '--deprecated'])
-      expect(deprecated.stdout).toContain('system.color.legacy')
+      expect(deprecated.stdout).toContain('1 deprecated token (do not use).')
+      expect(deprecated.stdout).toContain('~~`system.color.legacy`~~')
       expect(deprecated.stdout).not.toContain('system.color.surface')
     })
 
@@ -81,13 +108,16 @@ describe('recontent inspect', () => {
 
       const list = runCli(['--cwd', dir, 'inspect', 'components'])
       expect(list.status).toBe(0)
+      expect(list.stdout).toContain('1 active component, 1 deprecated.')
       expect(list.stdout).toContain('- `Button` (4 props) — Triggers an action.')
       expect(list.stdout).toContain(
-        '- `Legacy` (1 prop, deprecated → Button, experimental, undocumented)',
+        '## Deprecated (do not use)\n\n- ~~`Legacy`~~ (experimental, undocumented) — Deprecated, use `Button` instead.',
       )
-      // Categorised components first, under their category; the others last.
+      // Categorised components first, under their category; deprecated components last.
       expect(list.stdout.indexOf('## Actions')).toBeLessThan(list.stdout.indexOf('- `Button`'))
-      expect(list.stdout.indexOf('- `Button`')).toBeLessThan(list.stdout.indexOf('- `Legacy`'))
+      expect(list.stdout.indexOf('- `Button`')).toBeLessThan(
+        list.stdout.indexOf('## Deprecated (do not use)'),
+      )
       expect(list.stdout).toContain('Next: `recontent inspect components Button`')
 
       const detail = runCli(['--cwd', dir, 'inspect', 'components', 'Button'])
@@ -133,11 +163,10 @@ describe('recontent inspect', () => {
 
       const detail = runCli(['--cwd', dir, 'inspect', 'components', 'Legacy'])
       expect(detail.stdout).toContain(
-        '_No usage notes or examples yet: built from the source code only._',
+        '## Legacy\n\n> **Deprecated, use `Button` instead.**\n\n_No usage notes or examples yet: built from the source code only._',
       )
-      expect(detail.stdout).toContain('> ⚠️ Deprecated: Use \\`Button\\` instead.')
-      expect(detail.stdout).toContain('Replaced by: `Button`')
       expect(detail.stdout).toContain('> 🧪 Experimental')
+      expect(detail.stdout).toContain('Next: `recontent inspect components Button`')
     })
 
     test('components shows the import and the props, with the types they mention listed after', () => {
@@ -323,7 +352,7 @@ describe('recontent inspect', () => {
         '--fail-on-undocumented',
       ])
       expect(failedMd.status).toBe(1)
-      expect(failedMd.stdout).toContain('- `Legacy`')
+      expect(failedMd.stdout).toContain('- ~~`Legacy`~~ (experimental, undocumented)')
       expect(failedMd.stderr).toContain('error: 1 undocumented component found')
 
       const failedJson = runCli([

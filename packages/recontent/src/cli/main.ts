@@ -554,7 +554,10 @@ inspect
     '--fail-on-undocumented',
     'Exit with code 1 if any selected component has neither @usage nor @example',
   )
-  .option('--props <names...>', 'Only these props, shown in full without shortening')
+  .option(
+    '--props <names...>',
+    'Only these props, shown in full without shortening (includes deprecated, inherited, and shared props)',
+  )
   .action(
     async (
       names: string[],

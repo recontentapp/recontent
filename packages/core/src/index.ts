@@ -66,8 +66,10 @@ export {
   renderTypeMarkdown,
   type Brevity,
   type ComponentView,
+  type TypeView,
 } from './introspection/markdown.js'
 export {
+  activeTypeReferences,
   isComponentDocumented,
   typeClosure,
   type ComponentInfo,
@@ -82,7 +84,7 @@ export {
 } from './introspection/model.js'
 
 export { createLogger, type Logger, type LogLevel } from './logger.js'
-export { code, escapeText } from './markdown.js'
+export { code, deprecatedBullet, deprecationNotice, escapeText } from './markdown.js'
 
 export type { GeneratorContext, OutputFile } from './plugins/shared/context.js'
 export type {

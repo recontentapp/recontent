@@ -128,6 +128,38 @@ export function isComponentDocumented(doc: Pick<Documentation, 'usage' | 'exampl
   )
 }
 
+/**
+ * Ids of project types `type` references outside deprecated-only members.
+ * References from heritage clauses, type parameter constraints, and other
+ * non-member positions are preserved.
+ */
+export function activeTypeReferences(type: TypeInfo): string[] {
+  if (!type.members?.length) {
+    return type.references
+  }
+
+  const activeRefs = new Set<string>()
+  const deprecatedRefs = new Set<string>()
+
+  for (const member of type.members) {
+    const target = member.deprecated ? deprecatedRefs : activeRefs
+
+    for (const ref of member.references ?? []) {
+      target.add(ref)
+    }
+
+    if (!member.deprecated && member.declaredIn) {
+      activeRefs.add(member.declaredIn)
+    }
+  }
+
+  if (deprecatedRefs.size === 0) {
+    return type.references
+  }
+
+  return type.references.filter((ref) => !deprecatedRefs.has(ref) || activeRefs.has(ref))
+}
+
 /** The types with these ids and everything they reference, transitively, each once, the given ones first. */
 export function typeClosure(ids: string[], types: TypeInfo[]): TypeInfo[] {
   const byId = new Map(types.map((type) => [type.id, type]))
