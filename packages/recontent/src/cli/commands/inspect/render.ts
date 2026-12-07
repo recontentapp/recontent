@@ -8,6 +8,7 @@ import {
   PropInfo,
   TypeInfo,
   TypeView,
+  activeTypeReferences,
   typeClosure,
   code,
   deprecatedBullet,
@@ -142,13 +143,17 @@ function replacementHint(
   context: { components?: readonly ComponentInfo[]; types?: readonly TypeInfo[] } = {},
 ): Hint {
   const isComponent = context.components?.some((component) => component.name === replacement)
-  const isType = context.types?.some((type) => type.id === replacement || type.name === replacement)
+  const isTypeId = context.types?.some((type) => type.id === replacement)
 
-  if (isComponent && !isType) {
+  if (isComponent && !isTypeId) {
     return { target: 'components', query: [replacement] }
   }
 
-  if (isType && !isComponent) {
+  if (isTypeId && !isComponent) {
+    return { target: 'types', query: [replacement] }
+  }
+
+  if (!isComponent && !isTypeId && context.types?.some((type) => type.name === replacement)) {
     return { target: 'types', query: [replacement] }
   }
 
@@ -357,10 +362,18 @@ export function renderOverview(overview: Overview, format: Format, hints = true)
     targets.push({ target: 'tokens', query: [groupOf(firstGroup)] })
   }
 
-  const firstComponent = components?.find((component) => !component.deprecated) ?? components?.[0]
+  const firstActiveComponent = components?.find((component) => !component.deprecated)
 
-  if (firstComponent) {
-    targets.push({ target: 'components', query: [firstComponent.name] })
+  if (firstActiveComponent) {
+    targets.push({ target: 'components', query: [firstActiveComponent.name] })
+  } else if (components?.[0]) {
+    const replacement = components.find((component) => component.replacement)?.replacement
+
+    targets.push(
+      replacement
+        ? replacementHint(replacement, 'components', { components, types })
+        : { target: 'components', query: [components[0].name] },
+    )
   }
 
   if (types?.[0]) {
@@ -578,29 +591,6 @@ function renderTypesSection(
   ].join('\n\n')
 }
 
-function activeMemberReferences(type: TypeInfo): string[] {
-  if (!type.members?.length) {
-    return type.references
-  }
-
-  const activeRefs = new Set<string>()
-  const deprecatedRefs = new Set<string>()
-
-  for (const member of type.members) {
-    const target = member.deprecated ? deprecatedRefs : activeRefs
-
-    for (const ref of member.references ?? []) {
-      target.add(ref)
-    }
-  }
-
-  if (deprecatedRefs.size === 0) {
-    return type.references
-  }
-
-  return type.references.filter((ref) => !deprecatedRefs.has(ref) || activeRefs.has(ref))
-}
-
 /** The types that declare props of two or more components: what is worth saying once instead of in every table. */
 export function sharedDeclarations(components: ComponentInfo[]): Set<string> {
   const counts = new Map<string, number>()
@@ -667,6 +657,7 @@ function compactView(
   shared: Set<string>,
   typeFiles: Map<string, string>,
 ): ComponentView {
+  const props: PropInfo[] = []
   const collapsed = new Map<string, string[]>()
 
   for (const prop of component.props) {
@@ -679,21 +670,10 @@ function compactView(
       !prop.deprecated
     ) {
       collapsed.set(id, [...(collapsed.get(id) ?? []), prop.name])
+    } else {
+      props.push(prop)
     }
   }
-
-  const props = component.props.filter((prop) => {
-    const { declaredIn: id } = prop
-
-    // The component that owns the declaration still lists it.
-    if (!id || !shared.has(id) || typeFiles.get(id) === component.sourceFilePath) {
-      return true
-    }
-
-    // Shared types with active props are summarized on `Also accepts:`; deprecated-only shared
-    // types have no active entry there, so keep their props for the deprecated section.
-    return Boolean(prop.deprecated) && !collapsed.has(id)
-  })
 
   return {
     props,
@@ -875,7 +855,7 @@ export function renderComponents(
   ]
   const closureTypes = only
     ? types
-    : types.map((type) => ({ ...type, references: activeMemberReferences(type) }))
+    : types.map((type) => ({ ...type, references: activeTypeReferences(type) }))
   const closure = typeClosure(referenced, closureTypes)
   const direct = closure.filter((type) => referenced.includes(type.id) && type.members)
   const more = closure.filter((type) => !direct.includes(type))
@@ -918,13 +898,14 @@ export function renderComponents(
       const primaryIndex = filtered.findIndex((component) => !component.deprecated)
       const targetIndex = primaryIndex >= 0 ? primaryIndex : 0
       const target = filtered[targetIndex]
+      const targetView = views[targetIndex]
       const targetViews =
         primaryIndex >= 0 ? views.filter((_, index) => !filtered[index].deprecated) : views
       const collapsed = targetViews.flatMap((view) => view.collapsed ?? [])
       const prop =
-        collapsed[0]?.props[0] ??
-        views[targetIndex].props!.find((item) => !item.deprecated)?.name ??
-        views[targetIndex].props![0]?.name
+        targetView.collapsed?.[0]?.props[0] ??
+        targetView.props!.find((item) => !item.deprecated)?.name ??
+        targetView.props![0]?.name
       const deprecatedTypeIds = new Set(
         types.filter((item) => item.deprecated).map((item) => item.id),
       )
@@ -1044,12 +1025,12 @@ export function renderTypes(
     const firstActive = deprecatedOnly ? undefined : active[0]
     const replacement = deprecated.find((item) => item.replacement)?.replacement
     const nextHints: Hint[] = firstActive
-      ? [{ target: 'types', query: [firstActive.name] }]
+      ? [{ target: 'types', query: [firstActive.id] }]
       : deprecated[0]
         ? [
             replacement
               ? replacementHint(replacement, 'types', { components, types: allTypes })
-              : { target: 'types', query: [deprecated[0].name] },
+              : { target: 'types', query: [deprecated[0].id] },
           ]
         : []
 
@@ -1220,7 +1201,7 @@ export function renderSearch(
   if (activeComponentHits[0]) {
     nextHint = { target: 'components', query: [activeComponentHits[0].item.name] }
   } else if (activeTypeHits[0]) {
-    nextHint = { target: 'types', query: [activeTypeHits[0].item.name] }
+    nextHint = { target: 'types', query: [activeTypeHits[0].item.id] }
   } else if (deprecatedComponentReplacement) {
     nextHint = replacementHint(deprecatedComponentReplacement, 'components', replacementContext)
   } else if (deprecatedTypeReplacement) {
@@ -1228,7 +1209,7 @@ export function renderSearch(
   } else if (deprecatedComponentHits[0]) {
     nextHint = { target: 'components', query: [deprecatedComponentHits[0].item.name] }
   } else if (deprecatedTypeHits[0]) {
-    nextHint = { target: 'types', query: [deprecatedTypeHits[0].item.name] }
+    nextHint = { target: 'types', query: [deprecatedTypeHits[0].item.id] }
   }
 
   return withNext(lines, hints, [nextHint]).join('\n')

@@ -1,5 +1,12 @@
 import { code, deprecatedBullet, deprecationNotice, escapeText } from '../markdown.js'
-import { ComponentInfo, Documentation, InheritedProps, PropInfo, TypeInfo } from './model.js'
+import {
+  activeTypeReferences,
+  ComponentInfo,
+  Documentation,
+  InheritedProps,
+  PropInfo,
+  TypeInfo,
+} from './model.js'
 
 /** `Accordion<Value extends string>` for a generic component, else its name. */
 function displayName({ name, typeParameters }: ComponentInfo | TypeInfo): string {
@@ -241,29 +248,6 @@ function renderDeprecatedPropsSection(
     ),
     '',
   ]
-}
-
-function activeTypeReferences(type: TypeInfo): string[] {
-  if (!type.members?.length) {
-    return type.references
-  }
-
-  const activeRefs = new Set<string>()
-  const deprecatedRefs = new Set<string>()
-
-  for (const member of type.members) {
-    const target = member.deprecated ? deprecatedRefs : activeRefs
-
-    for (const ref of member.references ?? []) {
-      target.add(ref)
-    }
-  }
-
-  if (deprecatedRefs.size === 0) {
-    return type.references
-  }
-
-  return type.references.filter((ref) => !deprecatedRefs.has(ref) || activeRefs.has(ref))
 }
 
 function headerLines(

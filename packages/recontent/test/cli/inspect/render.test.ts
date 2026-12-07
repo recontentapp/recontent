@@ -164,6 +164,39 @@ describe('renderComponents', () => {
     const json = JSON.parse(renderOverview(overview, 'json'))
     expect(json.components.names).toEqual(['Legacy', 'Button'])
     expect(json.types).toEqual(['OldSize', 'Size'])
+
+    // When all components are deprecated, Next uses replacementHint if a replacement exists,
+    // falling back to the first deprecated component only when none has a replacement.
+    const allDepWithReplacement = renderOverview(
+      {
+        config: 'recontent.config.ts',
+        tokens: [],
+        themes: [],
+        components: [
+          component('Ancient', { deprecated: true }),
+          component('Legacy', { deprecated: 'Use `Size` instead.', replacement: 'Size' }),
+        ],
+        types: [typeInfo('Size', [], { values: ['sm', 'md'] })],
+      },
+      'markdown',
+    )
+    expect(allDepWithReplacement).toContain(
+      'Next: `recontent inspect types Size` · `recontent inspect types` · `recontent inspect search <term>`',
+    )
+
+    const allDepNoReplacement = renderOverview(
+      {
+        config: 'recontent.config.ts',
+        tokens: [],
+        themes: [],
+        components: [component('Legacy', { deprecated: true })],
+        types: [],
+      },
+      'markdown',
+    )
+    expect(allDepNoReplacement).toContain(
+      'Next: `recontent inspect components Legacy` · `recontent inspect search <term>`',
+    )
   })
 
   test('components summary separates deprecated components and supports --deprecated mode', () => {
@@ -214,7 +247,7 @@ describe('renderComponents', () => {
     ).toContain('Next: `recontent inspect components Button`')
   })
 
-  test('component detail skips deprecated shared props, excludes deprecated-only types, and points Next to replacement', () => {
+  test('component detail keeps deprecated shared props visible, excludes deprecated-only types, and points Next to replacement', () => {
     const sharedBase = typeInfo('BaseProps', [], {
       sourceFilePath: 'src/base.ts',
       members: [prop('gap'), prop('oldGap', { deprecated: true })],
@@ -224,8 +257,9 @@ describe('renderComponents', () => {
       members: [prop('legacyMargin', { deprecated: true })],
     })
     const oldType = typeInfo('OldShape', [], { members: [prop('x')] })
+    const heritageBase = typeInfo('ShapeBase', [], { kind: 'interface', members: [prop('id')] })
     const legacyMemberType = typeInfo('LegacyMemberSub', [], { kind: 'type', values: ['old'] })
-    const activeType = typeInfo('ActiveShape', ['LegacyMemberSub'], {
+    const activeType = typeInfo('ActiveShape', ['LegacyMemberSub', 'ShapeBase'], {
       members: [
         prop('y'),
         prop('oldMember', { deprecated: true, references: ['LegacyMemberSub'] }),
@@ -263,20 +297,20 @@ describe('renderComponents', () => {
     const detail = renderComponents([compA], {
       format: 'markdown',
       summary: false,
-      types: [sharedBase, activeType, oldType, oldUnion, legacyMemberType],
+      types: [sharedBase, activeType, heritageBase, oldType, oldUnion, legacyMemberType],
       shared: sharedDeclarations([compA, compB]),
     })
     expect(detail).toContain('Also accepts: `BaseProps` (1 prop: gap)')
     expect(detail.indexOf('Also accepts: `BaseProps`')).toBeLessThan(
       detail.indexOf('### Deprecated props (do not use)'),
     )
-    expect(detail).not.toContain('oldGap')
     expect(detail).toContain('### ActiveShape')
+    expect(detail).toContain('References: `ShapeBase`')
     expect(detail).not.toContain('### OldShape')
     expect(detail).not.toContain('LegacyMemberSub')
-    expect(detail).toContain('More types: ~~`OldSize`~~ (deprecated → `Size`)')
+    expect(detail).toContain('More types: ~~`OldSize`~~ (deprecated → `Size`), `ShapeBase`')
     expect(detail).toContain(
-      '### Deprecated props (do not use)\n\n- ~~`legacyShape`~~ — Deprecated, do not use. Use shape instead.',
+      '### Deprecated props (do not use)\n\n- ~~`oldGap`~~ — Deprecated, do not use.\n- ~~`legacyShape`~~ — Deprecated, do not use. Use shape instead.',
     )
 
     // Deprecated-only shared prop types are kept in the deprecated section even when other shared/own props exist.
@@ -344,6 +378,25 @@ describe('renderComponents', () => {
     })
     expect(mixedDetail).toContain('Next: `recontent inspect components Modern --props size`')
     expect(mixedDetail).toContain('`recontent inspect types ActiveShape`')
+
+    // Prop hint comes from the target component's own view while type hint still checks sibling collapsed types.
+    const parentComp = component('Parent', {
+      sourceFilePath: 'src/Parent.tsx',
+      props: [prop('label')],
+    })
+    const childComp = component('Parent.Item', {
+      sourceFilePath: 'src/ParentItem.tsx',
+      props: [prop('gap', { declaredIn: 'BaseProps' })],
+    })
+    const parentChildDetail = renderComponents([parentComp, childComp], {
+      format: 'markdown',
+      summary: false,
+      types: [sharedBase],
+      shared: sharedDeclarations([compA, childComp]),
+    })
+    expect(parentChildDetail).toContain(
+      'Next: `recontent inspect components Parent --props label` · `recontent inspect types BaseProps`',
+    )
   })
 })
 
@@ -610,20 +663,43 @@ describe('renderTypes', () => {
     )
     expect(depOnlyJson.types.map((item: { id: string }) => item.id)).toEqual(['OldSize'])
 
-    // Cross-kind replacement pointing to a component routes Next to `inspect components`.
+    // Cross-kind replacement pointing to a component routes Next to `inspect components`,
+    // even when a disambiguated type shares the same bare name.
     const compReplacement = typeInfo('OldButtonProps', [], {
       deprecated: 'Use `Button` instead.',
       replacement: 'Button',
     })
+    const bareNameCollisionType = typeInfo('Button (src/button.ts)', [])
     const crossKind = renderTypes([compReplacement], {
       format: 'markdown',
       summary: true,
       types: [compReplacement],
-      allTypes: [compReplacement],
+      allTypes: [compReplacement, bareNameCollisionType],
       components: [component('Button')],
       deprecated: true,
     })
     expect(crossKind).toContain('Next: `recontent inspect components Button`')
+
+    // Disambiguated types use their `id` (not bare `name`) in Next hints so deprecated twins are not matched.
+    const disambiguatedTypes = [
+      typeInfo('Size (src/size.ts)', [], { kind: 'type', values: ['sm', 'md'] }),
+      typeInfo('Size (src/legacy.ts)', [], { deprecated: true, kind: 'type', values: ['xs'] }),
+    ]
+    expect(
+      renderTypes(disambiguatedTypes, {
+        format: 'markdown',
+        summary: true,
+        types: disambiguatedTypes,
+      }),
+    ).toContain('Next: `recontent inspect types "Size (src/size.ts)"`')
+    expect(
+      renderTypes([disambiguatedTypes[1]], {
+        format: 'markdown',
+        summary: true,
+        types: [disambiguatedTypes[1]],
+        deprecated: true,
+      }),
+    ).toContain('Next: `recontent inspect types "Size (src/legacy.ts)"`')
 
     // Regular `inspect types <Name>` keeps deprecated members inline for the requested type,
     // splits deprecated members of transitively referenced types, and emits a replacement Next hint.
@@ -828,5 +904,31 @@ describe('renderSearch', () => {
       },
     )
     expect(crossKindSearch).toContain('Next: `recontent inspect components Button`')
+
+    // Search Next hints for disambiguated types use the type `id` rather than bare `name`.
+    const disambiguatedActiveSearch = render({
+      types: [
+        { item: typeInfo('Size (src/size.ts)', [], { kind: 'type' }), matchedIn: ['id'] },
+        {
+          item: typeInfo('Size (src/legacy.ts)', [], { deprecated: true, kind: 'type' }),
+          matchedIn: ['id'],
+        },
+      ],
+    })
+    expect(disambiguatedActiveSearch).toContain(
+      'Next: `recontent inspect types "Size (src/size.ts)"`',
+    )
+
+    const disambiguatedDepSearch = render({
+      types: [
+        {
+          item: typeInfo('Size (src/legacy.ts)', [], { deprecated: true, kind: 'type' }),
+          matchedIn: ['id'],
+        },
+      ],
+    })
+    expect(disambiguatedDepSearch).toContain(
+      'Next: `recontent inspect types "Size (src/legacy.ts)"`',
+    )
   })
 })

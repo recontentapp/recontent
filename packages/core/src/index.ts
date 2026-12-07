@@ -69,6 +69,7 @@ export {
   type TypeView,
 } from './introspection/markdown.js'
 export {
+  activeTypeReferences,
   isComponentDocumented,
   typeClosure,
   type ComponentInfo,

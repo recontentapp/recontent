@@ -127,8 +127,8 @@ export function createMcpServer(options: {
     {
       title: 'Design System Overview',
       description: hasComponents
-        ? 'Get an overview of the design system: themes, active and deprecated token counts by layer, active and deprecated component names with documentation coverage, and active and deprecated project type names. Start here to orient yourself.'
-        : 'Get an overview of the design system: themes and active and deprecated token counts by layer. Start here to orient yourself.',
+        ? 'Get an overview of the design system: themes, active/deprecated token totals and per-layer counts, active and deprecated component names with documentation coverage, and active and deprecated project type names. Start here to orient yourself.'
+        : 'Get an overview of the design system: themes, active/deprecated token totals, and per-layer token counts. Start here to orient yourself.',
       inputSchema: overviewInputSchema,
       annotations: READ_ONLY_ANNOTATIONS,
     },

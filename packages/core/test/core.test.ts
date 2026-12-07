@@ -120,6 +120,7 @@ describe('@recontentapp/core snapshot & edge boundary', () => {
     )
     expect(defaultMd).toContain('| `label` |')
     expect(defaultMd).not.toContain('| `color` |')
+    expect(defaultMd).not.toContain('| ~~`color`~~ |')
     expect(defaultMd).toContain(
       '### Deprecated props (do not use)\n\n- ~~`color`~~ (experimental) — Deprecated, do not use. Use tone instead.',
     )
@@ -161,7 +162,7 @@ describe('@recontentapp/core snapshot & edge boundary', () => {
       id: 'OldOptions',
       name: 'OldOptions',
       kind: 'interface',
-      definition: 'interface OldOptions { active: Size; legacy?: LegacySub }',
+      definition: 'interface OldOptions extends Base { active: Size; legacy?: LegacySub }',
       sourceFilePath: 'src/types.ts',
       description: 'Legacy options.',
       deprecated: true,
@@ -177,7 +178,7 @@ describe('@recontentapp/core snapshot & edge boundary', () => {
         },
       ],
       inherits: [{ name: 'HTMLAttributes', package: '@types/react', props: ['id'] }],
-      references: ['LegacySub', 'Size'],
+      references: ['Base', 'LegacySub', 'Size'],
     }
     const typeMd = renderTypeMarkdown(deprecatedType, 3)
     expect(typeMd).toContain('### OldOptions\n\n> **Deprecated, do not use.**\n\nLegacy options.')
@@ -186,12 +187,12 @@ describe('@recontentapp/core snapshot & edge boundary', () => {
     expect(typeMd).toContain(
       '#### Deprecated members (do not use)\n\n- ~~`legacy`~~ (experimental) — Deprecated, do not use.',
     )
-    expect(typeMd).toContain('References: `Size`')
+    expect(typeMd).toContain('References: `Base`, `Size`')
     expect(typeMd).not.toContain('LegacySub')
     expect(typeMd.indexOf('Also accepts: `HTMLAttributes`')).toBeLessThan(
       typeMd.indexOf('#### Deprecated members (do not use)'),
     )
-    expect(typeMd.indexOf('References: `Size`')).toBeLessThan(
+    expect(typeMd.indexOf('References: `Base`, `Size`')).toBeLessThan(
       typeMd.indexOf('#### Deprecated members (do not use)'),
     )
 
@@ -199,7 +200,7 @@ describe('@recontentapp/core snapshot & edge boundary', () => {
     expect(inlineTypeMd).toContain(
       '| ~~`legacy`~~ | `LegacySub` | — | no | **Deprecated, do not use.**<br>**Experimental** |',
     )
-    expect(inlineTypeMd).toContain('References: `LegacySub`, `Size`')
+    expect(inlineTypeMd).toContain('References: `Base`, `LegacySub`, `Size`')
     expect(inlineTypeMd).not.toContain('#### Deprecated members (do not use)')
     expect(deprecationNotice('   ')).toBe('Deprecated, do not use.')
     expect(deprecationNotice('Use `Size` instead.', 'Size (src/v2.ts)')).toBe(
@@ -207,6 +208,11 @@ describe('@recontentapp/core snapshot & edge boundary', () => {
     )
     expect(deprecationNotice('Use `Button` for primary actions.', 'Button')).toBe(
       'Deprecated, use `Button` instead. Use \\`Button\\` for primary actions.',
+    )
+    expect(
+      deprecationNotice('Use Button? It does not support keyboard shortcuts yet.', 'Button'),
+    ).toBe(
+      'Deprecated, use `Button` instead. Use Button? It does not support keyboard shortcuts yet.',
     )
   })
 

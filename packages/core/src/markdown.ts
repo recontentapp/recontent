@@ -44,7 +44,7 @@ function stripLeadingReplacement(text: string, replacement: string): string {
 
   for (const target of targets) {
     const escaped = target.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    const pattern = new RegExp(`^use\\s+\`?${escaped}\`?(?:\\s+instead)?(?:[.!?](?:\\s+|$)|$)`, 'i')
+    const pattern = new RegExp(`^use\\s+\`?${escaped}\`?(?:\\s+instead)?(?:[.!](?:\\s+|$)|$)`, 'i')
     const match = pattern.exec(text)
 
     if (match) {
