@@ -103,7 +103,7 @@ function globMaxDepth(normalizedPattern: string, prefix: string): number {
 function deriveGuideId(absoluteFile: string, baseDir: string): string {
   let rel = toPosix(path.relative(baseDir, absoluteFile))
 
-  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+  if (rel === '..' || rel.startsWith('../') || path.isAbsolute(rel)) {
     rel = path.basename(absoluteFile)
   }
 
@@ -136,10 +136,25 @@ function deriveGuideId(absoluteFile: string, baseDir: string): string {
 }
 
 function canonicalPath(targetPath: string): string {
-  try {
-    return fs.realpathSync(targetPath)
-  } catch {
-    return path.resolve(targetPath)
+  const resolved = path.resolve(targetPath)
+  let current = resolved
+  const missing: string[] = []
+
+  while (true) {
+    try {
+      const real = fs.realpathSync(current)
+
+      return missing.length > 0 ? path.join(real, ...missing.toReversed()) : real
+    } catch {
+      const parent = path.dirname(current)
+
+      if (parent === current) {
+        return resolved
+      }
+
+      missing.push(path.basename(current))
+      current = parent
+    }
   }
 }
 
@@ -147,7 +162,25 @@ function isWithinRoot(targetPath: string, realRoot: string): boolean {
   const realTarget = canonicalPath(targetPath)
   const rel = path.relative(realRoot, realTarget)
 
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))
+}
+
+function nearestExistingAncestor(targetPath: string, realRoot: string): string | undefined {
+  let current = path.resolve(targetPath)
+
+  while (true) {
+    if (fs.statSync(current, { throwIfNoEntry: false })?.isDirectory()) {
+      return isWithinRoot(current, realRoot) ? current : undefined
+    }
+
+    const parent = path.dirname(current)
+
+    if (parent === current) {
+      return undefined
+    }
+
+    current = parent
+  }
 }
 
 function walkGuidesDirectory(options: {
@@ -160,7 +193,7 @@ function walkGuidesDirectory(options: {
   maxDepth: number
   outFiles: string[]
   watchDirs: Set<string>
-  visitedDirs: Set<string>
+  activeDirs: Set<string>
 }): void {
   const {
     directory,
@@ -172,67 +205,72 @@ function walkGuidesDirectory(options: {
     maxDepth,
     outFiles,
     watchDirs,
-    visitedDirs,
+    activeDirs,
   } = options
   const realDir = canonicalPath(directory)
 
-  if (!isWithinRoot(realDir, realRoot) || visitedDirs.has(realDir)) {
+  if (!isWithinRoot(realDir, realRoot) || activeDirs.has(realDir)) {
     return
   }
 
-  visitedDirs.add(realDir)
-  watchDirs.add(directory)
-  const entries = fs.readdirSync(directory, { withFileTypes: true })
-  entries.sort((a, b) => a.name.localeCompare(b.name))
+  activeDirs.add(realDir)
 
-  for (const entry of entries) {
-    if (isIgnoredSegment(entry.name)) {
-      continue
-    }
+  try {
+    watchDirs.add(directory)
+    const entries = fs.readdirSync(directory, { withFileTypes: true })
+    entries.sort((a, b) => a.name.localeCompare(b.name))
 
-    const fullPath = path.join(directory, entry.name)
-    const relPosix = toPosix(path.relative(root, fullPath))
-
-    if (excludes.length > 0 && matchesExclude(relPosix, excludes)) {
-      continue
-    }
-
-    let isDirectory = entry.isDirectory()
-    let isFile = entry.isFile()
-
-    if (entry.isSymbolicLink()) {
-      const targetStat = fs.statSync(fullPath, { throwIfNoEntry: false })
-
-      if (!targetStat || !isWithinRoot(fullPath, realRoot)) {
+    for (const entry of entries) {
+      if (isIgnoredSegment(entry.name)) {
         continue
       }
 
-      isDirectory = targetStat.isDirectory()
-      isFile = targetStat.isFile()
-    }
+      const fullPath = path.join(directory, entry.name)
+      const relPosix = toPosix(path.relative(root, fullPath))
 
-    if (isDirectory) {
-      if (depth < maxDepth) {
-        walkGuidesDirectory({
-          directory: fullPath,
-          root,
-          realRoot,
-          excludes,
-          matchPattern,
-          depth: depth + 1,
-          maxDepth,
-          outFiles,
-          watchDirs,
-          visitedDirs,
-        })
+      if (excludes.length > 0 && matchesExclude(relPosix, excludes)) {
+        continue
       }
-    } else if (
-      isFile &&
-      isMarkdownFile(entry.name) &&
-      (matchPattern === undefined || path.posix.matchesGlob(relPosix, matchPattern))
-    ) {
-      outFiles.push(fullPath)
+
+      let isDirectory = entry.isDirectory()
+      let isFile = entry.isFile()
+
+      if (entry.isSymbolicLink()) {
+        const targetStat = fs.statSync(fullPath, { throwIfNoEntry: false })
+
+        if (!targetStat || !isWithinRoot(fullPath, realRoot)) {
+          continue
+        }
+
+        isDirectory = targetStat.isDirectory()
+        isFile = targetStat.isFile()
+      }
+
+      if (isDirectory) {
+        if (depth < maxDepth) {
+          walkGuidesDirectory({
+            directory: fullPath,
+            root,
+            realRoot,
+            excludes,
+            matchPattern,
+            depth: depth + 1,
+            maxDepth,
+            outFiles,
+            watchDirs,
+            activeDirs,
+          })
+        }
+      } else if (
+        isFile &&
+        isMarkdownFile(entry.name) &&
+        (matchPattern === undefined || path.posix.matchesGlob(relPosix, matchPattern))
+      ) {
+        outFiles.push(fullPath)
+      }
     }
+  } finally {
+    activeDirs.delete(realDir)
   }
 }
 
@@ -281,8 +319,14 @@ export function loadGuides(options: {
           maxDepth: globMaxDepth(normalized, prefix),
           outFiles: files,
           watchDirs,
-          visitedDirs: new Set(),
+          activeDirs: new Set(),
         })
+      } else {
+        const ancestor = nearestExistingAncestor(baseDir, realRoot)
+
+        if (ancestor !== undefined) {
+          watchDirs.add(ancestor)
+        }
       }
 
       for (const file of files) {
@@ -302,7 +346,19 @@ export function loadGuides(options: {
     const stat = fs.statSync(resolved, { throwIfNoEntry: false })
 
     if (!stat) {
-      throw new Error(`guides: path "${rawPattern}" not found (resolved to "${resolved}").`)
+      const ancestor = isWithinRoot(resolved, realRoot)
+        ? nearestExistingAncestor(resolved, realRoot)
+        : undefined
+
+      if (ancestor !== undefined) {
+        watchDirs.add(ancestor)
+      }
+
+      throw new GuideLoadError(
+        `guides: path "${rawPattern}" not found (resolved to "${resolved}").`,
+        [...discovered.keys()],
+        [...watchDirs],
+      )
     }
 
     if (!isWithinRoot(resolved, realRoot)) {
@@ -320,7 +376,7 @@ export function loadGuides(options: {
         maxDepth: Number.POSITIVE_INFINITY,
         outFiles: files,
         watchDirs,
-        visitedDirs: new Set(),
+        activeDirs: new Set(),
       })
 
       for (const file of files) {

@@ -158,6 +158,51 @@ describe('parseGuideMarkdown', () => {
     expect(foldedAndBadId.guide.description).toBe('First line continued.\nSecond paragraph.')
     expect(foldedAndBadId.warnings).toHaveLength(1)
   })
+
+  test('handles apostrophes before comments, indented block scalars, Setext headings, empty frontmatter, and indented code blocks', () => {
+    const apostrophe = parseGuideMarkdown(
+      [
+        '---',
+        "title: What's new # internal note",
+        "tags: [what's-new, 'keep # hash'] # tag note",
+        '  description: |',
+        '    First line',
+        '  deprecated: true',
+        '---',
+        '',
+        'Body.',
+      ].join('\n'),
+      { id: 'whats-new', sourceFilePath: 'docs/whats-new.md' },
+    )
+    expect(apostrophe.guide.title).toBe("What's new")
+    expect(apostrophe.guide.tags).toEqual(["what's-new", 'keep # hash'])
+    expect(apostrophe.guide.description).toBe('First line')
+    expect(apostrophe.guide.deprecated).toBe(true)
+
+    const setext = parseGuideMarkdown('Keyboard shortcuts\n===\n\nPress Cmd+K to search.\n', {
+      id: 'shortcuts',
+      sourceFilePath: 'docs/shortcuts.md',
+    })
+    expect(setext.guide.description).toBe('Press Cmd+K to search.')
+
+    const emptyFm = parseGuideMarkdown('---\n---\nIntro paragraph.\n\n---\n\nAfter break.\n', {
+      id: 'empty',
+      sourceFilePath: 'docs/empty.md',
+    })
+    expect(emptyFm.guide.content).toBe('Intro paragraph.\n\n---\n\nAfter break.')
+
+    const indentedCode = parseGuideMarkdown('# Indented\n\n    const x = 1\n    const y = 2\n', {
+      id: 'indented',
+      sourceFilePath: 'docs/indented.md',
+    })
+    expect(indentedCode.guide.content).toBe('    const x = 1\n    const y = 2')
+
+    const leadingIndentedCode = parseGuideMarkdown('\n    const a = 1\n    const b = 2\n', {
+      id: 'code',
+      sourceFilePath: 'docs/code.md',
+    })
+    expect(leadingIndentedCode.guide.content).toBe('    const a = 1\n    const b = 2')
+  })
 })
 
 describe('loadGuides', () => {
@@ -192,7 +237,17 @@ describe('loadGuides', () => {
 
   test('throws on missing literal path and duplicate guide IDs', () => {
     const root = makeTempDir()
-    expect(() => loadGuides({ root, config: { include: ['does-not-exist'] } })).toThrow(/not found/)
+    let missingError: unknown
+
+    try {
+      loadGuides({ root, config: { include: ['does-not-exist/guides'] } })
+    } catch (error) {
+      missingError = error
+    }
+
+    expect(missingError).toBeInstanceOf(GuideLoadError)
+    expect((missingError as GuideLoadError).message).toMatch(/not found/)
+    expect((missingError as GuideLoadError).watchDirs).toContain(root)
 
     writeFiles(root, {
       'a/toast.md': '# Toast A',
@@ -254,6 +309,25 @@ describe('loadGuides', () => {
 
     expect(loaded.guides.map((g) => g.id)).toEqual(['hidden', 'linked', 'toast', 'toast/guide'])
     expect(loaded.watchDirs).toContain(path.join(root, 'src/forms'))
+  })
+
+  test('supports ..-prefixed directories, symlink aliases before matching glob paths, and missing glob ancestors', () => {
+    const root = makeTempDir()
+    writeFiles(root, {
+      '..guides/intro.md': '# Intro',
+      'src/z-real/guide.md': '# Real Guide',
+    })
+    fs.symlinkSync(path.join(root, 'src/z-real'), path.join(root, 'src/a-link'))
+
+    const loaded = loadGuides({
+      root,
+      config: {
+        include: ['..guides', 'src/z*/guide.md', 'missing/nested/*.md'],
+      },
+    })
+
+    expect(loaded.guides.map((g) => g.id)).toEqual(['intro', 'z-real/guide'])
+    expect(loaded.watchDirs).toContain(root)
   })
 
   test('groups categories by lowest member order then alphabetically, uncategorized last', () => {
@@ -323,5 +397,17 @@ describe('loadGuides', () => {
       'ID: `toast` · Category: Patterns · Tags: `notifications` · Source: `docs/toast.md`',
     )
     expect(md).toContain('````md\n## Usage')
+
+    const blockDesc = renderGuideMarkdown(
+      {
+        id: 'setup',
+        title: 'Setup',
+        description: '# Setup heading',
+        sourceFilePath: 'docs/setup.md',
+        content: 'Body.',
+      },
+      2,
+    )
+    expect(blockDesc).toContain('\n\\# Setup heading\n')
   })
 })

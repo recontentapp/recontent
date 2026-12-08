@@ -357,8 +357,15 @@ test('defineConfig normalizes guides input and allows guides-only configs', () =
     defineConfig({ guides: { include: 'docs/guides', exclude: ['**/drafts/**'] } }).guides,
   ).toEqual({ include: ['docs/guides'], exclude: ['**/drafts/**'] })
 
+  const sparse = [] as string[]
+  sparse.length = 1
   expect(() => defineConfig({ guides: '' })).toThrow(/`guides` must be a non-empty string/)
+  expect(() => defineConfig({ guides: sparse })).toThrow(/`guides` must be a non-empty string/)
   expect(() => defineConfig({ guides: { include: [] } })).toThrow(/`guides.include`/)
+  expect(() => defineConfig({ guides: { include: sparse } })).toThrow(/`guides.include`/)
+  expect(() => defineConfig({ guides: { include: 'docs', exclude: sparse } })).toThrow(
+    /`guides.exclude`/,
+  )
   expect(() =>
     defineConfig({
       guides: 'docs',

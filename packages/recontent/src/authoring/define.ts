@@ -375,12 +375,14 @@ function normalizeGuides(
       return [value]
     }
 
-    if (
-      Array.isArray(value) &&
-      value.length > 0 &&
-      value.every((entry): entry is string => typeof entry === 'string' && entry.trim() !== '')
-    ) {
-      return [...value]
+    if (Array.isArray(value) && value.length > 0) {
+      const dense = Array.from(value)
+
+      if (
+        dense.every((entry): entry is string => typeof entry === 'string' && entry.trim() !== '')
+      ) {
+        return dense
+      }
     }
 
     throw new Error(`defineConfig's \`${label}\` must be a non-empty string or array of strings.`)
@@ -399,18 +401,24 @@ function normalizeGuides(
   const include = normalizeList(guides.include, 'guides.include')
   const { exclude } = guides
 
-  if (
-    exclude !== undefined &&
-    (!Array.isArray(exclude) ||
-      exclude.some((entry) => typeof entry !== 'string' || entry.trim() === ''))
-  ) {
-    throw new Error("defineConfig's `guides.exclude` must be an array of non-empty strings.")
+  if (exclude !== undefined) {
+    if (!Array.isArray(exclude)) {
+      throw new TypeError("defineConfig's `guides.exclude` must be an array of non-empty strings.")
+    }
+
+    const denseExclude = Array.from(exclude)
+
+    if (denseExclude.some((entry) => typeof entry !== 'string' || entry.trim() === '')) {
+      throw new Error("defineConfig's `guides.exclude` must be an array of non-empty strings.")
+    }
+
+    return {
+      include,
+      ...(denseExclude.length > 0 ? { exclude: denseExclude } : {}),
+    }
   }
 
-  return {
-    include,
-    ...(exclude && exclude.length > 0 ? { exclude: [...exclude] } : {}),
-  }
+  return { include }
 }
 
 function normalizeLogLevel(logLevel: LogLevel | undefined): LogLevel {

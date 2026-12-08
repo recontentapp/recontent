@@ -197,6 +197,14 @@ describe('selectComponents', () => {
 
   test('category matches case-insensitively and suggests on a typo', () => {
     expect(names(select({ names: [], category: 'actions' }).selected)).toEqual(['Button'])
+    const mixed = [
+      component('Button', { category: 'Actions' }),
+      component('Link', { category: 'actions' }),
+    ]
+    expect(names(selectComponents(mixed, { names: [], category: 'actions' }).selected)).toEqual([
+      'Button',
+      'Link',
+    ])
     expect(select({ names: [], category: 'Overlay' }).errors).toEqual([
       {
         message: 'No category matches "Overlay". Did you mean `Overlays`?',
@@ -458,6 +466,19 @@ describe('selectGuides', () => {
     expect(selectGuides(guides, { ids: [], category: 'hooks' }).selected.map((g) => g.id)).toEqual([
       'hooks/use-grid',
     ])
+    const mixedCaseGuides: GuideInfo[] = [
+      ...guides,
+      {
+        id: 'patterns/modals',
+        title: 'Modals',
+        category: 'patterns',
+        sourceFilePath: 'docs/patterns/modals.md',
+        content: 'Modal rules.',
+      },
+    ]
+    expect(
+      selectGuides(mixedCaseGuides, { ids: [], category: 'patterns' }).selected.map((g) => g.id),
+    ).toEqual(['patterns/toast', 'patterns/forms', 'patterns/modals'])
     expect(selectGuides(guides, { ids: [], deprecated: true }).selected.map((g) => g.id)).toEqual([
       'patterns/forms',
     ])

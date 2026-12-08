@@ -327,13 +327,13 @@ export function selectComponents(
       ),
     ]
     const needle = query.category.toLowerCase()
-    const matched = categories.find((category) => category.toLowerCase() === needle)
+    const hasMatch = categories.some((category) => category.toLowerCase() === needle)
 
-    if (matched === undefined) {
+    if (!hasMatch) {
       errors.push(unknown('category', query.category, categories))
       selected = []
     } else {
-      selected = selected.filter((component) => component.category === matched)
+      selected = selected.filter((component) => component.category?.toLowerCase() === needle)
     }
   }
 
@@ -435,13 +435,13 @@ export function selectGuides(
       ...new Set(guides.flatMap((guide) => (guide.category ? [guide.category] : []))),
     ]
     const needle = query.category.toLowerCase()
-    const matched = categories.find((category) => category.toLowerCase() === needle)
+    const hasMatch = categories.some((category) => category.toLowerCase() === needle)
 
-    if (matched === undefined) {
+    if (!hasMatch) {
       errors.push(unknown('category', query.category, categories))
       selected = []
     } else {
-      selected = selected.filter((guide) => guide.category === matched)
+      selected = selected.filter((guide) => guide.category?.toLowerCase() === needle)
     }
   }
 

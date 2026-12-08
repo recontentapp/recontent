@@ -1515,7 +1515,7 @@ export function renderHtml(
   const sideToggle = `<button type="button" class="side-toggle" aria-expanded="false">Contents</button>`
 
   function sideLink(id: string, label: string, badge = '') {
-    return `<a href="#${escapeHtml(id)}" data-goto="${escapeHtml(id)}">${escapeHtml(label)}${badge ? `<span class="mini">${badge}</span>` : ''}</a>`
+    return `<a href="#${escapeHtml(encodeURIComponent(id))}" data-goto="${escapeHtml(id)}">${escapeHtml(label)}${badge ? `<span class="mini">${badge}</span>` : ''}</a>`
   }
 
   const tokenSide = model.layers

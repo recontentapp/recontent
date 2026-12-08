@@ -47,6 +47,8 @@ const LEADING_H1_RE = /^#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/
 
 function stripInlineComment(raw: string): string {
   let quote: '"' | "'" | undefined
+  let canStartQuote = true
+  let inArray = false
 
   for (let i = 0; i < raw.length; i++) {
     const ch = raw[i]
@@ -69,14 +71,37 @@ function stripInlineComment(raw: string): string {
       continue
     }
 
-    if (ch === '"' || ch === "'") {
-      quote = ch
+    if (ch === '#' && (i === 0 || /\s/.test(raw[i - 1]))) {
+      return raw.slice(0, i).trimEnd()
+    }
+
+    if (/\s/.test(ch)) {
       continue
     }
 
-    if (ch === '#' && i > 0 && /\s/.test(raw[i - 1])) {
-      return raw.slice(0, i).trimEnd()
+    if (canStartQuote && (ch === '"' || ch === "'")) {
+      quote = ch
+      canStartQuote = false
+      continue
     }
+
+    if (canStartQuote && !inArray && ch === '[') {
+      inArray = true
+      continue
+    }
+
+    if (inArray && ch === ',') {
+      canStartQuote = true
+      continue
+    }
+
+    if (inArray && ch === ']') {
+      inArray = false
+      canStartQuote = false
+      continue
+    }
+
+    canStartQuote = false
   }
 
   return raw
@@ -146,7 +171,7 @@ function parseInlineArray(raw: string): string[] | undefined {
       continue
     }
 
-    if (ch === '"' || ch === "'") {
+    if (current.trim() === '' && (ch === '"' || ch === "'")) {
       quote = ch
       current += ch
       continue
@@ -263,6 +288,7 @@ function parseFrontmatterBlock(
       rawValue === '>+'
     ) {
       const folded = rawValue.startsWith('>')
+      const keyIndent = /^[ \t]*/.exec(line)![0].length
       const blockLines: string[] = []
       let next = index + 1
       let indent: number | undefined
@@ -278,7 +304,7 @@ function parseFrontmatterBlock(
 
         const leading = /^[ \t]*/.exec(nextLine)![0].length
 
-        if (leading === 0) {
+        if (leading <= keyIndent) {
           break
         }
 
@@ -397,6 +423,11 @@ function extractFirstParagraph(body: string): string | undefined {
       continue
     }
 
+    if (paragraph.length > 0 && /^(?:=+|-+)$/.test(trimmed)) {
+      paragraph.length = 0
+      continue
+    }
+
     const isBlockSyntax =
       /^#{1,6}[ \t]/.test(trimmed) ||
       trimmed.startsWith('>') ||
@@ -419,6 +450,22 @@ function extractFirstParagraph(body: string): string | undefined {
   return paragraph.length > 0 ? paragraph.join(' ') : undefined
 }
 
+function trimBlankLines(text: string): string {
+  const lines = text.split('\n')
+  let start = 0
+  let end = lines.length
+
+  while (start < end && lines[start].trim() === '') {
+    start++
+  }
+
+  while (end > start && lines[end - 1].trim() === '') {
+    end--
+  }
+
+  return lines.slice(start, end).join('\n')
+}
+
 /**
  * Parses a Markdown guide file (with optional YAML frontmatter) into a `GuideInfo`.
  * Pure and edge/browser-safe: filesystem reading happens in `@recontentapp/core/node`.
@@ -433,13 +480,17 @@ export function parseGuideMarkdown(
   let fields: Record<string, FrontmatterValue> = {}
   let body = normalized
 
-  const fmMatch = FRONTMATTER_RE.exec(normalized)
+  const emptyFmMatch = EMPTY_FRONTMATTER_RE.exec(normalized)
 
-  if (fmMatch) {
-    fields = parseFrontmatterBlock(fmMatch[1], fallback.sourceFilePath, warnings)
-    body = normalized.slice(fmMatch[0].length)
-  } else if (EMPTY_FRONTMATTER_RE.test(normalized)) {
-    body = normalized.replace(EMPTY_FRONTMATTER_RE, '')
+  if (emptyFmMatch) {
+    body = normalized.slice(emptyFmMatch[0].length)
+  } else {
+    const fmMatch = FRONTMATTER_RE.exec(normalized)
+
+    if (fmMatch) {
+      fields = parseFrontmatterBlock(fmMatch[1], fallback.sourceFilePath, warnings)
+      body = normalized.slice(fmMatch[0].length)
+    }
   }
 
   let id = fallback.id
@@ -457,7 +508,7 @@ export function parseGuideMarkdown(
     }
   }
 
-  const trimmedBody = body.trim()
+  const trimmedBody = trimBlankLines(body)
   const bodyLines = trimmedBody.split('\n')
   const h1Match = bodyLines[0] ? LEADING_H1_RE.exec(bodyLines[0]) : undefined
   const h1Title = h1Match?.[1]?.trim()
@@ -481,7 +532,7 @@ export function parseGuideMarkdown(
   let content = trimmedBody
 
   if (h1Title && h1Title.toLowerCase() === title.toLowerCase()) {
-    content = bodyLines.slice(1).join('\n').trim()
+    content = trimBlankLines(bodyLines.slice(1).join('\n'))
   }
 
   let description: string | undefined

@@ -1004,6 +1004,33 @@ describe('renderGuides', () => {
     )
     expect(summary).toContain('(a\\*b\\_c)')
 
+    const apostropheGuide = {
+      ...guides[0],
+      id: "what's-new",
+      title: "What's new",
+    }
+    expect(renderGuides([apostropheGuide], { format: 'markdown', summary: true })).toContain(
+      'Next: `recontent inspect guides "what\'s-new"`',
+    )
+    expect(
+      renderOverview(
+        { config: 'recontent.config.ts', tokens: [], themes: [], guides: [apostropheGuide] },
+        'markdown',
+      ),
+    ).toContain('`recontent inspect guides "what\'s-new"`')
+    expect(
+      renderSearch(
+        {
+          tokens: [],
+          components: [],
+          types: [],
+          guides: [{ item: { ...apostropheGuide, id: 'a$b' }, matchedIn: ['id'] }],
+          suggestions: [],
+        },
+        { format: 'markdown', queries: ['a$b'], themes: [] },
+      ),
+    ).toContain("Next: `recontent inspect guides 'a$b'`")
+
     const search = renderSearch(
       {
         tokens: [],

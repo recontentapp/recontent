@@ -816,6 +816,12 @@ describe('design.html guides', () => {
             sourceFilePath: 'docs/guides/patterns-forms.md',
             content: 'Flat content.',
           },
+          {
+            id: 'patterns%2Fforms',
+            title: 'Encoded Forms',
+            sourceFilePath: 'docs/guides/patterns-encoded.md',
+            content: 'Encoded content.',
+          },
         ],
       },
       { gitBaseUrl: 'https://github.com/acme/ds/blob/main' },
@@ -823,6 +829,13 @@ describe('design.html guides', () => {
 
     expect(html).toContain('id="guide-patterns/forms" data-page')
     expect(html).toContain('id="guide-patterns-forms" data-page')
+    expect(html).toContain('id="guide-patterns%2Fforms" data-page')
+    expect(html).toContain(
+      '<a href="#guide-patterns%2Fforms" data-goto="guide-patterns/forms">Nested Forms</a>',
+    )
+    expect(html).toContain(
+      '<a href="#guide-patterns%252Fforms" data-goto="guide-patterns%2Fforms">Encoded Forms</a>',
+    )
     expect(html).toContain('https://github.com/acme/ds/blob/main/docs/guides/patterns/forms%231.md')
     expect(html).toContain('Real Heading')
     expect(html).not.toContain('not a heading" data-kind')

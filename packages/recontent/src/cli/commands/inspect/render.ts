@@ -80,8 +80,18 @@ type Hint = {
   props?: string[]
 }
 
+const SAFE_SHELL_ARG_RE = /^[A-Za-z0-9._/@:+=-]+$/
+
 function quoted(argument: string) {
-  return /[\s()]/.test(argument) ? JSON.stringify(argument) : argument
+  if (argument === '<term>' || SAFE_SHELL_ARG_RE.test(argument)) {
+    return argument
+  }
+
+  if (!/[$`\\!"]/.test(argument)) {
+    return `"${argument}"`
+  }
+
+  return `'${argument.replaceAll("'", "'\\''")}'`
 }
 
 function formatHint({ target, query = [], props }: Hint): string {

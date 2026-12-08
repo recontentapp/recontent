@@ -18,6 +18,12 @@ function fenced(text: string, language: string): string[] {
   return [`${fence}${language}`, text, fence]
 }
 
+function escapeBlockStart(text: string): string {
+  return text
+    .replace(/^([ \t]*)([#\-+~])/, '$1\\$2')
+    .replace(/^([ \t]*\d+)([.)])(?=\s|$)/, '$1\\$2')
+}
+
 export function renderGuideMarkdown(guide: GuideInfo, headingLevel: number): string {
   const lines = [`${'#'.repeat(headingLevel)} ${escapeText(guide.title)}`, '']
 
@@ -26,7 +32,7 @@ export function renderGuideMarkdown(guide: GuideInfo, headingLevel: number): str
   }
 
   if (guide.description) {
-    lines.push(escapeText(guide.description), '')
+    lines.push(escapeBlockStart(escapeText(guide.description)), '')
   }
 
   const meta = [
