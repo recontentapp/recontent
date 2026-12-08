@@ -13,7 +13,7 @@ import { generateCss } from '../css.js'
 import { highlight } from './highlight.js'
 import { DocGroup, DocsModel } from './model.js'
 import { Story } from './storybook.js'
-import { isSafeHref, renderGuide, renderUsage } from './usage.js'
+import { GuideHeading, isSafeHref, renderGuide, renderUsage } from './usage.js'
 
 const LAYER_TITLES = { ref: 'Reference', system: 'System', components: 'Components' } as const
 
@@ -114,10 +114,12 @@ function annotationsHtml(token: DocToken): string {
   return parts.join('')
 }
 
+const COPY_ICONS = `<svg class="ico-copy" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V3.5a1.5 1.5 0 0 0-1.5-1.5H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2"/></svg><svg class="ico-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>`
+
 function nameHtml(token: DocToken): string {
   const capsule = token.deprecated ? `<span class="capsule">Deprecated</span>` : ''
 
-  return `<code class="tname${token.deprecated ? ' is-deprecated' : ''}">${escapeHtml(token.path)}</code><span class="pill">${escapeHtml(token.type)}</span>${capsule}`
+  return `<button type="button" class="copy-btn" data-copy-token title="Copy token name" aria-label="Copy token name ${escapeHtml(token.path)}"><code class="tname${token.deprecated ? ' is-deprecated' : ''}">${escapeHtml(token.path)}</code><span class="copy-ico" aria-hidden="true">${COPY_ICONS}</span></button><span class="pill">${escapeHtml(token.type)}</span>${capsule}`
 }
 
 function valueHtml(token: DocToken): string {
@@ -128,7 +130,7 @@ function valueHtml(token: DocToken): string {
       ? ` data-values="${escapeHtml(JSON.stringify(overrides))}"`
       : ''
 
-  return `<span class="val-wrap"><span class="dot" title="Overridden by the selected theme"></span><code class="val"${data}>${escapeHtml(defaultValue)}</code></span>`
+  return `<button type="button" class="val-wrap copy-btn" data-copy-token title="Copy value" aria-label="Copy value"><span class="dot" title="Overridden by the selected theme"></span><code class="val"${data}>${escapeHtml(defaultValue)}</code><span class="copy-ico" aria-hidden="true">${COPY_ICONS}</span></button>`
 }
 
 /** What the ⌘K palette indexes, read back from the DOM by the script. */
@@ -274,15 +276,29 @@ function guideSearchAttrs(guide: GuideInfo): string {
   )
 }
 
+function guideTocHtml(headings: GuideHeading[]): string {
+  if (headings.length === 0) {
+    return ''
+  }
+
+  const links = headings
+    .map(
+      ({ id, text, level }) =>
+        `<a${level > 3 ? ' class="toc-sub"' : ''} href="#${escapeHtml(id)}" data-goto="${escapeHtml(id)}">${escapeHtml(text)}</a>`,
+    )
+    .join('')
+
+  return `\n  <aside class="toc" aria-label="On this page">
+    <p class="toc-title">On this page</p>
+    <nav>${links}</nav>
+  </aside>`
+}
+
 function guideHtml(guide: GuideInfo, gitBaseUrl: string | undefined): string {
   const tags: string[] = []
 
   if (guide.deprecated) {
     tags.push(statusBadgeHtml('Deprecated', guide.deprecated))
-  }
-
-  for (const tag of guide.tags ?? []) {
-    tags.push(`<span class="pill">${escapeHtml(tag)}</span>`)
   }
 
   if (gitBaseUrl && isSafeHref(gitBaseUrl) && isSafeSourcePath(guide.sourceFilePath)) {
@@ -292,18 +308,22 @@ function guideHtml(guide: GuideInfo, gitBaseUrl: string | undefined): string {
     )
   }
 
+  const id = guideId(guide.id)
   const crumb = `Guides${guide.category ? ` / ${escapeHtml(guide.category)}` : ''}`
+  const rendered = guide.content ? renderGuide(guide.content, id) : { html: '', headings: [] }
 
-  return `<section class="group" id="${escapeHtml(guideId(guide.id))}" data-page ${guideSearchAttrs(guide)} hidden>
-  <header class="comp-head">
-    <p class="breadcrumb">${crumb}</p>
-    <div class="comp-intro">
-      <h2 class="title">${escapeHtml(guide.title)}</h2>
-      ${guide.description ? `<p class="lead">${escapeHtml(guide.description)}</p>` : ''}
-      ${tags.length > 0 ? `<div class="tags">${tags.join('')}</div>` : ''}
-    </div>
-  </header>
-  ${guide.content ? `<div class="comp-section md guide-body">${renderGuide(guide.content)}</div>` : ''}
+  return `<section class="group guide-page" id="${escapeHtml(id)}" data-page ${guideSearchAttrs(guide)} hidden>
+  <div class="guide-content">
+    <header class="comp-head">
+      <p class="breadcrumb">${crumb}</p>
+      <div class="comp-intro">
+        <h2 class="title">${escapeHtml(guide.title)}</h2>
+        ${guide.description ? `<p class="lead">${escapeHtml(guide.description)}</p>` : ''}
+        ${tags.length > 0 ? `<div class="tags">${tags.join('')}</div>` : ''}
+      </div>
+    </header>
+    ${rendered.html ? `<div class="comp-section md guide-body">${rendered.html}</div>` : ''}
+  </div>${guideTocHtml(rendered.headings)}
 </section>`
 }
 
@@ -698,7 +718,7 @@ kbd { font: inherit; font-size: var(--hig-fs-xs); padding: 0 6px; border-radius:
 .mode-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .mode-btn .moon, :root[data-mode="dark"] .mode-btn .sun { display: none; }
 :root[data-mode="dark"] .mode-btn .moon { display: block; }
-.mode-btn:focus-visible, .theme-btn:focus-visible, .theme-reset:focus-visible, .picker select:focus-visible, .views button:focus-visible, .search-btn:focus-visible, .side-toggle:focus-visible, .ex-tabs button:focus-visible, .copy:focus-visible, .comp-card:focus-visible, .crumb:focus-visible, .side a:focus-visible, .alias:focus-visible, .tag:focus-visible, .has-tip:focus-visible {
+.mode-btn:focus-visible, .theme-btn:focus-visible, .theme-reset:focus-visible, .picker select:focus-visible, .views button:focus-visible, .search-btn:focus-visible, .side-toggle:focus-visible, .ex-tabs button:focus-visible, .copy:focus-visible, .copy-btn:focus-visible, .comp-card:focus-visible, .crumb:focus-visible, .side a:focus-visible, .toc a:focus-visible, .story-open:focus-visible, .alias:focus-visible, .tag:focus-visible, .has-tip:focus-visible {
   outline: 2px solid var(--hig-accent); outline-offset: 2px;
 }
 .layout { display: grid; grid-template-columns: 240px minmax(0, 980px); gap: 40px; justify-content: center; padding: 0 24px; }
@@ -729,17 +749,31 @@ kbd { font: inherit; font-size: var(--hig-fs-xs); padding: 0 6px; border-radius:
 .comp-section > :last-child { margin-bottom: 0; }
 .comp-section > .list { margin-top: 0; }
 .comp-section > .list + .lead { margin-top: 12px; }
+.guide-page { display: grid; grid-template-columns: minmax(0, 720px) 220px; gap: 40px; align-items: start; }
+.guide-content { min-width: 0; }
+.guide-body { margin-top: 32px; line-height: 1.65; }
+.toc { position: sticky; top: 88px; max-height: calc(100vh - 112px); overflow-y: auto; font-size: var(--hig-fs-sm); }
+.toc-title { margin: 0 0 10px; font-size: var(--hig-fs-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--hig-text-2); }
+.toc nav { display: flex; flex-direction: column; border-left: 1px solid var(--hig-line); }
+.toc a { display: block; padding: 4px 0 4px 12px; margin-left: -1px; border-left: 2px solid transparent; color: var(--hig-text-2); text-decoration: none; line-height: 1.4; word-break: break-word; }
+.toc a:hover { color: var(--hig-text); }
+.toc a.active { color: var(--hig-accent); border-left-color: var(--hig-accent); font-weight: 500; }
+.toc a.toc-sub { padding-left: 24px; font-size: var(--hig-fs-xs); }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
-.md :is(p, ul, ol, blockquote, table, hr) { margin: 0 0 16px; }
-.md .code-box { margin: 0 0 16px; }
-.md :is(h3, h4, h5, h6) { margin: 28px 0 10px; font-weight: 600; line-height: 1.3; }
-.md h3 { font-size: var(--hig-fs-xl); letter-spacing: -0.01em; }
-.md h4 { font-size: var(--hig-fs-lg); letter-spacing: -0.01em; }
-.md h5 { font-size: var(--hig-fs-md); }
-.md h6 { font-size: var(--hig-fs-sm); }
+.md :is(p, ul, ol, hr) { margin: 0 0 16px; }
+.md :is(.code-box, table, blockquote) { margin: 0 0 20px; }
+.md > pre { margin: 0 0 20px; }
+.md :is(h3, h4, h5, h6) { scroll-margin-top: 80px; font-weight: 600; line-height: 1.3; }
+.md h3 { margin: 40px 0 12px; font-size: var(--hig-fs-xl); letter-spacing: -0.01em; }
+.md h4 { margin: 28px 0 10px; font-size: var(--hig-fs-lg); letter-spacing: -0.01em; }
+.md h5 { margin: 24px 0 8px; font-size: var(--hig-fs-md); }
+.md h6 { margin: 20px 0 8px; font-size: var(--hig-fs-sm); }
 .md :is(ul, ol) { padding-left: 24px; }
-.md li + li { margin-top: 4px; }
+.md li + li { margin-top: 6px; }
+.md li > p { margin: 0 0 8px; }
+.md li > p:last-child { margin-bottom: 0; }
+.md :not(pre) > code { padding: 2px 6px; border-radius: 6px; background: var(--hig-bg-2); color: var(--hig-accent); font-size: 0.875em; }
 .md a { color: var(--hig-accent); text-decoration: none; }
 .md a:hover { text-decoration: underline; }
 .md blockquote { padding-left: 14px; border-left: 3px solid var(--hig-line); color: var(--hig-text-2); }
@@ -751,7 +785,8 @@ kbd { font: inherit; font-size: var(--hig-fs-xs); padding: 0 6px; border-radius:
 .ex-tabs button { font: inherit; font-size: var(--hig-fs-sm); color: var(--hig-text-2); padding: 6px 12px; border: 0; background: transparent; cursor: pointer; white-space: nowrap; }
 .ex-tabs button[aria-selected="true"] { color: var(--hig-text); box-shadow: inset 0 -2px 0 var(--hig-text); }
 .story-frame { display: block; width: 100%; height: 280px; border: 1px solid var(--hig-line); border-radius: 8px; background: #fff; }
-.story-open { display: inline-block; margin-top: 6px; font-size: var(--hig-fs-sm); }
+.story-open { display: inline-block; margin-top: 6px; font-size: var(--hig-fs-sm); color: var(--hig-accent); text-decoration: none; }
+.story-open:hover { text-decoration: underline; }
 .code-box { position: relative; }
 .code-box pre { margin: 0; padding-right: 72px; }
 .tk-comment { color: var(--tk-comment); font-style: italic; }
@@ -773,7 +808,7 @@ kbd { font: inherit; font-size: var(--hig-fs-xs); padding: 0 6px; border-radius:
 a.tag { color: var(--hig-accent); }
 a.tag:hover { text-decoration: underline; }
 .group { margin-bottom: 56px; scroll-margin-top: 80px; }
-.group h3 { margin: 0 0 8px; font-size: var(--hig-fs-xl); line-height: 1.2; font-weight: 600; letter-spacing: -0.01em; }
+.group > h3 { margin: 0 0 8px; font-size: var(--hig-fs-xl); line-height: 1.2; font-weight: 600; letter-spacing: -0.01em; }
 .cat { margin: 12px 0 4px; font-size: var(--hig-fs-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--hig-text-2); }
 .side .cat { display: block; padding: 0 10px; }
 pre { margin: 0 0 16px; padding: 12px 14px; overflow-x: auto; border-radius: 12px; background: var(--hig-bg-2); font-size: var(--hig-fs-sm); line-height: 1.5; }
@@ -798,6 +833,23 @@ pre { margin: 0 0 16px; padding: 12px 14px; overflow-x: auto; border-radius: 12p
 .row-value { min-width: 0; }
 .val-wrap { display: inline-flex; align-items: baseline; gap: 6px; color: var(--hig-text-2); }
 .val { word-break: break-word; }
+.copy-btn {
+  display: inline-flex; align-items: baseline; gap: 5px; max-width: 100%;
+  padding: 2px 5px; margin: -2px -5px; border: 0; border-radius: 6px;
+  background: transparent; font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+.card .val-wrap { align-self: flex-start; }
+.copy-btn.val-wrap { color: var(--hig-text-2); }
+.copy-btn:hover { background: var(--hig-bg-2); color: var(--hig-text); }
+.copy-btn.copied { background: var(--hig-accent-bg); color: var(--hig-accent); }
+.copy-ico { display: inline-flex; align-items: center; flex: none; opacity: 0; color: var(--hig-text-2); transition: opacity 0.12s; transform: translateY(1px); }
+.copy-ico svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.copy-ico .ico-check, .copy-btn.copied .ico-copy { display: none; }
+.copy-btn.copied .ico-check { display: block; }
+.card:hover .copy-ico, .row:hover .copy-ico { opacity: 0.5; }
+.copy-btn:hover .copy-ico, .copy-btn:focus-visible .copy-ico { opacity: 1; color: var(--hig-accent); }
+.copy-btn.copied .copy-ico { opacity: 1; color: var(--hig-accent); }
+@media (hover: none) { .copy-ico { opacity: 0.5; } }
 .dot { display: none; width: 7px; height: 7px; border-radius: 50%; background: var(--hig-accent); flex: none; transform: translateY(-1px); }
 .overridden .dot { display: inline-block; }
 .pill { font-size: var(--hig-fs-xs); color: var(--hig-text-2); background: var(--hig-bg-2); border-radius: 999px; padding: 1px 9px; }
@@ -863,12 +915,16 @@ pre { margin: 0 0 16px; padding: 12px 14px; overflow-x: auto; border-radius: 12p
 .palette-foot span { display: inline-flex; align-items: center; gap: 6px; }
 .palette-foot kbd { line-height: 18px; }
 [hidden] { display: none !important; }
+@media (max-width: 1080px) {
+  .guide-page { grid-template-columns: minmax(0, 1fr); }
+  .toc { display: none; }
+}
 @media (max-width: 800px) {
   .bar { grid-template-columns: minmax(0, 1fr) auto; padding: 8px 16px 0; gap: 8px 16px; }
   .views { grid-column: 1 / -1; grid-row: 2; justify-content: center; min-height: 40px; }
   .search-btn { flex: none; width: auto; padding: 0 10px; }
   .search-btn kbd { display: none; }
-  .group, .card, .row { scroll-margin-top: 120px; }
+  .group, .card, .row, .md :is(h3, h4, h5, h6) { scroll-margin-top: 120px; }
   .layout { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 0 16px; }
   .layout main { padding: 8px 0 64px; }
   .side { position: static; max-height: none; overflow: visible; padding: 0; border: 1px solid var(--hig-line); border-radius: 12px; }
@@ -916,6 +972,7 @@ const SCRIPT = `
   var viewTabs = document.querySelectorAll("[data-view-tab]");
   var views = document.querySelectorAll("[data-view]");
   var observer = null;
+  var tocObserver = null;
 
   function defaultPage(view) {
     if (view === "components") return "components-overview";
@@ -935,6 +992,32 @@ const SCRIPT = `
     watch(view);
   }
 
+  function setTocActive(page, id) {
+    if (!page) return;
+    page.querySelectorAll(".toc a").forEach(function (a) {
+      a.classList.toggle("active", a.getAttribute("data-goto") === id);
+    });
+  }
+
+  function watchToc(page) {
+    if (tocObserver) tocObserver.disconnect();
+    if (!page) return;
+    var links = page.querySelectorAll(".toc a");
+    if (!links.length) return;
+    setTocActive(page, links[0].getAttribute("data-goto"));
+    if (!("IntersectionObserver" in window)) return;
+    tocObserver = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        setTocActive(page, e.target.id);
+      });
+    }, { rootMargin: "-80px 0px -70% 0px" });
+    links.forEach(function (a) {
+      var heading = document.getElementById(a.getAttribute("data-goto"));
+      if (heading) tocObserver.observe(heading);
+    });
+  }
+
   // Components and guides are one page each, so only the token groups are tracked while scrolling.
   function showPage(id) {
     var target = document.getElementById(id);
@@ -944,11 +1027,13 @@ const SCRIPT = `
     root.querySelectorAll(".side a").forEach(function (a) {
       a.classList.toggle("active", a.getAttribute("data-goto") === id);
     });
+    watchToc(target);
   }
 
   // Highlights the sidebar entry of the group being read; hidden groups never intersect.
   function watch(view) {
     if (observer) observer.disconnect();
+    if (view !== "guides" && tocObserver) tocObserver.disconnect();
     if (view !== "tokens" || !("IntersectionObserver" in window)) return;
     var root = document.querySelector('[data-view="' + view + '"]');
     var links = {};
@@ -968,9 +1053,11 @@ const SCRIPT = `
     if (view) showView(view.getAttribute("data-view"));
     var page = el.closest("[data-page]");
     if (page) showPage(page.id);
+    var isHeading = /^H[1-6]$/.test(el.tagName);
+    if (isHeading && page && el.id) setTocActive(page, el.id);
     if (el.id) history.replaceState(null, "", "#" + encodeURIComponent(el.id));
-    el.scrollIntoView({ block: el.classList.contains("group") ? "start" : "center" });
-    if (el.hasAttribute("data-page")) return;
+    el.scrollIntoView({ block: el.classList.contains("group") || isHeading ? "start" : "center" });
+    if (el.hasAttribute("data-page") || isHeading) return;
     el.classList.remove("flash");
     void el.offsetWidth;
     el.classList.add("flash");
@@ -1026,6 +1113,8 @@ const SCRIPT = `
     }
     var copy = from.closest("[data-copy]");
     if (copy) { copyCode(copy); return; }
+    var copyTok = from.closest("[data-copy-token]");
+    if (copyTok) { copyToken(copyTok); return; }
     var link = from.closest("[data-goto]");
     var target = link && document.getElementById(link.getAttribute("data-goto"));
     if (!target) return;
@@ -1039,12 +1128,7 @@ const SCRIPT = `
     reveal(target);
   });
 
-  function copyCode(button) {
-    var text = button.parentNode.querySelector("code").textContent;
-    function done(ok) {
-      button.textContent = ok ? "Copied" : "Press Ctrl+C";
-      setTimeout(function () { button.textContent = "Copy"; }, 1500);
-    }
+  function writeClipboard(text, done) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
       return;
@@ -1059,6 +1143,25 @@ const SCRIPT = `
     try { ok = document.execCommand("copy"); } catch (err) {}
     document.body.removeChild(area);
     done(ok);
+  }
+
+  function copyCode(button) {
+    var text = button.parentNode.querySelector("code").textContent;
+    writeClipboard(text, function (ok) {
+      button.textContent = ok ? "Copied" : "Press Ctrl+C";
+      setTimeout(function () { button.textContent = "Copy"; }, 1500);
+    });
+  }
+
+  function copyToken(button) {
+    var code = button.querySelector("code");
+    if (!code) return;
+    writeClipboard(code.textContent, function (ok) {
+      if (!ok) return;
+      clearTimeout(button._copyTimer);
+      button.classList.add("copied");
+      button._copyTimer = setTimeout(function () { button.classList.remove("copied"); }, 1500);
+    });
   }
 
   var themeToggle = document.getElementById("theme-toggle");

@@ -20,7 +20,40 @@ export function isSafeHref(href: string): boolean {
   return !scheme || ['http', 'https', 'mailto'].includes(scheme.toLowerCase())
 }
 
-function createMarkdown(headingOffset: number, minHeadingLevel: number, copyButton: boolean) {
+export type GuideHeading = {
+  id: string
+  text: string
+  level: number
+}
+
+function htmlToPlainText(html: string): string {
+  return html
+    .replaceAll(/<[^>]+>/g, '')
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#39;', "'")
+    .replaceAll('&amp;', '&')
+    .trim()
+}
+
+function headingSlug(text: string): string {
+  return (
+    text
+      .toLowerCase()
+      .normalize('NFKD')
+      .replaceAll(/[\u0300-\u036f]/g, '')
+      .replaceAll(/[^a-z0-9]+/g, '-')
+      .replaceAll(/^-+|-+$/g, '') || 'section'
+  )
+}
+
+function createMarkdown(
+  headingOffset: number,
+  minHeadingLevel: number,
+  copyButton: boolean,
+  onHeading?: (level: number, text: string) => string,
+) {
   return new Marked({
     renderer: {
       // Authored HTML is shown as text, never injected into the page.
@@ -35,8 +68,10 @@ function createMarkdown(headingOffset: number, minHeadingLevel: number, copyButt
       },
       heading({ tokens, depth }) {
         const level = Math.max(minHeadingLevel, Math.min(depth + headingOffset, 6))
+        const body = this.parser.parseInline(tokens)
+        const id = onHeading ? onHeading(level, htmlToPlainText(body)) : ''
 
-        return `<h${level}>${this.parser.parseInline(tokens)}</h${level}>\n`
+        return `<h${level}${id ? ` id="${escapeHtml(id)}"` : ''}>${body}</h${level}>\n`
       },
       link({ href, title, tokens }) {
         const text = this.parser.parseInline(tokens)
@@ -62,12 +97,32 @@ function createMarkdown(headingOffset: number, minHeadingLevel: number, copyButt
 
 // Component usage sits under an h4 heading; guide pages sit under an h2 title (so `##` -> `<h3>`).
 const usageMarkdown = createMarkdown(4, 5, false)
-const guideMarkdown = createMarkdown(1, 3, true)
 
 export function renderUsage(text: string): string {
   return usageMarkdown.parse(text, { async: false })
 }
 
-export function renderGuide(text: string): string {
-  return guideMarkdown.parse(text, { async: false })
+export function renderGuide(
+  text: string,
+  idPrefix: string,
+): { html: string; headings: GuideHeading[] } {
+  const headings: GuideHeading[] = []
+  const counts = new Map<string, number>()
+  const markdown = createMarkdown(1, 3, true, (level, headingText) => {
+    const base = headingSlug(headingText)
+    const seen = counts.get(base) ?? 0
+    counts.set(base, seen + 1)
+    const id = `${idPrefix}--${seen === 0 ? base : `${base}-${seen + 1}`}`
+
+    if (level <= 4) {
+      headings.push({ id, text: headingText, level })
+    }
+
+    return id
+  })
+
+  return {
+    html: markdown.parse(text, { async: false }),
+    headings,
+  }
 }

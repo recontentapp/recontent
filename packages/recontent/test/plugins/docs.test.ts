@@ -120,6 +120,17 @@ describe('design.html', () => {
     expect(html).toContain('id="t-ref.color.black"')
   })
 
+  test('every token card and row has click-to-copy buttons for its name and raw value', () => {
+    const cardStart = html.indexOf('id="t-ref.color.black"')
+    const card = html.slice(cardStart, html.indexOf('id="t-ref.color.white"', cardStart))
+    expect(card).toContain(
+      'data-copy-token title="Copy token name" aria-label="Copy token name ref.color.black"><code class="tname">ref.color.black</code>',
+    )
+    expect(card).toContain(
+      'class="val-wrap copy-btn" data-copy-token title="Copy value" aria-label="Copy value"><span class="dot" title="Overridden by the selected theme"></span><code class="val"',
+    )
+  })
+
   test('every token is searchable, colours with a swatch', () => {
     const ids = [...html.matchAll(/ id="(t-[^"]+)"/g)].map((match) => match[1])
     expect(ids.length).toBeGreaterThan(0)
@@ -732,7 +743,8 @@ describe('design.html guides', () => {
       order: 1,
       tags: ['notifications'],
       sourceFilePath: 'docs/guides/toast.md',
-      content: '## Usage\n\n```ts\ntoast.success("Saved")\n```',
+      content:
+        '## Usage\n\n### Options\n\n```ts\ntoast.success("Saved")\n```\n\n## Usage\n\nRepeated.',
     },
     {
       id: 'old-grid',
@@ -743,7 +755,7 @@ describe('design.html guides', () => {
     },
   ]
 
-  test('renders Guides tab, frontmatter-ordered sidebar, rendered markdown, and search metadata', () => {
+  test('renders Guides tab, frontmatter-ordered sidebar, rendered markdown, ToC, and search metadata without tag pills', () => {
     const html = renderCtx(
       { ...ctxFor(goldenConfig().config), guides },
       { gitBaseUrl: 'https://github.com/acme/ds/blob/main' },
@@ -760,11 +772,31 @@ describe('design.html guides', () => {
     expect(nav.indexOf('Toast API')).toBeLessThan(nav.indexOf('Form conventions'))
     expect(nav).toContain('Legacy Grid<span class="mini">deprecated</span>')
 
-    expect(html).toContain('id="guide-toast" data-page')
-    expect(html).toContain('data-kind="guide" data-name="Toast API" data-meta="Patterns"')
-    expect(html).toContain('https://github.com/acme/ds/blob/main/docs/guides/toast.md')
-    expect(html).toContain('<h3>Usage</h3>')
-    expect(html).toContain('data-copy')
+    const toastStart = html.indexOf('id="guide-toast"')
+    const toastSection = html.slice(toastStart, html.indexOf('</section>', toastStart))
+    expect(toastSection).toContain('id="guide-toast" data-page')
+    expect(toastSection).toContain('data-kind="guide" data-name="Toast API" data-meta="Patterns"')
+    expect(toastSection).toContain('notifications')
+    expect(toastSection).not.toContain('<span class="pill">notifications</span>')
+    expect(toastSection).toContain('https://github.com/acme/ds/blob/main/docs/guides/toast.md')
+    expect(toastSection).toContain('<h3 id="guide-toast--usage">Usage</h3>')
+    expect(toastSection).toContain('<h4 id="guide-toast--options">Options</h4>')
+    expect(toastSection).toContain('<h3 id="guide-toast--usage-2">Usage</h3>')
+    expect(toastSection).toContain('<aside class="toc" aria-label="On this page">')
+    expect(toastSection).toContain(
+      '<a href="#guide-toast--usage" data-goto="guide-toast--usage">Usage</a>',
+    )
+    expect(toastSection).toContain(
+      '<a class="toc-sub" href="#guide-toast--options" data-goto="guide-toast--options">Options</a>',
+    )
+    expect(toastSection).toContain(
+      '<a href="#guide-toast--usage-2" data-goto="guide-toast--usage-2">Usage</a>',
+    )
+    expect(toastSection).toContain('data-copy')
+
+    const oldGridStart = html.indexOf('id="guide-old-grid"')
+    const oldGridSection = html.slice(oldGridStart, html.indexOf('</section>', oldGridStart))
+    expect(oldGridSection).not.toContain('class="toc"')
   })
 
   test('keeps distinct DOM IDs for nested vs hyphenated guide IDs and encodes source path segments', () => {
