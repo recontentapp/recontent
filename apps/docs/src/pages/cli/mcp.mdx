@@ -78,11 +78,13 @@ The server exposes read-only tools that return compact markdown. Hosts can appro
 | `list_components`            | `category?`, `deprecated?`, `undocumented?`          | Active components grouped by category (prop counts, status tags, descriptions), with deprecated components separated below.                     |
 | `get_components`             | `names` (required), `props?`                         | Import, usage notes, examples, active props table, deprecated props list, and referenced types.                                                 |
 | `get_component_types`        | `names?`, `deprecated?`                              | Summary list of active and deprecated project types, or full definitions for the requested type names.                                          |
-| `search_design_system`       | `queries` (required), `scope?`                       | Substring search across tokens, components, and types, with deprecated matches separated per section.                                           |
+| `list_guides`                | `category?`, `deprecated?`                           | Active free-form documentation guides grouped by category, with deprecated guides separated below.                                              |
+| `get_guides`                 | `ids` (required)                                     | Full Markdown content and metadata for one or more guides by ID or path prefix.                                                                 |
+| `search_design_system`       | `queries` (required), `scope?`                       | Substring search across tokens, components, types, and guides, with deprecated matches separated per section.                                   |
 
 Deprecated items appear in separate `Deprecated (do not use)` sections with replacement guidance. Pass exact token `paths` or `deprecated: true` to `get_tokens`, or `props` to `get_components`, for full deprecated rows. Pass exact `names` to `get_components` for deprecated component details, or to `get_component_types` for full type definitions including deprecated members.
 
-When `--from` reads a snapshot without components, the server omits `list_components`, `get_components`, and `get_component_types`.
+When `--from` reads a snapshot without components or guides, the server omits the corresponding tools.
 
 A lookup that matches nothing returns a tool error with the closest names, for example `Did you mean`. The agent retries with the suggestion. Invalid arguments return a tool error that names the problem.
 
@@ -92,6 +94,7 @@ The server reloads what changed before it answers the next request:
 
 - A change to the config file or a file it imports reloads the tokens.
 - A change to a component file introspects the components again.
+- A change to a guide file (or adding/removing one in a configured directory) reloads the guides.
 - A change to the snapshot file reads the snapshot again.
 
 Unchanged requests answer from memory. A config that does not load while you edit it returns a tool error, and the server recovers when you fix the file.

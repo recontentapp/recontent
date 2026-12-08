@@ -25,7 +25,12 @@ describe('@recontentapp/core snapshot & edge boundary', () => {
       tokens: [],
     }
     expect(validateSnapshot(valid)).toEqual(valid)
+    expect(validateSnapshot({ ...valid, schemaVersion: '4' })).toEqual({
+      ...valid,
+      schemaVersion: '4',
+    })
     expect(() => validateSnapshot({ ...valid, schemaVersion: '99' })).toThrow(/newer/)
+    expect(() => validateSnapshot({ ...valid, schemaVersion: '3' })).toThrow(/unsupported/)
     expect(() => validateSnapshot({ kind: 'nope' })).toThrow(/not a recontent snapshot/)
     expect(() => validateSnapshot({ ...valid, components: 'bad' })).toThrow(
       /not a recontent snapshot/,
@@ -64,6 +69,38 @@ describe('@recontentapp/core snapshot & edge boundary', () => {
       ['Spoofed', false],
       ['MissingFlag', true],
     ])
+
+    const withGuides = validateSnapshot({
+      ...valid,
+      guides: [
+        {
+          id: 'toast',
+          title: 'Toast API',
+          sourceFilePath: 'docs/toast.md',
+          content: 'Use `toast.success()`.',
+        },
+      ],
+    })
+    expect(withGuides.guides).toHaveLength(1)
+    expect(() => validateSnapshot({ ...valid, guides: 'bad' })).toThrow(/not a recontent snapshot/)
+    expect(() => validateSnapshot({ ...valid, guides: [{ id: 'toast' }] })).toThrow(
+      /not a recontent snapshot/,
+    )
+    expect(() =>
+      validateSnapshot({
+        ...valid,
+        guides: [{ id: '/bad', title: 'Bad', sourceFilePath: 'bad.md', content: '' }],
+      }),
+    ).toThrow(/not a recontent snapshot/)
+    expect(() =>
+      validateSnapshot({
+        ...valid,
+        guides: [
+          { id: 'dup', title: 'One', sourceFilePath: 'a.md', content: '' },
+          { id: 'dup', title: 'Two', sourceFilePath: 'b.md', content: '' },
+        ],
+      }),
+    ).toThrow(/not a recontent snapshot/)
   })
 
   test('isComponentDocumented ignores whitespace-only usage and examples', () => {

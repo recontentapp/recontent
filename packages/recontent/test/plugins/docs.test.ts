@@ -120,6 +120,17 @@ describe('design.html', () => {
     expect(html).toContain('id="t-ref.color.black"')
   })
 
+  test('every token card and row has click-to-copy buttons for its name and raw value', () => {
+    const cardStart = html.indexOf('id="t-ref.color.black"')
+    const card = html.slice(cardStart, html.indexOf('id="t-ref.color.white"', cardStart))
+    expect(card).toContain(
+      'data-copy-token title="Copy token name" aria-label="Copy token name ref.color.black"><code class="tname">ref.color.black</code>',
+    )
+    expect(card).toContain(
+      'class="val-wrap copy-btn" data-copy-token title="Copy value" aria-label="Copy value"><span class="dot" title="Overridden by the selected theme"></span><code class="val"',
+    )
+  })
+
   test('every token is searchable, colours with a swatch', () => {
     const ids = [...html.matchAll(/ id="(t-[^"]+)"/g)].map((match) => match[1])
     expect(ids.length).toBeGreaterThan(0)
@@ -709,5 +720,138 @@ describe('components', () => {
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
     // Only ours: the pre-paint mode init and the page script.
     expect(html.match(/<script>/g)).toHaveLength(2)
+  })
+})
+
+describe('design.html guides', () => {
+  const guides = [
+    {
+      id: 'forms',
+      title: 'Form conventions',
+      description: 'Validation and error handling.',
+      category: 'Patterns',
+      order: 2,
+      tags: ['validation'],
+      sourceFilePath: 'docs/guides/forms.md',
+      content: '## Validation\n\nValidate on submit.',
+    },
+    {
+      id: 'toast',
+      title: 'Toast API',
+      description: 'Imperative toast notifications.',
+      category: 'Patterns',
+      order: 1,
+      tags: ['notifications'],
+      sourceFilePath: 'docs/guides/toast.md',
+      content:
+        '## Usage\n\n### Options\n\n```ts\ntoast.success("Saved")\n```\n\n## Usage\n\nRepeated.',
+    },
+    {
+      id: 'old-grid',
+      title: 'Legacy Grid',
+      deprecated: 'Use DataGrid v2.',
+      sourceFilePath: 'docs/guides/old-grid.md',
+      content: 'Deprecated guide.',
+    },
+  ]
+
+  test('renders Guides tab, frontmatter-ordered sidebar, rendered markdown, ToC, and search metadata without tag pills', () => {
+    const html = renderCtx(
+      { ...ctxFor(goldenConfig().config), guides },
+      { gitBaseUrl: 'https://github.com/acme/ds/blob/main' },
+    )
+
+    expect(html).toContain('data-view-tab="guides"')
+    expect(html).toContain('data-view="guides"')
+    expect(html).toContain('placeholder="Search tokens, components and guides"')
+
+    const navStart = html.indexOf('aria-label="Guides"')
+    const navEnd = html.indexOf('</nav>', navStart)
+    const nav = html.slice(navStart, navEnd)
+    expect(nav).toContain('<span class="cat">Patterns</span>')
+    expect(nav.indexOf('Toast API')).toBeLessThan(nav.indexOf('Form conventions'))
+    expect(nav).toContain('Legacy Grid<span class="mini">deprecated</span>')
+
+    const toastStart = html.indexOf('id="guide-toast"')
+    const toastSection = html.slice(toastStart, html.indexOf('</section>', toastStart))
+    expect(toastSection).toContain('id="guide-toast" data-page')
+    expect(toastSection).toContain('data-kind="guide" data-name="Toast API" data-meta="Patterns"')
+    expect(toastSection).toContain('notifications')
+    expect(toastSection).not.toContain('<span class="pill">notifications</span>')
+    expect(toastSection).toContain('https://github.com/acme/ds/blob/main/docs/guides/toast.md')
+    expect(toastSection).toContain('<h3 id="guide-toast--usage">Usage</h3>')
+    expect(toastSection).toContain('<h4 id="guide-toast--options">Options</h4>')
+    expect(toastSection).toContain('<h3 id="guide-toast--usage-2">Usage</h3>')
+    expect(toastSection).toContain('<aside class="toc" aria-label="On this page">')
+    expect(toastSection).toContain(
+      '<a href="#guide-toast--usage" data-goto="guide-toast--usage">Usage</a>',
+    )
+    expect(toastSection).toContain(
+      '<a class="toc-sub" href="#guide-toast--options" data-goto="guide-toast--options">Options</a>',
+    )
+    expect(toastSection).toContain(
+      '<a href="#guide-toast--usage-2" data-goto="guide-toast--usage-2">Usage</a>',
+    )
+    expect(toastSection).toContain('data-copy')
+
+    const oldGridStart = html.indexOf('id="guide-old-grid"')
+    const oldGridSection = html.slice(oldGridStart, html.indexOf('</section>', oldGridStart))
+    expect(oldGridSection).not.toContain('class="toc"')
+  })
+
+  test('keeps distinct DOM IDs for nested vs hyphenated guide IDs and encodes source path segments', () => {
+    const html = renderCtx(
+      {
+        ...ctxFor(goldenConfig().config),
+        guides: [
+          {
+            id: 'patterns/forms',
+            title: 'Nested Forms',
+            sourceFilePath: 'docs/guides/patterns/forms#1.md',
+            content: '````md\n```ts\n# not a heading\n```\n````\n\n## Real Heading',
+          },
+          {
+            id: 'patterns-forms',
+            title: 'Flat Forms',
+            sourceFilePath: 'docs/guides/patterns-forms.md',
+            content: 'Flat content.',
+          },
+          {
+            id: 'patterns%2Fforms',
+            title: 'Encoded Forms',
+            sourceFilePath: 'docs/guides/patterns-encoded.md',
+            content: 'Encoded content.',
+          },
+        ],
+      },
+      { gitBaseUrl: 'https://github.com/acme/ds/blob/main' },
+    )
+
+    expect(html).toContain('id="guide-patterns/forms" data-page')
+    expect(html).toContain('id="guide-patterns-forms" data-page')
+    expect(html).toContain('id="guide-patterns%2Fforms" data-page')
+    expect(html).toContain(
+      '<a href="#guide-patterns%2Fforms" data-goto="guide-patterns/forms">Nested Forms</a>',
+    )
+    expect(html).toContain(
+      '<a href="#guide-patterns%252Fforms" data-goto="guide-patterns%2Fforms">Encoded Forms</a>',
+    )
+    expect(html).toContain('https://github.com/acme/ds/blob/main/docs/guides/patterns/forms%231.md')
+    expect(html).toContain('Real Heading')
+    expect(html).not.toContain('not a heading" data-kind')
+  })
+
+  test('hides empty Tokens tab when only guides are configured', () => {
+    const html = renderCtx({
+      registry: new Map(),
+      groups: new Map(),
+      themes: [],
+      root: '/project',
+      logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+      guides: [guides[1]],
+    })
+
+    expect(html).not.toContain('data-view-tab="tokens"')
+    expect(html).toContain('data-view-tab="guides"')
   })
 })

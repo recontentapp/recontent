@@ -11,7 +11,7 @@ export { generateDesignMdFiles, type DesignMdPluginOptions }
 export function designMD(options: DesignMdPluginOptions): RecontentPlugin {
   return outputPlugin(
     'recontent:design-md',
-    ['tokens', 'introspection?'],
+    ['tokens', 'introspection?', 'guides?'],
     options,
     generateDesignMdFiles,
   )

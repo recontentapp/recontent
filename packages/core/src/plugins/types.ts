@@ -1,3 +1,4 @@
+import { GuideInfo } from '../guides/model.js'
 import { ComponentInfo, TypeInfo } from '../introspection/model.js'
 import { Logger } from '../logger.js'
 import { TokenGroups, TokenRegistry, ThemeAxis } from '../token-model/registry.js'
@@ -28,6 +29,8 @@ export type PluginContext = {
   components?: ComponentInfo[]
   /** Sorted by id. The project types that components reference, set together with `components`. */
   types?: TypeInfo[]
+  /** Sorted by order, then title/id. Only set for plugins that declare `"guides"` or `"guides?"` in `dependsOn`, and only when `guides` is configured. */
+  guides?: GuideInfo[]
 }
 
 export type RecontentPlugin = {
@@ -36,10 +39,9 @@ export type RecontentPlugin = {
   name: string
   /** Vite semantics: "pre" runs before unenforced plugins, "post" after. */
   enforce?: 'pre' | 'post'
-  /** What the plugin consumes. `"introspection"` requires `introspection` in defineConfig(); `"introspection?"`
-   *  uses the components when it is configured and works without them otherwise. Either way it is the
-   *  only way `ctx.components` gets filled in. */
-  dependsOn?: ('tokens' | 'introspection' | 'introspection?')[]
+  /** What the plugin consumes. `"introspection"` / `"guides"` require the corresponding block in defineConfig();
+   *  `"introspection?"` / `"guides?"` use them when configured and work without them otherwise. */
+  dependsOn?: ('tokens' | 'introspection' | 'introspection?' | 'guides' | 'guides?')[]
 
   buildStart?(ctx: PluginContext): void | Promise<void>
   /** Errors abort the build before anything is written. */

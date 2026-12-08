@@ -184,13 +184,13 @@ test('describe on a stamped scale returns a stamped scale with the new metadata'
   expect(Object.keys(described)).toEqual(['0'])
 })
 
-test('defineConfig requires tokens or an introspection block', () => {
-  expect(() => defineConfig({})).toThrow(/either tokens or an introspection block/)
+test('defineConfig requires tokens, introspection, or guides', () => {
+  expect(() => defineConfig({})).toThrow(/tokens, an introspection block, or guides/)
   expect(() =>
     defineConfig({ introspection: { entry: 'src/index.ts', importPath: '@acme/ds' } }),
   ).not.toThrow()
   // Tokens that define nothing do not count.
-  expect(() => defineConfig({ tokens: {} })).toThrow(/either tokens or an introspection block/)
+  expect(() => defineConfig({ tokens: {} })).toThrow(/tokens, an introspection block, or guides/)
   expect(() =>
     defineConfig({ tokens: {}, introspection: { entry: 'a.ts', importPath: '@acme/ds' } }),
   ).not.toThrow()
@@ -346,6 +346,32 @@ test.each(['ref', 'system'])('a top-level %s group in the components layer throw
       tokens: { components: { [name]: { x: tokens.color('#000000') } } },
     }),
   ).toThrow(new RegExp(`"${name}" would overwrite`))
+})
+
+test('defineConfig normalizes guides input and allows guides-only configs', () => {
+  expect(defineConfig({ guides: 'docs/guides' }).guides).toEqual({ include: ['docs/guides'] })
+  expect(defineConfig({ guides: ['docs/guides', 'src/toast.md'] }).guides).toEqual({
+    include: ['docs/guides', 'src/toast.md'],
+  })
+  expect(
+    defineConfig({ guides: { include: 'docs/guides', exclude: ['**/drafts/**'] } }).guides,
+  ).toEqual({ include: ['docs/guides'], exclude: ['**/drafts/**'] })
+
+  const sparse = [] as string[]
+  sparse.length = 1
+  expect(() => defineConfig({ guides: '' })).toThrow(/`guides` must be a non-empty string/)
+  expect(() => defineConfig({ guides: sparse })).toThrow(/`guides` must be a non-empty string/)
+  expect(() => defineConfig({ guides: { include: [] } })).toThrow(/`guides.include`/)
+  expect(() => defineConfig({ guides: { include: sparse } })).toThrow(/`guides.include`/)
+  expect(() => defineConfig({ guides: { include: 'docs', exclude: sparse } })).toThrow(
+    /`guides.exclude`/,
+  )
+  expect(() =>
+    defineConfig({
+      guides: 'docs',
+      plugins: { name: 'acme:guides', dependsOn: ['guides', 'guides?'] },
+    }),
+  ).not.toThrow()
 })
 
 test('defineTheme records aliases for stamped tokens and literals for raw ones', () => {

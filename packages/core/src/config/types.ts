@@ -1,3 +1,4 @@
+import { NormalizedGuidesConfig } from '../guides/model.js'
 import { IntrospectionConfigInput } from '../introspection/model.js'
 import { LogLevel } from '../logger.js'
 import { RecontentPlugin } from '../plugins/types.js'
@@ -11,4 +12,5 @@ export type Config = {
   plugins: RecontentPlugin[]
   logLevel: LogLevel
   introspection?: IntrospectionConfigInput
+  guides?: NormalizedGuidesConfig
 }

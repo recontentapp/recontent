@@ -181,7 +181,7 @@ Calm, dense UI components and tokens for the vanilla-extract playground.
 
 Keys mirror token paths and CSS variables: `system-border-default` is `system.border.default` (`--system-border-default`).
 
-Query tokens, props and types on demand with `recontent inspect` (or over MCP with `recontent mcp`).
+Query tokens, props, types and guides on demand with `recontent inspect` (or over MCP with `recontent mcp`).
 
 ## Colors
 
@@ -317,3 +317,20 @@ Layout spacing, corner radii, and component density.
 - **Sticker** (experimental): Playful label stuck on the corner of a card or an image.
 
 Run `recontent inspect components <Name>` for props, usage and examples.
+
+## Guides
+
+### Getting Started
+
+- **Getting started** (`getting-started`): How tokens, multi-axis themes, and vanilla-extract work together in this design system.
+
+### Hooks & APIs
+
+- **useDataGrid hook** (`use-data-grid`): Server-side sorting, pagination, column visibility, and row selection with \`useDataGrid\`.
+
+### Patterns
+
+- **Toast notifications** (`toast`): Imperative toast API (\`toast.success\`, \`toast.error\`, \`toast.promise\`) and placement rules.
+- **Form conventions** (`forms`): Layout, validation timing, required markers, and error handling rules for forms.
+
+Run `recontent inspect guides <id>` for the full guide.

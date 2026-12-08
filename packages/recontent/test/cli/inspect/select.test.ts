@@ -4,9 +4,11 @@ import {
   parseThemeSpec,
   searchSnapshot,
   selectComponents,
+  selectGuides,
   selectTokens,
   selectTypes,
   ComponentInfo,
+  GuideInfo,
   TypeInfo,
   typeClosure,
   DocToken,
@@ -195,6 +197,14 @@ describe('selectComponents', () => {
 
   test('category matches case-insensitively and suggests on a typo', () => {
     expect(names(select({ names: [], category: 'actions' }).selected)).toEqual(['Button'])
+    const mixed = [
+      component('Button', { category: 'Actions' }),
+      component('Link', { category: 'actions' }),
+    ]
+    expect(names(selectComponents(mixed, { names: [], category: 'actions' }).selected)).toEqual([
+      'Button',
+      'Link',
+    ])
     expect(select({ names: [], category: 'Overlay' }).errors).toEqual([
       {
         message: 'No category matches "Overlay". Did you mean `Overlays`?',
@@ -375,7 +385,7 @@ describe('searchSnapshot', () => {
 
   test('scope limits search and suggestions to the requested kinds', () => {
     const scoped = searchSnapshot(snapshot, ['tooltip'], ['tokens'])
-    expect(scoped).toEqual({ tokens: [], components: [], types: [], suggestions: [] })
+    expect(scoped).toEqual({ tokens: [], components: [], types: [], guides: [], suggestions: [] })
 
     const componentsOnly = searchSnapshot(snapshot, ['tooltip'], ['components'])
     expect(componentsOnly.components.map((hit) => hit.item.name)).toEqual(['Tooltip'])
@@ -387,8 +397,98 @@ describe('searchSnapshot', () => {
       tokens: [],
       components: [],
       types: [],
+      guides: [],
       suggestions: ['danger'],
     })
     expect(search('danger').suggestions).toEqual([])
+  })
+
+  test('searches guides across id, title, tags, and content with id/title hits ranked first', () => {
+    const guides: GuideInfo[] = [
+      {
+        id: 'forms',
+        title: 'Form conventions',
+        tags: ['validation'],
+        sourceFilePath: 'docs/forms.md',
+        content: 'Show toast feedback after form submission.',
+      },
+      {
+        id: 'toast',
+        title: 'Toast API',
+        tags: ['snackbar'],
+        sourceFilePath: 'docs/toast.md',
+        content: 'Call `toast.success()`.',
+      },
+    ]
+
+    const hits = searchSnapshot({ ...snapshot, guides }, ['toast'])
+    expect(hits.guides.map((h) => [h.item.id, h.matchedIn])).toEqual([
+      ['toast', ['id', 'title', 'content']],
+      ['forms', ['content']],
+    ])
+
+    const byTag = searchSnapshot({ ...snapshot, guides }, ['snackbar'], ['guides'])
+    expect(byTag.guides.map((h) => [h.item.id, h.matchedIn])).toEqual([['toast', ['tag']]])
+  })
+})
+
+describe('selectGuides', () => {
+  const guides: GuideInfo[] = [
+    {
+      id: 'patterns/toast',
+      title: 'Toast API',
+      category: 'Patterns',
+      sourceFilePath: 'docs/patterns/toast.md',
+      content: 'Use `toast.success()`.',
+    },
+    {
+      id: 'patterns/forms',
+      title: 'Forms',
+      category: 'Patterns',
+      deprecated: 'Use v2 forms.',
+      sourceFilePath: 'docs/patterns/forms.md',
+      content: 'Legacy form rules.',
+    },
+    {
+      id: 'hooks/use-grid',
+      title: 'useGrid',
+      category: 'Hooks',
+      sourceFilePath: 'docs/hooks/use-grid.md',
+      content: 'Server sorting.',
+    },
+  ]
+
+  test('selects by exact id, path prefix, category, and deprecated flag', () => {
+    expect(selectGuides(guides, { ids: ['patterns'] }).selected.map((g) => g.id)).toEqual([
+      'patterns/toast',
+      'patterns/forms',
+    ])
+    expect(selectGuides(guides, { ids: [], category: 'hooks' }).selected.map((g) => g.id)).toEqual([
+      'hooks/use-grid',
+    ])
+    const mixedCaseGuides: GuideInfo[] = [
+      ...guides,
+      {
+        id: 'patterns/modals',
+        title: 'Modals',
+        category: 'patterns',
+        sourceFilePath: 'docs/patterns/modals.md',
+        content: 'Modal rules.',
+      },
+    ]
+    expect(
+      selectGuides(mixedCaseGuides, { ids: [], category: 'patterns' }).selected.map((g) => g.id),
+    ).toEqual(['patterns/toast', 'patterns/forms', 'patterns/modals'])
+    expect(selectGuides(guides, { ids: [], deprecated: true }).selected.map((g) => g.id)).toEqual([
+      'patterns/forms',
+    ])
+  })
+
+  test('suggests close matches for unknown guide ids and categories', () => {
+    const miss = selectGuides(guides, { ids: ['patterns/toas'] })
+    expect(miss.errors[0].suggestions).toContain('patterns/toast')
+
+    const badCategory = selectGuides(guides, { ids: [], category: 'Patern' })
+    expect(badCategory.errors[0].suggestions).toContain('Patterns')
   })
 })

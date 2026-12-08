@@ -1,24 +1,30 @@
+import { GuideInfo, isValidGuideId } from '../guides/model.js'
 import { ComponentInfo, isComponentDocumented, TypeInfo } from '../introspection/model.js'
 import { pathKey } from '../token-model/guards.js'
 import { ThemeAxis, TokenRegistry } from '../token-model/registry.js'
 import { buildToken, DocToken, SnapshotThemeAxis } from './doc-token.js'
 
 /** Shared by the snapshot and every `recontent inspect --format json` output. */
-export const SCHEMA_VERSION = '4'
+export const SCHEMA_VERSION = '5'
+
+/** Snapshot versions readable by `validateSnapshot` (v4 is identical to v5 without optional `guides`). */
+const SUPPORTED_SNAPSHOT_VERSIONS = new Set(['4', SCHEMA_VERSION])
 
 export type Introspected = { components: ComponentInfo[]; types: TypeInfo[] }
 
 /**
  * Everything `recontent inspect` knows, in a portable form: a design system
  * publishes it (see the `inspect()` plugin) so that its consumers can browse
- * tokens, components and types without its config. `components` and `types` are
- * absent when the design system has no `introspection`.
+ * tokens, components, types and guides without its config. `components` and
+ * `types` are absent when the design system has no `introspection`, and
+ * `guides` is absent when it has no `guides`.
  */
 export type Snapshot = {
   schemaVersion: string
   kind: 'snapshot'
   themes: SnapshotThemeAxis[]
   tokens: DocToken[]
+  guides?: GuideInfo[]
 } & Partial<Introspected>
 
 const numericCollator = new Intl.Collator('en', { numeric: true })
@@ -39,6 +45,7 @@ export function toSnapshotThemes(axes: readonly ThemeAxis[]): SnapshotThemeAxis[
 export function createSnapshot(
   config: { registry: TokenRegistry; themes: ThemeAxis[] },
   introspected?: Introspected,
+  guides?: GuideInfo[],
 ): Snapshot {
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -49,6 +56,7 @@ export function createSnapshot(
       .toSorted((a, b) => numericCompare(a.key, b.key))
       .map(({ entry }) => buildToken(config, entry)),
     ...(introspected ? { components: introspected.components, types: introspected.types } : {}),
+    ...(guides !== undefined ? { guides } : {}),
   }
 }
 
@@ -72,7 +80,7 @@ export function validateSnapshot(
     throw new Error(`${sourceLabel} is not a recontent snapshot.`)
   }
 
-  if (snapshot.schemaVersion !== SCHEMA_VERSION) {
+  if (!SUPPORTED_SNAPSHOT_VERSIONS.has(snapshot.schemaVersion ?? '')) {
     throw new Error(
       Number(snapshot.schemaVersion) > Number(SCHEMA_VERSION)
         ? `${versionLabel} has a snapshot (schema ${snapshot.schemaVersion}) newer than this recontent understands (schema ${SCHEMA_VERSION}). Upgrade recontent.`
@@ -113,6 +121,42 @@ export function validateSnapshot(
 
   if (snapshot.types !== undefined && !Array.isArray(snapshot.types)) {
     throw new Error(`${sourceLabel} is not a recontent snapshot.`)
+  }
+
+  if (snapshot.guides !== undefined) {
+    const seenIds = new Set<string>()
+    const validGuides =
+      Array.isArray(snapshot.guides) &&
+      snapshot.guides.every((guide): guide is GuideInfo => {
+        if (
+          !isRecord(guide) ||
+          typeof guide.id !== 'string' ||
+          !isValidGuideId(guide.id) ||
+          seenIds.has(guide.id) ||
+          typeof guide.title !== 'string' ||
+          typeof guide.sourceFilePath !== 'string' ||
+          typeof guide.content !== 'string' ||
+          (guide.description !== undefined && typeof guide.description !== 'string') ||
+          (guide.category !== undefined && typeof guide.category !== 'string') ||
+          (guide.order !== undefined &&
+            (typeof guide.order !== 'number' || !Number.isFinite(guide.order))) ||
+          (guide.tags !== undefined &&
+            (!Array.isArray(guide.tags) || !guide.tags.every((tag) => typeof tag === 'string'))) ||
+          (guide.deprecated !== undefined &&
+            guide.deprecated !== true &&
+            typeof guide.deprecated !== 'string')
+        ) {
+          return false
+        }
+
+        seenIds.add(guide.id)
+
+        return true
+      })
+
+    if (!validGuides) {
+      throw new Error(`${sourceLabel} is not a recontent snapshot.`)
+    }
   }
 
   if (snapshot.components) {

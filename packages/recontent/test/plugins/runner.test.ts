@@ -3,7 +3,7 @@ import { Config, PluginContext, RecontentPlugin } from '@recontentapp/core'
 
 import { defineConfig, defineReferenceTokens, tokens } from '../../src/index.js'
 import { stylex, typescript, typescriptNative, vanillaExtract } from '../../src/plugins/index.js'
-import { needsIntrospection, runPlugins } from '../../src/plugins/runner.js'
+import { needsGuides, needsIntrospection, runPlugins } from '../../src/plugins/runner.js'
 import { generateStylexFiles } from '../../src/plugins/stylex.js'
 import { generateTypeScriptNativeFiles } from '../../src/plugins/typescript-native.js'
 import { generateTypeScriptFiles } from '../../src/plugins/typescript.js'
@@ -258,6 +258,48 @@ describe('dependsOn', () => {
     expect(() =>
       needsIntrospection(baseConfig([record('recontent:docs', ['tokens', 'introspection'])])),
     ).toThrow('`recontent:docs` depends on introspection; add `introspection` to defineConfig().')
+  })
+
+  test('dependsOn guides / guides? isolates guide failures and populates ctx.guides only for consumers', async () => {
+    const guides = [
+      { id: 'toast', title: 'Toast API', sourceFilePath: 'docs/toast.md', content: 'Toast docs.' },
+    ]
+    const seenGuides: Record<string, PluginContext['guides']> = {}
+    function guidePlugin(name: string, dependsOn: RecontentPlugin['dependsOn']): RecontentPlugin {
+      return {
+        name,
+        dependsOn,
+        buildStart: (ctx) => {
+          seenGuides[name] = ctx.guides
+        },
+        generate: () => [{ path: `${name}.txt`, content: name }],
+      }
+    }
+
+    expect(() => needsGuides(baseConfig([guidePlugin('acme:g', ['guides'])]))).toThrow(
+      '`acme:g` depends on guides; add `guides` to defineConfig().',
+    )
+    expect(needsGuides(baseConfig([guidePlugin('acme:opt', ['guides?'])]))).toBe(false)
+    expect(
+      needsGuides({
+        ...baseConfig([guidePlugin('acme:opt', ['guides?'])]),
+        guides: { include: ['docs/guides'] },
+      }),
+    ).toBe(true)
+
+    await runPlugins(
+      baseConfig([guidePlugin('tokens-only', ['tokens']), guidePlugin('with-guides', ['guides?'])]),
+      { ...runOptions, guides },
+    )
+    expect(seenGuides['tokens-only']).toBeUndefined()
+    expect(seenGuides['with-guides']).toBe(guides)
+
+    const failed = await runPlugins(
+      baseConfig([guidePlugin('tokens-only', ['tokens']), guidePlugin('with-guides', ['guides?'])]),
+      { ...runOptions, guidesError: 'guides: path "docs/guides" not found' },
+    )
+    expect(failed.failures).toEqual(['[with-guides] guides: path "docs/guides" not found'])
+    expect(failed.files).toEqual([{ path: 'tokens-only.txt', content: 'tokens-only' }])
   })
 })
 

@@ -1,0 +1,75 @@
+---
+title: 'Writing guides'
+description: 'Document non-component APIs, hooks, patterns and conventions in Markdown and surface them across inspect, MCP, DESIGN.md and design.html.'
+---
+
+# Writing guides
+
+Not everything a coding agent or teammate needs is an exported React component: toast APIs (`toast.success(...)`), form conventions, custom hooks, or data grid patterns. Configure `guides` in `recontent.config.ts` to include free-form Markdown documents alongside tokens and components.
+
+## Configuring guides
+
+Point `guides` at a directory, file path, glob pattern, or list of paths relative to `recontent.config.ts`:
+
+```ts
+import { defineConfig } from 'recontent'
+import { designMD, docs, inspect } from 'recontent/plugins'
+
+export default defineConfig({
+  guides: 'docs/guides',
+  plugins: [docs({ outDir: 'docs' }), designMD({ outDir: '.' }), inspect({ outDir: 'dist' })],
+})
+```
+
+You can also mix directories, individual files, globs, and exclusions:
+
+```ts
+export default defineConfig({
+  guides: {
+    include: ['docs/guides', 'src/toast/README.md', 'src/**/GUIDE.md'],
+    exclude: ['**/drafts/**'],
+  },
+})
+```
+
+`guides` works alongside `tokens` and `introspection`, or on its own.
+
+## Frontmatter attributes
+
+Add optional YAML frontmatter at the top of any Markdown file to control its ID, title, sidebar grouping, ordering, search keywords, and deprecation status:
+
+```md
+---
+id: toast
+title: Toast notifications
+description: Imperative toast API (`toast.success`, `toast.error`) and placement rules.
+category: Patterns
+order: 1
+tags: [notifications, snackbar, feedback]
+---
+
+Call `toast.success("Saved")` after mutations instead of rendering inline alerts.
+```
+
+| Field         | Type                | Default                                                                            | Effect                                                                           |
+| ------------- | ------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `id`          | `string`            | Relative path stem (`docs/guides/toast.md` → `toast`, `toast/README.md` → `toast`) | Stable identifier for `inspect guides <id>`, MCP `get_guides`, and URL hashes.   |
+| `title`       | `string`            | First `# Heading`, else humanized `id`                                             | Display title in `design.html` sidebar, `DESIGN.md`, and `inspect guides`.       |
+| `description` | `string`            | First plain paragraph                                                              | One-line summary in `DESIGN.md`, `inspect guides`, and search results.           |
+| `category`    | `string`            | none                                                                               | Groups guides in the `design.html` sidebar, `inspect guides`, and `DESIGN.md`.   |
+| `order`       | `number`            | none (alphabetical)                                                                | Lower numbers sort first within a category and pull the category earlier.        |
+| `tags`        | `string[]`          | none                                                                               | Extra searchable keywords in `inspect search`, MCP search, and `design.html` ⌘K. |
+| `deprecated`  | `boolean \| string` | none                                                                               | Marks the guide deprecated in `inspect`, MCP, `DESIGN.md`, and `design.html`.    |
+
+If your Markdown starts with a `# Heading` that matches `title`, Recontent strips the duplicate heading from the body to avoid repeating the title. Duplicate IDs across files fail with a clear error asking you to set an explicit `id`.
+
+## Where guides appear
+
+| Surface                             | Behavior                                                                                                                                  |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| [`recontent inspect`](/cli/inspect) | Listed in the overview, browsed with `inspect guides [id...]`, and searched by `inspect search`.                                          |
+| [`recontent mcp`](/cli/mcp)         | Exposed via `list_guides`, `get_guides`, `get_design_system_overview`, and `search_design_system` (live reload).                          |
+| [`docs()`](/plugins/docs)           | Rendered in a dedicated **Guides** tab with a frontmatter-driven sidebar on the left and the active guide on the right, plus `⌘K` search. |
+| [`designMD()`](/plugins/design-md)  | Indexed under `## Guides` (with deprecated guides under "Do's and Don'ts"), pointing agents to `inspect guides`.                          |
+| [`inspect()`](/plugins/inspect)     | Included in `recontent.json` so consumers using `--from <package>` get guides automatically.                                              |
+| [`recontent diff`](/cli/diff)       | Ignored (consistent with `@usage` and `@example`, which count as documentation rather than API).                                          |

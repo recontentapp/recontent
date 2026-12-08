@@ -1,5 +1,6 @@
 import {
   ComponentInfo,
+  GuideInfo,
   buildToken,
   deprecation,
   DocToken,
@@ -29,6 +30,7 @@ export type DocsModel = {
   tokenCount: number
   layers: DocLayer[]
   components: ComponentInfo[]
+  guides: GuideInfo[]
 }
 
 export function buildDocsModel(ctx: PluginContext, title: string): DocsModel {
@@ -75,5 +77,6 @@ export function buildDocsModel(ctx: PluginContext, title: string): DocsModel {
     tokenCount: ctx.registry.size,
     layers,
     components: ctx.components ?? [],
+    guides: ctx.guides ?? [],
   }
 }

@@ -44,5 +44,10 @@ export function generateDocsFiles(ctx: PluginContext, options: DocsPluginOptions
 }
 
 export function docs(options: DocsPluginOptions): RecontentPlugin {
-  return outputPlugin('recontent:docs', ['tokens', 'introspection?'], options, generateDocsFiles)
+  return outputPlugin(
+    'recontent:docs',
+    ['tokens', 'introspection?', 'guides?'],
+    options,
+    generateDocsFiles,
+  )
 }

@@ -24,13 +24,13 @@ inspect(options: InspectPluginOptions): RecontentPlugin
 | `outDir`   | `string` | required           | Output directory relative to the config file. |
 | `filename` | `string` | `"recontent.json"` | Name of the snapshot file.                    |
 
-Plugin name: `recontent:inspect`. It includes components whenever you configure `introspection` and works without them otherwise.
+Plugin name: `recontent:inspect`. It includes components whenever you configure `introspection` and guides whenever you configure `guides`, working without either.
 
 ## Emitted files
 
-| File             | Content                                                                    |
-| ---------------- | -------------------------------------------------------------------------- |
-| `recontent.json` | `{ schemaVersion, kind: "snapshot", themes, tokens, components?, types? }` |
+| File             | Content                                                                             |
+| ---------------- | ----------------------------------------------------------------------------------- |
+| `recontent.json` | `{ schemaVersion, kind: "snapshot", themes, tokens, components?, types?, guides? }` |
 
 The snapshot stores the same schema as [`recontent inspect --format json`](/cli/inspect#for-scripts) with no machine-specific paths. `schemaVersion` matches that JSON output.
 

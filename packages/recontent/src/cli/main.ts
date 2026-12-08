@@ -416,7 +416,7 @@ program
 
 const inspect = program
   .command('inspect')
-  .description('Show what the config defines: tokens, components and their types')
+  .description('Show what the config defines: tokens, components, types and guides')
   .addHelpText(
     'after',
     `
@@ -426,8 +426,9 @@ Start with \`recontent inspect\` for an overview, then drill down:
                                            types they reference, long lists shortened and props shared with
                                            other components summarized. --props <name...> shows those props in full
   recontent inspect types [name...]        one line per project type; a name shows its members or values
-  recontent inspect search <query...>      tokens, components and types whose names, descriptions, usage notes
-                                           or values contain any query (a color, a CSS variable, "tooltip")
+  recontent inspect guides [id...]         one line per guide; an id shows the full guide markdown
+  recontent inspect search <query...>      tokens, components, types and guides whose names, descriptions,
+                                           usage notes, content or values contain any query (a color, a CSS variable, "toast")
 
 Output is markdown by default. --format json returns full detail for the whole selection
 (never a summary) under { schemaVersion, kind, ... }, with data on stdout and logs on stderr.
@@ -548,6 +549,7 @@ inspect
   .description(
     'List components, or the props of the given components (Tabs also matches Tabs.Item)',
   )
+  .option('--category <category>', 'Only components in this category')
   .option('--deprecated', 'Only deprecated components')
   .option('--undocumented', 'Only components with neither @usage nor @example')
   .option(
@@ -562,6 +564,7 @@ inspect
     async (
       names: string[],
       options: {
+        category?: string
         deprecated?: boolean
         undocumented?: boolean
         failOnUndocumented?: boolean
@@ -574,6 +577,7 @@ inspect
           target: {
             kind: 'components',
             names,
+            category: options.category,
             deprecated: options.deprecated,
             undocumented: options.undocumented,
             props: options.props,
@@ -597,9 +601,34 @@ inspect
   })
 
 inspect
+  .command('guides [id...]')
+  .description('List free-form documentation guides, or print the given guides in full')
+  .option('--category <category>', 'Only guides in this category')
+  .option('--deprecated', 'Only deprecated guides')
+  .action(
+    async (
+      ids: string[],
+      options: { category?: string; deprecated?: boolean },
+      command: Command,
+    ) => {
+      await runInspectTarget(
+        {
+          target: {
+            kind: 'guides',
+            ids,
+            category: options.category,
+            deprecated: options.deprecated,
+          },
+        },
+        inspectOptions(command),
+      )
+    },
+  )
+
+inspect
   .command('search <query...>')
   .description(
-    'Find tokens, components and types whose names, descriptions, usage notes or values contain any of the queries',
+    'Find tokens, components, types and guides whose names, descriptions, usage notes, content or values contain any of the queries',
   )
   .action(async (queries: string[], _options: object, command: Command) => {
     await runInspectTarget({ target: { kind: 'search', queries } }, inspectOptions(command))
@@ -608,7 +637,7 @@ inspect
 program
   .command('mcp')
   .description(
-    'Start a stdio MCP server exposing the design system to coding agents (tokens, components and types)',
+    'Start a stdio MCP server exposing the design system to coding agents (tokens, components, types and guides)',
   )
   .addOption(
     new Option(
@@ -621,8 +650,8 @@ program
     'after',
     `
 Communicates over JSON-RPC 2.0 on stdin/stdout; all logs go to stderr.
-Exposes read-only tools for browsing the overview, tokens, components, types, and search.
-Changes to the config, its imports, the components or the snapshot are picked up without a restart.
+Exposes read-only tools for browsing the overview, tokens, components, types, guides, and search.
+Changes to the config, its imports, the components, the guides or the snapshot are picked up without a restart.
 
 Examples:
   recontent mcp                     Serve the local recontent.config.ts

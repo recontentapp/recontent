@@ -96,6 +96,8 @@ describe('recontent mcp', () => {
       'list_components',
       'get_components',
       'get_component_types',
+      'list_guides',
+      'get_guides',
       'search_design_system',
     ])
 
@@ -175,7 +177,7 @@ describe('recontent mcp', () => {
     writeFileSync(
       snapshot,
       JSON.stringify({
-        schemaVersion: '4',
+        schemaVersion: '5',
         kind: 'snapshot',
         themes: [],
         tokens: [
@@ -219,4 +221,39 @@ describe('recontent mcp', () => {
     expect(runCli(['--cwd', empty, '-c', 'a.ts', 'mcp', '--from', '@acme/ds']).status).toBe(1)
     expect(runCli(['--cwd', empty, 'mcp', '--from', '@acme/ds', '--no-cache']).status).toBe(1)
   })
+
+  test('serves guides via list_guides / get_guides and reloads when a guide file changes', async () => {
+    const dir = makeScratchDir('mcp-guides')
+    const guidesDir = path.join(dir, 'docs', 'guides')
+    mkdirSync(guidesDir, { recursive: true })
+    const toastFile = path.join(guidesDir, 'toast.md')
+    writeFileSync(
+      toastFile,
+      '---\ntitle: Toast API\ncategory: Patterns\ntags: [snackbar]\n---\n\nCall `toast.success("Saved")`.',
+    )
+    writeFileSync(
+      path.join(dir, 'recontent.config.ts'),
+      `import { defineConfig } from 'recontent'\nexport default defineConfig({ guides: 'docs/guides' })\n`,
+    )
+
+    const server = startServer(['--cwd', dir])
+    await server.request('initialize', INITIALIZE)
+    expect(text(await server.call('list_guides'))).toContain('`toast` — Toast API')
+    expect(text(await server.call('get_guides', { ids: ['toast'] }))).toContain(
+      'toast.success("Saved")',
+    )
+    expect(text(await server.call('search_design_system', { queries: ['snackbar'] }))).toContain(
+      '`toast` — Toast API',
+    )
+
+    // Edit guide on disk: picked up without restarting the MCP server.
+    writeFileSync(
+      toastFile,
+      '---\ntitle: Toast API\ncategory: Patterns\n---\n\nCall `toast.error("Failed")`.',
+    )
+    expect(text(await server.call('get_guides', { ids: ['toast'] }))).toContain(
+      'toast.error("Failed")',
+    )
+    expect((await server.close()).code).toBe(0)
+  }, 60_000)
 })
