@@ -1,6 +1,6 @@
 {
   "name": "@recontentapp/core",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Shared Recontent token model, color/WCAG contrast math, snapshot schemas, selectors, DESIGN.md generator, and TypeScript component introspection.",
   "keywords": [
     "design systems",

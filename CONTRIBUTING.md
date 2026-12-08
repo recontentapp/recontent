@@ -86,7 +86,7 @@ A release is a GitHub release. Publishing it runs `.github/workflows/publish.yml
 `packages/recontent` and publishes it to npm with provenance. The tag is the version with no prefix
 (`0.2.0`), and the workflow fails if `packages/recontent/package.json` has a different version.
 
-1. Set the new version in `packages/recontent/package.json`.
+1. Set the new version in `packages/recontent/package.json` & `packages/core/package.json`.
 2. Run `pnpm build`, `pnpm typecheck`, `pnpm test`, `pnpm lint`, `pnpm format:check` and `pnpm knip`.
    Commit the change with the version as the message (`0.4.0`), and merge it into `master`.
 3. Copy [.github/RELEASE_TEMPLATE.md](.github/RELEASE_TEMPLATE.md) to `release-notes.md` and fill it
