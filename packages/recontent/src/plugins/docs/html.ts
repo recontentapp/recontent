@@ -1,7 +1,9 @@
 import {
   groupByCategory,
+  groupGuidesByCategory,
   propCount,
   ComponentInfo,
+  GuideInfo,
   PropInfo,
   DocToken,
   GeneratorContext,
@@ -11,7 +13,7 @@ import { generateCss } from '../css.js'
 import { highlight } from './highlight.js'
 import { DocGroup, DocsModel } from './model.js'
 import { Story } from './storybook.js'
-import { isSafeHref, renderUsage } from './usage.js'
+import { isSafeHref, renderGuide, renderUsage } from './usage.js'
 
 const LAYER_TITLES = { ref: 'Reference', system: 'System', components: 'Components' } as const
 
@@ -133,7 +135,7 @@ function valueHtml(token: DocToken): string {
 function searchAttrs(
   name: string,
   haystack: string[],
-  kind: 'token' | 'component',
+  kind: 'token' | 'component' | 'guide',
   meta: string,
   swatch?: string,
 ): string {
@@ -202,6 +204,107 @@ function groupHtml(layer: string, group: DocGroup): string {
 
 function componentId(name: string) {
   return `c-${slug(name)}`
+}
+
+function encodeSourcePath(sourceFilePath: string): string {
+  return sourceFilePath.split('/').map(encodeURIComponent).join('/')
+}
+
+function guideId(id: string) {
+  return `guide-${id}`
+}
+
+function extractGuideHeadings(content: string): string[] {
+  const headings: string[] = []
+  let inFence = false
+  let fenceChar = ''
+  let fenceLength = 0
+
+  for (const line of content.split('\n')) {
+    const trimmed = line.trim()
+    const fenceMatch = /^(`{3,}|~{3,})(.*)$/.exec(trimmed)
+
+    if (fenceMatch) {
+      const marker = fenceMatch[1]
+      const rest = fenceMatch[2].trim()
+
+      if (!inFence) {
+        inFence = true
+        fenceChar = marker[0]
+        fenceLength = marker.length
+      } else if (marker[0] === fenceChar && marker.length >= fenceLength && rest === '') {
+        inFence = false
+        fenceChar = ''
+        fenceLength = 0
+      }
+
+      continue
+    }
+
+    if (inFence) {
+      continue
+    }
+
+    const match = /^#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/.exec(trimmed)
+
+    if (match) {
+      headings.push(match[1].trim())
+    }
+  }
+
+  return headings
+}
+
+function guideSearchAttrs(guide: GuideInfo): string {
+  const meta =
+    [guide.category, guide.deprecated ? 'Deprecated' : ''].filter(Boolean).join(' · ') || 'Guide'
+
+  return searchAttrs(
+    guide.title,
+    [
+      guide.id,
+      guide.category ?? '',
+      ...(guide.tags ?? []),
+      guide.description ?? '',
+      ...extractGuideHeadings(guide.content),
+      guide.deprecated ? 'Deprecated' : '',
+    ],
+    'guide',
+    meta,
+  )
+}
+
+function guideHtml(guide: GuideInfo, gitBaseUrl: string | undefined): string {
+  const tags: string[] = []
+
+  if (guide.deprecated) {
+    tags.push(statusBadgeHtml('Deprecated', guide.deprecated))
+  }
+
+  for (const tag of guide.tags ?? []) {
+    tags.push(`<span class="pill">${escapeHtml(tag)}</span>`)
+  }
+
+  if (gitBaseUrl && isSafeHref(gitBaseUrl) && isSafeSourcePath(guide.sourceFilePath)) {
+    const href = `${gitBaseUrl.replace(/\/+$/, '')}/${encodeSourcePath(guide.sourceFilePath)}`
+    tags.push(
+      `<a class="tag" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">Source code ↗</a>`,
+    )
+  }
+
+  const crumb = `Guides${guide.category ? ` / ${escapeHtml(guide.category)}` : ''}`
+
+  return `<section class="group" id="${escapeHtml(guideId(guide.id))}" data-page ${guideSearchAttrs(guide)} hidden>
+  <header class="comp-head">
+    <p class="breadcrumb">${crumb}</p>
+    <div class="comp-intro">
+      <h2 class="title">${escapeHtml(guide.title)}</h2>
+      ${guide.description ? `<p class="lead">${escapeHtml(guide.description)}</p>` : ''}
+      ${tags.length > 0 ? `<div class="tags">${tags.join('')}</div>` : ''}
+    </div>
+  </header>
+  ${guide.content ? `<div class="comp-section md guide-body">${renderGuide(guide.content)}</div>` : ''}
+</section>`
 }
 
 /** Past this length a type is collapsed to a one-line preview that expands on click. */
@@ -362,7 +465,7 @@ function linkTags(component: ComponentInfo, gitBaseUrl: string | undefined): str
   const links: string[] = []
 
   if (gitBaseUrl && isSafeHref(gitBaseUrl) && isSafeSourcePath(component.sourceFilePath)) {
-    const href = `${gitBaseUrl.replace(/\/+$/, '')}/${encodeURI(component.sourceFilePath)}`
+    const href = `${gitBaseUrl.replace(/\/+$/, '')}/${encodeSourcePath(component.sourceFilePath)}`
     links.push(
       `<a class="tag" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">Source code ↗</a>`,
     )
@@ -629,7 +732,10 @@ kbd { font: inherit; font-size: var(--hig-fs-xs); padding: 0 6px; border-radius:
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
 .md :is(p, ul, ol, blockquote, table, hr) { margin: 0 0 16px; }
-.md :is(h5, h6) { margin: 24px 0 8px; font-weight: 600; line-height: 1.3; }
+.md .code-box { margin: 0 0 16px; }
+.md :is(h3, h4, h5, h6) { margin: 28px 0 10px; font-weight: 600; line-height: 1.3; }
+.md h3 { font-size: var(--hig-fs-xl); letter-spacing: -0.01em; }
+.md h4 { font-size: var(--hig-fs-lg); letter-spacing: -0.01em; }
 .md h5 { font-size: var(--hig-fs-md); }
 .md h6 { font-size: var(--hig-fs-sm); }
 .md :is(ul, ol) { padding-left: 24px; }
@@ -805,24 +911,37 @@ const MODE_INIT = `
 
 const SCRIPT = `
 (function () {
-  var OVERVIEW = "components-overview";
-  var viewKeys = ["tokens", "components"];
+  var viewKeys = ["tokens", "components", "guides"];
   var layerKeys = ["ref", "system", "layer-components"];
   var viewTabs = document.querySelectorAll("[data-view-tab]");
   var views = document.querySelectorAll("[data-view]");
-  var pages = document.querySelectorAll("[data-page]");
   var observer = null;
+
+  function defaultPage(view) {
+    if (view === "components") return "components-overview";
+    var root = document.querySelector('[data-view="' + view + '"]');
+    var first = root && root.querySelector("[data-page]");
+    return first ? first.id : null;
+  }
 
   function showView(view) {
     viewTabs.forEach(function (t) { t.setAttribute("aria-selected", String(t.getAttribute("data-view-tab") === view)); });
     views.forEach(function (v) { v.hidden = v.getAttribute("data-view") !== view; });
+    var root = document.querySelector('[data-view="' + view + '"]');
+    if (root && root.querySelector("[data-page]") && !root.querySelector("[data-page]:not([hidden])")) {
+      var fallback = defaultPage(view);
+      if (fallback) showPage(fallback);
+    }
     watch(view);
   }
 
-  // Components are one page each, so only the token groups are tracked while scrolling.
+  // Components and guides are one page each, so only the token groups are tracked while scrolling.
   function showPage(id) {
-    pages.forEach(function (p) { p.hidden = p.id !== id; });
-    document.querySelectorAll('[data-view="components"] .side a').forEach(function (a) {
+    var target = document.getElementById(id);
+    var root = target && target.closest("[data-view]");
+    if (!root) return;
+    root.querySelectorAll("[data-page]").forEach(function (p) { p.hidden = p.id !== id; });
+    root.querySelectorAll(".side a").forEach(function (a) {
       a.classList.toggle("active", a.getAttribute("data-goto") === id);
     });
   }
@@ -862,7 +981,8 @@ const SCRIPT = `
     if (viewKeys.indexOf(hash) >= 0) {
       if (!document.querySelector('[data-view="' + hash + '"]')) return false;
       showView(hash);
-      showPage(OVERVIEW);
+      var page = defaultPage(hash);
+      if (page) showPage(page);
       return true;
     }
     var el = hash && document.getElementById(hash);
@@ -877,7 +997,8 @@ const SCRIPT = `
       var view = t.getAttribute("data-view-tab");
       history.replaceState(null, "", "#" + view);
       showView(view);
-      showPage(OVERVIEW);
+      var page = defaultPage(view);
+      if (page) showPage(page);
       window.scrollTo(0, 0);
     });
   });
@@ -1046,7 +1167,7 @@ const SCRIPT = `
   var LIMIT = 50;
   var MAX_RECENT = 5;
   var RECENT_KEY = "recontent-docs-recent:" + location.pathname;
-  var LABELS = { recent: "Recent", component: "Components", token: "Tokens" };
+  var LABELS = { recent: "Recent", guide: "Guides", component: "Components", token: "Tokens" };
   var index = [];
   var byId = Object.create(null);
   document.querySelectorAll("[data-search]").forEach(function (el) {
@@ -1104,7 +1225,7 @@ const SCRIPT = `
         out.push({ item: byId[id], group: "recent" });
       });
     }
-    ["component", "token"].forEach(function (kind) {
+    ["guide", "component", "token"].forEach(function (kind) {
       var hits = [];
       index.forEach(function (item) {
         if (item.kind !== kind || seen[item.id]) return;
@@ -1225,8 +1346,10 @@ const SCRIPT = `
     trigger.querySelector("kbd").textContent = "Ctrl K";
   }
 
-  showView(views[0].getAttribute("data-view"));
-  showPage(OVERVIEW);
+  var initialView = views[0].getAttribute("data-view");
+  showView(initialView);
+  var initialPage = defaultPage(initialView);
+  if (initialPage) showPage(initialPage);
   route(location.hash.slice(1));
 })();
 `
@@ -1249,8 +1372,9 @@ export function renderHtml(
 ): string {
   const hasThemes = model.themes.length > 0
   const hasComponents = model.components.length > 0
+  const hasGuides = model.guides.length > 0
   // Without tokens the tab would be empty; keep it only when it is all there is to show.
-  const hasTokens = model.tokenCount > 0 || !hasComponents
+  const hasTokens = model.tokenCount > 0 || (!hasComponents && !hasGuides)
   const title = escapeHtml(model.title)
 
   const multiAxis = model.themes.length > 1
@@ -1372,7 +1496,34 @@ ${model.components.map((c) => componentHtml(c, gitBaseUrl, stories.get(c.name), 
 </div>`
     : ''
 
+  const guideGroups = groupGuidesByCategory(model.guides)
+  const orderedGuides = guideGroups.flatMap((group) => group.guides)
+  const guidesView = hasGuides
+    ? `<div data-view="guides" hidden>
+  <div class="layout">
+    <aside class="side">
+      ${sideToggle}
+      <nav aria-label="Guides">${guideGroups
+        .map(
+          ({ category, guides }) =>
+            (category ? `<span class="cat">${escapeHtml(category)}</span>` : '') +
+            guides
+              .map((g) => sideLink(guideId(g.id), g.title, g.deprecated ? 'deprecated' : ''))
+              .join(''),
+        )
+        .join('')}</nav>
+    </aside>
+    <main>
+${orderedGuides.map((g) => guideHtml(g, gitBaseUrl)).join('\n')}
+    </main>
+  </div>
+</div>`
+    : ''
+
   const safeColor = color && /^[^;{}<>\\\r\n]+$/.test(color.trim()) ? color.trim() : undefined
+  const searchPlaceholder = hasGuides
+    ? 'Search tokens, components and guides'
+    : 'Search tokens and components'
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -1389,7 +1540,7 @@ ${tokenCss(ctx)}
 <body>
 <header class="bar">
   <h1>${title}</h1>
-  <div class="views" role="tablist" aria-label="Sections">${hasTokens ? viewTab('tokens', 'Design tokens', model.tokenCount) : ''}${hasComponents ? viewTab('components', 'Components', model.components.length) : ''}</div>
+  <div class="views" role="tablist" aria-label="Sections">${hasTokens ? viewTab('tokens', 'Design tokens', model.tokenCount) : ''}${hasComponents ? viewTab('components', 'Components', model.components.length) : ''}${hasGuides ? viewTab('guides', 'Guides', model.guides.length) : ''}</div>
   <div class="bar-end">
     <button type="button" class="search-btn" id="palette-open" aria-haspopup="dialog"><span>Search</span><kbd>⌘K</kbd></button>
     ${themePicker}
@@ -1398,9 +1549,10 @@ ${tokenCss(ctx)}
 </header>
 ${tokensView}
 ${componentsView}
+${guidesView}
 <div class="palette" id="palette" hidden>
-  <div class="palette-panel" role="dialog" aria-modal="true" aria-label="Search tokens and components">
-    <input id="palette-input" type="text" placeholder="Search tokens and components" autocomplete="off" spellcheck="false" aria-label="Search" aria-controls="palette-list">
+  <div class="palette-panel" role="dialog" aria-modal="true" aria-label="${searchPlaceholder}">
+    <input id="palette-input" type="text" placeholder="${searchPlaceholder}" autocomplete="off" spellcheck="false" aria-label="Search" aria-controls="palette-list">
     <ul class="palette-list" id="palette-list" role="listbox"></ul>
     <div class="palette-foot" aria-hidden="true">
       <span><kbd>↑↓</kbd> move</span>

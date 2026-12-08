@@ -436,3 +436,40 @@ describe('agent discovery', () => {
     expect(render({ ...empty, components })).toContain(`## Overview\n\n${query()}`)
   })
 })
+
+describe('guides in DESIGN.md', () => {
+  const ctx = ctxFor(goldenConfig().config)
+
+  test("renders active guides grouped by category and deprecated guides in Do's and Don'ts", () => {
+    const md = render(
+      {
+        ...ctx,
+        guides: [
+          {
+            id: 'toast',
+            title: 'Toast API',
+            description: 'Use `toast.success()` for feedback.',
+            category: 'Patterns',
+            order: 1,
+            sourceFilePath: 'docs/toast.md',
+            content: 'Full toast docs.',
+          },
+          {
+            id: 'legacy-alerts',
+            title: 'Legacy Alerts',
+            deprecated: 'Use the Toast API guide instead.',
+            sourceFilePath: 'docs/legacy-alerts.md',
+            content: 'Old alert docs.',
+          },
+        ],
+      },
+      { packageName: '@acme/ds' },
+    )
+
+    expect(md).toContain('Query tokens, props, types and guides on demand')
+    expect(md).toContain(
+      '## Guides\n\n### Patterns\n\n- **Toast API** (`toast`): Use \\`toast.success()\\` for feedback.\n\nRun `recontent inspect guides <id> --from @acme/ds` for the full guide.',
+    )
+    expect(md).toContain("- Don't use guide `legacy-alerts`: Use the Toast API guide instead.")
+  })
+})

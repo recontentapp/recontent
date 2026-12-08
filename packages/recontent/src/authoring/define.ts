@@ -1,7 +1,9 @@
 import {
   Config,
+  GuidesConfigInput,
   IntrospectionConfigInput,
   LogLevel,
+  NormalizedGuidesConfig,
   RecontentPlugin,
   isRawToken,
   isStampedToken,
@@ -248,6 +250,7 @@ export type DefineConfigInput = {
   plugins?: RecontentPlugin | RecontentPlugin[]
   logLevel?: LogLevel
   introspection?: IntrospectionConfigInput
+  guides?: GuidesConfigInput
 }
 
 function normalizePlugins(
@@ -275,7 +278,7 @@ function normalizePlugins(
       continue
     }
 
-    const expected = `Plugin "${plugin.name}": \`dependsOn\` must be an array of "tokens", "introspection" and/or "introspection?".`
+    const expected = `Plugin "${plugin.name}": \`dependsOn\` must be an array of "tokens", "introspection", "introspection?", "guides" and/or "guides?".`
 
     if (!Array.isArray(plugin.dependsOn)) {
       throw new TypeError(expected)
@@ -288,7 +291,13 @@ function normalizePlugins(
         )
       }
 
-      if (input !== 'tokens' && input !== 'introspection' && input !== 'introspection?') {
+      if (
+        input !== 'tokens' &&
+        input !== 'introspection' &&
+        input !== 'introspection?' &&
+        input !== 'guides' &&
+        input !== 'guides?'
+      ) {
         throw new Error(expected)
       }
     }
@@ -345,6 +354,62 @@ function normalizeIntrospection(
     ...(tsconfig !== undefined ? { tsconfig } : {}),
     ...(exclude !== undefined ? { exclude } : {}),
     importPath,
+  }
+}
+
+function normalizeGuides(
+  guides: GuidesConfigInput | undefined,
+): NormalizedGuidesConfig | undefined {
+  if (guides === undefined) {
+    return undefined
+  }
+
+  function normalizeList(value: unknown, label: string): string[] {
+    if (typeof value === 'string') {
+      if (value.trim() === '') {
+        throw new Error(
+          `defineConfig's \`${label}\` must be a non-empty string or array of strings.`,
+        )
+      }
+
+      return [value]
+    }
+
+    if (
+      Array.isArray(value) &&
+      value.length > 0 &&
+      value.every((entry): entry is string => typeof entry === 'string' && entry.trim() !== '')
+    ) {
+      return [...value]
+    }
+
+    throw new Error(`defineConfig's \`${label}\` must be a non-empty string or array of strings.`)
+  }
+
+  if (typeof guides === 'string' || Array.isArray(guides)) {
+    return { include: normalizeList(guides, 'guides') }
+  }
+
+  if (typeof guides !== 'object' || guides === null) {
+    throw new Error(
+      "defineConfig's `guides` must be a path, glob, array of paths/globs, or `{ include, exclude? }`.",
+    )
+  }
+
+  const include = normalizeList(guides.include, 'guides.include')
+  const { exclude } = guides
+
+  if (
+    exclude !== undefined &&
+    (!Array.isArray(exclude) ||
+      exclude.some((entry) => typeof entry !== 'string' || entry.trim() === ''))
+  ) {
+    throw new Error("defineConfig's `guides.exclude` must be an array of non-empty strings.")
+  }
+
+  return {
+    include,
+    ...(exclude && exclude.length > 0 ? { exclude: [...exclude] } : {}),
   }
 }
 
@@ -525,8 +590,8 @@ export function defineConfig(input: DefineConfigInput): Config {
   const hasLayer =
     input.tokens && (input.tokens.ref || input.tokens.system || input.tokens.components)
 
-  if (!hasLayer && !input.introspection) {
-    throw new Error('defineConfig requires either tokens or an introspection block.')
+  if (!hasLayer && !input.introspection && input.guides === undefined) {
+    throw new Error('defineConfig requires tokens, an introspection block, or guides.')
   }
 
   return {
@@ -537,5 +602,6 @@ export function defineConfig(input: DefineConfigInput): Config {
     plugins: normalizePlugins(input.plugins),
     logLevel: normalizeLogLevel(input.logLevel),
     introspection: normalizeIntrospection(input.introspection),
+    guides: normalizeGuides(input.guides),
   }
 }

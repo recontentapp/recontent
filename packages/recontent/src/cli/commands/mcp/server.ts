@@ -1,13 +1,39 @@
 import { McpServer } from '@modelcontextprotocol/server'
-import { SEARCH_SCOPES, TOKEN_LAYERS, TOKEN_TYPES } from '@recontentapp/core'
+import { SearchScope, TOKEN_LAYERS, TOKEN_TYPES } from '@recontentapp/core'
 import { z } from 'zod'
 
 import { InspectExecution, InspectTarget } from '../inspect/index.js'
-const FULL_INSTRUCTIONS =
-  'Query the design system before writing UI. Call `get_design_system_overview` first to see themes, token layers, components, and types, or `search_design_system` to find items by keyword, CSS variable, or raw value. Always call `get_components` before using a component to verify its exact import, props, and usage notes. Avoid items in `Deprecated (do not use)` sections and follow their replacement guidance. If a lookup returns "Did you mean", retry with the suggested name.'
 
-const TOKENS_ONLY_INSTRUCTIONS =
-  'Query the design system tokens before writing UI. Call `get_design_system_overview` first to see themes and token layers, `get_tokens` to browse groups or inspect token values and CSS variables, or `search_design_system` to find tokens by keyword, CSS variable, or raw value. Avoid tokens in `Deprecated (do not use)` sections and follow their replacement guidance. If a lookup returns "Did you mean", retry with the suggested name.'
+function buildInstructions(hasComponents: boolean, hasGuides: boolean): string {
+  const parts = ['Query the design system before writing UI.']
+  const overviewItems = [
+    'themes',
+    'token layers',
+    ...(hasComponents ? ['components', 'types'] : []),
+    ...(hasGuides ? ['guides'] : []),
+  ]
+  parts.push(
+    `Call \`get_design_system_overview\` first to see ${overviewItems.join(', ')}, or \`search_design_system\` to find items by keyword, CSS variable, or raw value.`,
+  )
+
+  if (hasComponents) {
+    parts.push(
+      'Always call `get_components` before using a component to verify its exact import, props, and usage notes.',
+    )
+  }
+
+  if (hasGuides) {
+    parts.push(
+      'Check `list_guides` / `get_guides` for non-component APIs, hooks, patterns, and design system conventions.',
+    )
+  }
+
+  parts.push(
+    'Avoid items in `Deprecated (do not use)` sections and follow their replacement guidance. If a lookup returns "Did you mean", retry with the suggested name.',
+  )
+
+  return parts.join(' ')
+}
 
 const READ_ONLY_ANNOTATIONS = {
   readOnlyHint: true,
@@ -71,24 +97,40 @@ const getComponentTypesInputSchema = z.strictObject({
   deprecated: z.boolean().optional().describe('When true, return only deprecated types.'),
 })
 
-const searchFullInputSchema = z.strictObject({
-  queries: z
-    .array(z.string().min(1))
-    .min(1)
-    .describe('Search terms, CSS variables, or raw values (e.g. ["danger", "#ef4444"]).'),
-  scope: z
-    .array(z.enum(SEARCH_SCOPES))
-    .min(1)
-    .optional()
-    .describe('Limit search to specific kinds. Omit to search everything.'),
+const listGuidesInputSchema = z.strictObject({
+  category: z.string().min(1).optional().describe('Filter to guides in this category.'),
+  deprecated: z.boolean().optional().describe('When true, return only deprecated guides.'),
 })
 
-const searchTokensOnlyInputSchema = z.strictObject({
-  queries: z
+const getGuidesInputSchema = z.strictObject({
+  ids: z
     .array(z.string().min(1))
     .min(1)
-    .describe('Search terms, CSS variables, or raw values (e.g. ["danger", "#ef4444"]).'),
+    .describe('Guide IDs or path prefixes to inspect in full (e.g. ["toast"] or ["patterns"]).'),
 })
+
+function buildSearchInputSchema(scopes: [SearchScope, ...SearchScope[]]) {
+  if (scopes.length === 1) {
+    return z.strictObject({
+      queries: z
+        .array(z.string().min(1))
+        .min(1)
+        .describe('Search terms, CSS variables, or raw values (e.g. ["danger", "#ef4444"]).'),
+    })
+  }
+
+  return z.strictObject({
+    queries: z
+      .array(z.string().min(1))
+      .min(1)
+      .describe('Search terms, CSS variables, or raw values (e.g. ["danger", "#ef4444"]).'),
+    scope: z
+      .array(z.enum(scopes))
+      .min(1)
+      .optional()
+      .describe('Limit search to specific kinds. Omit to search everything.'),
+  })
+}
 
 function reply(result: InspectExecution) {
   return result.ok
@@ -109,26 +151,37 @@ function reply(result: InspectExecution) {
 export function createMcpServer(options: {
   version: string
   inspect: (target: InspectTarget) => Promise<InspectExecution>
-  /** Set to false when serving a token-only snapshot so component/type tools are omitted. */
+  /** Set to false when serving a snapshot without components so component/type tools are omitted. */
   hasComponents?: boolean
+  /** Set to false when serving a snapshot without guides so guide tools are omitted. */
+  hasGuides?: boolean
 }): McpServer {
   const hasComponents = options.hasComponents ?? true
+  const hasGuides = options.hasGuides ?? true
   async function run(target: InspectTarget) {
     return reply(await options.inspect(target))
   }
 
   const server = new McpServer(
     { name: 'recontent', version: options.version },
-    { instructions: hasComponents ? FULL_INSTRUCTIONS : TOKENS_ONLY_INSTRUCTIONS },
+    { instructions: buildInstructions(hasComponents, hasGuides) },
   )
+
+  const overviewBits = [
+    'themes, active/deprecated token totals and per-layer counts',
+    ...(hasComponents
+      ? [
+          'active and deprecated component names with documentation coverage, and active and deprecated project type names',
+        ]
+      : []),
+    ...(hasGuides ? ['and active/deprecated guide IDs'] : []),
+  ]
 
   server.registerTool(
     'get_design_system_overview',
     {
       title: 'Design System Overview',
-      description: hasComponents
-        ? 'Get an overview of the design system: themes, active/deprecated token totals and per-layer counts, active and deprecated component names with documentation coverage, and active and deprecated project type names. Start here to orient yourself.'
-        : 'Get an overview of the design system: themes, active/deprecated token totals, and per-layer token counts. Start here to orient yourself.',
+      description: `Get an overview of the design system: ${overviewBits.join(', ')}. Start here to orient yourself.`,
       inputSchema: overviewInputSchema,
       annotations: READ_ONLY_ANNOTATIONS,
     },
@@ -185,31 +238,62 @@ export function createMcpServer(options: {
       },
       ({ names = [], deprecated }) => run({ kind: 'types', names, deprecated }),
     )
+  }
+
+  if (hasGuides) {
+    server.registerTool(
+      'list_guides',
+      {
+        title: 'List Guides',
+        description:
+          'List active free-form documentation guides (non-component APIs, hooks, patterns, conventions) grouped by category, with deprecated guides separated below. Use this to browse before calling get_guides.',
+        inputSchema: listGuidesInputSchema,
+        annotations: READ_ONLY_ANNOTATIONS,
+      },
+      ({ category, deprecated }) => run({ kind: 'guides', ids: [], category, deprecated }),
+    )
 
     server.registerTool(
-      'search_design_system',
+      'get_guides',
       {
-        title: 'Search Design System',
+        title: 'Get Guide Details',
         description:
-          'Case-insensitive substring search across tokens (paths, values, CSS variables, descriptions), components (names, categories, descriptions, usage notes, props), and types, with deprecated matches separated per section. Multiple queries match as a union (OR).',
-        inputSchema: searchFullInputSchema,
+          'Get the full Markdown documentation for one or more guides by ID or path prefix (e.g. ["toast"] or ["patterns"]).',
+        inputSchema: getGuidesInputSchema,
         annotations: READ_ONLY_ANNOTATIONS,
       },
-      ({ queries, scope }) => run({ kind: 'search', queries, scope }),
-    )
-  } else {
-    server.registerTool(
-      'search_design_system',
-      {
-        title: 'Search Design System',
-        description:
-          'Case-insensitive substring search across tokens (paths, values, CSS variables, aliases, descriptions), with deprecated matches separated. Multiple queries match as a union (OR).',
-        inputSchema: searchTokensOnlyInputSchema,
-        annotations: READ_ONLY_ANNOTATIONS,
-      },
-      ({ queries }) => run({ kind: 'search', queries, scope: ['tokens'] }),
+      ({ ids }) => run({ kind: 'guides', ids }),
     )
   }
+
+  const activeScopes: [SearchScope, ...SearchScope[]] = [
+    'tokens',
+    ...(hasComponents ? (['components', 'types'] as const) : []),
+    ...(hasGuides ? (['guides'] as const) : []),
+  ]
+  const searchSubjects = [
+    'tokens (paths, values, CSS variables, aliases, descriptions)',
+    ...(hasComponents
+      ? ['components (names, categories, descriptions, usage notes, props)', 'types']
+      : []),
+    ...(hasGuides ? ['guides (ids, titles, categories, tags, descriptions, content)'] : []),
+  ]
+
+  server.registerTool(
+    'search_design_system',
+    {
+      title: 'Search Design System',
+      description: `Case-insensitive substring search across ${searchSubjects.join(', ')}, with deprecated matches separated per section. Multiple queries match as a union (OR).`,
+      inputSchema: buildSearchInputSchema(activeScopes),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    (args: { queries: string[]; scope?: SearchScope[] }) =>
+      run({
+        kind: 'search',
+        queries: args.queries,
+        scope: args.scope ?? (activeScopes.length === 1 ? activeScopes : undefined),
+      }),
+  )
 
   return server
 }

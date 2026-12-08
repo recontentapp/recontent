@@ -1,3 +1,4 @@
+import { GuideInfo } from '../guides/model.js'
 import { ComponentInfo, TypeInfo } from '../introspection/model.js'
 import { DocToken, SnapshotThemeAxis } from '../snapshot/doc-token.js'
 import { TokenLayer } from '../token-model/model.js'
@@ -27,7 +28,7 @@ export const TOKEN_LAYERS = Object.keys({
   components: 0,
 } satisfies Record<TokenLayer, 0>) as [TokenLayer, ...TokenLayer[]]
 
-export const SEARCH_SCOPES = ['tokens', 'components', 'types'] as const
+export const SEARCH_SCOPES = ['tokens', 'components', 'types', 'guides'] as const
 export type SearchScope = (typeof SEARCH_SCOPES)[number]
 
 function distance(a: string, b: string): number {
@@ -399,12 +400,65 @@ export function selectTypes(
   return { selected, errors }
 }
 
+/** A guide is selected by exact `id` or by path prefix (`patterns` matches `patterns/forms`). */
+export function selectGuides(
+  guides: GuideInfo[],
+  query: { ids: string[]; category?: string; deprecated?: boolean },
+): Selection<GuideInfo> {
+  const errors: SelectionError[] = []
+  let selected = guides
+
+  if (query.ids.length > 0) {
+    const selectors = new Set<string>()
+
+    for (const guide of guides) {
+      const segments = guide.id.split('/')
+
+      for (let end = 1; end <= segments.length; end++) {
+        selectors.add(segments.slice(0, end).join('/'))
+      }
+    }
+
+    for (const id of query.ids) {
+      if (!selectors.has(id)) {
+        errors.push(unknown('guide', id, selectors))
+      }
+    }
+
+    selected = guides.filter((guide) =>
+      query.ids.some((id) => guide.id === id || guide.id.startsWith(`${id}/`)),
+    )
+  }
+
+  if (query.category !== undefined) {
+    const categories = [
+      ...new Set(guides.flatMap((guide) => (guide.category ? [guide.category] : []))),
+    ]
+    const needle = query.category.toLowerCase()
+    const matched = categories.find((category) => category.toLowerCase() === needle)
+
+    if (matched === undefined) {
+      errors.push(unknown('category', query.category, categories))
+      selected = []
+    } else {
+      selected = selected.filter((guide) => guide.category === matched)
+    }
+  }
+
+  if (query.deprecated) {
+    selected = selected.filter((guide) => guide.deprecated)
+  }
+
+  return { selected, errors }
+}
+
 export type Hit<T> = { item: T; matchedIn: string[] }
 
 export type SearchResult = {
   tokens: Hit<DocToken>[]
   components: Hit<ComponentInfo>[]
   types: Hit<TypeInfo>[]
+  guides: Hit<GuideInfo>[]
   /** Only when nothing matched: names a typo could have meant. */
   suggestions: string[]
 }
@@ -455,8 +509,25 @@ function typeFields(type: TypeInfo): Field[] {
   ]
 }
 
+function guideFields(guide: GuideInfo): Field[] {
+  return [
+    ['id', guide.id],
+    ['title', guide.title],
+    ['category', guide.category],
+    ['description', guide.description],
+    ...(guide.tags ?? []).map((tag): Field => ['tag', tag]),
+    ['deprecated', typeof guide.deprecated === 'string' ? guide.deprecated : undefined],
+    ['content', guide.content],
+  ]
+}
+
 /** Every item with at least one field containing a query, name hits first, otherwise in the original order. */
-function search<T>(items: T[], queries: string[], fields: (item: T) => Field[]): Hit<T>[] {
+function search<T>(
+  items: T[],
+  queries: string[],
+  fields: (item: T) => Field[],
+  primaryLabels?: string[],
+): Hit<T>[] {
   const nameHits: Hit<T>[] = []
   const otherHits: Hit<T>[] = []
 
@@ -477,9 +548,9 @@ function search<T>(items: T[], queries: string[], fields: (item: T) => Field[]):
     }
 
     const hit: Hit<T> = { item, matchedIn: [...matchedIn] }
-    const nameLabel = itemFields[0]?.[0]
+    const primaries = primaryLabels ?? (itemFields[0]?.[0] !== undefined ? [itemFields[0][0]] : [])
 
-    if (nameLabel !== undefined && matchedIn.has(nameLabel)) {
+    if (primaries.some((label) => matchedIn.has(label))) {
       nameHits.push(hit)
     } else {
       otherHits.push(hit)
@@ -491,10 +562,16 @@ function search<T>(items: T[], queries: string[], fields: (item: T) => Field[]):
 
 /** Case-insensitive substring search over everything `inspect` shows; an item matches when any query does. */
 export function searchSnapshot(
-  snapshot: { tokens: DocToken[]; components: ComponentInfo[]; types: TypeInfo[] },
+  snapshot: {
+    tokens: DocToken[]
+    components: ComponentInfo[]
+    types: TypeInfo[]
+    guides?: GuideInfo[]
+  },
   queries: string[],
   scope?: SearchScope[],
 ): SearchResult {
+  const guides = snapshot.guides ?? []
   const needles = queries.map((query) => query.toLowerCase())
   const active = new Set<SearchScope>(scope?.length ? scope : SEARCH_SCOPES)
   const result: SearchResult = {
@@ -503,14 +580,19 @@ export function searchSnapshot(
       ? search(snapshot.components, needles, componentFields)
       : [],
     types: active.has('types') ? search(snapshot.types, needles, typeFields) : [],
+    guides: active.has('guides') ? search(guides, needles, guideFields, ['id', 'title']) : [],
     suggestions: [],
   }
 
-  if (result.tokens.length + result.components.length + result.types.length === 0) {
+  if (
+    result.tokens.length + result.components.length + result.types.length + result.guides.length ===
+    0
+  ) {
     const candidates = [
       ...(active.has('tokens') ? snapshot.tokens.flatMap((token) => token.path.split('.')) : []),
       ...(active.has('components') ? snapshot.components.map((component) => component.name) : []),
       ...(active.has('types') ? snapshot.types.map((type) => type.name) : []),
+      ...(active.has('guides') ? guides.flatMap((guide) => [guide.id, guide.title]) : []),
     ]
     result.suggestions = [...new Set(queries.flatMap((query) => closestMatches(query, candidates)))]
   }

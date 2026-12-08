@@ -9,6 +9,7 @@ export type {
   Documentation,
   ExampleInfo,
   ExternalLink,
+  GuideInfo,
   PropInfo,
   TypeInfo,
   InheritedProps,

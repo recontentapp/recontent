@@ -1,6 +1,7 @@
 import {
   typeClosure,
   ComponentInfo,
+  GuideWarning,
   Logger,
   LogLevel,
   createSnapshot,
@@ -9,15 +10,18 @@ import {
   TokenLayer,
   searchSnapshot,
   selectComponents,
+  selectGuides,
   selectTokens,
   selectTypes,
   SearchScope,
 } from '@recontentapp/core'
 import {
   IntrospectionWarning,
+  LoadedGuides,
   readSnapshot,
   loadIntrospection,
   loadProject,
+  loadProjectGuides,
   Components,
   Project,
 } from '@recontentapp/core/node'
@@ -28,6 +32,7 @@ import { displayPath } from '../../utils/fs.js'
 import {
   renderComponents,
   renderErrors,
+  renderGuides,
   renderOverview,
   renderSearch,
   renderTokens,
@@ -56,15 +61,28 @@ export type InspectTarget =
       props?: string[]
     }
   | { kind: 'types'; names: string[]; deprecated?: boolean }
+  | { kind: 'guides'; ids: string[]; category?: string; deprecated?: boolean }
   | { kind: 'search'; queries: string[]; scope?: SearchScope[] }
 
 export function needsIntrospection(target: InspectTarget): boolean {
-  if (target.kind === 'tokens') {
+  if (target.kind === 'tokens' || target.kind === 'guides') {
     return false
   }
 
   if (target.kind === 'search' && target.scope?.length) {
     return target.scope.includes('components') || target.scope.includes('types')
+  }
+
+  return true
+}
+
+export function needsGuides(target: InspectTarget): boolean {
+  if (target.kind === 'tokens' || target.kind === 'components' || target.kind === 'types') {
+    return false
+  }
+
+  if (target.kind === 'search' && target.scope?.length) {
+    return target.scope.includes('guides')
   }
 
   return true
@@ -113,11 +131,14 @@ function fail(format: Format, errors: InspectError[], exitCode = 1): void {
 export type LoadedSnapshot = {
   snapshot: Snapshot
   source: string
-  /** A config, or a published snapshot: the two say differently what to do when components are missing. */
+  /** A config, or a published snapshot: the two say differently what to do when components or guides are missing. */
   sourceKind: 'config' | 'snapshot'
   introspectionError?: string
+  guidesError?: string
   /** What introspecting the project had to say; none from a published snapshot. */
   warnings?: IntrospectionWarning[]
+  /** What loading the project's guides had to say; none from a published snapshot. */
+  guideWarnings?: GuideWarning[]
 }
 
 export type InspectExecution =
@@ -189,6 +210,15 @@ export async function tryIntrospection(
   }
 }
 
+/** Loads guides of a project whose config sets `guides`; a failure is reported as `error`, for the overview to say. */
+export function tryGuides(project: Project): { guides?: LoadedGuides; error?: string } {
+  try {
+    return { guides: loadProjectGuides(project) }
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
 export function loadHeadlessSnapshot(
   from: string,
   cwd: string,
@@ -206,8 +236,16 @@ function executeInspectInternal(
   hints = true,
   trackUndocumented = false,
 ): InternalInspectExecution {
-  const { snapshot, source, sourceKind, introspectionError, warnings = [] } = loaded
-  const { tokens, themes, components, types } = snapshot
+  const {
+    snapshot,
+    source,
+    sourceKind,
+    introspectionError,
+    guidesError,
+    warnings = [],
+    guideWarnings = [],
+  } = loaded
+  const { tokens, themes, components, types, guides } = snapshot
   function failure(errors: InspectError[], exitCode: 1 | 2 = NO_MATCH) {
     return {
       ok: false as const,
@@ -220,14 +258,26 @@ function executeInspectInternal(
   function succeed(
     output: string,
     relevant: (warning: IntrospectionWarning) => boolean = () => true,
+    extraWarnings: IntrospectionWarning[] = [],
   ) {
-    return { ok: true as const, output, warnings: warnings.filter(relevant) }
+    return { ok: true as const, output, warnings: [...warnings.filter(relevant), ...extraWarnings] }
   }
+
+  const searchScopes = target.kind === 'search' ? target.scope : undefined
+  const scopedSearch = Boolean(searchScopes?.length)
+  const searchIncludesTokens = scopedSearch && searchScopes!.includes('tokens')
+  const searchIncludesComponents =
+    scopedSearch && (searchScopes!.includes('components') || searchScopes!.includes('types'))
+  const searchIncludesGuides = scopedSearch && searchScopes!.includes('guides')
+  const guidesAvailable = guides !== undefined && guidesError === undefined
+  const componentsAvailable = components !== undefined && introspectionError === undefined
 
   const requiresComponents =
     target.kind === 'components' ||
     target.kind === 'types' ||
-    (target.kind === 'search' && Boolean(target.scope?.length) && !target.scope!.includes('tokens'))
+    (searchIncludesComponents &&
+      !searchIncludesTokens &&
+      (!searchIncludesGuides || !guidesAvailable))
 
   if (requiresComponents) {
     if (introspectionError !== undefined) {
@@ -249,14 +299,51 @@ function executeInspectInternal(
     }
   }
 
+  const requiresGuides =
+    target.kind === 'guides' ||
+    (searchIncludesGuides &&
+      !searchIncludesTokens &&
+      (!searchIncludesComponents || !componentsAvailable))
+
+  if (requiresGuides) {
+    if (guidesError !== undefined) {
+      return failure([{ message: guidesError }], 1)
+    }
+
+    if (!guides) {
+      return failure(
+        [
+          {
+            message:
+              sourceKind === 'config'
+                ? `${source} has no \`guides\` configured. Add \`guides: "docs/guides"\` to defineConfig() to inspect guides.`
+                : `${source} has no guides in its snapshot. Its maintainers need \`guides\` in their config for the \`inspect()\` plugin to include them.`,
+          },
+        ],
+        1,
+      )
+    }
+  }
+
   switch (target.kind) {
     case 'overview': {
       return succeed(
         renderOverview(
-          { config: source, tokens, themes, components, types, introspectionError },
+          {
+            config: source,
+            tokens,
+            themes,
+            components,
+            types,
+            guides,
+            introspectionError,
+            guidesError,
+          },
           format,
           hints,
         ),
+        () => true,
+        guideWarnings.map((warning) => ({ message: warning.message })),
       )
     }
     case 'search': {
@@ -268,7 +355,7 @@ function executeInspectInternal(
 
       const output = renderSearch(
         searchSnapshot(
-          { tokens, components: components ?? [], types: types ?? [] },
+          { tokens, components: components ?? [], types: types ?? [], guides: guides ?? [] },
           queries,
           target.scope,
         ),
@@ -281,11 +368,19 @@ function executeInspectInternal(
           hints,
         },
       )
-      const result = succeed(output)
+      const result = succeed(
+        output,
+        () => true,
+        needsGuides(target) ? guideWarnings.map((warning) => ({ message: warning.message })) : [],
+      )
 
-      // Tokens are searched even when the components cannot be.
+      // Tokens are searched even when the components or guides cannot be.
       if (introspectionError !== undefined && needsIntrospection(target)) {
         result.warnings.unshift({ message: introspectionError })
+      }
+
+      if (guidesError !== undefined && needsGuides(target)) {
+        result.warnings.unshift({ message: guidesError })
       }
 
       return result
@@ -367,6 +462,28 @@ function executeInspectInternal(
         ({ component }) => component === undefined,
       )
     }
+    case 'guides': {
+      const { selected, errors } = selectGuides(guides ?? [], target)
+
+      if (errors.length > 0) {
+        return failure(errors)
+      }
+
+      const selectedIds = new Set(selected.map((guide) => guide.id))
+
+      return succeed(
+        renderGuides(selected, {
+          format,
+          summary: target.ids.length === 0,
+          deprecated: target.deprecated,
+          hints,
+        }),
+        () => false,
+        guideWarnings
+          .filter((warning) => warning.guide === undefined || selectedIds.has(warning.guide))
+          .map((warning) => ({ message: warning.message })),
+      )
+    }
   }
 }
 
@@ -391,14 +508,18 @@ async function loadLocalSnapshot(
     needsIntrospection(target) && config.introspection
       ? await tryIntrospection(project, { cache: options.cache })
       : {}
+  const { guides, error: guidesError } =
+    needsGuides(target) && config.guides ? tryGuides(project) : {}
 
   return {
     loaded: {
-      snapshot: createSnapshot(config, components?.introspection),
+      snapshot: createSnapshot(config, components?.introspection, guides?.guides),
       source: displayPath(cwd, configPath),
       sourceKind: 'config',
       introspectionError: error,
+      guidesError,
       warnings: components?.warnings,
+      guideWarnings: guides?.warnings,
     },
     logger,
   }

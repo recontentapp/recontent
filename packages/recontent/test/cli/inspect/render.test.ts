@@ -1,8 +1,9 @@
 import { describe, expect, test } from '@jest/globals'
-import { ComponentInfo, PropInfo, DocToken, SnapshotThemeAxis } from '@recontentapp/core'
+import { ComponentInfo, GuideInfo, PropInfo, DocToken, SnapshotThemeAxis } from '@recontentapp/core'
 
 import {
   renderComponents,
+  renderGuides,
   renderOverview,
   renderSearch,
   renderTokens,
@@ -737,7 +738,7 @@ describe('renderSearch', () => {
   ]
   function render(result: Partial<Parameters<typeof renderSearch>[0]>) {
     return renderSearch(
-      { tokens: [], components: [], types: [], suggestions: [], ...result },
+      { tokens: [], components: [], types: [], guides: [], suggestions: [], ...result },
       { format: 'markdown', queries: ['tooltip', '#ef4444'], themes: singleAxis },
     )
   }
@@ -782,7 +783,7 @@ describe('renderSearch', () => {
     const hits = { components: [{ item: component('Tooltip'), matchedIn: ['name' as const] }] }
     expect(
       renderSearch(
-        { tokens: [], components: hits.components, types: [], suggestions: [] },
+        { tokens: [], components: hits.components, types: [], guides: [], suggestions: [] },
         { format: 'markdown', queries: ['tip'], themes: [], hints: false },
       ),
     ).not.toContain('Next:')
@@ -893,6 +894,7 @@ describe('renderSearch', () => {
             matchedIn: ['id'],
           },
         ],
+        guides: [],
         suggestions: [],
       },
       {
@@ -930,5 +932,89 @@ describe('renderSearch', () => {
     expect(disambiguatedDepSearch).toContain(
       'Next: `recontent inspect types "Size (src/legacy.ts)"`',
     )
+  })
+})
+
+describe('renderGuides', () => {
+  const guides: GuideInfo[] = [
+    {
+      id: 'toast',
+      title: 'Toast API',
+      description: 'Use toast.success for transient notifications.',
+      category: 'Patterns',
+      order: 1,
+      tags: ['notifications'],
+      sourceFilePath: 'docs/toast.md',
+      content: 'Call `toast.success("Saved")`.',
+    },
+    {
+      id: 'legacy-alerts',
+      title: 'Legacy Alerts',
+      deprecated: 'Use toast instead.',
+      sourceFilePath: 'docs/legacy-alerts.md',
+      content: 'Old alerts.',
+    },
+  ]
+
+  test('renders summary grouped by category with deprecated separated, detail markdown, and JSON', () => {
+    const summary = renderGuides(guides, { format: 'markdown', summary: true })
+    expect(summary).toContain('# Guides\n\n1 active guide, 1 deprecated.')
+    expect(summary).toContain(
+      '## Patterns\n\n- `toast` — Toast API (notifications) — Use toast.success for transient notifications.',
+    )
+    expect(summary).toContain(
+      '## Deprecated (do not use)\n\n- ~~`legacy-alerts`~~ (Legacy Alerts) — Deprecated, do not use. Use toast instead.',
+    )
+    expect(summary).toContain('Next: `recontent inspect guides toast`')
+
+    const detail = renderGuides([guides[0]], { format: 'markdown', summary: false })
+    expect(detail).toContain('## Toast API')
+    expect(detail).toContain('```md\nCall `toast.success("Saved")`.\n```')
+
+    const json = JSON.parse(renderGuides(guides, { format: 'json', summary: true }))
+    expect(json).toMatchObject({ schemaVersion: '5', kind: 'guides' })
+    expect(json.guides).toHaveLength(2)
+  })
+
+  test('renderOverview includes Guides section and JSON guides summary', () => {
+    const md = renderOverview(
+      { config: 'recontent.config.ts', tokens: [], themes: [], guides },
+      'markdown',
+    )
+    expect(md).toContain('## Guides (2)')
+    expect(md).toContain('`toast`')
+    expect(md).toContain('Deprecated (do not use): ~~`legacy-alerts`~~')
+    expect(md).toContain('recontent inspect guides toast')
+
+    const json = JSON.parse(
+      renderOverview({ config: 'recontent.config.ts', tokens: [], themes: [], guides }, 'json'),
+    )
+    expect(json.guides).toEqual({ total: 2, ids: ['toast', 'legacy-alerts'] })
+  })
+
+  test('escapes guide tags and suppresses title in deprecated guide search matches', () => {
+    const summary = renderGuides(
+      [
+        {
+          ...guides[0],
+          tags: ['a*b_c'],
+        },
+      ],
+      { format: 'markdown', summary: true },
+    )
+    expect(summary).toContain('(a\\*b\\_c)')
+
+    const search = renderSearch(
+      {
+        tokens: [],
+        components: [],
+        types: [],
+        guides: [{ item: guides[1], matchedIn: ['title'] }],
+        suggestions: [],
+      },
+      { format: 'markdown', queries: ['Legacy'], themes: [] },
+    )
+    expect(search).toContain('~~`legacy-alerts`~~ (Legacy Alerts)')
+    expect(search).not.toContain('matched in title')
   })
 })

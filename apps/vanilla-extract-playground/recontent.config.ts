@@ -581,6 +581,7 @@ const compact = defineTheme(
 
 export default defineConfig({
   introspection: { entry: 'src/components.ts', importPath: { root: 'src' } },
+  guides: 'guides',
   tokens: { ref, system, components },
   themes: {
     mode: defineThemeAxis({

@@ -1,3 +1,4 @@
+import { groupGuidesByCategory, GuideInfo } from './guides/model.js'
 import { groupByCategory } from './introspection/markdown.js'
 import { ComponentInfo } from './introspection/model.js'
 import { code, escapeText } from './markdown.js'
@@ -262,6 +263,7 @@ function fromArgument(options: { packageName?: string }): string {
 function overview(
   items: Item[],
   hasComponents: boolean,
+  hasGuides: boolean,
   options: DesignMdPluginOptions,
 ): string | undefined {
   const example = items.find((item) => item.entry.layer === 'system') ?? items[0]
@@ -277,10 +279,11 @@ function overview(
     )
   }
 
-  if (example || hasComponents) {
+  if (example || hasComponents || hasGuides) {
     const from = fromArgument(options)
+    const subject = hasGuides ? 'tokens, props, types and guides' : 'tokens, props and types'
     parts.push(
-      `Query tokens, props and types on demand with ${code(`recontent inspect${from}`)} (or over MCP with ${code(`recontent mcp${from}`)}).`,
+      `Query ${subject} on demand with ${code(`recontent inspect${from}`)} (or over MCP with ${code(`recontent mcp${from}`)}).`,
     )
   }
 
@@ -460,6 +463,43 @@ function componentLines(components: ComponentInfo[], options: { packageName?: st
   ]
 }
 
+function guideLines(guides: GuideInfo[], options: { packageName?: string }): string[] {
+  const active = guides.filter((guide) => !guide.deprecated)
+
+  if (active.length === 0) {
+    return []
+  }
+
+  function bullet(guide: GuideInfo) {
+    const summary = guide.description?.split(/\r?\n\s*\n/)[0]
+
+    return `- **${escapeText(guide.title)}** (${code(guide.id)})${summary ? `: ${escapeText(summary)}` : ''}`
+  }
+
+  const groups = groupGuidesByCategory(active)
+  const lines = groups.flatMap(({ category, guides: members }) => [
+    ...(category ? [`### ${escapeText(category)}`, ''] : []),
+    ...members.map(bullet),
+    ...(category ? [''] : []),
+  ])
+
+  if (lines.at(-1) === '') {
+    lines.pop()
+  }
+
+  return [
+    ...lines,
+    '',
+    `Run ${code(`recontent inspect guides <id>${fromArgument(options)}`)} for the full guide.`,
+  ]
+}
+
+function guideGuidance(guides: GuideInfo[]): string[] {
+  return guides
+    .filter((guide) => guide.deprecated)
+    .map((guide) => avoid(`guide ${code(guide.id)}`, reasonText(guide.deprecated!)))
+}
+
 /** `reason` is Markdown: escape what comes from a token's metadata before passing it in. */
 function avoid(subject: string, reason?: string): string {
   return `- Don't use ${subject}${reason ? `: ${reason}` : '.'}`
@@ -508,6 +548,7 @@ function guidance(
   ctx: PluginContext,
   items: Item[],
   components: ComponentInfo[],
+  guides: GuideInfo[],
   options: DesignMdPluginOptions,
 ) {
   const lines = [
@@ -532,7 +573,7 @@ function guidance(
     }
   }
 
-  lines.push(...componentGuidance(components))
+  lines.push(...componentGuidance(components), ...guideGuidance(guides))
 
   return lines
 }
@@ -546,6 +587,7 @@ export function generateDesignMdFiles(
     .toSorted((a, b) => numericCompare(a.key, b.key))
     .map(({ entry }) => buildItem(ctx, entry))
   const components = ctx.components ?? []
+  const guides = ctx.guides ?? []
   const title = options.title ?? 'Design system'
 
   const sections: string[] = []
@@ -556,7 +598,7 @@ export function generateDesignMdFiles(
     }
   }
 
-  add('Overview', overview(items, components.length > 0, options))
+  add('Overview', overview(items, components.length > 0, guides.length > 0, options))
 
   for (const section of SECTIONS) {
     add(section, sectionLines(ctx, section, items).join('\n'))
@@ -564,7 +606,8 @@ export function generateDesignMdFiles(
 
   add('Themes', themeTable(items, ctx.themes))
   add('Components', componentLines(components, options).join('\n'))
-  add("Do's and Don'ts", guidance(ctx, items, components, options).join('\n'))
+  add('Guides', guideLines(guides, options).join('\n'))
+  add("Do's and Don'ts", guidance(ctx, items, components, guides, options).join('\n'))
 
   const content = [frontMatter(ctx, items, options), `# ${escapeText(title)}`, ...sections].join(
     '\n\n',
@@ -584,6 +627,7 @@ export function renderDesignMdFromSnapshot(
 ): string {
   const title = options.title ?? 'Design system'
   const components = snapshot.components ?? []
+  const guides = snapshot.guides ?? []
   const tokens = snapshot.tokens
 
   const fmLines = ['---', 'version: alpha', `name: ${JSON.stringify(title)}`]
@@ -628,10 +672,12 @@ export function renderDesignMdFromSnapshot(
     )
   }
 
-  if (exampleToken || components.length > 0) {
+  if (exampleToken || components.length > 0 || guides.length > 0) {
     const from = fromArgument(options)
+    const subject =
+      guides.length > 0 ? 'tokens, props, types and guides' : 'tokens, props and types'
     overviewParts.push(
-      `Query tokens, props and types on demand with ${code(`recontent inspect${from}`)} (or over MCP with ${code(`recontent mcp${from}`)}).`,
+      `Query ${subject} on demand with ${code(`recontent inspect${from}`)} (or over MCP with ${code(`recontent mcp${from}`)}).`,
     )
   }
 
@@ -648,6 +694,7 @@ export function renderDesignMdFromSnapshot(
   }
 
   add('Components', componentLines(components, options).join('\n'))
+  add('Guides', guideLines(guides, options).join('\n'))
 
   const guidanceLines = [
     ...(options.dos ?? []).map((text) => `- Do ${text}`),
@@ -656,6 +703,7 @@ export function renderDesignMdFromSnapshot(
       .filter((t) => t.deprecated !== undefined)
       .map((t) => avoid(code(t.path.replaceAll('.', '-')), reasonText(t.deprecated!))),
     ...componentGuidance(components),
+    ...guideGuidance(guides),
   ]
   add("Do's and Don'ts", guidanceLines.join('\n'))
 

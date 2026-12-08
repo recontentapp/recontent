@@ -40,19 +40,21 @@ export function renderInstructionsBlock(options: {
   if (mode === 'cli') {
     lines.push(
       '```bash',
-      `recontent inspect${targetSuffix}                    # overview: themes, token layers, component names`,
+      `recontent inspect${targetSuffix}                    # overview: themes, token layers, components, guides`,
       `recontent inspect components <Name>${targetSuffix}  # exact import, props, defaults, and usage notes`,
       `recontent inspect tokens <group>${targetSuffix}     # token values, CSS variables, and theme overrides`,
       `recontent inspect types <Name>${targetSuffix}       # project TypeScript types referenced by props`,
+      `recontent inspect guides [id]${targetSuffix}        # non-component APIs, hooks, patterns, and conventions`,
       `recontent inspect search <query>${targetSuffix}     # search by keyword, CSS variable, or raw value`,
       '```',
     )
   } else {
     lines.push(
-      '- `get_design_system_overview` — themes, token layers, component and type names',
+      '- `get_design_system_overview` — themes, token layers, component, type, and guide names',
       '- `list_components` / `get_components` — browse components and inspect exact imports, props, and usage notes',
       '- `get_tokens` — token groups, values, CSS variables, and theme overrides',
       '- `get_component_types` — project TypeScript types referenced by props',
+      '- `list_guides` / `get_guides` — free-form guides for non-component APIs, hooks, patterns, and conventions',
       '- `search_design_system` — search by keyword, CSS variable, or raw value',
     )
   }

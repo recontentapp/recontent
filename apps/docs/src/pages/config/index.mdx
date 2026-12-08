@@ -30,10 +30,10 @@ Recontent loads config files with [jiti](https://github.com/unjs/jiti), so TypeS
 
 ### `tokens`
 
-|          |                                                                   |
-| -------- | ----------------------------------------------------------------- |
-| Type     | `{ ref?: TokenTree; system?: TokenTree; components?: TokenTree }` |
-| Required | Yes, unless you configure [`introspection`](#introspection)       |
+|          |                                                                                    |
+| -------- | ---------------------------------------------------------------------------------- |
+| Type     | `{ ref?: TokenTree; system?: TokenTree; components?: TokenTree }`                  |
+| Required | Yes, unless you configure [`introspection`](#introspection) or [`guides`](#guides) |
 
 Pass up to three token layers from [`defineReferenceTokens`, `defineSystemTokens`, and `defineComponentTokens`](/guides/defining-tokens). Every layer is optional.
 
@@ -50,9 +50,9 @@ Recontent walks each tree once:
 |          |                                                                                                                     |
 | -------- | ------------------------------------------------------------------------------------------------------------------- |
 | Type     | `{ entry: string; tsconfig?: string; exclude?: string[]; importPath: string \| { root: string; prefix?: string } }` |
-| Required | Yes, unless you configure [`tokens`](#tokens)                                                                       |
+| Required | Yes, unless you configure [`tokens`](#tokens) or [`guides`](#guides)                                                |
 
-Configures React component introspection so [`recontent inspect`](/cli/inspect) and plugins read component props and transitively referenced project types (interfaces, type aliases, and enums, excluding `node_modules`). `defineConfig` throws when you omit both `tokens` and `introspection`.
+Configures React component introspection so [`recontent inspect`](/cli/inspect) and plugins read component props and transitively referenced project types (interfaces, type aliases, and enums, excluding `node_modules`). `defineConfig` throws when you omit `tokens`, `introspection`, and `guides`.
 
 ```ts
 export default defineConfig({
@@ -103,6 +103,15 @@ importPath: { root: "src", prefix: "@/" };
 ```
 
 Components defined outside `root` (such as re-exported library components) omit an import statement. Subcomponents (`Tabs.Item`) import their root component.
+
+### `guides`
+
+|          |                                                                             |
+| -------- | --------------------------------------------------------------------------- |
+| Type     | `string \| string[] \| { include: string \| string[]; exclude?: string[] }` |
+| Required | No (works standalone without `tokens` or `introspection`)                   |
+
+Directories, Markdown file paths, or glob patterns relative to `recontent.config.ts` containing free-form documentation with optional YAML frontmatter (`id`, `title`, `description`, `category`, `order`, `tags`, `deprecated`). See [Writing guides](/guides/writing-guides).
 
 ### `themes`
 
@@ -238,4 +247,4 @@ import type { DefineConfigInput } from 'recontent'
 const input: DefineConfigInput = { logLevel: 'debug', plugins: [] }
 ```
 
-Recontent exports `DefineConfigInput`, `DefineThemesInput`, `Config`, `IntrospectionConfigInput`, `LogLevel`, `ThemeOverride`, `ThemeAxis`, `ThemeAxisInput`, `ThemeAxisDefinition`, `ThemeSelection`, `RawToken`, `StampedToken`, `TokenScale`, `TokenGroup`, and `TokenLayer` for programmatic config generation.
+Recontent exports `DefineConfigInput`, `DefineThemesInput`, `Config`, `IntrospectionConfigInput`, `GuidesConfigInput`, `LogLevel`, `ThemeOverride`, `ThemeAxis`, `ThemeAxisInput`, `ThemeAxisDefinition`, `ThemeSelection`, `RawToken`, `StampedToken`, `TokenScale`, `TokenGroup`, and `TokenLayer` for programmatic config generation.

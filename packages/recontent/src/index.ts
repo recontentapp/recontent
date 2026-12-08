@@ -7,6 +7,7 @@ export {
 } from './authoring/define.js'
 export type { DefineConfigInput, DefineThemesInput } from './authoring/define.js'
 export type { Config } from '@recontentapp/core'
+export type { GuidesConfigInput } from '@recontentapp/core'
 export type { IntrospectionConfigInput } from '@recontentapp/core'
 export type { LogLevel } from '@recontentapp/core'
 export type { RawToken, StampedToken, TokenGroup, TokenLayer, TokenScale } from '@recontentapp/core'

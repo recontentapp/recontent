@@ -3,6 +3,7 @@ import path from 'node:path'
 
 import {
   ComponentInfo,
+  GuideInfo,
   TypeInfo,
   LogLevel,
   Logger,
@@ -10,10 +11,16 @@ import {
   EmittedFile,
   diagnoseRegistry,
 } from '@recontentapp/core'
-import { loadIntrospection, loadProject, Components } from '@recontentapp/core/node'
+import {
+  GuideLoadError,
+  loadIntrospection,
+  loadProject,
+  loadProjectGuides,
+  Components,
+} from '@recontentapp/core/node'
 import ts from 'typescript'
 
-import { needsIntrospection, runPlugins } from '../../plugins/runner.js'
+import { needsGuides, needsIntrospection, runPlugins } from '../../plugins/runner.js'
 import { collectLocalImports } from '../config-graph.js'
 import { exitWithError, reportError, summarizeDiagnostics } from '../utils/exit.js'
 import { plural } from '../utils/format.js'
@@ -43,6 +50,8 @@ export async function runBuild(options: BuildOptions): Promise<void> {
 type BuildState = {
   program?: ts.Program
   watch?: string[]
+  guideWatch?: string[]
+  guideWatchDirs?: string[]
   introspection?: Components
   introspectionKey?: string
 }
@@ -75,6 +84,7 @@ async function watchBuild(options: BuildOptions): Promise<void> {
   // newly added or removed import is picked up too.
   let watchers: fs.FSWatcher[] = []
   let trackedFiles = new Set<string>()
+  let trackedDirs = new Set<string>()
 
   function rewatch() {
     let files: Set<string>
@@ -92,8 +102,16 @@ async function watchBuild(options: BuildOptions): Promise<void> {
       files.add(file)
     }
 
+    for (const file of state.guideWatch ?? []) {
+      files.add(file)
+    }
+
+    const guideDirs = new Set(state.guideWatchDirs ?? [])
     const sameSet =
-      files.size === trackedFiles.size && [...files].every((file) => trackedFiles.has(file))
+      files.size === trackedFiles.size &&
+      [...files].every((file) => trackedFiles.has(file)) &&
+      guideDirs.size === trackedDirs.size &&
+      [...guideDirs].every((dir) => trackedDirs.has(dir))
 
     if (sameSet && watchers.length > 0) {
       return
@@ -105,6 +123,7 @@ async function watchBuild(options: BuildOptions): Promise<void> {
 
     watchers = []
     trackedFiles = files
+    trackedDirs = guideDirs
 
     const namesByDir = new Map<string, Set<string>>()
 
@@ -120,14 +139,32 @@ async function watchBuild(options: BuildOptions): Promise<void> {
       names.add(path.basename(file))
     }
 
+    // Guide directories are watched for any `.md`/`.markdown` addition or removal as well.
+    for (const dir of guideDirs) {
+      if (!namesByDir.has(dir)) {
+        namesByDir.set(dir, new Set())
+      }
+    }
+
     for (const [dir, dirNames] of namesByDir) {
+      const watchesAllMarkdown = guideDirs.has(dir)
+
       try {
         const watcher = fs.watch(dir, (_event, filename) => {
           if (closed) {
             return
           }
 
-          if (filename && !dirNames.has(filename)) {
+          const fullEventPath = filename ? path.join(dir, filename) : undefined
+          const isGuideEvent =
+            watchesAllMarkdown &&
+            filename !== null &&
+            (/\.(?:md|markdown)$/i.test(filename) ||
+              (fullEventPath !== undefined &&
+                (trackedDirs.has(fullEventPath) ||
+                  fs.statSync(fullEventPath, { throwIfNoEntry: false })?.isDirectory() === true)))
+
+          if (filename && !dirNames.has(filename) && !isGuideEvent) {
             return
           }
 
@@ -247,6 +284,7 @@ async function buildOnce(
 
   let warnings = config.diagnostics.length
   const wantsIntrospection = needsIntrospection(config)
+  const wantsGuides = needsGuides(config)
 
   // Each diagnostic is logged where it is found; aborting only adds the
   // closing "N errors, M warnings" line, so no error is reported twice.
@@ -320,6 +358,7 @@ async function buildOnce(
 
         warnings += loaded.warnings.length
         state = {
+          ...state,
           program: loaded.program ?? state.program,
           watch: loaded.watch,
           introspection: loaded,
@@ -330,7 +369,43 @@ async function buildOnce(
       }
     }
   } else {
-    state = {}
+    state = {
+      guideWatch: state.guideWatch,
+      guideWatchDirs: state.guideWatchDirs,
+    }
+  }
+
+  let guides: GuideInfo[] | undefined
+  let guidesError: string | undefined
+
+  if (wantsGuides) {
+    try {
+      const loadedGuides = loadProjectGuides(project)
+      guides = loadedGuides.guides
+
+      for (const warning of loadedGuides.warnings) {
+        logger.warn(warning.message)
+      }
+
+      warnings += loadedGuides.warnings.length
+      state = {
+        ...state,
+        guideWatch: loadedGuides.watch,
+        guideWatchDirs: loadedGuides.watchDirs,
+      }
+    } catch (error) {
+      guidesError = error instanceof Error ? error.message : String(error)
+
+      if (error instanceof GuideLoadError) {
+        state = {
+          ...state,
+          guideWatch: error.watch,
+          guideWatchDirs: error.watchDirs,
+        }
+      }
+    }
+  } else {
+    state = { ...state, guideWatch: undefined, guideWatchDirs: undefined }
   }
 
   const result = await runPlugins(config, {
@@ -338,7 +413,9 @@ async function buildOnce(
     logger,
     components,
     types,
+    guides,
     introspectionError,
+    guidesError,
     skipBuildEnd: options.check,
     write: options.check
       ? undefined

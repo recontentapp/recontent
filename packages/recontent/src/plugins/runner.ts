@@ -3,6 +3,7 @@ import path from 'node:path'
 import {
   Config,
   ComponentInfo,
+  GuideInfo,
   TypeInfo,
   Logger,
   EmittedFile,
@@ -36,6 +37,12 @@ function consumesIntrospection(plugin: RecontentPlugin): boolean {
   )
 }
 
+function consumesGuides(plugin: RecontentPlugin): boolean {
+  return (
+    plugin.dependsOn?.includes('guides') === true || plugin.dependsOn?.includes('guides?') === true
+  )
+}
+
 /**
  * Whether the project needs introspecting: it has an `introspection` block and
  * a plugin consumes components. A plugin that requires them (`"introspection"`,
@@ -53,6 +60,21 @@ export function needsIntrospection(config: Config): boolean {
   return config.introspection !== undefined && config.plugins.some(consumesIntrospection)
 }
 
+/**
+ * Whether the project needs loading guides: it has `guides` configured and a
+ * plugin consumes them. A plugin requiring `"guides"` without `guides` in
+ * `defineConfig()` is a config error.
+ */
+export function needsGuides(config: Config): boolean {
+  const required = config.plugins.find((plugin) => plugin.dependsOn?.includes('guides'))
+
+  if (required && !config.guides) {
+    throw new Error(`\`${required.name}\` depends on guides; add \`guides\` to defineConfig().`)
+  }
+
+  return config.guides !== undefined && config.plugins.some(consumesGuides)
+}
+
 export type RunPluginsOptions = {
   root: string
   logger: Logger
@@ -60,8 +82,12 @@ export type RunPluginsOptions = {
   components?: ComponentInfo[]
   /** The types `components` reference; handed over with them. */
   types?: TypeInfo[]
+  /** Handed to the plugins that depend on guides. */
+  guides?: GuideInfo[]
   /** Why `components` is missing: the plugins that depend on it fail with this message, the others still run. */
   introspectionError?: string
+  /** Why `guides` is missing: the plugins that depend on it fail with this message, the others still run. */
+  guidesError?: string
   /** Called with the generated files before `buildEnd` runs, so `buildEnd` sees the written files on disk. */
   write?: (files: readonly EmittedFile[]) => void | Promise<void>
   /** When true (e.g. `build --check`), skips `buildEnd` side effects. */
@@ -97,13 +123,19 @@ export async function runPlugins(
 ): Promise<RunPluginsResult> {
   const failures: string[] = []
   const plugins = sortPlugins(config.plugins).filter((plugin) => {
-    const blocked = options.introspectionError !== undefined && consumesIntrospection(plugin)
+    const blockedByIntrospection =
+      options.introspectionError !== undefined && consumesIntrospection(plugin)
+    const blockedByGuides = options.guidesError !== undefined && consumesGuides(plugin)
 
-    if (blocked) {
+    if (blockedByIntrospection) {
       failures.push(`[${plugin.name}] ${options.introspectionError}`)
     }
 
-    return !blocked
+    if (blockedByGuides) {
+      failures.push(`[${plugin.name}] ${options.guidesError}`)
+    }
+
+    return !blockedByIntrospection && !blockedByGuides
   })
   const base: PluginContext = {
     registry: config.registry,
@@ -113,9 +145,13 @@ export async function runPlugins(
     logger: options.logger,
   }
   function contextFor(plugin: RecontentPlugin): PluginContext {
-    return consumesIntrospection(plugin)
-      ? { ...base, components: options.components, types: options.types }
-      : base
+    return {
+      ...base,
+      ...(consumesIntrospection(plugin)
+        ? { components: options.components, types: options.types }
+        : {}),
+      ...(consumesGuides(plugin) ? { guides: options.guides } : {}),
+    }
   }
 
   for (const plugin of plugins) {

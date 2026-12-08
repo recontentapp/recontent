@@ -27,7 +27,7 @@ docs(options: DocsPluginOptions): RecontentPlugin
 
 Build Storybook before running `recontent build` when you configure `storybook`.
 
-Plugin name: `recontent:docs`. It includes components whenever you configure `introspection` and still works without them; see [`dependsOn`](/plugin-api#recontentplugin) for failure behavior.
+Plugin name: `recontent:docs`. It includes components whenever you configure `introspection` and guides whenever you configure `guides`, working without either; see [`dependsOn`](/plugin-api#recontentplugin) for failure behavior.
 
 ## Emitted files
 
@@ -51,6 +51,8 @@ The header displays the title, top-level tabs, a search trigger, the theme picke
 - **Props table:** Prop names, types, allowed values, defaults, descriptions, and an `Also accepts:` line for inherited library props.
 
 On small screens, the sidebar collapses into an expandable **Contents** list.
+
+**Guides** appears whenever your config defines [`guides`](/config#guides). The left sidebar groups guides by frontmatter `category` and sorts them by `order`, showing the selected guide's rendered Markdown, tags, deprecation badge, and optional `Source code ↗` link on the right (`design.html#guide-<id>`).
 
 The tag row under each component name displays:
 

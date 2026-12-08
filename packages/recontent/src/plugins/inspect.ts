@@ -14,15 +14,20 @@ export type InspectPluginOptions = {
  * apps depending on the design system can run `recontent inspect --from <package>`.
  */
 export function inspect(options: InspectPluginOptions): RecontentPlugin {
-  return outputPlugin('recontent:inspect', ['tokens', 'introspection?'], options, (ctx) => {
-    const introspected =
-      ctx.components && ctx.types ? { components: ctx.components, types: ctx.types } : undefined
+  return outputPlugin(
+    'recontent:inspect',
+    ['tokens', 'introspection?', 'guides?'],
+    options,
+    (ctx) => {
+      const introspected =
+        ctx.components && ctx.types ? { components: ctx.components, types: ctx.types } : undefined
 
-    return [
-      {
-        filename: options.filename ?? 'recontent.json',
-        content: `${JSON.stringify(createSnapshot(ctx, introspected), null, 2)}\n`,
-      },
-    ]
-  })
+      return [
+        {
+          filename: options.filename ?? 'recontent.json',
+          content: `${JSON.stringify(createSnapshot(ctx, introspected, ctx.guides), null, 2)}\n`,
+        },
+      ]
+    },
+  )
 }

@@ -20,42 +20,54 @@ export function isSafeHref(href: string): boolean {
   return !scheme || ['http', 'https', 'mailto'].includes(scheme.toLowerCase())
 }
 
-const markdown = new Marked({
-  renderer: {
-    // Authored HTML is shown as text, never injected into the page.
-    html: ({ text }) => escapeHtml(text),
-    code: ({ text, lang }) => {
-      const language = (lang ?? '').split(/\s/)[0].toLowerCase()
+function createMarkdown(headingOffset: number, minHeadingLevel: number, copyButton: boolean) {
+  return new Marked({
+    renderer: {
+      // Authored HTML is shown as text, never injected into the page.
+      html: ({ text }) => escapeHtml(text),
+      code: ({ text, lang }) => {
+        const language = (lang ?? '').split(/\s/)[0].toLowerCase()
+        const pre = `<pre><code>${HIGHLIGHTED.has(language) ? highlight(text) : escapeHtml(text)}</code></pre>`
 
-      return `<pre><code>${HIGHLIGHTED.has(language) ? highlight(text) : escapeHtml(text)}</code></pre>\n`
+        return copyButton
+          ? `<div class="code-box"><button type="button" class="copy" data-copy>Copy</button>${pre}</div>\n`
+          : `${pre}\n`
+      },
+      heading({ tokens, depth }) {
+        const level = Math.max(minHeadingLevel, Math.min(depth + headingOffset, 6))
+
+        return `<h${level}>${this.parser.parseInline(tokens)}</h${level}>\n`
+      },
+      link({ href, title, tokens }) {
+        const text = this.parser.parseInline(tokens)
+
+        if (!isSafeHref(href)) {
+          return text
+        }
+
+        const external = /^https?:/i.test(href)
+
+        return `<a href="${escapeHtml(href)}"${title ? ` title="${escapeHtml(title)}"` : ''}${external ? ' target="_blank" rel="noopener noreferrer"' : ''}>${text}</a>`
+      },
+      image({ href, title, text }) {
+        if (!isSafeHref(href)) {
+          return escapeHtml(text)
+        }
+
+        return `<img src="${escapeHtml(href)}" alt="${escapeHtml(text)}"${title ? ` title="${escapeHtml(title)}"` : ''}>`
+      },
     },
-    // The section's own heading is an h4: the usage's headings sit below it.
-    heading({ tokens, depth }) {
-      const level = Math.min(depth + 4, 6)
+  })
+}
 
-      return `<h${level}>${this.parser.parseInline(tokens)}</h${level}>\n`
-    },
-    link({ href, title, tokens }) {
-      const text = this.parser.parseInline(tokens)
-
-      if (!isSafeHref(href)) {
-        return text
-      }
-
-      const external = /^https?:/i.test(href)
-
-      return `<a href="${escapeHtml(href)}"${title ? ` title="${escapeHtml(title)}"` : ''}${external ? ' target="_blank" rel="noopener noreferrer"' : ''}>${text}</a>`
-    },
-    image({ href, title, text }) {
-      if (!isSafeHref(href)) {
-        return escapeHtml(text)
-      }
-
-      return `<img src="${escapeHtml(href)}" alt="${escapeHtml(text)}"${title ? ` title="${escapeHtml(title)}"` : ''}>`
-    },
-  },
-})
+// Component usage sits under an h4 heading; guide pages sit under an h2 title (so `##` -> `<h3>`).
+const usageMarkdown = createMarkdown(4, 5, false)
+const guideMarkdown = createMarkdown(1, 3, true)
 
 export function renderUsage(text: string): string {
-  return markdown.parse(text, { async: false })
+  return usageMarkdown.parse(text, { async: false })
+}
+
+export function renderGuide(text: string): string {
+  return guideMarkdown.parse(text, { async: false })
 }

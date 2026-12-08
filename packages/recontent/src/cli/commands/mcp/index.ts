@@ -2,8 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio'
-import { LogLevel, createSnapshot } from '@recontentapp/core'
-import { Components, Project } from '@recontentapp/core/node'
+import { LogLevel, Snapshot, createSnapshot } from '@recontentapp/core'
+import { Components, LoadedGuides, Project } from '@recontentapp/core/node'
 import ts from 'typescript'
 
 import { collectLocalImports } from '../../config-graph.js'
@@ -12,7 +12,9 @@ import {
   executeInspect,
   loadCheckedProject,
   loadHeadlessSnapshot,
+  needsGuides,
   needsIntrospection,
+  tryGuides,
   tryIntrospection,
   InspectExecution,
   InspectTarget,
@@ -60,16 +62,18 @@ type LocalState = {
   project: Project
   configFiles: string[]
   configStamp: string
-  tokens: LoadedSnapshot
-  components?: { loaded: LoadedSnapshot; found?: Components; stamp?: string }
+  baseSnapshot: Snapshot
+  source: string
+  components?: { found?: Components; error?: string; stamp?: string }
+  guides?: { found?: LoadedGuides; error?: string; stamp?: string }
   program?: ts.Program
 }
 
 /**
  * Answers `inspect` requests from memory, until a file the answer was computed
  * from changes: then only what depends on it is loaded again, so editing a
- * component does not reload the config. A project that is broken while being
- * edited answers with an error, and recovers once it is fixed.
+ * component or guide does not reload the config. A project that is broken while
+ * being edited answers with an error, and recovers once it is fixed.
  */
 function createLocalInspector(
   options: Extract<McpOptions, { configPath: string }>,
@@ -85,11 +89,8 @@ function createLocalInspector(
       project,
       configFiles,
       configStamp: stampOf(configFiles),
-      tokens: {
-        snapshot: createSnapshot(project.config),
-        source: displayPath(cwd, configPath),
-        sourceKind: 'config',
-      },
+      baseSnapshot: createSnapshot(project.config),
+      source: displayPath(cwd, configPath),
       // The previous program makes the next one incremental.
       program: state?.program,
     }
@@ -99,9 +100,18 @@ function createLocalInspector(
     return stampOf([...found.watch, ...found.watch.map((file) => path.dirname(file))])
   }
 
-  async function loadComponents(current: LocalState): Promise<LoadedSnapshot> {
-    const { project, tokens } = current
-    const { components, error } = await tryIntrospection(project, {
+  function guidesStamp(found: LoadedGuides) {
+    return stampOf([...found.watch, ...found.watchDirs])
+  }
+
+  async function ensureComponents(current: LocalState): Promise<void> {
+    const known = current.components
+
+    if (known?.found && known.stamp === introspectionStamp(known.found)) {
+      return
+    }
+
+    const { components, error } = await tryIntrospection(current.project, {
       oldProgram: current.program,
       cache,
     })
@@ -110,20 +120,27 @@ function createLocalInspector(
       current.program = components.program
     }
 
-    const loaded: LoadedSnapshot = {
-      ...tokens,
-      snapshot: createSnapshot(project.config, components?.introspection),
-      introspectionError: error,
-      warnings: components?.warnings,
-    }
     // A failure has no files to wait on: it is tried again with the next request.
     current.components = {
-      loaded,
       found: components,
+      error,
       stamp: components && introspectionStamp(components),
     }
+  }
 
-    return loaded
+  function ensureGuides(current: LocalState): void {
+    const known = current.guides
+
+    if (known?.found && known.stamp === guidesStamp(known.found)) {
+      return
+    }
+
+    const { guides, error } = tryGuides(current.project)
+    current.guides = {
+      found: guides,
+      error,
+      stamp: guides && guidesStamp(guides),
+    }
   }
 
   return async (target) => {
@@ -139,14 +156,32 @@ function createLocalInspector(
     }
 
     const current = state
-    let loaded = current.tokens
+    const wantIntrospection =
+      needsIntrospection(target) && Boolean(current.project.config.introspection)
+    const wantGuides = needsGuides(target) && Boolean(current.project.config.guides)
 
-    if (needsIntrospection(target) && current.project.config.introspection) {
-      const known = current.components
-      loaded =
-        known?.found && known.stamp === introspectionStamp(known.found)
-          ? known.loaded
-          : await loadComponents(current)
+    if (wantIntrospection) {
+      await ensureComponents(current)
+    }
+
+    if (wantGuides) {
+      ensureGuides(current)
+    }
+
+    const introspected = wantIntrospection ? current.components?.found?.introspection : undefined
+    const guides = wantGuides ? current.guides?.found?.guides : undefined
+    const loaded: LoadedSnapshot = {
+      snapshot: {
+        ...current.baseSnapshot,
+        ...(introspected ? { components: introspected.components, types: introspected.types } : {}),
+        ...(guides !== undefined ? { guides } : {}),
+      },
+      source: current.source,
+      sourceKind: 'config',
+      introspectionError: wantIntrospection ? current.components?.error : undefined,
+      guidesError: wantGuides ? current.guides?.error : undefined,
+      warnings: wantIntrospection ? current.components?.found?.warnings : undefined,
+      guideWarnings: wantGuides ? current.guides?.found?.warnings : undefined,
     }
 
     const result = executeInspect(loaded, target, 'markdown', false)
@@ -165,16 +200,19 @@ function createLocalInspector(
 function createHeadlessInspector(options: Extract<McpOptions, { from: string }>): {
   load: (target: InspectTarget) => Promise<InspectExecution>
   hasComponents: boolean
+  hasGuides: boolean
 } {
   const { from, cwd } = options
   // Eagerly, so that a missing package or a bad snapshot stops the server before it serves.
   let { loaded, file } = loadHeadlessSnapshot(from, cwd)
   const hasComponents = loaded.snapshot.components !== undefined
+  const hasGuides = loaded.snapshot.guides !== undefined
   let stamp = stampOf([file])
   let broken: unknown
 
   return {
     hasComponents,
+    hasGuides,
     load: async (target) => {
       const current = stampOf([file])
 
@@ -199,9 +237,10 @@ function createHeadlessInspector(options: Extract<McpOptions, { from: string }>)
 export async function runMcp(options: McpOptions): Promise<void> {
   let load: (target: InspectTarget) => Promise<InspectExecution>
   let hasComponents = true
+  let hasGuides = true
 
   if ('from' in options) {
-    ;({ load, hasComponents } = createHeadlessInspector(options))
+    ;({ load, hasComponents, hasGuides } = createHeadlessInspector(options))
   } else {
     if (!fs.statSync(options.configPath, { throwIfNoEntry: false })?.isFile()) {
       throw new Error(`Config file not found: "${options.configPath}".`)
@@ -220,7 +259,7 @@ export async function runMcp(options: McpOptions): Promise<void> {
     return result
   }
 
-  const server = createMcpServer({ version: options.version, inspect, hasComponents })
+  const server = createMcpServer({ version: options.version, inspect, hasComponents, hasGuides })
 
   // stdout belongs to the protocol: a config that logs must not corrupt it.
   const { log, info } = console

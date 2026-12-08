@@ -179,7 +179,10 @@ kbd { font: inherit; font-size: var(--hig-fs-xs); padding: 0 6px; border-radius:
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
 .md :is(p, ul, ol, blockquote, table, hr) { margin: 0 0 16px; }
-.md :is(h5, h6) { margin: 24px 0 8px; font-weight: 600; line-height: 1.3; }
+.md .code-box { margin: 0 0 16px; }
+.md :is(h3, h4, h5, h6) { margin: 28px 0 10px; font-weight: 600; line-height: 1.3; }
+.md h3 { font-size: var(--hig-fs-xl); letter-spacing: -0.01em; }
+.md h4 { font-size: var(--hig-fs-lg); letter-spacing: -0.01em; }
 .md h5 { font-size: var(--hig-fs-md); }
 .md h6 { font-size: var(--hig-fs-sm); }
 .md :is(ul, ol) { padding-left: 24px; }
@@ -699,7 +702,7 @@ body[data-density="compact"] {
 <body>
 <header class="bar">
   <h1>Design system</h1>
-  <div class="views" role="tablist" aria-label="Sections"><button type="button" role="tab" data-view-tab="tokens" aria-selected="false">Design tokens<span class="n">202</span></button><button type="button" role="tab" data-view-tab="components" aria-selected="false">Components<span class="n">1</span></button></div>
+  <div class="views" role="tablist" aria-label="Sections"><button type="button" role="tab" data-view-tab="tokens" aria-selected="false">Design tokens<span class="n">202</span></button><button type="button" role="tab" data-view-tab="components" aria-selected="false">Components<span class="n">1</span></button><button type="button" role="tab" data-view-tab="guides" aria-selected="false">Guides<span class="n">4</span></button></div>
   <div class="bar-end">
     <button type="button" class="search-btn" id="palette-open" aria-haspopup="dialog"><span>Search</span><kbd>⌘K</kbd></button>
     <div class="theme-menu">
@@ -2606,9 +2609,180 @@ sparingly: one tilted sticker per surface keeps it feeling spontaneous.</p>
     </main>
   </div>
 </div>
+<div data-view="guides" hidden>
+  <div class="layout">
+    <aside class="side">
+      <button type="button" class="side-toggle" aria-expanded="false">Contents</button>
+      <nav aria-label="Guides"><span class="cat">Getting Started</span><a href="#guide-getting-started" data-goto="guide-getting-started">Getting started</a><span class="cat">Hooks &amp; APIs</span><a href="#guide-use-data-grid" data-goto="guide-use-data-grid">useDataGrid hook</a><span class="cat">Patterns</span><a href="#guide-toast" data-goto="guide-toast">Toast notifications</a><a href="#guide-forms" data-goto="guide-forms">Form conventions</a></nav>
+    </aside>
+    <main>
+<section class="group" id="guide-getting-started" data-page data-search="Getting started getting-started Getting Started setup themes vanilla-extract How tokens, multi-axis themes, and vanilla-extract work together in this design system. Using tokens in vanilla-extract Theme axes" data-kind="guide" data-name="Getting started" data-meta="Getting Started" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb">Guides / Getting Started</p>
+    <div class="comp-intro">
+      <h2 class="title">Getting started</h2>
+      <p class="lead">How tokens, multi-axis themes, and vanilla-extract work together in this design system.</p>
+      <div class="tags"><span class="pill">setup</span><span class="pill">themes</span><span class="pill">vanilla-extract</span><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/guides/getting-started.md" target="_blank" rel="noopener noreferrer">Source code ↗</a></div>
+    </div>
+  </header>
+  <div class="comp-section md guide-body"><p>Import generated token contracts from <code>src/generated/tokens.css.ts</code> rather than hardcoding CSS values.</p>
+<h3>Using tokens in vanilla-extract</h3>
+<div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { style } <span class="tk-keyword">from</span> <span class="tk-string">'@vanilla-extract/css'</span>
+
+<span class="tk-keyword">import</span> { vars } <span class="tk-keyword">from</span> <span class="tk-string">'./generated/tokens.css'</span>
+
+<span class="tk-keyword">export</span> <span class="tk-keyword">const</span> card = <span class="tk-fn">style</span>({
+  backgroundColor: vars.system.colors.backgroundCard,
+  color: vars.system.colors.textPrimary,
+  padding: vars.system.spacing[<span class="tk-number">16</span>],
+  borderRadius: vars.system.radius.container,
+  boxShadow: vars.system.elevationScale.sm,
+})</code></pre></div>
+<h3>Theme axes</h3>
+<p>Three independent theme axes compose in resolution order:</p>
+<table>
+<thead>
+<tr>
+<th>Axis</th>
+<th>Default</th>
+<th>Contexts</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>mode</code></td>
+<td><code>light</code></td>
+<td><code>dark</code></td>
+</tr>
+<tr>
+<td><code>brand</code></td>
+<td><code>neutral</code></td>
+<td><code>cobalt</code>, <code>emerald</code></td>
+</tr>
+<tr>
+<td><code>density</code></td>
+<td><code>comfortable</code></td>
+<td><code>compact</code></td>
+</tr>
+</tbody></table>
+<p>Apply theme classes to the document root or any subtree container. Avoid reading raw colors directly from <code>ref</code> in product code—use <code>system</code> tokens so dark mode and brand overrides work automatically.</p>
+</div>
+</section>
+<section class="group" id="guide-use-data-grid" data-page data-search="useDataGrid hook use-data-grid Hooks &amp; APIs table grid sorting pagination hooks Server-side sorting, pagination, column visibility, and row selection with `useDataGrid`. Usage Conventions" data-kind="guide" data-name="useDataGrid hook" data-meta="Hooks &amp; APIs" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb">Guides / Hooks &amp; APIs</p>
+    <div class="comp-intro">
+      <h2 class="title">useDataGrid hook</h2>
+      <p class="lead">Server-side sorting, pagination, column visibility, and row selection with `useDataGrid`.</p>
+      <div class="tags"><span class="pill">table</span><span class="pill">grid</span><span class="pill">sorting</span><span class="pill">pagination</span><span class="pill">hooks</span><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/guides/use-data-grid.md" target="_blank" rel="noopener noreferrer">Source code ↗</a></div>
+    </div>
+  </header>
+  <div class="comp-section md guide-body"><p>Use <code>useDataGrid</code> to manage table state consistently across list views. It syncs sort and pagination state with URL query parameters by default.</p>
+<h3>Usage</h3>
+<div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { useDataGrid } <span class="tk-keyword">from</span> <span class="tk-string">'@acme/ds/data-grid'</span>
+
+<span class="tk-keyword">export</span> <span class="tk-keyword">function</span> <span class="tk-fn">InvoicesTable</span>() {
+  <span class="tk-keyword">const</span> grid = <span class="tk-fn">useDataGrid</span>({
+    columns: [
+      { id: <span class="tk-string">'number'</span>, header: <span class="tk-string">'Invoice'</span>, sortable: <span class="tk-keyword">true</span> },
+      { id: <span class="tk-string">'amount'</span>, header: <span class="tk-string">'Amount'</span>, align: <span class="tk-string">'right'</span>, sortable: <span class="tk-keyword">true</span> },
+      { id: <span class="tk-string">'status'</span>, header: <span class="tk-string">'Status'</span> },
+    ],
+    defaultSort: { id: <span class="tk-string">'number'</span>, direction: <span class="tk-string">'desc'</span> },
+    pageSize: <span class="tk-number">25</span>,
+    selectable: <span class="tk-keyword">true</span>,
+  })
+
+  <span class="tk-keyword">const</span> { data, isLoading } = <span class="tk-fn">useInvoicesQuery</span>(grid.queryParams)
+
+  <span class="tk-keyword">return</span> &lt;<span class="tk-tag">DataGrid</span> {...grid.tableProps} <span class="tk-attr">rows</span>={data?.items ?? []} <span class="tk-attr">loading</span>={isLoading} /&gt;
+}</code></pre></div>
+<h3>Conventions</h3>
+<ul>
+<li><strong>Always pass <code>queryParams</code> to your fetcher</strong> rather than sorting or slicing paginated API responses on the client.</li>
+<li><strong>Right-align numeric columns</strong> (<code>align: &#39;right&#39;</code>) so decimal points and currency totals scan vertically.</li>
+<li><strong>Reset selection on filter change.</strong> <code>useDataGrid</code> clears <code>selectedIds</code> automatically whenever <code>filters</code> change unless <code>preserveSelection: true</code> is set.</li>
+</ul>
+</div>
+</section>
+<section class="group" id="guide-toast" data-page data-search="Toast notifications toast Patterns notifications snackbar feedback Imperative toast API (`toast.success`, `toast.error`, `toast.promise`) and placement rules. API Guidelines" data-kind="guide" data-name="Toast notifications" data-meta="Patterns" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb">Guides / Patterns</p>
+    <div class="comp-intro">
+      <h2 class="title">Toast notifications</h2>
+      <p class="lead">Imperative toast API (`toast.success`, `toast.error`, `toast.promise`) and placement rules.</p>
+      <div class="tags"><span class="pill">notifications</span><span class="pill">snackbar</span><span class="pill">feedback</span><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/guides/toast.md" target="_blank" rel="noopener noreferrer">Source code ↗</a></div>
+    </div>
+  </header>
+  <div class="comp-section md guide-body"><p>Use the imperative <code>toast</code> API for transient confirmation and background status messages. Do not render inline banners for mutation confirmations that auto-dismiss.</p>
+<h3>API</h3>
+<div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { toast } <span class="tk-keyword">from</span> <span class="tk-string">'@acme/ds/toast'</span>
+
+<span class="tk-comment">// Confirmation after a mutation</span>
+toast.<span class="tk-fn">success</span>(<span class="tk-string">'Changes saved'</span>)
+
+<span class="tk-comment">// Actionable error with retry</span>
+toast.<span class="tk-fn">error</span>(<span class="tk-string">'Could not publish'</span>, {
+  description: <span class="tk-string">'The server returned 503. Your draft is still local.'</span>,
+  action: { label: <span class="tk-string">'Retry'</span>, onClick: () =&gt; <span class="tk-fn">publish</span>() },
+})
+
+<span class="tk-comment">// Async lifecycle</span>
+toast.<span class="tk-fn">promise</span>(<span class="tk-fn">saveDocument</span>(doc), {
+  loading: <span class="tk-string">'Saving document…'</span>,
+  success: <span class="tk-string">'Document saved'</span>,
+  error: <span class="tk-string">'Failed to save document'</span>,
+})</code></pre></div>
+<h3>Guidelines</h3>
+<ul>
+<li><strong>Keep copy under one line.</strong> Put secondary detail in <code>description</code>, never a multi-sentence title.</li>
+<li><strong>Never hide validation errors in a toast.</strong> Field and form errors belong inline next to the input (see the Form conventions guide).</li>
+<li><strong>Limit actions to one button.</strong> If the user needs to choose between multiple actions, open a dialog instead.</li>
+</ul>
+</div>
+</section>
+<section class="group" id="guide-forms" data-page data-search="Form conventions forms Patterns validation fields accessibility Layout, validation timing, required markers, and error handling rules for forms. Validation timing Layout &amp; actions" data-kind="guide" data-name="Form conventions" data-meta="Patterns" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb">Guides / Patterns</p>
+    <div class="comp-intro">
+      <h2 class="title">Form conventions</h2>
+      <p class="lead">Layout, validation timing, required markers, and error handling rules for forms.</p>
+      <div class="tags"><span class="pill">validation</span><span class="pill">fields</span><span class="pill">accessibility</span><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/guides/forms.md" target="_blank" rel="noopener noreferrer">Source code ↗</a></div>
+    </div>
+  </header>
+  <div class="comp-section md guide-body"><p>Consistent form behavior reduces user mistakes and keeps keyboard navigation predictable across views.</p>
+<h3>Validation timing</h3>
+<ol>
+<li><strong>Validate on submit first.</strong> Avoid showing red errors while the user is still typing in an untouched field.</li>
+<li><strong>Re-validate on change after an error.</strong> Once a field is invalid, clear its error as soon as the user fixes the value.</li>
+<li><strong>Focus the first invalid field</strong> when submission fails so screen-reader and keyboard users land directly on the problem.</li>
+</ol>
+<h3>Layout &amp; actions</h3>
+<div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code>&lt;<span class="tk-tag">form</span> <span class="tk-attr">onSubmit</span>={handleSubmit} noValidate&gt;
+  &lt;<span class="tk-tag">Field</span> <span class="tk-attr">label</span>=<span class="tk-string">"Project name"</span> required <span class="tk-attr">error</span>={errors.name}&gt;
+    &lt;<span class="tk-tag">Input</span> <span class="tk-attr">name</span>=<span class="tk-string">"name"</span> <span class="tk-attr">autoComplete</span>=<span class="tk-string">"off"</span> /&gt;
+  &lt;/<span class="tk-tag">Field</span>&gt;
+
+  &lt;<span class="tk-tag">FormActions</span> <span class="tk-attr">align</span>=<span class="tk-string">"end"</span>&gt;
+    &lt;<span class="tk-tag">Button</span> <span class="tk-attr">variant</span>=<span class="tk-string">"ghost"</span> <span class="tk-attr">type</span>=<span class="tk-string">"button"</span> <span class="tk-attr">onClick</span>={onCancel}&gt;
+      Cancel
+    &lt;/<span class="tk-tag">Button</span>&gt;
+    &lt;<span class="tk-tag">Button</span> <span class="tk-attr">type</span>=<span class="tk-string">"submit"</span> <span class="tk-attr">loading</span>={isSubmitting}&gt;
+      Save changes
+    &lt;/<span class="tk-tag">Button</span>&gt;
+  &lt;/<span class="tk-tag">FormActions</span>&gt;
+&lt;/<span class="tk-tag">form</span>&gt;</code></pre></div>
+<ul>
+<li>Place the primary submit button on the right (trailing edge) and keep destructive actions visually separated.</li>
+<li>Disable submission while in-flight and show a loading state on the submit button rather than clearing the form.</li>
+</ul>
+</div>
+</section>
+    </main>
+  </div>
+</div>
 <div class="palette" id="palette" hidden>
-  <div class="palette-panel" role="dialog" aria-modal="true" aria-label="Search tokens and components">
-    <input id="palette-input" type="text" placeholder="Search tokens and components" autocomplete="off" spellcheck="false" aria-label="Search" aria-controls="palette-list">
+  <div class="palette-panel" role="dialog" aria-modal="true" aria-label="Search tokens, components and guides">
+    <input id="palette-input" type="text" placeholder="Search tokens, components and guides" autocomplete="off" spellcheck="false" aria-label="Search" aria-controls="palette-list">
     <ul class="palette-list" id="palette-list" role="listbox"></ul>
     <div class="palette-foot" aria-hidden="true">
       <span><kbd>↑↓</kbd> move</span>
@@ -2619,24 +2793,37 @@ sparingly: one tilted sticker per surface keeps it feeling spontaneous.</p>
 </div>
 <script>
 (function () {
-  var OVERVIEW = "components-overview";
-  var viewKeys = ["tokens", "components"];
+  var viewKeys = ["tokens", "components", "guides"];
   var layerKeys = ["ref", "system", "layer-components"];
   var viewTabs = document.querySelectorAll("[data-view-tab]");
   var views = document.querySelectorAll("[data-view]");
-  var pages = document.querySelectorAll("[data-page]");
   var observer = null;
+
+  function defaultPage(view) {
+    if (view === "components") return "components-overview";
+    var root = document.querySelector('[data-view="' + view + '"]');
+    var first = root && root.querySelector("[data-page]");
+    return first ? first.id : null;
+  }
 
   function showView(view) {
     viewTabs.forEach(function (t) { t.setAttribute("aria-selected", String(t.getAttribute("data-view-tab") === view)); });
     views.forEach(function (v) { v.hidden = v.getAttribute("data-view") !== view; });
+    var root = document.querySelector('[data-view="' + view + '"]');
+    if (root && root.querySelector("[data-page]") && !root.querySelector("[data-page]:not([hidden])")) {
+      var fallback = defaultPage(view);
+      if (fallback) showPage(fallback);
+    }
     watch(view);
   }
 
-  // Components are one page each, so only the token groups are tracked while scrolling.
+  // Components and guides are one page each, so only the token groups are tracked while scrolling.
   function showPage(id) {
-    pages.forEach(function (p) { p.hidden = p.id !== id; });
-    document.querySelectorAll('[data-view="components"] .side a').forEach(function (a) {
+    var target = document.getElementById(id);
+    var root = target && target.closest("[data-view]");
+    if (!root) return;
+    root.querySelectorAll("[data-page]").forEach(function (p) { p.hidden = p.id !== id; });
+    root.querySelectorAll(".side a").forEach(function (a) {
       a.classList.toggle("active", a.getAttribute("data-goto") === id);
     });
   }
@@ -2676,7 +2863,8 @@ sparingly: one tilted sticker per surface keeps it feeling spontaneous.</p>
     if (viewKeys.indexOf(hash) >= 0) {
       if (!document.querySelector('[data-view="' + hash + '"]')) return false;
       showView(hash);
-      showPage(OVERVIEW);
+      var page = defaultPage(hash);
+      if (page) showPage(page);
       return true;
     }
     var el = hash && document.getElementById(hash);
@@ -2691,7 +2879,8 @@ sparingly: one tilted sticker per surface keeps it feeling spontaneous.</p>
       var view = t.getAttribute("data-view-tab");
       history.replaceState(null, "", "#" + view);
       showView(view);
-      showPage(OVERVIEW);
+      var page = defaultPage(view);
+      if (page) showPage(page);
       window.scrollTo(0, 0);
     });
   });
@@ -2860,7 +3049,7 @@ sparingly: one tilted sticker per surface keeps it feeling spontaneous.</p>
   var LIMIT = 50;
   var MAX_RECENT = 5;
   var RECENT_KEY = "recontent-docs-recent:" + location.pathname;
-  var LABELS = { recent: "Recent", component: "Components", token: "Tokens" };
+  var LABELS = { recent: "Recent", guide: "Guides", component: "Components", token: "Tokens" };
   var index = [];
   var byId = Object.create(null);
   document.querySelectorAll("[data-search]").forEach(function (el) {
@@ -2918,7 +3107,7 @@ sparingly: one tilted sticker per surface keeps it feeling spontaneous.</p>
         out.push({ item: byId[id], group: "recent" });
       });
     }
-    ["component", "token"].forEach(function (kind) {
+    ["guide", "component", "token"].forEach(function (kind) {
       var hits = [];
       index.forEach(function (item) {
         if (item.kind !== kind || seen[item.id]) return;
@@ -3039,8 +3228,10 @@ sparingly: one tilted sticker per surface keeps it feeling spontaneous.</p>
     trigger.querySelector("kbd").textContent = "Ctrl K";
   }
 
-  showView(views[0].getAttribute("data-view"));
-  showPage(OVERVIEW);
+  var initialView = views[0].getAttribute("data-view");
+  showView(initialView);
+  var initialPage = defaultPage(initialView);
+  if (initialPage) showPage(initialPage);
   route(location.hash.slice(1));
 })();
 </script>

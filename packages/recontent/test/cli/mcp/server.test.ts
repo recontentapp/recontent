@@ -11,6 +11,7 @@ async function connect(
   options: {
     result?: InspectExecution
     hasComponents?: boolean
+    hasGuides?: boolean
   } = {},
 ) {
   const result = options.result ?? { ok: true, output: '# Overview', warnings: [] }
@@ -19,6 +20,7 @@ async function connect(
     version: '1.2.3',
     inspect,
     hasComponents: options.hasComponents,
+    hasGuides: options.hasGuides,
   })
   const replies = new Map<number, (reply: Message) => void>()
   const transport = {
@@ -50,7 +52,7 @@ async function connect(
 }
 
 describe('MCP server', () => {
-  test('exposes six read-only tools with strict schemas and enum constraints', async () => {
+  test('exposes eight read-only tools with strict schemas and enum constraints', async () => {
     const { request } = await connect()
     const { tools } = (await request('tools/list')).result
     expect(tools.map((tool: Message) => tool.name)).toEqual([
@@ -59,6 +61,8 @@ describe('MCP server', () => {
       'list_components',
       'get_components',
       'get_component_types',
+      'list_guides',
+      'get_guides',
       'search_design_system',
     ])
 
@@ -82,8 +86,8 @@ describe('MCP server', () => {
     expect(byName.search_design_system.inputSchema.required).toEqual(['queries'])
   })
 
-  test('omits component and type tools when serving a token-only snapshot', async () => {
-    const { request, call, inspect } = await connect({ hasComponents: false })
+  test('omits component, type, and guide tools when serving a token-only snapshot', async () => {
+    const { request, call, inspect } = await connect({ hasComponents: false, hasGuides: false })
     const { tools } = (await request('tools/list')).result
     expect(tools.map((tool: Message) => tool.name)).toEqual([
       'get_design_system_overview',
@@ -99,6 +103,20 @@ describe('MCP server', () => {
       queries: ['accent'],
       scope: ['tokens'],
     })
+  })
+
+  test('exposes guide tools when serving a tokens + guides snapshot without components', async () => {
+    const { request } = await connect({ hasComponents: false, hasGuides: true })
+    const { tools } = (await request('tools/list')).result
+    expect(tools.map((tool: Message) => tool.name)).toEqual([
+      'get_design_system_overview',
+      'get_tokens',
+      'list_guides',
+      'get_guides',
+      'search_design_system',
+    ])
+    const searchTool = tools.find((tool: Message) => tool.name === 'search_design_system')
+    expect(searchTool.inputSchema.properties.scope.items.enum).toEqual(['tokens', 'guides'])
   })
 
   test.each<[string, string, Record<string, unknown> | undefined, InspectTarget]>([
@@ -154,6 +172,13 @@ describe('MCP server', () => {
       {},
       { kind: 'types', names: [], deprecated: undefined },
     ],
+    [
+      'list guides',
+      'list_guides',
+      { category: 'Patterns', deprecated: false },
+      { kind: 'guides', ids: [], category: 'Patterns', deprecated: false },
+    ],
+    ['get guides', 'get_guides', { ids: ['toast'] }, { kind: 'guides', ids: ['toast'] }],
     [
       'search with scope',
       'search_design_system',

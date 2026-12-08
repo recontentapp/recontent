@@ -23,7 +23,7 @@ import type {
 ```ts
 interface RecontentPlugin {
   name: string
-  dependsOn?: ('tokens' | 'introspection' | 'introspection?')[]
+  dependsOn?: ('tokens' | 'introspection' | 'introspection?' | 'guides' | 'guides?')[]
   enforce?: 'pre' | 'post'
   buildStart?(ctx: PluginContext): void | Promise<void>
   validate?(ctx: PluginContext): PluginDiagnostic[] | Promise<PluginDiagnostic[]>
@@ -35,7 +35,7 @@ interface RecontentPlugin {
 | Member       | Description                                                                                                        |
 | ------------ | ------------------------------------------------------------------------------------------------------------------ |
 | `name`       | Required namespaced identifier (for example `"acme:a11y-contrast"`). Appears in logs, diagnostics, and collisions. |
-| `dependsOn`  | Optional dependencies beyond tokens: `"introspection"` (required) or `"introspection?"` (optional). See below.     |
+| `dependsOn`  | Optional dependencies beyond tokens: `"introspection"`, `"introspection?"`, `"guides"`, or `"guides?"`. See below. |
 | `enforce`    | `"pre"` runs before default plugins; `"post"` runs after. Plugins keep their array order within each group.        |
 | `buildStart` | Runs first, once per build, for every plugin.                                                                      |
 | `validate`   | Returns diagnostics. Any `"error"` aborts the build before Recontent writes files.                                 |
@@ -45,9 +45,9 @@ interface RecontentPlugin {
 Rules for `dependsOn`:
 
 - Every plugin receives tokens automatically (`"tokens"` is a no-op).
-- `"introspection"` requires [`introspection`](/config#introspection) in the config file; omitting it causes a config error naming the plugin.
-- `"introspection?"` supplies `ctx.components` when available and passes `undefined` otherwise (used by `docs()` and `designMD()`).
-- If introspection fails, only plugins declaring `"introspection"` or `"introspection?"` fail with that error; all other plugins still run.
+- `"introspection"` / `"guides"` require [`introspection`](/config#introspection) / [`guides`](/config#guides) in the config file; omitting it causes a config error naming the plugin.
+- `"introspection?"` / `"guides?"` supply `ctx.components` / `ctx.guides` when available and pass `undefined` otherwise (used by `docs()`, `designMD()`, and `inspect()`).
+- If introspection or guide loading fails, only plugins declaring that dependency fail with that error; all other plugins still run.
 
 Every hook can return a `Promise`. Recontent runs each phase across all plugins before starting the next: `buildStart`, `validate`, `generate`, file writes, then `buildEnd`. If any hook throws, the build exits with code `1`. Recontent skips `buildEnd` under `recontent build --check`, after validation errors, or when `generate` throws.
 
@@ -62,6 +62,7 @@ Every hook can return a `Promise`. Recontent runs each phase across all plugins 
 | `logger`     | `Logger`                          | `info`, `warn`, `error`, and `debug` methods writing to stderr.                                                                           |
 | `components` | `ComponentInfo[] \| undefined`    | Project [components](#componentinfo). Present only when the plugin declares `"introspection"` or `"introspection?"` and it is configured. |
 | `types`      | `TypeInfo[] \| undefined`         | Project [types](#typeinfo) referenced by component props. Present whenever `components` is present.                                       |
+| `guides`     | `GuideInfo[] \| undefined`        | Free-form [guides](#guideinfo). Present only when the plugin declares `"guides"` or `"guides?"` and `guides` is configured.               |
 
 A `TokenEntry` describes one token:
 
@@ -183,7 +184,25 @@ type TypeInfo = Documentation & {
 
 Recontent omits a single component's dedicated props type (`ButtonProps`) from `ctx.types` because its members already appear in `component.props`. Prop interfaces or aliases shared by two or more components enter `ctx.types` and link via `prop.declaredIn`.
 
-Recontent exports all of these types from `recontent/plugins`. See [`introspection`](/config#introspection) for component discovery details.
+## GuideInfo
+
+`ctx.guides` provides parsed Markdown guides sorted by `order`, then `title` and `id`, when the config defines `guides` and the plugin declares `"guides"` or `"guides?"`.
+
+```ts
+type GuideInfo = {
+  id: string // frontmatter `id`, or relative path stem (unique)
+  title: string // frontmatter `title`, first `# Heading`, or humanized `id`
+  description?: string // frontmatter `description`, or first plain paragraph
+  category?: string // frontmatter `category`
+  order?: number // frontmatter `order`
+  tags?: string[] // frontmatter `tags`
+  deprecated?: true | string // frontmatter `deprecated`
+  sourceFilePath: string // posix, relative to the config root
+  content: string // Markdown body with frontmatter (and duplicate leading H1) stripped
+}
+```
+
+Recontent exports all of these types from `recontent/plugins`. See [`introspection`](/config#introspection) for component discovery details and [Writing guides](/guides/writing-guides) for guide authoring details.
 
 `ctx` excludes repository state (commits, branches, remotes) so plugin output depends only on your sources and config file.
 

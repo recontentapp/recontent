@@ -42,11 +42,22 @@ export {
 } from './design-md.js'
 
 export {
+  groupGuidesByCategory,
+  parseGuideMarkdown,
+  sortGuides,
+  type GuideInfo,
+  type GuidesConfigInput,
+  type GuideWarning,
+  type NormalizedGuidesConfig,
+} from './guides/model.js'
+export { renderGuideMarkdown } from './guides/markdown.js'
+export {
   closestMatches,
   parseThemeSpec,
   SEARCH_SCOPES,
   searchSnapshot,
   selectComponents,
+  selectGuides,
   selectTokens,
   selectTypes,
   TOKEN_LAYERS,

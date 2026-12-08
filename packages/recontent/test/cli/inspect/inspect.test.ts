@@ -1,4 +1,4 @@
-import { appendFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { describe, expect, test } from '@jest/globals'
@@ -275,7 +275,7 @@ describe('recontent inspect', () => {
       const overview = json([], dir)
       expect(overview.status).toBe(0)
       expect(overview.data).toMatchObject({
-        schemaVersion: '4',
+        schemaVersion: '5',
         kind: 'overview',
         themes: [{ name: 'theme', default: 'default', contexts: ['dark'] }],
         components: {
@@ -289,7 +289,7 @@ describe('recontent inspect', () => {
       expect(overview.data.tokens.total).toBe(7)
 
       const tokens = json(['tokens'], dir)
-      expect(tokens.data).toMatchObject({ schemaVersion: '4', kind: 'tokens' })
+      expect(tokens.data).toMatchObject({ schemaVersion: '5', kind: 'tokens' })
       expect(tokens.data.tokens).toHaveLength(7)
       expect(tokens.data.tokens[0]).toHaveProperty('cssVar')
       expect(
@@ -300,7 +300,7 @@ describe('recontent inspect', () => {
       })
 
       const components = json(['components'], dir)
-      expect(components.data).toMatchObject({ schemaVersion: '4', kind: 'components' })
+      expect(components.data).toMatchObject({ schemaVersion: '5', kind: 'components' })
       expect(components.data.components.map((c: any) => c.name)).toEqual(['Button', 'Legacy'])
       expect(components.data.components[0].props.map((p: any) => p.name)).toEqual([
         'icon',
@@ -317,7 +317,7 @@ describe('recontent inspect', () => {
 
       const types = json(['types'], dir)
       expect(types.status).toBe(0)
-      expect(types.data).toMatchObject({ schemaVersion: '4', kind: 'types' })
+      expect(types.data).toMatchObject({ schemaVersion: '5', kind: 'types' })
       expect(types.data.types.map((t: any) => t.id)).toEqual(['ButtonSize', 'IconName', 'IconSize'])
       expect(overview.data.types).toEqual(['ButtonSize', 'IconName', 'IconSize'])
     })
@@ -430,7 +430,7 @@ describe('recontent inspect', () => {
 
       expect(result.status).toBe(0)
       const data = JSON.parse(result.stdout)
-      expect(data).toMatchObject({ schemaVersion: '4', kind: 'search', queries: ['accent'] })
+      expect(data).toMatchObject({ schemaVersion: '5', kind: 'search', queries: ['accent'] })
       expect(data.tokens[0]).toMatchObject({
         path: 'system.color.accent',
         matchedIn: ['path', 'css variable', 'description'],
@@ -476,7 +476,7 @@ describe('recontent inspect', () => {
       expect(result.status).toBe(2)
       expect(result.stderr).toContain('Did you mean `system.color`?')
       expect(JSON.parse(result.stdout)).toEqual({
-        schemaVersion: '4',
+        schemaVersion: '5',
         kind: 'error',
         errors: [
           {
@@ -549,6 +549,50 @@ describe('recontent inspect', () => {
     expect(result.status).toBe(0)
     expect(result.stdout).toContain('recontent inspect tokens [path...]')
     expect(result.stdout).toContain('recontent inspect components [name...]')
+    expect(result.stdout).toContain('recontent inspect guides [id...]')
     expect(runCli(['--help']).stdout).toContain('inspect')
+  })
+
+  test('inspect guides lists, prints, searches, and errors with exit code 2 on unknown ids', () => {
+    const dir = makeScratchDir('inspect-guides-e2e')
+    mkdirSync(path.join(dir, 'docs', 'guides'), { recursive: true })
+    writeFileSync(
+      path.join(dir, 'docs', 'guides', 'toast.md'),
+      '---\ntitle: Toast API\ncategory: Patterns\ntags: [snackbar]\n---\n\nCall `toast.success("Saved")`.',
+    )
+    writeFileSync(
+      path.join(dir, 'recontent.config.ts'),
+      `import { defineConfig } from 'recontent'\nimport { inspect } from 'recontent/plugins'\nexport default defineConfig({ guides: 'docs/guides', plugins: [inspect({ outDir: 'dist' })] })\n`,
+    )
+
+    const list = runCli(['--cwd', dir, 'inspect', 'guides'])
+    expect(list.status).toBe(0)
+    expect(list.stdout).toContain('`toast` — Toast API')
+
+    const detail = runCli(['--cwd', dir, 'inspect', 'guides', 'toast'])
+    expect(detail.status).toBe(0)
+    expect(detail.stdout).toContain('toast.success("Saved")')
+
+    const search = runCli(['--cwd', dir, 'inspect', 'search', 'snackbar'])
+    expect(search.status).toBe(0)
+    expect(search.stdout).toContain('## Guides (1)')
+
+    const miss = runCli(['--cwd', dir, 'inspect', 'guides', 'toas'])
+    expect(miss.status).toBe(2)
+    expect(miss.stderr).toContain('Did you mean `toast`?')
+
+    // Build snapshot and inspect it headlessly via --from.
+    expect(runCli(['--cwd', dir, 'build']).status).toBe(0)
+    const fromSnap = runCli([
+      '--cwd',
+      dir,
+      'inspect',
+      'guides',
+      'toast',
+      '--from',
+      './dist/recontent.json',
+    ])
+    expect(fromSnap.status).toBe(0)
+    expect(fromSnap.stdout).toContain('toast.success("Saved")')
   })
 })

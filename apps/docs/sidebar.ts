@@ -17,10 +17,11 @@ export const sidebar: NonNullable<Config['sidebar']> = [
     ],
   },
   {
-    text: 'Components',
+    text: 'Components & guides',
     items: [
       { text: 'Introspecting components', link: '/guides/introspecting-components' },
       { text: 'Documenting components', link: '/guides/documenting-components' },
+      { text: 'Writing guides', link: '/guides/writing-guides' },
     ],
   },
   {

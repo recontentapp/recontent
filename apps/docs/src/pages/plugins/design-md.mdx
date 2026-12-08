@@ -29,7 +29,7 @@ designMD(options: DesignMdPluginOptions): RecontentPlugin
 
 Set `packageName` when you ship `DESIGN.md` inside your published package. Consumers have the package installed but not your config, so the commands need `--from`. Leave it unset for a file you commit in the design system's own repository.
 
-Plugin name: `recontent:design-md`. It includes components whenever you configure `introspection` and still works without them; see [`dependsOn`](/plugin-api#recontentplugin) for failure behavior.
+Plugin name: `recontent:design-md`. It includes components whenever you configure `introspection` and guides whenever you configure `guides`, working without either; see [`dependsOn`](/plugin-api#recontentplugin) for failure behavior.
 
 ## Emitted files
 
@@ -107,6 +107,7 @@ When a token aliases another front matter token, `designMD()` writes a reference
 - **Shapes:** Radius descriptions and border tokens.
 - **Themes:** Table of overridden values for each [theme](/guides/working-with-themes).
 - **Components:** One line per component with its description. Components with a `@category` appear under a heading for it, and `@experimental` components carry an `(experimental)` tag.
-- **Do's and Don'ts:** Your `dos` and `donts`, followed by deprecated tokens, scales, components, and component props with their notices.
+- **Guides:** One line per active guide with its title, ID, and summary (grouped by frontmatter `category` when categorized), pointing agents to `recontent inspect guides <id>`.
+- **Do's and Don'ts:** Your `dos` and `donts`, followed by deprecated tokens, scales, components, component props, and guides with their notices.
 
 Token types without a specification section (durations, easing curves, transitions, and numbers) do not appear in `DESIGN.md`. Components require [`introspection`](/config#introspection); without it, `designMD()` omits the Components section.

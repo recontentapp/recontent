@@ -4,6 +4,7 @@ import ts from 'typescript'
 
 import { loadConfig } from './config/load.js'
 import { Config } from './config/types.js'
+import { LoadedGuides, loadGuides } from './guides/load.js'
 import { IntrospectionWarning } from './introspection/analysis.js'
 import { readCache, writeCache } from './introspection/cache.js'
 import { introspect, watchableFiles } from './introspection/index.js'
@@ -109,4 +110,13 @@ export async function loadIntrospection(
     watch,
     program: result.program,
   }
+}
+
+/** Loads the Markdown guides configured on a project whose config sets `guides`. */
+export function loadProjectGuides(project: Project): LoadedGuides {
+  if (!project.config.guides) {
+    throw new Error('Project has no `guides` configured.')
+  }
+
+  return loadGuides({ config: project.config.guides, root: project.root })
 }

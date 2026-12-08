@@ -1,10 +1,13 @@
 import {
   groupByCategory,
+  groupGuidesByCategory,
   renderComponentMarkdown,
+  renderGuideMarkdown,
   renderTypeMarkdown,
   Brevity,
   ComponentView,
   ComponentInfo,
+  GuideInfo,
   PropInfo,
   TypeInfo,
   TypeView,
@@ -37,8 +40,11 @@ export type Overview = {
   themes: SnapshotThemeAxis[]
   components?: ComponentInfo[]
   types?: TypeInfo[]
+  guides?: GuideInfo[]
   /** Why `components` is missing although the config asks for them. */
   introspectionError?: string
+  /** Why `guides` is missing although the config asks for them. */
+  guidesError?: string
 }
 
 export type InspectError = { message: string; input?: string; suggestions?: string[] }
@@ -69,7 +75,7 @@ function groupOf(token: DocToken): string {
 }
 
 type Hint = {
-  target: 'overview' | 'tokens' | 'components' | 'types' | 'search'
+  target: 'overview' | 'tokens' | 'components' | 'types' | 'guides' | 'search'
   query?: string[]
   props?: string[]
 }
@@ -192,7 +198,7 @@ function defaultThemeColumns(themes: readonly SnapshotThemeAxis[]): string[] {
 }
 
 export function renderOverview(overview: Overview, format: Format, hints = true): string {
-  const { tokens, themes, components, types, introspectionError } = overview
+  const { tokens, themes, components, types, guides, introspectionError, guidesError } = overview
   const layers = LAYERS.map((layer) => {
     const inLayer = tokens.filter((token) => token.layer === layer)
 
@@ -234,6 +240,14 @@ export function renderOverview(overview: Overview, format: Format, hints = true)
       componentsJson = { error: introspectionError }
     }
 
+    let guidesJson: { total: number; ids: string[] } | { error: string } | undefined
+
+    if (guides) {
+      guidesJson = { total: guides.length, ids: guides.map((guide) => guide.id) }
+    } else if (guidesError !== undefined) {
+      guidesJson = { error: guidesError }
+    }
+
     return JSON.stringify(
       {
         schemaVersion: SCHEMA_VERSION,
@@ -243,6 +257,7 @@ export function renderOverview(overview: Overview, format: Format, hints = true)
         themes,
         ...(componentsJson ? { components: componentsJson } : {}),
         ...(components ? { types: (types ?? []).map((type) => type.id) } : {}),
+        ...(guidesJson ? { guides: guidesJson } : {}),
       },
       null,
       2,
@@ -351,6 +366,37 @@ export function renderOverview(overview: Overview, format: Format, hints = true)
     lines.push('', '## Components', '', `_Unavailable: ${escapeText(introspectionError)}_`)
   }
 
+  if (guides) {
+    lines.push('', `## Guides (${guides.length})`, '')
+
+    if (guides.length === 0) {
+      lines.push('_None found._')
+    } else {
+      const { active: activeGuides, deprecated: deprecatedGuides } = partitionDeprecated(guides)
+
+      if (deprecatedGuides.length > 0) {
+        lines.push(`${activeGuides.length} active, ${deprecatedGuides.length} deprecated.`)
+      }
+
+      if (activeGuides.length > 0) {
+        if (deprecatedGuides.length > 0) {
+          lines.push('')
+        }
+
+        lines.push(activeGuides.map((guide) => code(guide.id)).join(', '))
+      }
+
+      if (deprecatedGuides.length > 0) {
+        lines.push(
+          '',
+          deprecatedOverviewList(deprecatedGuides.map((guide) => ({ label: guide.id }))),
+        )
+      }
+    }
+  } else if (guidesError !== undefined) {
+    lines.push('', '## Guides', '', `_Unavailable: ${escapeText(guidesError)}_`)
+  }
+
   const targets: Hint[] = []
   const firstGroup =
     activeTokens.find((token) => token.layer === 'system') ??
@@ -378,6 +424,14 @@ export function renderOverview(overview: Overview, format: Format, hints = true)
 
   if (types?.[0]) {
     targets.push({ target: 'types' })
+  }
+
+  const firstActiveGuide = guides?.find((guide) => !guide.deprecated)
+
+  if (firstActiveGuide) {
+    targets.push({ target: 'guides', query: [firstActiveGuide.id] })
+  } else if (guides?.[0]) {
+    targets.push({ target: 'guides', query: [guides[0].id] })
   }
 
   targets.push({ target: 'search', query: ['<term>'] })
@@ -1056,6 +1110,93 @@ export function renderTypes(
   return nextLine ? `${section}\n\n${nextLine}` : section
 }
 
+function deprecatedGuideBullet(guide: GuideInfo & { deprecated: true | string }): string {
+  return deprecatedBullet(guide.id, guide.deprecated, undefined, {
+    tags: guide.title !== guide.id ? [guide.title] : [],
+  })
+}
+
+function guideLine(guide: GuideInfo): string {
+  const tags = guide.tags?.length ? ` (${guide.tags.map((tag) => escapeText(tag)).join(', ')})` : ''
+  const description = guide.description ? ` — ${escapeText(shorten(guide.description))}` : ''
+
+  return `- ${code(guide.id)} — ${escapeText(guide.title)}${tags}${description}`
+}
+
+export function renderGuides(
+  guides: GuideInfo[],
+  options: {
+    format: Format
+    summary: boolean
+    deprecated?: boolean
+    hints?: boolean
+  },
+): string {
+  const { format, summary, deprecated: deprecatedOnly = false, hints = true } = options
+  const filtered = deprecatedOnly ? guides.filter((guide) => guide.deprecated) : guides
+
+  if (format === 'json') {
+    return JSON.stringify(
+      { schemaVersion: SCHEMA_VERSION, kind: 'guides', guides: filtered },
+      null,
+      2,
+    )
+  }
+
+  if (summary) {
+    const { active, deprecated } = partitionDeprecated(filtered)
+    const activeGroups = groupGuidesByCategory(active)
+    const lines = ['# Guides', '']
+
+    if (deprecatedOnly) {
+      lines.push(
+        `${plural(deprecated.length, 'deprecated guide')}${deprecated.length > 0 ? ' (do not use)' : ''}.`,
+      )
+
+      if (deprecated.length > 0) {
+        lines.push('', ...deprecated.map(deprecatedGuideBullet))
+      }
+    } else if (deprecated.length === 0) {
+      lines.push(`${plural(filtered.length, 'guide')}.`)
+
+      for (const { category, guides: inGroup } of activeGroups) {
+        lines.push('', ...(category ? [`## ${escapeText(category)}`, ''] : []))
+
+        for (const guide of inGroup) {
+          lines.push(guideLine(guide))
+        }
+      }
+    } else {
+      lines.push(`${plural(active.length, 'active guide')}, ${deprecated.length} deprecated.`)
+
+      for (const { category, guides: inGroup } of activeGroups) {
+        lines.push('', ...(category ? [`## ${escapeText(category)}`, ''] : []))
+
+        for (const guide of inGroup) {
+          lines.push(guideLine(guide))
+        }
+      }
+
+      lines.push('', '## Deprecated (do not use)', '', ...deprecated.map(deprecatedGuideBullet))
+    }
+
+    const first = deprecatedOnly ? undefined : activeGroups[0]?.guides[0]
+    const nextHints: Hint[] = first
+      ? [{ target: 'guides', query: [first.id] }]
+      : deprecated[0]
+        ? [{ target: 'guides', query: [deprecated[0].id] }]
+        : []
+
+    return withNext(lines, hints, nextHints).join('\n')
+  }
+
+  if (filtered.length === 0) {
+    return 'No guides.'
+  }
+
+  return filtered.map((guide) => renderGuideMarkdown(guide, 2)).join('\n\n')
+}
+
 export function renderSearch(
   result: SearchResult,
   options: {
@@ -1076,8 +1217,8 @@ export function renderSearch(
     hints = true,
   } = options
   const columns = defaultThemeColumns(themes)
-  const { tokens, components, types, suggestions } = result
-  const total = tokens.length + components.length + types.length
+  const { tokens, components, types, guides, suggestions } = result
+  const total = tokens.length + components.length + types.length + guides.length
 
   if (format === 'json') {
     function flat<T>(hits: Hit<T>[]) {
@@ -1092,6 +1233,7 @@ export function renderSearch(
         tokens: flat(tokens),
         components: flat(components),
         types: flat(types),
+        guides: flat(guides),
         ...(total === 0 ? { suggestions } : {}),
       },
       null,
@@ -1191,6 +1333,41 @@ export function renderSearch(
     }
   }
 
+  const activeGuideHits = guides.filter((hit) => !hit.item.deprecated)
+  const deprecatedGuideHits = guides.filter((hit) => hit.item.deprecated)
+
+  if (guides.length > 0) {
+    lines.push('', `## Guides (${guides.length})`)
+
+    if (activeGuideHits.length > 0) {
+      lines.push(
+        '',
+        ...activeGuideHits.map(
+          (hit) =>
+            guideLine(hit.item) +
+            (hit.matchedIn.includes('id') || hit.matchedIn.includes('title')
+              ? ''
+              : ` · matched in ${hit.matchedIn.join(', ')}`),
+        ),
+      )
+    }
+
+    if (deprecatedGuideHits.length > 0) {
+      lines.push(
+        '',
+        '### Deprecated guides (do not use)',
+        '',
+        ...deprecatedGuideHits.map(
+          (hit) =>
+            deprecatedGuideBullet(hit.item as GuideInfo & { deprecated: true | string }) +
+            (hit.matchedIn.includes('id') || hit.matchedIn.includes('title')
+              ? ''
+              : ` · matched in ${hit.matchedIn.join(', ')}`),
+        ),
+      )
+    }
+  }
+
   const replacementContext = { components: allComponents, types: allTypes }
   const deprecatedComponentReplacement = deprecatedComponentHits.find((hit) => hit.item.replacement)
     ?.item.replacement
@@ -1200,6 +1377,8 @@ export function renderSearch(
 
   if (activeComponentHits[0]) {
     nextHint = { target: 'components', query: [activeComponentHits[0].item.name] }
+  } else if (activeGuideHits[0]) {
+    nextHint = { target: 'guides', query: [activeGuideHits[0].item.id] }
   } else if (activeTypeHits[0]) {
     nextHint = { target: 'types', query: [activeTypeHits[0].item.id] }
   } else if (deprecatedComponentReplacement) {
@@ -1208,6 +1387,8 @@ export function renderSearch(
     nextHint = replacementHint(deprecatedTypeReplacement, 'types', replacementContext)
   } else if (deprecatedComponentHits[0]) {
     nextHint = { target: 'components', query: [deprecatedComponentHits[0].item.name] }
+  } else if (deprecatedGuideHits[0]) {
+    nextHint = { target: 'guides', query: [deprecatedGuideHits[0].item.id] }
   } else if (deprecatedTypeHits[0]) {
     nextHint = { target: 'types', query: [deprecatedTypeHits[0].item.id] }
   }
