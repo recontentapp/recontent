@@ -14,7 +14,7 @@
     "build:storybook": "storybook build -o storybook-static"
   },
   "devDependencies": {
-    "@storybook/react-vite": "10.6.9",
+    "@storybook/react-vite": "11.0.1",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@typescript/native": "npm:typescript@7.0.2",
