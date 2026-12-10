@@ -1,6 +1,6 @@
 ---
 version: alpha
-name: 'Playground UI'
+name: 'Design system'
 description: 'shadcn/ui-inspired React components built on Base UI and Tailwind CSS v4, themed by mode and brand.'
 colors:
   ref-color-amber-1: 'oklch(0.9939 0.0032 70.08)'
@@ -203,7 +203,7 @@ components:
     width: '24rem'
 ---
 
-# Playground UI
+# Design system
 
 ## Overview
 

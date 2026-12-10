@@ -182,6 +182,15 @@ export function ComponentIntrospection() {
               <span>Introspecting components</span>
               <ArrowUpRightIcon />
             </Link>
+            <a
+              href="https://example-docs.recontent.app/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="lp-link"
+            >
+              <span>Live docs() example</span>
+              <ArrowUpRightIcon />
+            </a>
           </div>
         </div>
 

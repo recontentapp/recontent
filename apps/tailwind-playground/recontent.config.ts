@@ -281,7 +281,7 @@ export default defineConfig({
       outDir: 'docs',
       title: 'Design system',
       color: '#4f46e5',
-      storybook: { outDir: 'storybook-static', url: 'http://localhost:6006' },
+      storybook: { outDir: 'storybook-static', url: 'https://example-storybook.recontent.app/' },
       gitBaseUrl: 'https://github.com/recontentapp/recontent/blob/master/apps/tailwind-playground',
     }),
     designMD({
