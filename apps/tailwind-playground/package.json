@@ -8,9 +8,16 @@
     "start": "pnpm dev:tokens && vite",
     "build": "pnpm dev:tokens && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "inspect": "recontent inspect",
+    "mcp": "recontent mcp",
+    "storybook": "storybook dev -p 6006",
+    "build:storybook": "storybook build -o storybook-static",
+    "build:docs": "pnpm build:storybook && pnpm dev:tokens"
   },
   "devDependencies": {
+    "@base-ui/react": "1.9.0",
+    "@storybook/react-vite": "10.6.9",
     "@tailwindcss/vite": "4.3.5",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
@@ -19,6 +26,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "recontent": "workspace:*",
+    "storybook": "10.6.9",
     "tailwindcss": "4.3.5",
     "vite": "8.4.0"
   }

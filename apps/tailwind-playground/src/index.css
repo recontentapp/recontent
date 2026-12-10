@@ -1,2 +1,14 @@
 @import 'tailwindcss';
 @import './generated/tailwind/tailwind.css';
+
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--color-border);
+  }
+
+  body {
+    @apply bg-background text-body text-foreground antialiased;
+  }
+}
