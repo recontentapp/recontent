@@ -1,67 +1,80 @@
-import { useEffect, useState } from 'react'
+import { ComponentType, useEffect, useState } from 'react'
 
-// Full class names so Tailwind's scanner picks them up.
-const shadeClasses = {
-  '1': 'bg-primary-1',
-  '2': 'bg-primary-2',
-  '3': 'bg-primary-3',
-  '4': 'bg-primary-4',
-  '5': 'bg-primary-5',
-  '6': 'bg-primary-6',
-  '7': 'bg-primary-7',
-  '8': 'bg-primary-8',
-  '9': 'bg-primary-9',
-  '10': 'bg-primary-10',
-  '11': 'bg-primary-11',
-  '12': 'bg-primary-12',
-} as const
-const primaryShades = Object.keys(shadeClasses) as (keyof typeof shadeClasses)[]
+import { Heading, Select, Switch, Text } from '@/ui'
+
+// Every documented example, so this page doubles as a visual check of the whole library.
+const modules = import.meta.glob<Record<string, ComponentType>>('./ui/*/examples/*.tsx', {
+  eager: true,
+})
+
+const sections = Object.entries(modules).reduce<Record<string, [string, ComponentType][]>>(
+  (acc, [path, module]) => {
+    const component = path.split('/')[2]
+
+    for (const [name, Example] of Object.entries(module)) {
+      ;(acc[component] ??= []).push([name, Example])
+    }
+
+    return acc
+  },
+  {},
+)
+
+const brands = [
+  { value: 'indigo', label: 'Indigo' },
+  { value: 'teal', label: 'Teal' },
+  { value: 'rose', label: 'Rose' },
+]
 
 export function App() {
   const [dark, setDark] = useState(false)
+  const [brand, setBrand] = useState<string | null>('indigo')
 
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', dark)
-  }, [dark])
+    const { classList } = document.documentElement
+    classList.toggle('mode-dark', dark)
+    classList.toggle('brand-teal', brand === 'teal')
+    classList.toggle('brand-rose', brand === 'rose')
+  }, [dark, brand])
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-background text-foreground transition-colors">
-      <div className="flex max-w-[32rem] flex-col gap-md rounded-md border border-border bg-surface p-xl shadow-card">
-        <span className="font-eyebrow text-eyebrow uppercase text-accent">tailwind output</span>
-        <h1 className="font-heading text-heading">recontent tailwind playground</h1>
-        <p className="font-body text-body text-muted-foreground">
-          Edit <code className="font-mono text-accent-strong">recontent.config.ts</code>, then run{' '}
-          <code className="font-mono text-accent-strong">pnpm dev:tokens</code> to regenerate{' '}
-          <code className="font-mono text-accent-strong">src/generated/tailwind</code>.
-        </p>
-
-        <div className="flex gap-sm">
-          {primaryShades.map((shade) => (
-            <span key={shade} className={`size-xl rounded-sm ${shadeClasses[shade]}`} />
-          ))}
+    <main className="mx-auto grid max-w-5xl gap-12 px-6 py-12">
+      <header className="flex flex-wrap items-end justify-between gap-6">
+        <div className="grid gap-2">
+          <Heading level={1}>Playground UI</Heading>
+          <Text variant="lead" tone="muted">
+            Every component example, themed by{' '}
+            <Text as="span" variant="code">
+              recontent.config.ts
+            </Text>
+            .
+          </Text>
         </div>
-
-        <div className="flex flex-col gap-sm">
-          <p className="font-heading text-heading tracking-tight">
-            font-heading text-heading tracking-tight
-          </p>
-          <p className="text-body font-mono">text-body font-mono (the family override wins)</p>
-          <p className="rounded-md bg-background p-md font-body text-body shadow-card ring-1 ring-border">
-            shadow-card ring-1 ring-border
-          </p>
-          <p className="rounded-md bg-background p-md font-body text-body shadow-card/50">
-            shadow-card/50 (opacity modifier on the shadow colour)
-          </p>
+        <div className="flex items-center gap-6">
+          <div className="w-32">
+            <Select options={brands} value={brand} onValueChange={setBrand} />
+          </div>
+          <Switch label="Dark mode" checked={dark} onCheckedChange={setDark} />
         </div>
+      </header>
 
-        <button
-          type="button"
-          className="self-start rounded-full border border-border bg-accent transition duration-fast px-md py-sm text-sm font-medium text-accent-foreground hover:bg-accent-strong dark:bg-accent-strong dark:hover:bg-accent"
-          onClick={() => setDark((value) => !value)}
-        >
-          Switch to {dark ? 'light' : 'dark'} theme
-        </button>
-      </div>
+      {Object.entries(sections).map(([component, examples]) => (
+        <section key={component} className="grid gap-4">
+          <Heading level={2} size="heading">
+            {component}
+          </Heading>
+          <div className="grid gap-4 md:grid-cols-2">
+            {examples.map(([name, Example]) => (
+              <div
+                key={name}
+                className="flex min-h-40 items-center justify-center overflow-x-auto rounded-xl border p-6"
+              >
+                <Example />
+              </div>
+            ))}
+          </div>
+        </section>
+      ))}
     </main>
   )
 }

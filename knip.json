@@ -27,8 +27,14 @@
       "ignore": ["src/generated/**"]
     },
     "apps/tailwind-playground": {
-      "entry": ["recontent.config.ts"],
-      "project": ["src/**/*.{ts,tsx,css}", "*.ts"]
+      "entry": [
+        "recontent.config.ts",
+        "src/ui/index.ts",
+        "src/ui/*/examples/*.tsx",
+        "src/**/*.stories.tsx",
+        ".storybook/*.{ts,tsx}"
+      ],
+      "project": ["src/**/*.{ts,tsx,css}", "*.ts", ".storybook/*.{ts,tsx}"]
     },
     "apps/docs": {
       "entry": [

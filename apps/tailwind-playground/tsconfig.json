@@ -2,7 +2,10 @@
   "extends": "../../tsconfig.json",
   "compilerOptions": {
     "rootDir": ".",
-    "types": ["vite/client"]
+    "types": ["vite/client"],
+    "declaration": false,
+    "declarationMap": false,
+    "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src", "recontent.config.ts"]
+  "include": ["src", ".storybook", "recontent.config.ts", "vite.config.ts"]
 }
