@@ -117,17 +117,10 @@ export function introspect(options: {
   const checker = program.getTypeChecker()
   const programMs = performance.now() - programStart
 
-  let reactNode: ts.Type | undefined
+  const entryReactNodes = entryPaths.map((entryPath) => findReactNode(program, checker, entryPath))
+  const defaultReactNode = entryReactNodes.find(Boolean)
 
-  for (const entryPath of entryPaths) {
-    reactNode = findReactNode(program, checker, entryPath)
-
-    if (reactNode) {
-      break
-    }
-  }
-
-  if (!reactNode) {
+  if (!defaultReactNode) {
     throw new Error(
       `Could not find React's types from "${entryPaths[0]}". Install @types/react and import it in the entry's module graph.`,
     )
@@ -137,7 +130,7 @@ export function introspect(options: {
   const analysis: Analysis = {
     program,
     checker,
-    reactNode,
+    reactNode: defaultReactNode,
     logger,
     types: createTypeStore(root),
     docFiles: new Set(),
@@ -149,7 +142,8 @@ export function introspect(options: {
   const components: ComponentInfo[] = []
   const seen = new Map<string, { symbol: ts.Symbol; entry: string }>()
 
-  for (const entrySpec of entries) {
+  for (const [index, entrySpec] of entries.entries()) {
+    analysis.reactNode = entryReactNodes[index] ?? defaultReactNode
     const combinedExclude =
       config.exclude || entrySpec.exclude
         ? [...(config.exclude ?? []), ...(entrySpec.exclude ?? [])]

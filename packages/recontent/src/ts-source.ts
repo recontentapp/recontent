@@ -32,6 +32,10 @@ export function quotedKey(key: string): string {
   return /^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(key) ? key : JSON.stringify(key)
 }
 
+export function objectPropertyKey(key: string): string {
+  return /^[A-Za-z_$][\w$]*$/.test(key) ? key : JSON.stringify(key)
+}
+
 export function propertyAccess(root: string, path: readonly string[]): string {
   return path.reduce(
     (reference, segment) =>

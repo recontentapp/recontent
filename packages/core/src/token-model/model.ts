@@ -42,12 +42,19 @@ export type TokenScale<
   }
 
 /** Keys a group carries besides its children. */
-export type TokenGroupKey = '_kind' | 'describe' | 'deprecate' | 'extend' | keyof TokenMetadata
+export type TokenGroupKey =
+  | '_kind'
+  | '_group'
+  | 'describe'
+  | 'deprecate'
+  | 'extend'
+  | keyof TokenMetadata
 
 /** A plain group of tokens with metadata, made by `tokens.group(...)`. */
 export type TokenGroup<Tree extends object = object> = Tree &
   TokenMetadata & {
     readonly _kind: 'group'
+    readonly _group?: Tree
     describe(description: string): TokenGroup<Tree>
     deprecate(reason?: string): TokenGroup<Tree>
     extend(namespace: string, value: Record<string, unknown>): TokenGroup<Tree>

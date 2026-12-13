@@ -448,5 +448,37 @@ describe('annotations, watchFiles, and cross-output cohesion', () => {
         message: expect.stringContaining('Conflicting CSS variable prefixes'),
       }),
     ])
+
+    const hyphenated = defineConfig({
+      tokens: { ref, system },
+      themes: {
+        'color-mode': { dark },
+        density: { compact: defineTheme(system, { primary: tokens.color('#cccccc') }) },
+      },
+      plugins: [stylex({ outDir: 'out/stylex' }), typescript({ outDir: 'out/ts' })],
+    })
+    const hyphenAnnotations = collectPluginAnnotations(hyphenated, runOptions.root)
+    expect(
+      hyphenAnnotations.themes.find((t) => t.target === 'stylex')?.contexts['color-mode=dark'],
+    ).toBe('getTheme({ "color-mode": "dark" })')
+    expect(
+      hyphenAnnotations.themes.find((t) => t.target === 'ts')?.contexts['color-mode=dark'],
+    ).toBe('resolveTheme({ "color-mode": "dark" })')
+
+    const watchedOnError: string[] = []
+    const throwingPlugin: RecontentPlugin = {
+      name: 'acme:throws',
+      generate(ctx) {
+        ctx.addWatchFile('external/broken.json')
+        throw new Error('broken input')
+      },
+    }
+    await expect(
+      runPlugins(defineConfig({ tokens: { ref }, plugins: [throwingPlugin] }), {
+        ...runOptions,
+        onWatchFile: (resolved) => watchedOnError.push(resolved),
+      }),
+    ).rejects.toThrow('broken input')
+    expect(watchedOnError).toEqual([path.resolve(runOptions.root, 'external/broken.json')])
   })
 })

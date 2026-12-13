@@ -4,6 +4,7 @@ import {
   collectPluginAnnotations,
   Config,
   ComponentInfo,
+  formatCssPrefixConflict,
   GuideInfo,
   TypeInfo,
   Logger,
@@ -93,6 +94,8 @@ export type RunPluginsOptions = {
   write?: (files: readonly EmittedFile[]) => void | Promise<void>
   /** When true (e.g. `build --check`), skips `buildEnd` side effects. */
   skipBuildEnd?: boolean
+  /** Called immediately when a plugin registers a watch target, so callers retain it even if a hook throws. */
+  onWatchFile?: (resolvedPath: string) => void
 }
 
 type RunDiagnostic = PluginDiagnostic & { plugin: string }
@@ -154,7 +157,9 @@ export async function runPlugins(
         return
       }
 
-      watchFiles.add(path.resolve(options.root, fileOrDir))
+      const resolved = path.resolve(options.root, fileOrDir)
+      watchFiles.add(resolved)
+      options.onWatchFile?.(resolved)
     },
   }
   function contextFor(plugin: RecontentPlugin): PluginContext {
@@ -176,13 +181,10 @@ export async function runPlugins(
   const diagnostics: RunDiagnostic[] = []
 
   if (annotations.cssPrefixConflict && annotations.cssPrefixConflict.length > 1) {
-    const detail = annotations.cssPrefixConflict
-      .map(({ plugin, prefix }) => `${plugin} ("${prefix}")`)
-      .join(', ')
     diagnostics.push({
       plugin: 'recontent',
       severity: 'error',
-      message: `Conflicting CSS variable prefixes configured across plugins: ${detail}. Use the same prefix across plugins.`,
+      message: formatCssPrefixConflict(annotations.cssPrefixConflict),
     })
   }
 

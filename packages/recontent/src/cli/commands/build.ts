@@ -77,6 +77,14 @@ async function watchBuild(options: BuildOptions): Promise<void> {
       const outcome = await executeBuild(options, {
         previous: state,
         introspectionDirty,
+        onPluginWatch(targets) {
+          const { files, dirs } = partitionWatchTargets(targets)
+          state = {
+            ...state,
+            pluginWatchFiles: [...new Set([...(state.pluginWatchFiles ?? []), ...files])],
+            pluginWatchDirs: [...new Set([...(state.pluginWatchDirs ?? []), ...dirs])],
+          }
+        },
       })
       state = outcome.state
 
@@ -99,7 +107,7 @@ async function watchBuild(options: BuildOptions): Promise<void> {
   // newly added or removed import is picked up too.
   let watchers: fs.FSWatcher[] = []
   let trackedFiles = new Set<string>()
-  let trackedDirs = new Set<string>()
+  let lastWatchSignature: string | undefined
 
   function rewatch() {
     let files: Set<string>
@@ -126,15 +134,75 @@ async function watchBuild(options: BuildOptions): Promise<void> {
     }
 
     const guideDirs = new Set(state.guideWatchDirs ?? [])
-    const pluginDirs = new Set(state.pluginWatchDirs ?? [])
-    const allDirs = new Set([...guideDirs, ...pluginDirs])
-    const sameSet =
-      files.size === trackedFiles.size &&
-      [...files].every((file) => trackedFiles.has(file)) &&
-      allDirs.size === trackedDirs.size &&
-      [...allDirs].every((dir) => trackedDirs.has(dir))
+    const pluginDirs = expandPluginWatchDirs(state.pluginWatchDirs ?? [])
+    const namesByDir = new Map<string, Set<string>>()
+    const watchedGuideDirs = new Set<string>()
+    const watchedPluginDirs = new Set<string>()
 
-    if (sameSet && watchers.length > 0) {
+    function addWatchedName(dir: string, name?: string) {
+      let names = namesByDir.get(dir)
+
+      if (!names) {
+        names = new Set()
+        namesByDir.set(dir, names)
+      }
+
+      if (name !== undefined) {
+        names.add(name)
+      }
+    }
+
+    for (const file of files) {
+      const target = nearestExistingWatchTarget(path.dirname(file))
+
+      if (!target) {
+        continue
+      }
+
+      addWatchedName(target.watchDir, target.missingChild ?? path.basename(file))
+    }
+
+    // Guide directories are watched for any `.md`/`.markdown` addition or removal as well.
+    // Plugin-registered watch directories (and their descendants) trigger on any file change inside them.
+    for (const dir of guideDirs) {
+      const target = nearestExistingWatchTarget(dir)
+
+      if (!target) {
+        continue
+      }
+
+      if (target.missingChild !== undefined) {
+        addWatchedName(target.watchDir, target.missingChild)
+      } else {
+        addWatchedName(target.watchDir)
+        watchedGuideDirs.add(target.watchDir)
+      }
+    }
+
+    for (const dir of pluginDirs) {
+      const target = nearestExistingWatchTarget(dir)
+
+      if (!target) {
+        continue
+      }
+
+      if (target.missingChild !== undefined) {
+        addWatchedName(target.watchDir, target.missingChild)
+      } else {
+        addWatchedName(target.watchDir)
+        watchedPluginDirs.add(target.watchDir)
+      }
+    }
+
+    const watchSignature = [...namesByDir.entries()]
+      .toSorted(([a], [b]) => a.localeCompare(b))
+      .map(
+        ([dir, names]) =>
+          `${dir}\0${watchedGuideDirs.has(dir) ? 'g' : ''}${watchedPluginDirs.has(dir) ? 'p' : ''}\0${[...names].toSorted().join('\0')}`,
+      )
+      .join('\n')
+
+    if (watchSignature === lastWatchSignature && watchers.length > 0) {
       return
     }
 
@@ -144,33 +212,11 @@ async function watchBuild(options: BuildOptions): Promise<void> {
 
     watchers = []
     trackedFiles = files
-    trackedDirs = allDirs
-
-    const namesByDir = new Map<string, Set<string>>()
-
-    for (const file of files) {
-      const dir = path.dirname(file)
-      let names = namesByDir.get(dir)
-
-      if (!names) {
-        names = new Set()
-        namesByDir.set(dir, names)
-      }
-
-      names.add(path.basename(file))
-    }
-
-    // Guide directories are watched for any `.md`/`.markdown` addition or removal as well.
-    // Plugin-registered watch directories trigger on any file change inside them.
-    for (const dir of allDirs) {
-      if (!namesByDir.has(dir)) {
-        namesByDir.set(dir, new Set())
-      }
-    }
+    lastWatchSignature = watchSignature
 
     for (const [dir, dirNames] of namesByDir) {
-      const watchesAllMarkdown = guideDirs.has(dir)
-      const watchesAllFiles = pluginDirs.has(dir)
+      const watchesAllMarkdown = watchedGuideDirs.has(dir)
+      const watchesAllFiles = watchedPluginDirs.has(dir)
 
       try {
         const watcher = fs.watch(dir, (_event, filename) => {
@@ -184,7 +230,7 @@ async function watchBuild(options: BuildOptions): Promise<void> {
             filename !== null &&
             (/\.(?:md|markdown)$/i.test(filename) ||
               (fullEventPath !== undefined &&
-                (trackedDirs.has(fullEventPath) ||
+                (watchedGuideDirs.has(fullEventPath) ||
                   fs.statSync(fullEventPath, { throwIfNoEntry: false })?.isDirectory() === true)))
 
           if (filename && !dirNames.has(filename) && !isGuideEvent && !watchesAllFiles) {
@@ -307,12 +353,66 @@ function partitionWatchTargets(targets: readonly string[]): {
   return { files, dirs }
 }
 
+function expandPluginWatchDirs(dirs: Iterable<string>): Set<string> {
+  const expanded = new Set<string>()
+  const queue = [...dirs]
+
+  while (queue.length > 0) {
+    const dir = queue.pop()!
+
+    if (expanded.has(dir)) {
+      continue
+    }
+
+    expanded.add(dir)
+
+    try {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isDirectory()) {
+          queue.push(path.join(dir, entry.name))
+        }
+      }
+    } catch {
+      // Directory may not exist yet; nearestExistingWatchTarget watches its ancestor.
+    }
+  }
+
+  return expanded
+}
+
+function nearestExistingWatchTarget(
+  dir: string,
+): { watchDir: string; missingChild?: string } | undefined {
+  if (fs.existsSync(dir)) {
+    return { watchDir: dir }
+  }
+
+  let current = dir
+  let parent = path.dirname(current)
+
+  while (parent !== current) {
+    if (fs.existsSync(parent)) {
+      return { watchDir: parent, missingChild: path.basename(current) }
+    }
+
+    current = parent
+    parent = path.dirname(current)
+  }
+
+  return undefined
+}
+
 async function executeBuild(
   options: BuildOptions,
   {
     previous = {},
     introspectionDirty = true,
-  }: { previous?: BuildState; introspectionDirty?: boolean } = {},
+    onPluginWatch,
+  }: {
+    previous?: BuildState
+    introspectionDirty?: boolean
+    onPluginWatch?: (targets: string[]) => void
+  } = {},
 ): Promise<BuildOutcome> {
   const project = await loadProject({ configPath: options.configPath, logLevel: options.logLevel })
   const { config, logger, root } = project
@@ -437,21 +537,35 @@ async function executeBuild(
     state = { ...state, guideWatch: undefined, guideWatchDirs: undefined }
   }
 
-  const result = await runPlugins(config, {
-    root: configDir,
-    logger,
-    components,
-    types,
-    guides,
-    introspectionError,
-    guidesError,
-    skipBuildEnd: options.check,
-    write: options.check
-      ? undefined
-      : async (files) => {
-          await writeFiles(files, configDir, options.cwd, logger)
-        },
-  })
+  const collectedWatchFiles = new Set<string>()
+  let result
+
+  try {
+    result = await runPlugins(config, {
+      root: configDir,
+      logger,
+      components,
+      types,
+      guides,
+      introspectionError,
+      guidesError,
+      skipBuildEnd: options.check,
+      onWatchFile(resolvedPath) {
+        collectedWatchFiles.add(resolvedPath)
+      },
+      write: options.check
+        ? undefined
+        : async (files) => {
+            await writeFiles(files, configDir, options.cwd, logger)
+          },
+    })
+  } catch (error) {
+    if (collectedWatchFiles.size > 0) {
+      onPluginWatch?.([...collectedWatchFiles])
+    }
+
+    throw error
+  }
 
   const { files: pluginWatchFiles, dirs: pluginWatchDirs } = partitionWatchTargets(
     result.watchFiles,

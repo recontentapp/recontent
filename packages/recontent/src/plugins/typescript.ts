@@ -19,7 +19,13 @@ import {
   pathKey,
 } from '@recontentapp/core'
 
-import { escapeTemplateLiteral, propertyAccess, SourceTree, SourceValue } from '../ts-source.js'
+import {
+  escapeTemplateLiteral,
+  objectPropertyKey,
+  propertyAccess,
+  SourceTree,
+  SourceValue,
+} from '../ts-source.js'
 import { outputPlugin } from './factory.js'
 import {
   generateThemeSource,
@@ -198,7 +204,7 @@ export function annotateThemeTarget(
     for (const axis of ctx.themes) {
       for (const contextName of Object.keys(axis.contexts)) {
         contexts[`${axis.name}=${contextName}`] =
-          `resolveTheme({ ${axis.name}: ${JSON.stringify(contextName)} })`
+          `resolveTheme({ ${objectPropertyKey(axis.name)}: ${JSON.stringify(contextName)} })`
       }
     }
   }

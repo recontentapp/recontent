@@ -39,7 +39,13 @@ import {
  * that aliases it, without needing to redeclare the intermediate keys.
  */
 
-import { escapeString, escapeTemplateLiteral, propertyAccess, quotedKey } from '../ts-source.js'
+import {
+  escapeString,
+  escapeTemplateLiteral,
+  objectPropertyKey,
+  propertyAccess,
+  quotedKey,
+} from '../ts-source.js'
 import { outputPlugin } from './factory.js'
 import {
   themeNameDiagnostics,
@@ -781,7 +787,7 @@ export function stylex(options: StylexPluginOptions): RecontentPlugin {
         for (const axis of ctx.themes) {
           for (const contextName of Object.keys(axis.contexts)) {
             contexts[`${axis.name}=${contextName}`] =
-              `getTheme({ ${axis.name}: ${JSON.stringify(contextName)} })`
+              `getTheme({ ${objectPropertyKey(axis.name)}: ${JSON.stringify(contextName)} })`
           }
         }
       }

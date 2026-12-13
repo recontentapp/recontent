@@ -13,6 +13,7 @@ export type TokenTarget<T extends TokenType = TokenType> =
   | string
   | TokenBinding<T>
   | ScaleBinding<T>
+  | { readonly _kind: 'group'; readonly _group?: { readonly [key: string]: TokenTarget<T> } }
   | { readonly [key: string]: TokenTarget<T> }
 
 export type ColorTarget = TokenTarget<'color'>
@@ -76,19 +77,29 @@ export function resolveTokenTarget<T extends TokenType = TokenType>(
     }
   }
 
-  if (typeof target === 'string') {
+  function addStringTarget(key: string) {
     for (const [k, entry] of registry) {
-      if (k === target || k.startsWith(`${target}.`)) {
+      if (k === key || k.startsWith(`${key}.`)) {
         if (expectedType === undefined || entry.$type === expectedType) {
           addEntry(entry)
         }
       }
     }
+  }
+
+  if (typeof target === 'string') {
+    addStringTarget(target)
 
     return { entries, invalidType, label: target }
   }
 
   function walk(node: unknown, visited = new Set<object>()) {
+    if (typeof node === 'string') {
+      addStringTarget(node)
+
+      return
+    }
+
     if (typeof node !== 'object' || node === null) {
       return
     }

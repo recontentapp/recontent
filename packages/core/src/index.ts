@@ -100,7 +100,11 @@ export {
 export { createLogger, type Logger, type LogLevel } from './logger.js'
 export { code, deprecatedBullet, deprecationNotice, escapeText } from './markdown.js'
 
-export { collectPluginAnnotations, emptyAnnotations } from './plugins/shared/annotations.js'
+export {
+  collectPluginAnnotations,
+  emptyAnnotations,
+  formatCssPrefixConflict,
+} from './plugins/shared/annotations.js'
 export type { GeneratorContext, OutputFile } from './plugins/shared/context.js'
 export type {
   EmittedFile,

@@ -205,11 +205,8 @@ function collectEntries(
   }
 
   if (isRawToken(node) || isStampedToken(node)) {
-    const isUnstampedAlias =
-      isStampedToken(node) && !node._alias && pathKey(node._path) !== pathKey(path)
-    const alias = isStampedToken(node)
-      ? (node._alias ?? (pathKey(node._path) !== pathKey(path) ? node._path : undefined))
-      : undefined
+    const isUnstampedAlias = isStampedToken(node) && pathKey(node._path) !== pathKey(path)
+    const alias = isStampedToken(node) ? (isUnstampedAlias ? node._path : node._alias) : undefined
     registry.set(pathKey(path), {
       path,
       $type: node.$type,

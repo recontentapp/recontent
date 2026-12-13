@@ -29,6 +29,14 @@ export function emptyAnnotations(): ResolvedAnnotations {
   return { tokens: {}, themes: [], notes: [] }
 }
 
+export function formatCssPrefixConflict(
+  conflict: readonly { plugin: string; prefix: string }[],
+): string {
+  const detail = conflict.map(({ plugin, prefix }) => `${plugin} ("${prefix}")`).join(', ')
+
+  return `Conflicting CSS variable prefixes configured across plugins: ${detail}. Use the same prefix across plugins.`
+}
+
 /**
  * Collects pure `annotate()` metadata from every configured plugin.
  * Shared by `runPlugins`, `recontent inspect`, and `recontent mcp`.

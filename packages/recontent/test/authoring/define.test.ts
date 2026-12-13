@@ -313,6 +313,10 @@ test('scale members keep chainable methods and plain layer objects preserve stam
   const faded = ref.color.blue[500].alpha(0.5)
   expect(faded.$value.alpha).toBe(0.5)
 
+  const system = defineSystemTokens({
+    accent: ref.color.blue[500].describe('System only'),
+  })
+
   const config = defineConfig({
     tokens: {
       ref,
@@ -320,11 +324,16 @@ test('scale members keep chainable methods and plain layer objects preserve stam
         accent: ref.color.blue[500],
         palette: ref.color.blue,
       },
+      components: {
+        button: system.accent,
+      },
     },
   })
   expect(config.diagnostics).toEqual([])
   expect(config.registry.get('system.accent')?.alias).toEqual(['ref', 'color', 'blue', '500'])
   expect(config.registry.has('system.palette.500')).toBe(true)
+  expect(config.registry.get('button')?.alias).toEqual(['system', 'accent'])
+  expect(config.registry.get('button')?.$description).toBeUndefined()
 })
 
 test('plugins may be given as a single plugin or as a list', () => {
@@ -569,6 +578,11 @@ test('defineTheme supports partial scale overrides and theme composition via ext
   expect([...partial.keys()]).toEqual(['ref.gray.900'])
   expect(partial.get('ref.gray.900')?.$value).toMatchObject({ hex: '#000000' })
 
+  const partialStringKey = defineTheme(ref, {
+    gray: { '900': tokens.color('#111111') },
+  })
+  expect(partialStringKey.get('ref.gray.900')?.$value).toMatchObject({ hex: '#111111' })
+
   expect(() =>
     // @ts-expect-error unknown step key on partial scale override
     defineTheme(ref, { gray: { 999: tokens.color('#000000') } }),
@@ -593,4 +607,10 @@ test('defineTheme supports partial scale overrides and theme composition via ext
   expect(composed.get('ref.gray.900')?.$value).toMatchObject({ hex: '#000000' })
   expect(composed.get('ref.gray.100')?.$value).toMatchObject({ hex: '#222222' })
   expect(composed.get('ref.accent')?.$value).toMatchObject({ hex: '#e11d48' })
+
+  const otherRef = defineReferenceTokens({ accent: tokens.dimension('8px') })
+  const mismatchedBase = defineTheme(otherRef, { accent: tokens.dimension('12px') })
+  expect(() => defineTheme(ref, {}, { extends: mismatchedBase })).toThrow(
+    /Theme override at "ref\.accent" has type "dimension", expected "color"/,
+  )
 })

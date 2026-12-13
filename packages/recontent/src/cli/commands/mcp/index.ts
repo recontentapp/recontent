@@ -2,13 +2,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio'
-import { LogLevel, Snapshot, collectPluginAnnotations, createSnapshot } from '@recontentapp/core'
+import { LogLevel, Snapshot, createSnapshot } from '@recontentapp/core'
 import { Components, LoadedGuides, Project } from '@recontentapp/core/node'
 import ts from 'typescript'
 
 import { collectLocalImports } from '../../config-graph.js'
 import { displayPath } from '../../utils/fs.js'
 import {
+  collectCheckedAnnotations,
   executeInspect,
   loadCheckedProject,
   loadHeadlessSnapshot,
@@ -83,18 +84,14 @@ function createLocalInspector(
 
   async function loadState(): Promise<LocalState> {
     const project = await loadCheckedProject({ configPath, cwd, logLevel })
+    const annotations = collectCheckedAnnotations(project)
     const configFiles = [...new Set([...collectLocalImports(configPath), configPath])]
 
     return {
       project,
       configFiles,
       configStamp: stampOf(configFiles),
-      baseSnapshot: createSnapshot(
-        project.config,
-        undefined,
-        undefined,
-        collectPluginAnnotations(project.config, project.root),
-      ),
+      baseSnapshot: createSnapshot(project.config, undefined, undefined, annotations),
       source: displayPath(cwd, configPath),
       // The previous program makes the next one incremental.
       program: state?.program,

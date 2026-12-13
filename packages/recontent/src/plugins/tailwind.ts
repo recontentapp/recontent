@@ -811,7 +811,7 @@ export function tailwind(options: TailwindPluginOptions): RecontentPlugin {
       ...getMapping(ctx).diagnostics,
     ],
     (ctx: PluginAnnotationContext): PluginAnnotation => {
-      const mapping = getMapping(ctx)
+      const mapping = buildTailwindMapping(ctx.registry, ctx.themes, options)
       const allVariants = collectThemeVariants(ctx.themes, options)
       const activeVariants = new Set(selectedVariants(allVariants, options).map((v) => v.rawName))
       const contexts: Record<string, string> = {}

@@ -1,5 +1,6 @@
 import {
   collectPluginAnnotations,
+  formatCssPrefixConflict,
   typeClosure,
   ComponentInfo,
   GuideWarning,
@@ -501,20 +502,29 @@ export function executeInspect(
   return executeInspectInternal(loaded, target, format, hints, false)
 }
 
+export function collectCheckedAnnotations(project: Project) {
+  const annotations = collectPluginAnnotations(project.config, project.root)
+
+  if (annotations.cssPrefixConflict && annotations.cssPrefixConflict.length > 1) {
+    throw new Error(formatCssPrefixConflict(annotations.cssPrefixConflict))
+  }
+
+  return annotations
+}
+
 async function loadLocalSnapshot(
   options: Extract<InspectOptions, { configPath: string }>,
 ): Promise<{ loaded: LoadedSnapshot; logger: Logger }> {
   const { configPath, cwd, logLevel, target } = options
   const project = await loadCheckedProject({ configPath, cwd, logLevel })
   const { config, logger } = project
+  const annotations = collectCheckedAnnotations(project)
   const { components, error } =
     needsIntrospection(target) && config.introspection
       ? await tryIntrospection(project, { cache: options.cache })
       : {}
   const { guides, error: guidesError } =
     needsGuides(target) && config.guides ? tryGuides(project) : {}
-
-  const annotations = collectPluginAnnotations(config, project.root)
 
   return {
     loaded: {

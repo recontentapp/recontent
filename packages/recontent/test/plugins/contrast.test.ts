@@ -215,14 +215,17 @@ describe('rules', () => {
     expect(found[0].message).toContain('below 7:1')
   })
 
-  test('supports typed TokenBinding, ScaleBinding, nested groups, and reports non-color targets', async () => {
+  test('supports typed TokenBinding, ScaleBinding, TokenGroup, nested strings, and reports non-color targets', async () => {
     const system = defineSystemTokens({
-      text: {
-        primary: tokens.color('#111111'),
-        muted: tokens.color('#cccccc'),
-      },
+      text: tokens
+        .group({
+          primary: tokens.color('#111111'),
+          muted: tokens.color('#cccccc'),
+        })
+        .describe('Text colors'),
       scale: tokens.colorScale({ 100: '#ffffff', 900: '#000000' }),
       spacing: tokens.dimension('8px'),
+      spacingGroup: tokens.group({ sm: tokens.dimension('4px') }),
     })
 
     const passing = await run(
@@ -238,6 +241,20 @@ describe('rules', () => {
     expect(groupFail).toHaveLength(1)
     expect(groupFail[0].path).toEqual(['system', 'text', 'muted'])
 
+    const nestedStringFail = await run(
+      {
+        rules: [
+          {
+            foreground: { primary: system.text.primary, muted: 'system.text.muted' },
+            background: system.scale[100],
+          },
+        ],
+      },
+      system,
+    )
+    expect(nestedStringFail).toHaveLength(1)
+    expect(nestedStringFail[0].path).toEqual(['system', 'text', 'muted'])
+
     const scaleCheck = await run(
       { rules: [{ foreground: system.text.primary, background: system.scale }] },
       system,
@@ -247,11 +264,15 @@ describe('rules', () => {
 
     const wrongType = await run(
       {
-        rules: [{ foreground: system.spacing as never, background: system.scale[100] }],
+        rules: [
+          { foreground: system.spacing as never, background: system.scale[100] },
+          // @ts-expect-error dimension TokenGroup is not assignable to ColorTarget
+          { foreground: system.spacingGroup, background: system.scale[100] },
+        ],
       },
       system,
     )
-    expect(wrongType).toHaveLength(1)
+    expect(wrongType).toHaveLength(2)
     expect(wrongType[0]).toMatchObject({
       severity: 'error',
       path: ['system', 'spacing'],
