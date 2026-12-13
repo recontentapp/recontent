@@ -44,7 +44,11 @@ export async function runBuild(options: BuildOptions): Promise<void> {
     return
   }
 
-  await buildOnce(options, { exitOnError: true })
+  const outcome = await executeBuild(options)
+
+  if (outcome.exitError !== undefined) {
+    exitWithError(outcome.exitError)
+  }
 }
 
 type BuildState = {
@@ -52,8 +56,15 @@ type BuildState = {
   watch?: string[]
   guideWatch?: string[]
   guideWatchDirs?: string[]
+  pluginWatchFiles?: string[]
+  pluginWatchDirs?: string[]
   introspection?: Components
   introspectionKey?: string
+}
+
+type BuildOutcome = {
+  state: BuildState
+  exitError?: string
 }
 
 async function watchBuild(options: BuildOptions): Promise<void> {
@@ -63,11 +74,15 @@ async function watchBuild(options: BuildOptions): Promise<void> {
 
   async function safeBuild(introspectionDirty = true) {
     try {
-      state = await buildOnce(options, {
-        exitOnError: false,
+      const outcome = await executeBuild(options, {
         previous: state,
         introspectionDirty,
       })
+      state = outcome.state
+
+      if (outcome.exitError !== undefined) {
+        logger.error(outcome.exitError)
+      }
     } catch (error) {
       reportError(error, options.logLevel === 'debug')
     }
@@ -106,12 +121,18 @@ async function watchBuild(options: BuildOptions): Promise<void> {
       files.add(file)
     }
 
+    for (const file of state.pluginWatchFiles ?? []) {
+      files.add(file)
+    }
+
     const guideDirs = new Set(state.guideWatchDirs ?? [])
+    const pluginDirs = new Set(state.pluginWatchDirs ?? [])
+    const allDirs = new Set([...guideDirs, ...pluginDirs])
     const sameSet =
       files.size === trackedFiles.size &&
       [...files].every((file) => trackedFiles.has(file)) &&
-      guideDirs.size === trackedDirs.size &&
-      [...guideDirs].every((dir) => trackedDirs.has(dir))
+      allDirs.size === trackedDirs.size &&
+      [...allDirs].every((dir) => trackedDirs.has(dir))
 
     if (sameSet && watchers.length > 0) {
       return
@@ -123,7 +144,7 @@ async function watchBuild(options: BuildOptions): Promise<void> {
 
     watchers = []
     trackedFiles = files
-    trackedDirs = guideDirs
+    trackedDirs = allDirs
 
     const namesByDir = new Map<string, Set<string>>()
 
@@ -140,7 +161,8 @@ async function watchBuild(options: BuildOptions): Promise<void> {
     }
 
     // Guide directories are watched for any `.md`/`.markdown` addition or removal as well.
-    for (const dir of guideDirs) {
+    // Plugin-registered watch directories trigger on any file change inside them.
+    for (const dir of allDirs) {
       if (!namesByDir.has(dir)) {
         namesByDir.set(dir, new Set())
       }
@@ -148,6 +170,7 @@ async function watchBuild(options: BuildOptions): Promise<void> {
 
     for (const [dir, dirNames] of namesByDir) {
       const watchesAllMarkdown = guideDirs.has(dir)
+      const watchesAllFiles = pluginDirs.has(dir)
 
       try {
         const watcher = fs.watch(dir, (_event, filename) => {
@@ -164,7 +187,7 @@ async function watchBuild(options: BuildOptions): Promise<void> {
                 (trackedDirs.has(fullEventPath) ||
                   fs.statSync(fullEventPath, { throwIfNoEntry: false })?.isDirectory() === true)))
 
-          if (filename && !dirNames.has(filename) && !isGuideEvent) {
+          if (filename && !dirNames.has(filename) && !isGuideEvent && !watchesAllFiles) {
             return
           }
 
@@ -266,14 +289,31 @@ async function watchBuild(options: BuildOptions): Promise<void> {
   })
 }
 
-async function buildOnce(
+function partitionWatchTargets(targets: readonly string[]): {
+  files: string[]
+  dirs: string[]
+} {
+  const files: string[] = []
+  const dirs: string[] = []
+
+  for (const target of targets) {
+    if (fs.statSync(target, { throwIfNoEntry: false })?.isDirectory()) {
+      dirs.push(target)
+    } else {
+      files.push(target)
+    }
+  }
+
+  return { files, dirs }
+}
+
+async function executeBuild(
   options: BuildOptions,
   {
-    exitOnError,
     previous = {},
     introspectionDirty = true,
-  }: { exitOnError: boolean; previous?: BuildState; introspectionDirty?: boolean },
-): Promise<BuildState> {
+  }: { previous?: BuildState; introspectionDirty?: boolean } = {},
+): Promise<BuildOutcome> {
   const project = await loadProject({ configPath: options.configPath, logLevel: options.logLevel })
   const { config, logger, root } = project
   let state = previous
@@ -286,18 +326,6 @@ async function buildOnce(
   const wantsIntrospection = needsIntrospection(config)
   const wantsGuides = needsGuides(config)
 
-  // Each diagnostic is logged where it is found; aborting only adds the
-  // closing "N errors, M warnings" line, so no error is reported twice.
-  function abort(errors: number) {
-    const message = `build failed: ${summarizeDiagnostics(errors, warnings)}`
-
-    if (exitOnError) {
-      exitWithError(message)
-    } else {
-      logger.error(message)
-    }
-  }
-
   const registryDiagnostics = diagnoseRegistry(config.registry, config.themes)
 
   if (registryDiagnostics.length > 0) {
@@ -305,9 +333,10 @@ async function buildOnce(
       logger.error(diagnostic.message)
     }
 
-    abort(registryDiagnostics.length)
-
-    return state
+    return {
+      state,
+      exitError: `build failed: ${summarizeDiagnostics(registryDiagnostics.length, warnings)}`,
+    }
   }
 
   const contextCount = config.themes.reduce(
@@ -325,7 +354,7 @@ async function buildOnce(
       `No plugins configured in ${displayPath(options.cwd, options.configPath)}; add some from "recontent/plugins" to generate output.`,
     )
 
-    return state
+    return { state }
   }
 
   // Only when a plugin consumes them, and a failure only fails those plugins.
@@ -424,10 +453,16 @@ async function buildOnce(
         },
   })
 
+  const { files: pluginWatchFiles, dirs: pluginWatchDirs } = partitionWatchTargets(
+    result.watchFiles,
+  )
+  state = { ...state, pluginWatchFiles, pluginWatchDirs }
+
   let errors = 0
 
   for (const diagnostic of result.diagnostics) {
-    const text = `[${diagnostic.plugin}] ${diagnostic.message}${diagnostic.path ? ` (${diagnostic.path.join('.')})` : ''}`
+    const scope = diagnostic.path?.join('.') ?? diagnostic.component ?? diagnostic.guide
+    const text = `[${diagnostic.plugin}] ${diagnostic.message}${scope ? ` (${scope})` : ''}`
 
     if (diagnostic.severity === 'error') {
       errors += 1
@@ -445,10 +480,13 @@ async function buildOnce(
   }
 
   if (errors > 0) {
-    abort(errors + failed)
-
-    return state
+    return {
+      state,
+      exitError: `build failed: ${summarizeDiagnostics(errors + failed, warnings)}`,
+    }
   }
+
+  let checkError: string | undefined
 
   if (options.check) {
     const outOfDate = await checkFiles(result.files, configDir, options.cwd, logger)
@@ -456,13 +494,11 @@ async function buildOnce(
     if (outOfDate > 0) {
       const message = `check failed: ${outOfDate} of ${result.files.length} files out of date; run \`recontent build\``
 
-      // With failed plugins, `abort` below is the one closing error line.
+      // With failed plugins, the closing build-failed line below is the one error line.
       if (failed > 0) {
         logger.warn(message)
-      } else if (exitOnError) {
-        exitWithError(message)
       } else {
-        logger.error(message)
+        checkError = message
       }
     } else {
       logger.info(`${plural(result.files.length, 'file')} up to date`)
@@ -470,10 +506,13 @@ async function buildOnce(
   }
 
   if (failed > 0) {
-    abort(failed)
+    return {
+      state,
+      exitError: `build failed: ${summarizeDiagnostics(failed, warnings)}`,
+    }
   }
 
-  return state
+  return { state, ...(checkError !== undefined ? { exitError: checkError } : {}) }
 }
 
 async function writeFiles(

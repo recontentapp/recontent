@@ -17,8 +17,11 @@ import {
   TokenTypeMap,
   GeneratorContext,
   OutputFile,
+  PluginAnnotation,
+  PluginAnnotationContext,
   PluginDiagnostic,
   RecontentPlugin,
+  TokenUsage,
 } from '@recontentapp/core'
 /**
  * StyleX cannot reference a var from a different `defineVars` group, so all
@@ -732,6 +735,61 @@ export function stylex(options: StylexPluginOptions): RecontentPlugin {
         ...checkNames(ctx),
         ...(comboError ? [{ severity: 'error' as const, message: comboError }] : []),
       ]
+    },
+    (ctx: PluginAnnotationContext): PluginAnnotation => {
+      const keys = buildKeyMap(ctx)
+      const tokens: Record<string, TokenUsage[]> = {}
+
+      for (const entry of ctx.registry.values()) {
+        const base = pathKey(entry.path)
+
+        if (isExpandedComposite(entry.$type)) {
+          const usages: TokenUsage[] = []
+
+          for (const { cssProperty } of expandedMembers(
+            entry.$type,
+            entry.$value as TokenTypeMap[typeof entry.$type],
+          )) {
+            const flat = keys.get(`${base}.${cssProperty}`)
+
+            if (flat) {
+              usages.push({ target: 'stylex', syntax: `vars.${flat}` })
+            }
+          }
+
+          if (usages.length > 0) {
+            tokens[base] = usages
+          }
+        } else {
+          const flat = keys.get(base)
+
+          if (flat) {
+            tokens[base] = [{ target: 'stylex', syntax: `vars.${flat}` }]
+          }
+        }
+      }
+
+      const contexts: Record<string, string> = {}
+
+      if (ctx.themes.length === 1) {
+        const axis = ctx.themes[0]
+
+        for (const contextName of Object.keys(axis.contexts)) {
+          contexts[contextName] = `${contextName}Theme`
+        }
+      } else if (ctx.themes.length > 1) {
+        for (const axis of ctx.themes) {
+          for (const contextName of Object.keys(axis.contexts)) {
+            contexts[`${axis.name}=${contextName}`] =
+              `getTheme({ ${axis.name}: ${JSON.stringify(contextName)} })`
+          }
+        }
+      }
+
+      return {
+        ...(Object.keys(tokens).length > 0 ? { tokens } : {}),
+        ...(Object.keys(contexts).length > 0 ? { themes: { target: 'stylex', contexts } } : {}),
+      }
     },
   )
 }

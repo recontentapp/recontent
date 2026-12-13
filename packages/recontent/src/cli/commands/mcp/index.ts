@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio'
-import { LogLevel, Snapshot, createSnapshot } from '@recontentapp/core'
+import { LogLevel, Snapshot, collectPluginAnnotations, createSnapshot } from '@recontentapp/core'
 import { Components, LoadedGuides, Project } from '@recontentapp/core/node'
 import ts from 'typescript'
 
@@ -89,7 +89,12 @@ function createLocalInspector(
       project,
       configFiles,
       configStamp: stampOf(configFiles),
-      baseSnapshot: createSnapshot(project.config),
+      baseSnapshot: createSnapshot(
+        project.config,
+        undefined,
+        undefined,
+        collectPluginAnnotations(project.config, project.root),
+      ),
       source: displayPath(cwd, configPath),
       // The previous program makes the next one incremental.
       program: state?.program,

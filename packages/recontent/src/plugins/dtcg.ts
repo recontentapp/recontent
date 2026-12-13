@@ -291,7 +291,7 @@ function emDimensionLocations(type: TokenType, value: unknown): string[] {
 function emDimensionWarnings(ctx: PluginContext): PluginDiagnostic[] {
   const multiAxis = ctx.themes.length > 1
   const sources = [
-    ...[...ctx.registry.values()].map((entry) => Object.assign(entry, { where: '' })),
+    ...[...ctx.registry.values()].map((entry) => ({ ...entry, where: '' })),
     ...ctx.themes.flatMap((axis) =>
       Object.entries(axis.contexts).flatMap(([contextName, override]) => {
         const label = multiAxis ? `${axis.name}=${contextName}` : contextName

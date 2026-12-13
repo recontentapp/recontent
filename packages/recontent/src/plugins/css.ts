@@ -16,6 +16,8 @@ import {
   TokenTypeMap,
   GeneratorContext,
   OutputFile,
+  PluginAnnotation,
+  PluginAnnotationContext,
   PluginDiagnostic,
   RecontentPlugin,
 } from '@recontentapp/core'
@@ -157,13 +159,15 @@ export function contextSelectorFor(
   options: CssGeneratorOptions,
   multiAxis: boolean,
 ): string {
+  const selectorMode = options.themeSelector ?? 'class'
+
   if (multiAxis) {
-    return options.themeSelector === 'class'
+    return selectorMode === 'class'
       ? `.${axis.name}-${contextName}`
       : `[data-${axis.name}="${contextName}"]`
   }
 
-  if (options.themeSelector === 'class') {
+  if (selectorMode === 'class') {
     return `.${contextName}`
   }
 
@@ -253,7 +257,7 @@ export function generateCssFiles(
   return [
     {
       filename: options.filename ?? 'tokens.css',
-      content: generateCss(config, { ...options, themeSelector: options.themeSelector ?? 'class' }),
+      content: generateCss(config, options),
     },
   ]
 }
@@ -313,12 +317,7 @@ export function cssOptionDiagnostics(
     }
   }
 
-  diagnostics.push(
-    ...selectorCollisionDiagnostics(themes, {
-      ...options,
-      themeSelector: options.themeSelector ?? 'class',
-    }),
-  )
+  diagnostics.push(...selectorCollisionDiagnostics(themes, options))
 
   return diagnostics
 }
@@ -353,8 +352,37 @@ function themeSelectorWarnings(
   return []
 }
 
+function cssThemeContexts(
+  themes: readonly ThemeAxis[],
+  options: CssGeneratorOptions,
+): Record<string, string> {
+  const multiAxis = themes.length > 1
+  const contexts: Record<string, string> = {}
+
+  for (const axis of themes) {
+    for (const contextName of Object.keys(axis.contexts)) {
+      const key = multiAxis ? `${axis.name}=${contextName}` : contextName
+      contexts[key] = contextSelectorFor(axis, contextName, options, multiAxis)
+    }
+  }
+
+  return contexts
+}
+
 export function css(options: CssPluginOptions): RecontentPlugin {
-  return outputPlugin('recontent:css', ['tokens'], options, generateCssFiles, (ctx) =>
-    cssOptionDiagnostics(options, ctx?.themes ?? []),
+  return outputPlugin(
+    'recontent:css',
+    ['tokens'],
+    options,
+    generateCssFiles,
+    (ctx) => cssOptionDiagnostics(options, ctx?.themes ?? []),
+    (ctx: PluginAnnotationContext): PluginAnnotation => {
+      const contexts = cssThemeContexts(ctx.themes, options)
+
+      return {
+        ...(options.prefix ? { cssPrefix: options.prefix } : {}),
+        ...(Object.keys(contexts).length > 0 ? { themes: { target: 'css', contexts } } : {}),
+      }
+    },
   )
 }

@@ -3,7 +3,7 @@ import path from 'node:path'
 import ts from 'typescript'
 
 import { Analysis } from './analysis.js'
-import { IntrospectionConfigInput } from './model.js'
+import { ImportPathConfig } from './model.js'
 
 const EXTENSION = /(?:\.d)?\.[cm]?[jt]sx?$/
 
@@ -40,7 +40,7 @@ export function createImportResolver(
   options: {
     entry: string
     root: string
-    importPath: IntrospectionConfigInput['importPath']
+    importPath: ImportPathConfig
   },
 ): (name: string) => string | undefined {
   const { importPath } = options

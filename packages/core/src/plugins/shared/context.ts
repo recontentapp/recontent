@@ -1,5 +1,6 @@
 import { Logger } from '../../logger.js'
 import { ThemeAxis, TokenGroups, TokenRegistry } from '../../token-model/registry.js'
+import { ResolvedAnnotations } from '../types.js'
 
 /** Structural subset of `Config`/`PluginContext` every generator needs. Both
  *  types are assignable to this, so generators work unchanged whether called
@@ -10,6 +11,7 @@ export type GeneratorContext = {
   groups?: TokenGroups
   themes: ThemeAxis[]
   logger?: Logger
+  annotations?: ResolvedAnnotations
 }
 
 /** A file a generator produces, named relative to the plugin's `outDir`. */

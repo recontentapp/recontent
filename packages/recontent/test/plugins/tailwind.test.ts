@@ -3,7 +3,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 
 import { describe, expect, test } from '@jest/globals'
-import { PluginContext } from '@recontentapp/core'
+import { emptyAnnotations, PluginContext } from '@recontentapp/core'
 
 import {
   defineConfig,
@@ -62,6 +62,8 @@ function ctxOf(config: ReturnType<typeof build>['config']): PluginContext {
     themes: config.themes,
     root: '/project',
     logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+    annotations: emptyAnnotations(),
+    addWatchFile: () => {},
   }
 }
 

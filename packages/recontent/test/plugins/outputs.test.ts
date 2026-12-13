@@ -1,5 +1,5 @@
 import { expect, test } from '@jest/globals'
-import { PluginContext, RecontentPlugin } from '@recontentapp/core'
+import { emptyAnnotations, PluginContext, RecontentPlugin } from '@recontentapp/core'
 
 import {
   css,
@@ -23,6 +23,8 @@ function ctx(): PluginContext {
     themes: config.themes,
     root: '/project',
     logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+    annotations: emptyAnnotations(),
+    addWatchFile: () => {},
   }
 }
 

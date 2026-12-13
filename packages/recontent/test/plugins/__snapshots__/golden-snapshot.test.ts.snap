@@ -33,16 +33,15 @@ exports[`golden snapshots css 1`] = `
 }
 
 :root {
-  /* Primary accent color. */
   --button-background: var(--system-colors-accent);
   --button-border: var(--system-border-default);
 }
 
-[data-theme="dark"] {
+.dark {
   --ref-color-black: #eeeeee;
 }
 
-[data-theme="highContrast"] {
+.highContrast {
   --system-colors-accent: #ff0000;
   --system-colors-surface: var(--ref-color-black);
 }
@@ -297,7 +296,6 @@ exports[`golden snapshots dtcg 1`] = `
     "background": {
       "$type": "color",
       "$value": "{system.colors.accent}",
-      "$description": "Primary accent color.",
       "$deprecated": "Use system.colors.surface instead."
     },
     "border": {

@@ -233,20 +233,20 @@ export default defineConfig({
   plugins: [
     contrast({
       rules: [
-        { foreground: 'system.colors.foreground', background: 'system.colors.background' },
-        { foreground: 'system.colors.cardForeground', background: 'system.colors.card' },
-        { foreground: 'system.colors.popoverForeground', background: 'system.colors.popover' },
-        { foreground: 'system.colors.mutedForeground', background: 'system.colors.background' },
-        { foreground: 'system.colors.mutedForeground', background: 'system.colors.muted' },
-        { foreground: 'system.colors.primaryForeground', background: 'system.colors.primary' },
-        { foreground: 'system.colors.secondaryForeground', background: 'system.colors.secondary' },
-        { foreground: 'system.colors.accentForeground', background: 'system.colors.accent' },
+        { foreground: system.colors.foreground, background: system.colors.background },
+        { foreground: system.colors.cardForeground, background: system.colors.card },
+        { foreground: system.colors.popoverForeground, background: system.colors.popover },
+        { foreground: system.colors.mutedForeground, background: system.colors.background },
+        { foreground: system.colors.mutedForeground, background: system.colors.muted },
+        { foreground: system.colors.primaryForeground, background: system.colors.primary },
+        { foreground: system.colors.secondaryForeground, background: system.colors.secondary },
+        { foreground: system.colors.accentForeground, background: system.colors.accent },
         {
-          foreground: 'system.colors.destructiveForeground',
-          background: 'system.colors.destructive',
+          foreground: system.colors.destructiveForeground,
+          background: system.colors.destructive,
         },
-        { foreground: 'system.colors.successForeground', background: 'system.colors.success' },
-        { foreground: 'system.colors.warningForeground', background: 'system.colors.warning' },
+        { foreground: system.colors.successForeground, background: system.colors.success },
+        { foreground: system.colors.warningForeground, background: system.colors.warning },
       ],
     }),
     tailwind({

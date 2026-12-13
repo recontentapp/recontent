@@ -728,5 +728,40 @@ describe('F. JSDoc', () => {
         { message: expect.stringMatching(/No React components found.*1 PascalCase/) },
       ])
     })
+
+    test('multi-entry introspection builds one program, preserves per-entry importPath, and deduplicates shared symbols', () => {
+      const fromMap = introspect({
+        config: {
+          entries: {
+            '@acme/ds/a': 'src/a-declarations/a1-a2.tsx',
+            '@acme/ds/box': 'src/a-declarations/internal-box.tsx',
+          },
+        },
+        root,
+        logger,
+      })
+
+      const a1 = fromMap.components.find((c) => c.name === 'A1')
+      const internalBox = fromMap.components.find((c) => c.name === 'InternalBox')
+      expect(a1?.import).toBe('import { A1 } from "@acme/ds/a"')
+      expect(internalBox?.import).toBe('import { InternalBox } from "@acme/ds/box"')
+      expect(fromMap.warnings).toEqual([])
+
+      // Re-exporting the same component across two barrels deduplicates without warning.
+      const deduped = introspect({
+        config: {
+          entries: [
+            { entry: 'src/a-declarations/a1-a2.tsx', importPath: '@acme/ds/a1' },
+            { entry: 'src/index.ts', importPath: '@acme/ds', exclude: ['Excluded'] },
+          ],
+        },
+        root,
+        logger,
+      })
+      const a1s = deduped.components.filter((c) => c.name === 'A1')
+      expect(a1s).toHaveLength(1)
+      expect(a1s[0].import).toBe('import { A1 } from "@acme/ds/a1"')
+      expect(deduped.warnings.some((w) => w.message.includes('A1'))).toBe(false)
+    }, 60_000)
   })
 })

@@ -16,14 +16,15 @@ import { assertWithinMaxDepth } from './depth.js'
 type TokenTree = Record<string, unknown>
 
 /**
- * A theme may replace any token subtree, but a scale replacement must retain
- * the original scale's keys and token type. This also allows constructing the
- * replacement with a fresh `tokens.*Scale()` call. A leaf is either a raw value
+ * A theme may replace any token subtree. A scale accepts either a full replacement
+ * retaining the original keys and token type (e.g. a fresh `tokens.*Scale()` call),
+ * or a partial step map overriding individual steps. A leaf is either a raw value
  * or a stamped token, which the theme then aliases.
  */
 type ThemeInput<T> =
   T extends TokenScale<infer Key, infer Type, infer _Value>
-    ? TokenScale<Key, Type, RawToken<Type> | StampedToken<Type>>
+    ? | TokenScale<Key, Type, RawToken<Type> | StampedToken<Type>>
+      | { [K in Key]?: RawToken<Type> | StampedToken<Type> }
     : T extends RawToken<infer Type> | StampedToken<infer Type, infer _Layer>
       ? RawToken<Type> | StampedToken<Type>
       : T extends { readonly _kind: 'group' }
@@ -47,7 +48,18 @@ type ValidateThemeInput<Template, Override> =
           ? Override
           : never
         : never
-      : never
+      : Override extends object
+        ? {
+            [Key in keyof Override]: Key extends ExpectedKeys
+              ? Override[Key] extends
+                  | RawToken<ExpectedType>
+                  | StampedToken<ExpectedType>
+                  | undefined
+                ? Override[Key]
+                : never
+              : never
+          }
+        : never
     : Template extends RawToken | StampedToken
       ? Override
       : Template extends object
@@ -137,6 +149,11 @@ function collectOverrides(
   }
 }
 
+export type DefineThemeOptions = {
+  /** Base theme override(s) to inherit from; later entries and `overrides` win. */
+  extends?: ThemeOverride | readonly ThemeOverride[]
+}
+
 /**
  * `overrides` mirrors `tokens`: pass one layer, or `{ ref, system }` to override
  * several. A stamped token aliases that token instead of copying its value.
@@ -144,9 +161,27 @@ function collectOverrides(
 export function defineTheme<Tokens extends TokenTree, Overrides extends ThemeInput<Tokens>>(
   tokens: Tokens,
   overrides: Overrides & ValidateThemeInput<Tokens, Overrides>,
+  options?: DefineThemeOptions,
 ): ThemeOverride {
   const validPaths = collectTokenPaths(tokens)
   const themeOverride: ThemeOverride = new Map()
+
+  if (options?.extends !== undefined) {
+    const bases = Array.isArray(options.extends) ? options.extends : [options.extends]
+
+    for (const base of bases) {
+      if (!isThemeOverride(base)) {
+        throw new Error(
+          'defineTheme `extends` expects a ThemeOverride or array of ThemeOverrides from defineTheme().',
+        )
+      }
+
+      for (const [key, value] of base) {
+        themeOverride.set(key, value)
+      }
+    }
+  }
+
   collectOverrides(overrides, [], validPaths, themeOverride)
 
   return themeOverride

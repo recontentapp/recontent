@@ -1,6 +1,7 @@
 import path from 'node:path'
 
 import {
+  collectPluginAnnotations,
   Config,
   ComponentInfo,
   GuideInfo,
@@ -101,6 +102,8 @@ export type RunPluginsResult = {
   diagnostics: RunDiagnostic[]
   /** Plugins that could not run, as `[plugin] message`. Their absence does not stop the other plugins' files. */
   failures: string[]
+  /** External files or directories registered via `ctx.addWatchFile(...)`. */
+  watchFiles: string[]
 }
 
 /** Runs a plugin hook, so a failure says which plugin and hook it came from. */
@@ -137,12 +140,22 @@ export async function runPlugins(
 
     return !blockedByIntrospection && !blockedByGuides
   })
+  const annotations = collectPluginAnnotations(config, options.root)
+  const watchFiles = new Set<string>()
   const base: PluginContext = {
     registry: config.registry,
     groups: config.groups,
     themes: config.themes,
     root: options.root,
     logger: options.logger,
+    annotations,
+    addWatchFile(fileOrDir: string) {
+      if (fileOrDir.trim() === '') {
+        return
+      }
+
+      watchFiles.add(path.resolve(options.root, fileOrDir))
+    },
   }
   function contextFor(plugin: RecontentPlugin): PluginContext {
     return {
@@ -162,6 +175,17 @@ export async function runPlugins(
 
   const diagnostics: RunDiagnostic[] = []
 
+  if (annotations.cssPrefixConflict && annotations.cssPrefixConflict.length > 1) {
+    const detail = annotations.cssPrefixConflict
+      .map(({ plugin, prefix }) => `${plugin} ("${prefix}")`)
+      .join(', ')
+    diagnostics.push({
+      plugin: 'recontent',
+      severity: 'error',
+      message: `Conflicting CSS variable prefixes configured across plugins: ${detail}. Use the same prefix across plugins.`,
+    })
+  }
+
   for (const plugin of plugins) {
     if (!plugin.validate) {
       continue
@@ -175,7 +199,7 @@ export async function runPlugins(
   }
 
   if (diagnostics.some((diagnostic) => diagnostic.severity === 'error')) {
-    return { files: [], diagnostics, failures }
+    return { files: [], diagnostics, failures, watchFiles: [...watchFiles] }
   }
 
   const files: EmittedFile[] = []
@@ -237,5 +261,5 @@ export async function runPlugins(
     }
   }
 
-  return { files: [...frozenFiles], diagnostics, failures }
+  return { files: [...frozenFiles], diagnostics, failures, watchFiles: [...watchFiles] }
 }

@@ -972,7 +972,7 @@ describe('renderGuides', () => {
     expect(detail).toContain('```md\nCall `toast.success("Saved")`.\n```')
 
     const json = JSON.parse(renderGuides(guides, { format: 'json', summary: true }))
-    expect(json).toMatchObject({ schemaVersion: '5', kind: 'guides' })
+    expect(json).toMatchObject({ schemaVersion: '6', kind: 'guides' })
     expect(json.guides).toHaveLength(2)
   })
 

@@ -275,7 +275,7 @@ describe('recontent inspect', () => {
       const overview = json([], dir)
       expect(overview.status).toBe(0)
       expect(overview.data).toMatchObject({
-        schemaVersion: '5',
+        schemaVersion: '6',
         kind: 'overview',
         themes: [{ name: 'theme', default: 'default', contexts: ['dark'] }],
         components: {
@@ -289,7 +289,7 @@ describe('recontent inspect', () => {
       expect(overview.data.tokens.total).toBe(7)
 
       const tokens = json(['tokens'], dir)
-      expect(tokens.data).toMatchObject({ schemaVersion: '5', kind: 'tokens' })
+      expect(tokens.data).toMatchObject({ schemaVersion: '6', kind: 'tokens' })
       expect(tokens.data.tokens).toHaveLength(7)
       expect(tokens.data.tokens[0]).toHaveProperty('cssVar')
       expect(
@@ -300,7 +300,7 @@ describe('recontent inspect', () => {
       })
 
       const components = json(['components'], dir)
-      expect(components.data).toMatchObject({ schemaVersion: '5', kind: 'components' })
+      expect(components.data).toMatchObject({ schemaVersion: '6', kind: 'components' })
       expect(components.data.components.map((c: any) => c.name)).toEqual(['Button', 'Legacy'])
       expect(components.data.components[0].props.map((p: any) => p.name)).toEqual([
         'icon',
@@ -317,7 +317,7 @@ describe('recontent inspect', () => {
 
       const types = json(['types'], dir)
       expect(types.status).toBe(0)
-      expect(types.data).toMatchObject({ schemaVersion: '5', kind: 'types' })
+      expect(types.data).toMatchObject({ schemaVersion: '6', kind: 'types' })
       expect(types.data.types.map((t: any) => t.id)).toEqual(['ButtonSize', 'IconName', 'IconSize'])
       expect(overview.data.types).toEqual(['ButtonSize', 'IconName', 'IconSize'])
     })
@@ -430,7 +430,7 @@ describe('recontent inspect', () => {
 
       expect(result.status).toBe(0)
       const data = JSON.parse(result.stdout)
-      expect(data).toMatchObject({ schemaVersion: '5', kind: 'search', queries: ['accent'] })
+      expect(data).toMatchObject({ schemaVersion: '6', kind: 'search', queries: ['accent'] })
       expect(data.tokens[0]).toMatchObject({
         path: 'system.color.accent',
         matchedIn: ['path', 'css variable', 'description'],
@@ -476,7 +476,7 @@ describe('recontent inspect', () => {
       expect(result.status).toBe(2)
       expect(result.stderr).toContain('Did you mean `system.color`?')
       expect(JSON.parse(result.stdout)).toEqual({
-        schemaVersion: '5',
+        schemaVersion: '6',
         kind: 'error',
         errors: [
           {

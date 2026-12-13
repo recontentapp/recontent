@@ -29,7 +29,23 @@ Verify the introspected components with `recontent inspect`:
 recontent inspect
 ```
 
-See the [config reference](/config#introspection) for all options (`entry`, `tsconfig`, `exclude`, `importPath`).
+See the [config reference](/config#introspection) for all options (`entry`, `entries`, `tsconfig`, `exclude`, `importPath`).
+
+### Multiple entries & subpath exports
+
+For packages that expose subpath barrels (`@acme/ds/button`, `@acme/ds/dialog`), pass `entries` instead of `entry`—Recontent builds one shared TypeScript program across all entries and deduplicates components re-exported in more than one barrel:
+
+```ts
+export default defineConfig({
+  introspection: {
+    entries: {
+      '@acme/ds/button': 'src/components/button/index.ts',
+      '@acme/ds/dialog': 'src/components/dialog/index.ts',
+    },
+  },
+  plugins: [docs({ outDir: 'docs' })],
+})
+```
 
 ## What counts as a component
 

@@ -11,11 +11,56 @@ export type EmittedFile = {
   writeMode?: 'always' | 'once'
 }
 
+export type TokenUsage = {
+  /** Short target identifier, e.g. `"tailwind"`, `"stylex"`, `"vanilla-extract"`, `"ts"`, `"swift"`. */
+  target: string
+  /** How consumers reference this token, e.g. `"bg-primary"`, `"vars.systemColorsPrimary"`, `"DSColor.primary"`. */
+  syntax: string
+}
+
+export type ThemeUsage = {
+  target: string
+  /** Runtime activation per context key (e.g. `dark` or `mode=dark` -> `".mode-dark"`, `"[data-mode=\"dark\"]"`, `"darkTheme"`). */
+  contexts: Record<string, string>
+}
+
+export type PluginAnnotation = {
+  /** CSS custom property prefix emitted by this plugin (e.g. `"ds"` -> `--ds-...`). */
+  cssPrefix?: string
+  /** Consumer syntax per dotted token path (`"system.colors.primary"` -> usages). */
+  tokens?: Record<string, TokenUsage[]>
+  /** Runtime theme activation syntax contributed by this plugin. */
+  themes?: ThemeUsage
+  /** Concise target-level conventions surfaced in `DESIGN.md` and `inspect` overview. */
+  notes?: string[]
+}
+
+export type ResolvedAnnotations = {
+  cssPrefix?: string
+  /** Conflicting prefixes detected across multiple plugins (surfaced as validation diagnostics). */
+  cssPrefixConflict?: { plugin: string; prefix: string }[]
+  tokens: Record<string, TokenUsage[]>
+  themes: ThemeUsage[]
+  notes: string[]
+}
+
 export type PluginDiagnostic = {
   severity: 'error' | 'warning'
   message: string
   /** Token path, when the diagnostic is token-scoped. */
   path?: string[]
+  /** Component (or `Component.prop`) name, when component-scoped. */
+  component?: string
+  /** Guide ID, when guide-scoped. */
+  guide?: string
+}
+
+export type PluginAnnotationContext = {
+  registry: TokenRegistry
+  groups: TokenGroups
+  themes: ThemeAxis[]
+  /** Absolute path to the directory containing recontent.config.ts. */
+  root: string
 }
 
 export type PluginContext = {
@@ -25,6 +70,10 @@ export type PluginContext = {
   /** Absolute path to the directory containing recontent.config.ts. */
   root: string
   logger: Logger
+  /** Aggregated pure annotations from all configured plugins (prefix, consumer syntax, theme activation, notes). */
+  annotations: ResolvedAnnotations
+  /** Register an external file or directory to trigger rebuilds under `recontent build --watch`. */
+  addWatchFile(fileOrDir: string): void
   /** Sorted by name. Only set for plugins that declare `"introspection"` or `"introspection?"` in `dependsOn`, and only when `introspection` is configured. */
   components?: ComponentInfo[]
   /** Sorted by id. The project types that components reference, set together with `components`. */
@@ -34,7 +83,7 @@ export type PluginContext = {
 }
 
 export type RecontentPlugin = {
-  /** Namespaced, e.g. "recontent:stylex" or "acme:a11y-contrast". Used in logs,
+  /** Namespaced, e.g. "recontent:stylex" or "acme:a1y-contrast". Used in logs,
    *  diagnostics and file-collision errors. */
   name: string
   /** Vite semantics: "pre" runs before unenforced plugins, "post" after. */
@@ -43,6 +92,8 @@ export type RecontentPlugin = {
    *  `"introspection?"` / `"guides?"` use them when configured and work without them otherwise. */
   dependsOn?: ('tokens' | 'introspection' | 'introspection?' | 'guides' | 'guides?')[]
 
+  /** Pure, fast metadata contribution read by `inspect`, `mcp`, `docs()`, `designMD()`, and `recontent.json`. */
+  annotate?(ctx: PluginAnnotationContext): PluginAnnotation
   buildStart?(ctx: PluginContext): void | Promise<void>
   /** Errors abort the build before anything is written. */
   validate?(ctx: PluginContext): PluginDiagnostic[] | Promise<PluginDiagnostic[]>

@@ -1,5 +1,5 @@
 import { NormalizedGuidesConfig } from '../guides/model.js'
-import { IntrospectionConfigInput } from '../introspection/model.js'
+import { NormalizedIntrospectionConfig } from '../introspection/model.js'
 import { LogLevel } from '../logger.js'
 import { RecontentPlugin } from '../plugins/types.js'
 import { ThemeAxis, TokenDiagnostic, TokenGroups, TokenRegistry } from '../token-model/registry.js'
@@ -11,6 +11,6 @@ export type Config = {
   themes: ThemeAxis[]
   plugins: RecontentPlugin[]
   logLevel: LogLevel
-  introspection?: IntrospectionConfigInput
+  introspection?: NormalizedIntrospectionConfig
   guides?: NormalizedGuidesConfig
 }

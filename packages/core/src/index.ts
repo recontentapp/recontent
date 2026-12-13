@@ -87,8 +87,11 @@ export {
   type Documentation,
   type ExampleInfo,
   type ExternalLink,
+  type ImportPathConfig,
   type InheritedProps,
   type IntrospectionConfigInput,
+  type IntrospectionEntry,
+  type NormalizedIntrospectionConfig,
   type PropInfo,
   type TypeInfo,
   type TypeParameterInfo,
@@ -97,12 +100,18 @@ export {
 export { createLogger, type Logger, type LogLevel } from './logger.js'
 export { code, deprecatedBullet, deprecationNotice, escapeText } from './markdown.js'
 
+export { collectPluginAnnotations, emptyAnnotations } from './plugins/shared/annotations.js'
 export type { GeneratorContext, OutputFile } from './plugins/shared/context.js'
 export type {
   EmittedFile,
+  PluginAnnotation,
+  PluginAnnotationContext,
   PluginContext,
   PluginDiagnostic,
   RecontentPlugin,
+  ResolvedAnnotations,
+  ThemeUsage,
+  TokenUsage,
 } from './plugins/types.js'
 
 export {
@@ -176,7 +185,9 @@ export type {
   TokenGroupKey,
   TokenLayer,
   TokenMetadata,
+  TokenNode,
   TokenScale,
+  TokenTree,
 } from './token-model/model.js'
 export type {
   ThemeAxis,

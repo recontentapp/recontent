@@ -55,3 +55,12 @@ export type TokenGroup<Tree extends object = object> = Tree &
 
 export type ScaleBinding<T extends TokenType = TokenType> = TokenScale<never, T, StampedToken<T>>
 export type TokenBinding<T extends TokenType = TokenType> = StampedToken<T>
+
+export type TokenNode =
+  | RawToken
+  | StampedToken
+  | { readonly _kind: 'scale'; readonly $type: TokenType }
+  | { readonly _kind: 'group' }
+  | { readonly [key: string]: TokenNode }
+
+export type TokenTree = { readonly [key: string]: TokenNode }

@@ -16,11 +16,13 @@ import {
   RecontentPlugin,
 } from '@recontentapp/core'
 
+import { ColorTarget, resolveTokenTarget } from './shared/token-target.js'
+
 type ContrastRule = {
-  /** A color token, or a group (every color token at or below the key), e.g. `system.color.text`. */
-  foreground: string
-  /** A color token, or a group, as for `foreground`. */
-  background: string
+  /** A color token, scale, nested group object, or dotted path string, e.g. `system.color.text` or `"system.color.text"`. */
+  foreground: ColorTarget
+  /** A color token, scale, nested group object, or dotted path string, as for `foreground`. */
+  background: ColorTarget
   /** Minimum WCAG 2.x contrast ratio. Defaults to 4.5 (AA body text). */
   min?: number
   /** Defaults to `"error"`, which fails the build. */
@@ -35,18 +37,6 @@ type ResolvedColor = {
   value: ColorValue
   srgb: [number, number, number]
   luminance: number
-}
-
-function colorTokensAt(registry: TokenRegistry, key: string): TokenEntry[] {
-  const found: TokenEntry[] = []
-
-  for (const [k, entry] of registry) {
-    if (entry.$type === 'color' && (k === key || k.startsWith(`${key}.`))) {
-      found.push(entry)
-    }
-  }
-
-  return found
 }
 
 /** The WCAG contrast ratio of `fg` rendered over an opaque `bg`, from unrounded values. */
@@ -202,7 +192,9 @@ export function contrast(options: ContrastPluginOptions): RecontentPlugin {
 
       for (const rule of options.rules) {
         const min = rule.min ?? DEFAULT_MIN
-        const label = `contrast rule "${rule.foreground}" on "${rule.background}"`
+        const fgResolved = resolveTokenTarget(ctx.registry, rule.foreground, 'color')
+        const bgResolved = resolveTokenTarget(ctx.registry, rule.background, 'color')
+        const label = `contrast rule "${fgResolved.label}" on "${bgResolved.label}"`
 
         if (!Number.isFinite(min) || min <= 1 || min > 21) {
           diagnostics.push({
@@ -212,11 +204,25 @@ export function contrast(options: ContrastPluginOptions): RecontentPlugin {
           continue
         }
 
-        const foregrounds = colorTokensAt(ctx.registry, rule.foreground)
-        const backgrounds = colorTokensAt(ctx.registry, rule.background)
+        const invalidTypes = [...fgResolved.invalidType, ...bgResolved.invalidType]
+
+        if (invalidTypes.length > 0) {
+          for (const item of invalidTypes) {
+            diagnostics.push({
+              severity: 'error',
+              path: item.path.split('.'),
+              message: `The ${label} targets non-color token "${item.path}" (type "${item.actual}").`,
+            })
+          }
+
+          continue
+        }
+
+        const foregrounds = fgResolved.entries
+        const backgrounds = bgResolved.entries
         const missing = [
-          ...(foregrounds.length === 0 ? [rule.foreground] : []),
-          ...(backgrounds.length === 0 ? [rule.background] : []),
+          ...(foregrounds.length === 0 ? [fgResolved.label] : []),
+          ...(backgrounds.length === 0 ? [bgResolved.label] : []),
         ]
 
         if (missing.length > 0) {

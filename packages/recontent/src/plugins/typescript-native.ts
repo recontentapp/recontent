@@ -36,6 +36,7 @@ import {
   ThemeTargetSpec,
 } from './shared/theme-source.js'
 import { generateThemeModule, scaleExportsForConfig } from './shared/ts-source.js'
+import { annotateThemeTarget } from './typescript.js'
 
 const DEFAULT_ROOT_FONT_SIZE = 16
 
@@ -436,5 +437,6 @@ export function typescriptNative(options: TypeScriptNativePluginOptions): Recont
         ...checkNames(ctx),
       ]
     },
+    (ctx) => annotateThemeTarget(ctx, 'ts-native'),
   )
 }

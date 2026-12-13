@@ -1051,6 +1051,23 @@
       .alias:hover {
         text-decoration: underline;
       }
+      .usage {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin-top: 6px;
+      }
+      .usage-pill {
+        padding: 1px 6px;
+        border-radius: 4px;
+        background: var(--hig-bg-2);
+        font-family: var(--hig-mono);
+        font-size: var(--hig-fs-xs);
+        color: var(--hig-text-2);
+      }
+      .usage-pill:hover {
+        color: var(--hig-text);
+      }
       .flash {
         animation: flash 1.6s ease-out;
       }
@@ -1745,7 +1762,7 @@
                 <div
                   class="card"
                   id="t-ref.color.amber.1"
-                  data-search="ref.color.amber.1 color Reference"
+                  data-search="ref.color.amber.1 color Reference --ref-color-amber-1"
                   data-kind="token"
                   data-name="ref.color.amber.1"
                   data-meta="color · Reference"
@@ -1799,7 +1816,7 @@
                 <div
                   class="card"
                   id="t-ref.color.amber.2"
-                  data-search="ref.color.amber.2 color Reference"
+                  data-search="ref.color.amber.2 color Reference --ref-color-amber-2"
                   data-kind="token"
                   data-name="ref.color.amber.2"
                   data-meta="color · Reference"
@@ -1853,7 +1870,7 @@
                 <div
                   class="card"
                   id="t-ref.color.amber.3"
-                  data-search="ref.color.amber.3 color Reference"
+                  data-search="ref.color.amber.3 color Reference --ref-color-amber-3"
                   data-kind="token"
                   data-name="ref.color.amber.3"
                   data-meta="color · Reference"
@@ -1907,7 +1924,7 @@
                 <div
                   class="card"
                   id="t-ref.color.amber.4"
-                  data-search="ref.color.amber.4 color Reference"
+                  data-search="ref.color.amber.4 color Reference --ref-color-amber-4"
                   data-kind="token"
                   data-name="ref.color.amber.4"
                   data-meta="color · Reference"
@@ -1961,7 +1978,7 @@
                 <div
                   class="card"
                   id="t-ref.color.amber.5"
-                  data-search="ref.color.amber.5 color Reference"
+                  data-search="ref.color.amber.5 color Reference --ref-color-amber-5"
                   data-kind="token"
                   data-name="ref.color.amber.5"
                   data-meta="color · Reference"
@@ -2015,7 +2032,7 @@
                 <div
                   class="card"
                   id="t-ref.color.amber.6"
-                  data-search="ref.color.amber.6 color Reference"
+                  data-search="ref.color.amber.6 color Reference --ref-color-amber-6"
                   data-kind="token"
                   data-name="ref.color.amber.6"
                   data-meta="color · Reference"
@@ -2069,7 +2086,7 @@
                 <div
                   class="card"
                   id="t-ref.color.amber.7"
-                  data-search="ref.color.amber.7 color Reference"
+                  data-search="ref.color.amber.7 color Reference --ref-color-amber-7"
                   data-kind="token"
                   data-name="ref.color.amber.7"
                   data-meta="color · Reference"
@@ -2123,7 +2140,7 @@
                 <div
                   class="card"
                   id="t-ref.color.amber.8"
-                  data-search="ref.color.amber.8 color Reference"
+                  data-search="ref.color.amber.8 color Reference --ref-color-amber-8"
                   data-kind="token"
                   data-name="ref.color.amber.8"
                   data-meta="color · Reference"
@@ -2177,7 +2194,7 @@
                 <div
                   class="card"
                   id="t-ref.color.amber.9"
-                  data-search="ref.color.amber.9 color Reference"
+                  data-search="ref.color.amber.9 color Reference --ref-color-amber-9"
                   data-kind="token"
                   data-name="ref.color.amber.9"
                   data-meta="color · Reference"
@@ -2231,7 +2248,7 @@
                 <div
                   class="card"
                   id="t-ref.color.amber.10"
-                  data-search="ref.color.amber.10 color Reference"
+                  data-search="ref.color.amber.10 color Reference --ref-color-amber-10"
                   data-kind="token"
                   data-name="ref.color.amber.10"
                   data-meta="color · Reference"
@@ -2285,7 +2302,7 @@
                 <div
                   class="card"
                   id="t-ref.color.amber.11"
-                  data-search="ref.color.amber.11 color Reference"
+                  data-search="ref.color.amber.11 color Reference --ref-color-amber-11"
                   data-kind="token"
                   data-name="ref.color.amber.11"
                   data-meta="color · Reference"
@@ -2339,7 +2356,7 @@
                 <div
                   class="card"
                   id="t-ref.color.amber.12"
-                  data-search="ref.color.amber.12 color Reference"
+                  data-search="ref.color.amber.12 color Reference --ref-color-amber-12"
                   data-kind="token"
                   data-name="ref.color.amber.12"
                   data-meta="color · Reference"
@@ -2402,7 +2419,7 @@
                 <div
                   class="card"
                   id="t-ref.color.gray.0"
-                  data-search="ref.color.gray.0 color Reference"
+                  data-search="ref.color.gray.0 color Reference --ref-color-gray-0"
                   data-kind="token"
                   data-name="ref.color.gray.0"
                   data-meta="color · Reference"
@@ -2456,7 +2473,7 @@
                 <div
                   class="card"
                   id="t-ref.color.gray.50"
-                  data-search="ref.color.gray.50 color Reference"
+                  data-search="ref.color.gray.50 color Reference --ref-color-gray-50"
                   data-kind="token"
                   data-name="ref.color.gray.50"
                   data-meta="color · Reference"
@@ -2510,7 +2527,7 @@
                 <div
                   class="card"
                   id="t-ref.color.gray.100"
-                  data-search="ref.color.gray.100 color Reference"
+                  data-search="ref.color.gray.100 color Reference --ref-color-gray-100"
                   data-kind="token"
                   data-name="ref.color.gray.100"
                   data-meta="color · Reference"
@@ -2564,7 +2581,7 @@
                 <div
                   class="card"
                   id="t-ref.color.gray.200"
-                  data-search="ref.color.gray.200 color Reference"
+                  data-search="ref.color.gray.200 color Reference --ref-color-gray-200"
                   data-kind="token"
                   data-name="ref.color.gray.200"
                   data-meta="color · Reference"
@@ -2618,7 +2635,7 @@
                 <div
                   class="card"
                   id="t-ref.color.gray.300"
-                  data-search="ref.color.gray.300 color Reference"
+                  data-search="ref.color.gray.300 color Reference --ref-color-gray-300"
                   data-kind="token"
                   data-name="ref.color.gray.300"
                   data-meta="color · Reference"
@@ -2672,7 +2689,7 @@
                 <div
                   class="card"
                   id="t-ref.color.gray.400"
-                  data-search="ref.color.gray.400 color Reference"
+                  data-search="ref.color.gray.400 color Reference --ref-color-gray-400"
                   data-kind="token"
                   data-name="ref.color.gray.400"
                   data-meta="color · Reference"
@@ -2726,7 +2743,7 @@
                 <div
                   class="card"
                   id="t-ref.color.gray.500"
-                  data-search="ref.color.gray.500 color Reference"
+                  data-search="ref.color.gray.500 color Reference --ref-color-gray-500"
                   data-kind="token"
                   data-name="ref.color.gray.500"
                   data-meta="color · Reference"
@@ -2780,7 +2797,7 @@
                 <div
                   class="card"
                   id="t-ref.color.gray.600"
-                  data-search="ref.color.gray.600 color Reference"
+                  data-search="ref.color.gray.600 color Reference --ref-color-gray-600"
                   data-kind="token"
                   data-name="ref.color.gray.600"
                   data-meta="color · Reference"
@@ -2834,7 +2851,7 @@
                 <div
                   class="card"
                   id="t-ref.color.gray.700"
-                  data-search="ref.color.gray.700 color Reference"
+                  data-search="ref.color.gray.700 color Reference --ref-color-gray-700"
                   data-kind="token"
                   data-name="ref.color.gray.700"
                   data-meta="color · Reference"
@@ -2888,7 +2905,7 @@
                 <div
                   class="card"
                   id="t-ref.color.gray.800"
-                  data-search="ref.color.gray.800 color Reference"
+                  data-search="ref.color.gray.800 color Reference --ref-color-gray-800"
                   data-kind="token"
                   data-name="ref.color.gray.800"
                   data-meta="color · Reference"
@@ -2942,7 +2959,7 @@
                 <div
                   class="card"
                   id="t-ref.color.gray.900"
-                  data-search="ref.color.gray.900 color Reference"
+                  data-search="ref.color.gray.900 color Reference --ref-color-gray-900"
                   data-kind="token"
                   data-name="ref.color.gray.900"
                   data-meta="color · Reference"
@@ -2996,7 +3013,7 @@
                 <div
                   class="card"
                   id="t-ref.color.gray.950"
-                  data-search="ref.color.gray.950 color Reference"
+                  data-search="ref.color.gray.950 color Reference --ref-color-gray-950"
                   data-kind="token"
                   data-name="ref.color.gray.950"
                   data-meta="color · Reference"
@@ -3056,7 +3073,7 @@
                 <div
                   class="card"
                   id="t-ref.color.green.1"
-                  data-search="ref.color.green.1 color Reference"
+                  data-search="ref.color.green.1 color Reference --ref-color-green-1"
                   data-kind="token"
                   data-name="ref.color.green.1"
                   data-meta="color · Reference"
@@ -3110,7 +3127,7 @@
                 <div
                   class="card"
                   id="t-ref.color.green.2"
-                  data-search="ref.color.green.2 color Reference"
+                  data-search="ref.color.green.2 color Reference --ref-color-green-2"
                   data-kind="token"
                   data-name="ref.color.green.2"
                   data-meta="color · Reference"
@@ -3164,7 +3181,7 @@
                 <div
                   class="card"
                   id="t-ref.color.green.3"
-                  data-search="ref.color.green.3 color Reference"
+                  data-search="ref.color.green.3 color Reference --ref-color-green-3"
                   data-kind="token"
                   data-name="ref.color.green.3"
                   data-meta="color · Reference"
@@ -3218,7 +3235,7 @@
                 <div
                   class="card"
                   id="t-ref.color.green.4"
-                  data-search="ref.color.green.4 color Reference"
+                  data-search="ref.color.green.4 color Reference --ref-color-green-4"
                   data-kind="token"
                   data-name="ref.color.green.4"
                   data-meta="color · Reference"
@@ -3272,7 +3289,7 @@
                 <div
                   class="card"
                   id="t-ref.color.green.5"
-                  data-search="ref.color.green.5 color Reference"
+                  data-search="ref.color.green.5 color Reference --ref-color-green-5"
                   data-kind="token"
                   data-name="ref.color.green.5"
                   data-meta="color · Reference"
@@ -3326,7 +3343,7 @@
                 <div
                   class="card"
                   id="t-ref.color.green.6"
-                  data-search="ref.color.green.6 color Reference"
+                  data-search="ref.color.green.6 color Reference --ref-color-green-6"
                   data-kind="token"
                   data-name="ref.color.green.6"
                   data-meta="color · Reference"
@@ -3380,7 +3397,7 @@
                 <div
                   class="card"
                   id="t-ref.color.green.7"
-                  data-search="ref.color.green.7 color Reference"
+                  data-search="ref.color.green.7 color Reference --ref-color-green-7"
                   data-kind="token"
                   data-name="ref.color.green.7"
                   data-meta="color · Reference"
@@ -3434,7 +3451,7 @@
                 <div
                   class="card"
                   id="t-ref.color.green.8"
-                  data-search="ref.color.green.8 color Reference"
+                  data-search="ref.color.green.8 color Reference --ref-color-green-8"
                   data-kind="token"
                   data-name="ref.color.green.8"
                   data-meta="color · Reference"
@@ -3488,7 +3505,7 @@
                 <div
                   class="card"
                   id="t-ref.color.green.9"
-                  data-search="ref.color.green.9 color Reference"
+                  data-search="ref.color.green.9 color Reference --ref-color-green-9"
                   data-kind="token"
                   data-name="ref.color.green.9"
                   data-meta="color · Reference"
@@ -3542,7 +3559,7 @@
                 <div
                   class="card"
                   id="t-ref.color.green.10"
-                  data-search="ref.color.green.10 color Reference"
+                  data-search="ref.color.green.10 color Reference --ref-color-green-10"
                   data-kind="token"
                   data-name="ref.color.green.10"
                   data-meta="color · Reference"
@@ -3596,7 +3613,7 @@
                 <div
                   class="card"
                   id="t-ref.color.green.11"
-                  data-search="ref.color.green.11 color Reference"
+                  data-search="ref.color.green.11 color Reference --ref-color-green-11"
                   data-kind="token"
                   data-name="ref.color.green.11"
                   data-meta="color · Reference"
@@ -3650,7 +3667,7 @@
                 <div
                   class="card"
                   id="t-ref.color.green.12"
-                  data-search="ref.color.green.12 color Reference"
+                  data-search="ref.color.green.12 color Reference --ref-color-green-12"
                   data-kind="token"
                   data-name="ref.color.green.12"
                   data-meta="color · Reference"
@@ -3710,7 +3727,7 @@
                 <div
                   class="card"
                   id="t-ref.color.indigo.1"
-                  data-search="ref.color.indigo.1 color Reference"
+                  data-search="ref.color.indigo.1 color Reference --ref-color-indigo-1"
                   data-kind="token"
                   data-name="ref.color.indigo.1"
                   data-meta="color · Reference"
@@ -3764,7 +3781,7 @@
                 <div
                   class="card"
                   id="t-ref.color.indigo.2"
-                  data-search="ref.color.indigo.2 color Reference"
+                  data-search="ref.color.indigo.2 color Reference --ref-color-indigo-2"
                   data-kind="token"
                   data-name="ref.color.indigo.2"
                   data-meta="color · Reference"
@@ -3818,7 +3835,7 @@
                 <div
                   class="card"
                   id="t-ref.color.indigo.3"
-                  data-search="ref.color.indigo.3 color Reference"
+                  data-search="ref.color.indigo.3 color Reference --ref-color-indigo-3"
                   data-kind="token"
                   data-name="ref.color.indigo.3"
                   data-meta="color · Reference"
@@ -3872,7 +3889,7 @@
                 <div
                   class="card"
                   id="t-ref.color.indigo.4"
-                  data-search="ref.color.indigo.4 color Reference"
+                  data-search="ref.color.indigo.4 color Reference --ref-color-indigo-4"
                   data-kind="token"
                   data-name="ref.color.indigo.4"
                   data-meta="color · Reference"
@@ -3926,7 +3943,7 @@
                 <div
                   class="card"
                   id="t-ref.color.indigo.5"
-                  data-search="ref.color.indigo.5 color Reference"
+                  data-search="ref.color.indigo.5 color Reference --ref-color-indigo-5"
                   data-kind="token"
                   data-name="ref.color.indigo.5"
                   data-meta="color · Reference"
@@ -3980,7 +3997,7 @@
                 <div
                   class="card"
                   id="t-ref.color.indigo.6"
-                  data-search="ref.color.indigo.6 color Reference"
+                  data-search="ref.color.indigo.6 color Reference --ref-color-indigo-6"
                   data-kind="token"
                   data-name="ref.color.indigo.6"
                   data-meta="color · Reference"
@@ -4034,7 +4051,7 @@
                 <div
                   class="card"
                   id="t-ref.color.indigo.7"
-                  data-search="ref.color.indigo.7 color Reference"
+                  data-search="ref.color.indigo.7 color Reference --ref-color-indigo-7"
                   data-kind="token"
                   data-name="ref.color.indigo.7"
                   data-meta="color · Reference"
@@ -4088,7 +4105,7 @@
                 <div
                   class="card"
                   id="t-ref.color.indigo.8"
-                  data-search="ref.color.indigo.8 color Reference"
+                  data-search="ref.color.indigo.8 color Reference --ref-color-indigo-8"
                   data-kind="token"
                   data-name="ref.color.indigo.8"
                   data-meta="color · Reference"
@@ -4142,7 +4159,7 @@
                 <div
                   class="card"
                   id="t-ref.color.indigo.9"
-                  data-search="ref.color.indigo.9 color Reference"
+                  data-search="ref.color.indigo.9 color Reference --ref-color-indigo-9"
                   data-kind="token"
                   data-name="ref.color.indigo.9"
                   data-meta="color · Reference"
@@ -4196,7 +4213,7 @@
                 <div
                   class="card"
                   id="t-ref.color.indigo.10"
-                  data-search="ref.color.indigo.10 color Reference"
+                  data-search="ref.color.indigo.10 color Reference --ref-color-indigo-10"
                   data-kind="token"
                   data-name="ref.color.indigo.10"
                   data-meta="color · Reference"
@@ -4250,7 +4267,7 @@
                 <div
                   class="card"
                   id="t-ref.color.indigo.11"
-                  data-search="ref.color.indigo.11 color Reference"
+                  data-search="ref.color.indigo.11 color Reference --ref-color-indigo-11"
                   data-kind="token"
                   data-name="ref.color.indigo.11"
                   data-meta="color · Reference"
@@ -4304,7 +4321,7 @@
                 <div
                   class="card"
                   id="t-ref.color.indigo.12"
-                  data-search="ref.color.indigo.12 color Reference"
+                  data-search="ref.color.indigo.12 color Reference --ref-color-indigo-12"
                   data-kind="token"
                   data-name="ref.color.indigo.12"
                   data-meta="color · Reference"
@@ -4364,7 +4381,7 @@
                 <div
                   class="card"
                   id="t-ref.color.overlay"
-                  data-search="ref.color.overlay color Reference"
+                  data-search="ref.color.overlay color Reference --ref-color-overlay"
                   data-kind="token"
                   data-name="ref.color.overlay"
                   data-meta="color · Reference"
@@ -4418,7 +4435,7 @@
                 <div
                   class="card"
                   id="t-ref.color.shadow"
-                  data-search="ref.color.shadow color Reference"
+                  data-search="ref.color.shadow color Reference --ref-color-shadow"
                   data-kind="token"
                   data-name="ref.color.shadow"
                   data-meta="color · Reference"
@@ -4478,7 +4495,7 @@
                 <div
                   class="card"
                   id="t-ref.color.red.1"
-                  data-search="ref.color.red.1 color Reference"
+                  data-search="ref.color.red.1 color Reference --ref-color-red-1"
                   data-kind="token"
                   data-name="ref.color.red.1"
                   data-meta="color · Reference"
@@ -4532,7 +4549,7 @@
                 <div
                   class="card"
                   id="t-ref.color.red.2"
-                  data-search="ref.color.red.2 color Reference"
+                  data-search="ref.color.red.2 color Reference --ref-color-red-2"
                   data-kind="token"
                   data-name="ref.color.red.2"
                   data-meta="color · Reference"
@@ -4586,7 +4603,7 @@
                 <div
                   class="card"
                   id="t-ref.color.red.3"
-                  data-search="ref.color.red.3 color Reference"
+                  data-search="ref.color.red.3 color Reference --ref-color-red-3"
                   data-kind="token"
                   data-name="ref.color.red.3"
                   data-meta="color · Reference"
@@ -4640,7 +4657,7 @@
                 <div
                   class="card"
                   id="t-ref.color.red.4"
-                  data-search="ref.color.red.4 color Reference"
+                  data-search="ref.color.red.4 color Reference --ref-color-red-4"
                   data-kind="token"
                   data-name="ref.color.red.4"
                   data-meta="color · Reference"
@@ -4694,7 +4711,7 @@
                 <div
                   class="card"
                   id="t-ref.color.red.5"
-                  data-search="ref.color.red.5 color Reference"
+                  data-search="ref.color.red.5 color Reference --ref-color-red-5"
                   data-kind="token"
                   data-name="ref.color.red.5"
                   data-meta="color · Reference"
@@ -4748,7 +4765,7 @@
                 <div
                   class="card"
                   id="t-ref.color.red.6"
-                  data-search="ref.color.red.6 color Reference"
+                  data-search="ref.color.red.6 color Reference --ref-color-red-6"
                   data-kind="token"
                   data-name="ref.color.red.6"
                   data-meta="color · Reference"
@@ -4802,7 +4819,7 @@
                 <div
                   class="card"
                   id="t-ref.color.red.7"
-                  data-search="ref.color.red.7 color Reference"
+                  data-search="ref.color.red.7 color Reference --ref-color-red-7"
                   data-kind="token"
                   data-name="ref.color.red.7"
                   data-meta="color · Reference"
@@ -4856,7 +4873,7 @@
                 <div
                   class="card"
                   id="t-ref.color.red.8"
-                  data-search="ref.color.red.8 color Reference"
+                  data-search="ref.color.red.8 color Reference --ref-color-red-8"
                   data-kind="token"
                   data-name="ref.color.red.8"
                   data-meta="color · Reference"
@@ -4910,7 +4927,7 @@
                 <div
                   class="card"
                   id="t-ref.color.red.9"
-                  data-search="ref.color.red.9 color Reference"
+                  data-search="ref.color.red.9 color Reference --ref-color-red-9"
                   data-kind="token"
                   data-name="ref.color.red.9"
                   data-meta="color · Reference"
@@ -4964,7 +4981,7 @@
                 <div
                   class="card"
                   id="t-ref.color.red.10"
-                  data-search="ref.color.red.10 color Reference"
+                  data-search="ref.color.red.10 color Reference --ref-color-red-10"
                   data-kind="token"
                   data-name="ref.color.red.10"
                   data-meta="color · Reference"
@@ -5018,7 +5035,7 @@
                 <div
                   class="card"
                   id="t-ref.color.red.11"
-                  data-search="ref.color.red.11 color Reference"
+                  data-search="ref.color.red.11 color Reference --ref-color-red-11"
                   data-kind="token"
                   data-name="ref.color.red.11"
                   data-meta="color · Reference"
@@ -5072,7 +5089,7 @@
                 <div
                   class="card"
                   id="t-ref.color.red.12"
-                  data-search="ref.color.red.12 color Reference"
+                  data-search="ref.color.red.12 color Reference --ref-color-red-12"
                   data-kind="token"
                   data-name="ref.color.red.12"
                   data-meta="color · Reference"
@@ -5132,7 +5149,7 @@
                 <div
                   class="card"
                   id="t-ref.color.rose.1"
-                  data-search="ref.color.rose.1 color Reference"
+                  data-search="ref.color.rose.1 color Reference --ref-color-rose-1"
                   data-kind="token"
                   data-name="ref.color.rose.1"
                   data-meta="color · Reference"
@@ -5186,7 +5203,7 @@
                 <div
                   class="card"
                   id="t-ref.color.rose.2"
-                  data-search="ref.color.rose.2 color Reference"
+                  data-search="ref.color.rose.2 color Reference --ref-color-rose-2"
                   data-kind="token"
                   data-name="ref.color.rose.2"
                   data-meta="color · Reference"
@@ -5240,7 +5257,7 @@
                 <div
                   class="card"
                   id="t-ref.color.rose.3"
-                  data-search="ref.color.rose.3 color Reference"
+                  data-search="ref.color.rose.3 color Reference --ref-color-rose-3"
                   data-kind="token"
                   data-name="ref.color.rose.3"
                   data-meta="color · Reference"
@@ -5294,7 +5311,7 @@
                 <div
                   class="card"
                   id="t-ref.color.rose.4"
-                  data-search="ref.color.rose.4 color Reference"
+                  data-search="ref.color.rose.4 color Reference --ref-color-rose-4"
                   data-kind="token"
                   data-name="ref.color.rose.4"
                   data-meta="color · Reference"
@@ -5348,7 +5365,7 @@
                 <div
                   class="card"
                   id="t-ref.color.rose.5"
-                  data-search="ref.color.rose.5 color Reference"
+                  data-search="ref.color.rose.5 color Reference --ref-color-rose-5"
                   data-kind="token"
                   data-name="ref.color.rose.5"
                   data-meta="color · Reference"
@@ -5402,7 +5419,7 @@
                 <div
                   class="card"
                   id="t-ref.color.rose.6"
-                  data-search="ref.color.rose.6 color Reference"
+                  data-search="ref.color.rose.6 color Reference --ref-color-rose-6"
                   data-kind="token"
                   data-name="ref.color.rose.6"
                   data-meta="color · Reference"
@@ -5456,7 +5473,7 @@
                 <div
                   class="card"
                   id="t-ref.color.rose.7"
-                  data-search="ref.color.rose.7 color Reference"
+                  data-search="ref.color.rose.7 color Reference --ref-color-rose-7"
                   data-kind="token"
                   data-name="ref.color.rose.7"
                   data-meta="color · Reference"
@@ -5510,7 +5527,7 @@
                 <div
                   class="card"
                   id="t-ref.color.rose.8"
-                  data-search="ref.color.rose.8 color Reference"
+                  data-search="ref.color.rose.8 color Reference --ref-color-rose-8"
                   data-kind="token"
                   data-name="ref.color.rose.8"
                   data-meta="color · Reference"
@@ -5564,7 +5581,7 @@
                 <div
                   class="card"
                   id="t-ref.color.rose.9"
-                  data-search="ref.color.rose.9 color Reference"
+                  data-search="ref.color.rose.9 color Reference --ref-color-rose-9"
                   data-kind="token"
                   data-name="ref.color.rose.9"
                   data-meta="color · Reference"
@@ -5618,7 +5635,7 @@
                 <div
                   class="card"
                   id="t-ref.color.rose.10"
-                  data-search="ref.color.rose.10 color Reference"
+                  data-search="ref.color.rose.10 color Reference --ref-color-rose-10"
                   data-kind="token"
                   data-name="ref.color.rose.10"
                   data-meta="color · Reference"
@@ -5672,7 +5689,7 @@
                 <div
                   class="card"
                   id="t-ref.color.rose.11"
-                  data-search="ref.color.rose.11 color Reference"
+                  data-search="ref.color.rose.11 color Reference --ref-color-rose-11"
                   data-kind="token"
                   data-name="ref.color.rose.11"
                   data-meta="color · Reference"
@@ -5726,7 +5743,7 @@
                 <div
                   class="card"
                   id="t-ref.color.rose.12"
-                  data-search="ref.color.rose.12 color Reference"
+                  data-search="ref.color.rose.12 color Reference --ref-color-rose-12"
                   data-kind="token"
                   data-name="ref.color.rose.12"
                   data-meta="color · Reference"
@@ -5786,7 +5803,7 @@
                 <div
                   class="card"
                   id="t-ref.color.teal.1"
-                  data-search="ref.color.teal.1 color Reference"
+                  data-search="ref.color.teal.1 color Reference --ref-color-teal-1"
                   data-kind="token"
                   data-name="ref.color.teal.1"
                   data-meta="color · Reference"
@@ -5840,7 +5857,7 @@
                 <div
                   class="card"
                   id="t-ref.color.teal.2"
-                  data-search="ref.color.teal.2 color Reference"
+                  data-search="ref.color.teal.2 color Reference --ref-color-teal-2"
                   data-kind="token"
                   data-name="ref.color.teal.2"
                   data-meta="color · Reference"
@@ -5894,7 +5911,7 @@
                 <div
                   class="card"
                   id="t-ref.color.teal.3"
-                  data-search="ref.color.teal.3 color Reference"
+                  data-search="ref.color.teal.3 color Reference --ref-color-teal-3"
                   data-kind="token"
                   data-name="ref.color.teal.3"
                   data-meta="color · Reference"
@@ -5948,7 +5965,7 @@
                 <div
                   class="card"
                   id="t-ref.color.teal.4"
-                  data-search="ref.color.teal.4 color Reference"
+                  data-search="ref.color.teal.4 color Reference --ref-color-teal-4"
                   data-kind="token"
                   data-name="ref.color.teal.4"
                   data-meta="color · Reference"
@@ -6002,7 +6019,7 @@
                 <div
                   class="card"
                   id="t-ref.color.teal.5"
-                  data-search="ref.color.teal.5 color Reference"
+                  data-search="ref.color.teal.5 color Reference --ref-color-teal-5"
                   data-kind="token"
                   data-name="ref.color.teal.5"
                   data-meta="color · Reference"
@@ -6056,7 +6073,7 @@
                 <div
                   class="card"
                   id="t-ref.color.teal.6"
-                  data-search="ref.color.teal.6 color Reference"
+                  data-search="ref.color.teal.6 color Reference --ref-color-teal-6"
                   data-kind="token"
                   data-name="ref.color.teal.6"
                   data-meta="color · Reference"
@@ -6110,7 +6127,7 @@
                 <div
                   class="card"
                   id="t-ref.color.teal.7"
-                  data-search="ref.color.teal.7 color Reference"
+                  data-search="ref.color.teal.7 color Reference --ref-color-teal-7"
                   data-kind="token"
                   data-name="ref.color.teal.7"
                   data-meta="color · Reference"
@@ -6164,7 +6181,7 @@
                 <div
                   class="card"
                   id="t-ref.color.teal.8"
-                  data-search="ref.color.teal.8 color Reference"
+                  data-search="ref.color.teal.8 color Reference --ref-color-teal-8"
                   data-kind="token"
                   data-name="ref.color.teal.8"
                   data-meta="color · Reference"
@@ -6218,7 +6235,7 @@
                 <div
                   class="card"
                   id="t-ref.color.teal.9"
-                  data-search="ref.color.teal.9 color Reference"
+                  data-search="ref.color.teal.9 color Reference --ref-color-teal-9"
                   data-kind="token"
                   data-name="ref.color.teal.9"
                   data-meta="color · Reference"
@@ -6272,7 +6289,7 @@
                 <div
                   class="card"
                   id="t-ref.color.teal.10"
-                  data-search="ref.color.teal.10 color Reference"
+                  data-search="ref.color.teal.10 color Reference --ref-color-teal-10"
                   data-kind="token"
                   data-name="ref.color.teal.10"
                   data-meta="color · Reference"
@@ -6326,7 +6343,7 @@
                 <div
                   class="card"
                   id="t-ref.color.teal.11"
-                  data-search="ref.color.teal.11 color Reference"
+                  data-search="ref.color.teal.11 color Reference --ref-color-teal-11"
                   data-kind="token"
                   data-name="ref.color.teal.11"
                   data-meta="color · Reference"
@@ -6380,7 +6397,7 @@
                 <div
                   class="card"
                   id="t-ref.color.teal.12"
-                  data-search="ref.color.teal.12 color Reference"
+                  data-search="ref.color.teal.12 color Reference --ref-color-teal-12"
                   data-kind="token"
                   data-name="ref.color.teal.12"
                   data-meta="color · Reference"
@@ -6440,7 +6457,7 @@
                 <div
                   class="row"
                   id="t-ref.fontFamily.mono"
-                  data-search="ref.fontFamily.mono fontFamily Reference"
+                  data-search="ref.fontFamily.mono fontFamily Reference --ref-fontFamily-mono"
                   data-kind="token"
                   data-name="ref.fontFamily.mono"
                   data-meta="fontFamily · Reference"
@@ -6498,7 +6515,7 @@
                 <div
                   class="row"
                   id="t-ref.fontFamily.sans"
-                  data-search="ref.fontFamily.sans fontFamily Reference"
+                  data-search="ref.fontFamily.sans fontFamily Reference --ref-fontFamily-sans"
                   data-kind="token"
                   data-name="ref.fontFamily.sans"
                   data-meta="fontFamily · Reference"
@@ -6563,7 +6580,7 @@
                 <div
                   class="row"
                   id="t-ref.radius.2"
-                  data-search="ref.radius.2 dimension Reference"
+                  data-search="ref.radius.2 dimension Reference --ref-radius-2"
                   data-kind="token"
                   data-name="ref.radius.2"
                   data-meta="dimension · Reference"
@@ -6618,7 +6635,7 @@
                 <div
                   class="row"
                   id="t-ref.radius.4"
-                  data-search="ref.radius.4 dimension Reference"
+                  data-search="ref.radius.4 dimension Reference --ref-radius-4"
                   data-kind="token"
                   data-name="ref.radius.4"
                   data-meta="dimension · Reference"
@@ -6673,7 +6690,7 @@
                 <div
                   class="row"
                   id="t-ref.radius.6"
-                  data-search="ref.radius.6 dimension Reference"
+                  data-search="ref.radius.6 dimension Reference --ref-radius-6"
                   data-kind="token"
                   data-name="ref.radius.6"
                   data-meta="dimension · Reference"
@@ -6728,7 +6745,7 @@
                 <div
                   class="row"
                   id="t-ref.radius.8"
-                  data-search="ref.radius.8 dimension Reference"
+                  data-search="ref.radius.8 dimension Reference --ref-radius-8"
                   data-kind="token"
                   data-name="ref.radius.8"
                   data-meta="dimension · Reference"
@@ -6783,7 +6800,7 @@
                 <div
                   class="row"
                   id="t-ref.radius.12"
-                  data-search="ref.radius.12 dimension Reference"
+                  data-search="ref.radius.12 dimension Reference --ref-radius-12"
                   data-kind="token"
                   data-name="ref.radius.12"
                   data-meta="dimension · Reference"
@@ -6838,7 +6855,7 @@
                 <div
                   class="row"
                   id="t-ref.radius.16"
-                  data-search="ref.radius.16 dimension Reference"
+                  data-search="ref.radius.16 dimension Reference --ref-radius-16"
                   data-kind="token"
                   data-name="ref.radius.16"
                   data-meta="dimension · Reference"
@@ -6903,7 +6920,7 @@
                 <div
                   class="card"
                   id="t-system.colors.accent"
-                  data-search="system.colors.accent color System"
+                  data-search="system.colors.accent color System --system-colors-accent bg-accent text-accent"
                   data-kind="token"
                   data-name="system.colors.accent"
                   data-meta="color · System"
@@ -6956,12 +6973,30 @@
                     <a class="alias" href="#t-ref.color.gray.100" data-goto="t-ref.color.gray.100"
                       >→ ref.color.gray.100</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>bg-accent</code>
+                      </button>
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-accent</code>
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div
                   class="card"
                   id="t-system.colors.accentForeground"
-                  data-search="system.colors.accentForeground color System"
+                  data-search="system.colors.accentForeground color System --system-colors-accentForeground bg-accent-foreground text-accent-foreground"
                   data-kind="token"
                   data-name="system.colors.accentForeground"
                   data-meta="color · System"
@@ -7016,12 +7051,30 @@
                     <a class="alias" href="#t-ref.color.gray.900" data-goto="t-ref.color.gray.900"
                       >→ ref.color.gray.900</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>bg-accent-foreground</code>
+                      </button>
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-accent-foreground</code>
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div
                   class="card"
                   id="t-system.colors.background"
-                  data-search="system.colors.background color System"
+                  data-search="system.colors.background color System --system-colors-background bg-background text-background"
                   data-kind="token"
                   data-name="system.colors.background"
                   data-meta="color · System"
@@ -7074,12 +7127,30 @@
                     <a class="alias" href="#t-ref.color.gray.0" data-goto="t-ref.color.gray.0"
                       >→ ref.color.gray.0</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>bg-background</code>
+                      </button>
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-background</code>
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div
                   class="card"
                   id="t-system.colors.border"
-                  data-search="system.colors.border color System"
+                  data-search="system.colors.border color System --system-colors-border bg-border text-border"
                   data-kind="token"
                   data-name="system.colors.border"
                   data-meta="color · System"
@@ -7132,12 +7203,30 @@
                     <a class="alias" href="#t-ref.color.gray.200" data-goto="t-ref.color.gray.200"
                       >→ ref.color.gray.200</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>bg-border</code>
+                      </button>
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-border</code>
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div
                   class="card"
                   id="t-system.colors.card"
-                  data-search="system.colors.card color System"
+                  data-search="system.colors.card color System --system-colors-card bg-card text-card"
                   data-kind="token"
                   data-name="system.colors.card"
                   data-meta="color · System"
@@ -7190,12 +7279,30 @@
                     <a class="alias" href="#t-ref.color.gray.0" data-goto="t-ref.color.gray.0"
                       >→ ref.color.gray.0</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>bg-card</code>
+                      </button>
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-card</code>
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div
                   class="card"
                   id="t-system.colors.cardForeground"
-                  data-search="system.colors.cardForeground color System"
+                  data-search="system.colors.cardForeground color System --system-colors-cardForeground bg-card-foreground text-card-foreground"
                   data-kind="token"
                   data-name="system.colors.cardForeground"
                   data-meta="color · System"
@@ -7247,12 +7354,30 @@
                     <a class="alias" href="#t-ref.color.gray.950" data-goto="t-ref.color.gray.950"
                       >→ ref.color.gray.950</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>bg-card-foreground</code>
+                      </button>
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-card-foreground</code>
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div
                   class="card"
                   id="t-system.colors.destructive"
-                  data-search="system.colors.destructive color System"
+                  data-search="system.colors.destructive color System --system-colors-destructive bg-destructive text-destructive"
                   data-kind="token"
                   data-name="system.colors.destructive"
                   data-meta="color · System"
@@ -7305,12 +7430,30 @@
                     <a class="alias" href="#t-ref.color.red.9" data-goto="t-ref.color.red.9"
                       >→ ref.color.red.9</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>bg-destructive</code>
+                      </button>
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-destructive</code>
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div
                   class="card"
                   id="t-system.colors.destructiveForeground"
-                  data-search="system.colors.destructiveForeground color System"
+                  data-search="system.colors.destructiveForeground color System --system-colors-destructiveForeground bg-destructive-foreground text-destructive-foreground"
                   data-kind="token"
                   data-name="system.colors.destructiveForeground"
                   data-meta="color · System"
@@ -7365,12 +7508,30 @@
                     <a class="alias" href="#t-ref.color.gray.0" data-goto="t-ref.color.gray.0"
                       >→ ref.color.gray.0</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>bg-destructive-foreground</code>
+                      </button>
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-destructive-foreground</code>
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div
                   class="card"
                   id="t-system.colors.foreground"
-                  data-search="system.colors.foreground color System"
+                  data-search="system.colors.foreground color System --system-colors-foreground bg-foreground text-foreground"
                   data-kind="token"
                   data-name="system.colors.foreground"
                   data-meta="color · System"
@@ -7423,12 +7584,30 @@
                     <a class="alias" href="#t-ref.color.gray.950" data-goto="t-ref.color.gray.950"
                       >→ ref.color.gray.950</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>bg-foreground</code>
+                      </button>
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-foreground</code>
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div
                   class="card"
                   id="t-system.colors.input"
-                  data-search="system.colors.input color System"
+                  data-search="system.colors.input color System --system-colors-input bg-input text-input"
                   data-kind="token"
                   data-name="system.colors.input"
                   data-meta="color · System"
@@ -7481,12 +7660,30 @@
                     <a class="alias" href="#t-ref.color.gray.300" data-goto="t-ref.color.gray.300"
                       >→ ref.color.gray.300</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>bg-input</code>
+                      </button>
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-input</code>
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div
                   class="card"
                   id="t-system.colors.muted"
-                  data-search="system.colors.muted color System"
+                  data-search="system.colors.muted color System --system-colors-muted bg-muted text-muted"
                   data-kind="token"
                   data-name="system.colors.muted"
                   data-meta="color · System"
@@ -7539,12 +7736,30 @@
                     <a class="alias" href="#t-ref.color.gray.100" data-goto="t-ref.color.gray.100"
                       >→ ref.color.gray.100</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>bg-muted</code>
+                      </button>
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-muted</code>
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div
                   class="card"
                   id="t-system.colors.mutedForeground"
-                  data-search="system.colors.mutedForeground color System"
+                  data-search="system.colors.mutedForeground color System --system-colors-mutedForeground bg-muted-foreground text-muted-foreground"
                   data-kind="token"
                   data-name="system.colors.mutedForeground"
                   data-meta="color · System"
@@ -7600,12 +7815,30 @@
                     <a class="alias" href="#t-ref.color.gray.600" data-goto="t-ref.color.gray.600"
                       >→ ref.color.gray.600</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>bg-muted-foreground</code>
+                      </button>
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-muted-foreground</code>
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div
                   class="card"
                   id="t-system.colors.overlay"
-                  data-search="system.colors.overlay color System"
+                  data-search="system.colors.overlay color System --system-colors-overlay bg-overlay text-overlay"
                   data-kind="token"
                   data-name="system.colors.overlay"
                   data-meta="color · System"
@@ -7658,12 +7891,30 @@
                     <a class="alias" href="#t-ref.color.overlay" data-goto="t-ref.color.overlay"
                       >→ ref.color.overlay</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>bg-overlay</code>
+                      </button>
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-overlay</code>
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div
                   class="card"
                   id="t-system.colors.popover"
-                  data-search="system.colors.popover color System"
+                  data-search="system.colors.popover color System --system-colors-popover bg-popover text-popover"
                   data-kind="token"
                   data-name="system.colors.popover"
                   data-meta="color · System"
@@ -7716,12 +7967,30 @@
                     <a class="alias" href="#t-ref.color.gray.0" data-goto="t-ref.color.gray.0"
                       >→ ref.color.gray.0</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>bg-popover</code>
+                      </button>
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-popover</code>
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div
                   class="card"
                   id="t-system.colors.popoverForeground"
-                  data-search="system.colors.popoverForeground color System"
+                  data-search="system.colors.popoverForeground color System --system-colors-popoverForeground bg-popover-foreground text-popover-foreground"
                   data-kind="token"
                   data-name="system.colors.popoverForeground"
                   data-meta="color · System"
@@ -7776,12 +8045,30 @@
                     <a class="alias" href="#t-ref.color.gray.950" data-goto="t-ref.color.gray.950"
                       >→ ref.color.gray.950</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>bg-popover-foreground</code>
+                      </button>
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-popover-foreground</code>
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div
                   class="card"
                   id="t-system.colors.primary"
-                  data-search="system.colors.primary color System"
+                  data-search="system.colors.primary color System --system-colors-primary bg-primary text-primary"
                   data-kind="token"
                   data-name="system.colors.primary"
                   data-meta="color · System"
@@ -7837,12 +8124,30 @@
                     <a class="alias" href="#t-ref.color.indigo.9" data-goto="t-ref.color.indigo.9"
                       >→ ref.color.indigo.9</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>bg-primary</code>
+                      </button>
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-primary</code>
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div
                   class="card"
                   id="t-system.colors.primaryForeground"
-                  data-search="system.colors.primaryForeground color System"
+                  data-search="system.colors.primaryForeground color System --system-colors-primaryForeground bg-primary-foreground text-primary-foreground"
                   data-kind="token"
                   data-name="system.colors.primaryForeground"
                   data-meta="color · System"
@@ -7897,12 +8202,30 @@
                     <a class="alias" href="#t-ref.color.gray.0" data-goto="t-ref.color.gray.0"
                       >→ ref.color.gray.0</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>bg-primary-foreground</code>
+                      </button>
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-primary-foreground</code>
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div
                   class="card"
                   id="t-system.colors.ring"
-                  data-search="system.colors.ring color System"
+                  data-search="system.colors.ring color System --system-colors-ring bg-ring text-ring"
                   data-kind="token"
                   data-name="system.colors.ring"
                   data-meta="color · System"
@@ -7958,12 +8281,30 @@
                     <a class="alias" href="#t-ref.color.indigo.8" data-goto="t-ref.color.indigo.8"
                       >→ ref.color.indigo.8</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>bg-ring</code>
+                      </button>
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-ring</code>
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div
                   class="card"
                   id="t-system.colors.secondary"
-                  data-search="system.colors.secondary color System"
+                  data-search="system.colors.secondary color System --system-colors-secondary bg-secondary text-secondary"
                   data-kind="token"
                   data-name="system.colors.secondary"
                   data-meta="color · System"
@@ -8016,12 +8357,30 @@
                     <a class="alias" href="#t-ref.color.gray.100" data-goto="t-ref.color.gray.100"
                       >→ ref.color.gray.100</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>bg-secondary</code>
+                      </button>
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-secondary</code>
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div
                   class="card"
                   id="t-system.colors.secondaryForeground"
-                  data-search="system.colors.secondaryForeground color System"
+                  data-search="system.colors.secondaryForeground color System --system-colors-secondaryForeground bg-secondary-foreground text-secondary-foreground"
                   data-kind="token"
                   data-name="system.colors.secondaryForeground"
                   data-meta="color · System"
@@ -8076,12 +8435,30 @@
                     <a class="alias" href="#t-ref.color.gray.900" data-goto="t-ref.color.gray.900"
                       >→ ref.color.gray.900</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>bg-secondary-foreground</code>
+                      </button>
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-secondary-foreground</code>
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div
                   class="card"
                   id="t-system.colors.success"
-                  data-search="system.colors.success color System"
+                  data-search="system.colors.success color System --system-colors-success bg-success text-success"
                   data-kind="token"
                   data-name="system.colors.success"
                   data-meta="color · System"
@@ -8133,12 +8510,30 @@
                     <a class="alias" href="#t-ref.color.green.9" data-goto="t-ref.color.green.9"
                       >→ ref.color.green.9</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>bg-success</code>
+                      </button>
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-success</code>
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div
                   class="card"
                   id="t-system.colors.successForeground"
-                  data-search="system.colors.successForeground color System"
+                  data-search="system.colors.successForeground color System --system-colors-successForeground bg-success-foreground text-success-foreground"
                   data-kind="token"
                   data-name="system.colors.successForeground"
                   data-meta="color · System"
@@ -8193,12 +8588,30 @@
                     <a class="alias" href="#t-ref.color.gray.0" data-goto="t-ref.color.gray.0"
                       >→ ref.color.gray.0</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>bg-success-foreground</code>
+                      </button>
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-success-foreground</code>
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div
                   class="card"
                   id="t-system.colors.warning"
-                  data-search="system.colors.warning color System"
+                  data-search="system.colors.warning color System --system-colors-warning bg-warning text-warning"
                   data-kind="token"
                   data-name="system.colors.warning"
                   data-meta="color · System"
@@ -8250,12 +8663,30 @@
                     <a class="alias" href="#t-ref.color.amber.9" data-goto="t-ref.color.amber.9"
                       >→ ref.color.amber.9</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>bg-warning</code>
+                      </button>
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-warning</code>
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div
                   class="card"
                   id="t-system.colors.warningForeground"
-                  data-search="system.colors.warningForeground color System"
+                  data-search="system.colors.warningForeground color System --system-colors-warningForeground bg-warning-foreground text-warning-foreground"
                   data-kind="token"
                   data-name="system.colors.warningForeground"
                   data-meta="color · System"
@@ -8310,6 +8741,24 @@
                     <a class="alias" href="#t-ref.color.gray.950" data-goto="t-ref.color.gray.950"
                       >→ ref.color.gray.950</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>bg-warning-foreground</code>
+                      </button>
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-warning-foreground</code>
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -8321,7 +8770,7 @@
                 <div
                   class="row"
                   id="t-system.fontFamily.mono"
-                  data-search="system.fontFamily.mono fontFamily System"
+                  data-search="system.fontFamily.mono fontFamily System --system-fontFamily-mono font-mono"
                   data-kind="token"
                   data-name="system.fontFamily.mono"
                   data-meta="fontFamily · System"
@@ -8350,6 +8799,16 @@
                     <a class="alias" href="#t-ref.fontFamily.mono" data-goto="t-ref.fontFamily.mono"
                       >→ ref.fontFamily.mono</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>font-mono</code>
+                      </button>
+                    </div>
                   </div>
                   <div class="row-preview">
                     <span class="sample" style="font-family: var(--system-fontFamily-mono)"
@@ -8382,7 +8841,7 @@
                 <div
                   class="row"
                   id="t-system.fontFamily.sans"
-                  data-search="system.fontFamily.sans fontFamily System"
+                  data-search="system.fontFamily.sans fontFamily System --system-fontFamily-sans font-sans"
                   data-kind="token"
                   data-name="system.fontFamily.sans"
                   data-meta="fontFamily · System"
@@ -8411,6 +8870,16 @@
                     <a class="alias" href="#t-ref.fontFamily.sans" data-goto="t-ref.fontFamily.sans"
                       >→ ref.fontFamily.sans</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>font-sans</code>
+                      </button>
+                    </div>
                   </div>
                   <div class="row-preview">
                     <span class="sample" style="font-family: var(--system-fontFamily-sans)"
@@ -8450,7 +8919,7 @@
                 <div
                   class="row"
                   id="t-system.motion.fast"
-                  data-search="system.motion.fast duration System"
+                  data-search="system.motion.fast duration System --system-motion-fast duration-fast"
                   data-kind="token"
                   data-name="system.motion.fast"
                   data-meta="duration · System"
@@ -8477,6 +8946,16 @@
                       ><span class="pill">duration</span>
                     </div>
                     <p class="desc">Hover, press and focus feedback.</p>
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>duration-fast</code>
+                      </button>
+                    </div>
                   </div>
                   <div class="row-preview"></div>
                   <div class="row-value">
@@ -8504,7 +8983,7 @@
                 <div
                   class="row"
                   id="t-system.motion.normal"
-                  data-search="system.motion.normal duration System"
+                  data-search="system.motion.normal duration System --system-motion-normal duration-normal"
                   data-kind="token"
                   data-name="system.motion.normal"
                   data-meta="duration · System"
@@ -8531,6 +9010,16 @@
                       ><span class="pill">duration</span>
                     </div>
                     <p class="desc">Overlays entering and leaving.</p>
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>duration-normal</code>
+                      </button>
+                    </div>
                   </div>
                   <div class="row-preview"></div>
                   <div class="row-value">
@@ -8558,7 +9047,7 @@
                 <div
                   class="row"
                   id="t-system.motion.standard"
-                  data-search="system.motion.standard cubicBezier System"
+                  data-search="system.motion.standard cubicBezier System --system-motion-standard ease-standard"
                   data-kind="token"
                   data-name="system.motion.standard"
                   data-meta="cubicBezier · System"
@@ -8583,6 +9072,16 @@
                             <path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></svg
                         ></span></button
                       ><span class="pill">cubicBezier</span>
+                    </div>
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>ease-standard</code>
+                      </button>
                     </div>
                   </div>
                   <div class="row-preview"></div>
@@ -8617,7 +9116,7 @@
                 <div
                   class="row"
                   id="t-system.radius.2xl"
-                  data-search="system.radius.2xl dimension System"
+                  data-search="system.radius.2xl dimension System --system-radius-2xl rounded-2xl"
                   data-kind="token"
                   data-name="system.radius.2xl"
                   data-meta="dimension · System"
@@ -8646,6 +9145,16 @@
                     <a class="alias" href="#t-ref.radius.16" data-goto="t-ref.radius.16"
                       >→ ref.radius.16</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>rounded-2xl</code>
+                      </button>
+                    </div>
                   </div>
                   <div class="row-preview">
                     <span class="dim" style="width: min(var(--system-radius-2xl), 100%)"></span>
@@ -8675,7 +9184,7 @@
                 <div
                   class="row"
                   id="t-system.radius.lg"
-                  data-search="system.radius.lg dimension System"
+                  data-search="system.radius.lg dimension System --system-radius-lg rounded-lg"
                   data-kind="token"
                   data-name="system.radius.lg"
                   data-meta="dimension · System"
@@ -8704,6 +9213,16 @@
                     <a class="alias" href="#t-ref.radius.8" data-goto="t-ref.radius.8"
                       >→ ref.radius.8</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>rounded-lg</code>
+                      </button>
+                    </div>
                   </div>
                   <div class="row-preview">
                     <span class="dim" style="width: min(var(--system-radius-lg), 100%)"></span>
@@ -8733,7 +9252,7 @@
                 <div
                   class="row"
                   id="t-system.radius.md"
-                  data-search="system.radius.md dimension System"
+                  data-search="system.radius.md dimension System --system-radius-md rounded-md"
                   data-kind="token"
                   data-name="system.radius.md"
                   data-meta="dimension · System"
@@ -8762,6 +9281,16 @@
                     <a class="alias" href="#t-ref.radius.6" data-goto="t-ref.radius.6"
                       >→ ref.radius.6</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>rounded-md</code>
+                      </button>
+                    </div>
                   </div>
                   <div class="row-preview">
                     <span class="dim" style="width: min(var(--system-radius-md), 100%)"></span>
@@ -8791,7 +9320,7 @@
                 <div
                   class="row"
                   id="t-system.radius.sm"
-                  data-search="system.radius.sm dimension System"
+                  data-search="system.radius.sm dimension System --system-radius-sm rounded-sm"
                   data-kind="token"
                   data-name="system.radius.sm"
                   data-meta="dimension · System"
@@ -8820,6 +9349,16 @@
                     <a class="alias" href="#t-ref.radius.4" data-goto="t-ref.radius.4"
                       >→ ref.radius.4</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>rounded-sm</code>
+                      </button>
+                    </div>
                   </div>
                   <div class="row-preview">
                     <span class="dim" style="width: min(var(--system-radius-sm), 100%)"></span>
@@ -8849,7 +9388,7 @@
                 <div
                   class="row"
                   id="t-system.radius.xl"
-                  data-search="system.radius.xl dimension System"
+                  data-search="system.radius.xl dimension System --system-radius-xl rounded-xl"
                   data-kind="token"
                   data-name="system.radius.xl"
                   data-meta="dimension · System"
@@ -8878,6 +9417,16 @@
                     <a class="alias" href="#t-ref.radius.12" data-goto="t-ref.radius.12"
                       >→ ref.radius.12</a
                     >
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>rounded-xl</code>
+                      </button>
+                    </div>
                   </div>
                   <div class="row-preview">
                     <span class="dim" style="width: min(var(--system-radius-xl), 100%)"></span>
@@ -8913,7 +9462,7 @@
                 <div
                   class="row"
                   id="t-system.shadow.lg"
-                  data-search="system.shadow.lg shadow System"
+                  data-search="system.shadow.lg shadow System --system-shadow-lg shadow-lg"
                   data-kind="token"
                   data-name="system.shadow.lg"
                   data-meta="shadow · System"
@@ -8938,6 +9487,16 @@
                             <path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></svg
                         ></span></button
                       ><span class="pill">shadow</span>
+                    </div>
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>shadow-lg</code>
+                      </button>
                     </div>
                   </div>
                   <div class="row-preview">
@@ -8970,7 +9529,7 @@
                 <div
                   class="row"
                   id="t-system.shadow.md"
-                  data-search="system.shadow.md shadow System"
+                  data-search="system.shadow.md shadow System --system-shadow-md shadow-md"
                   data-kind="token"
                   data-name="system.shadow.md"
                   data-meta="shadow · System"
@@ -8995,6 +9554,16 @@
                             <path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></svg
                         ></span></button
                       ><span class="pill">shadow</span>
+                    </div>
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>shadow-md</code>
+                      </button>
                     </div>
                   </div>
                   <div class="row-preview">
@@ -9026,7 +9595,7 @@
                 <div
                   class="row"
                   id="t-system.shadow.sm"
-                  data-search="system.shadow.sm shadow System"
+                  data-search="system.shadow.sm shadow System --system-shadow-sm shadow-sm"
                   data-kind="token"
                   data-name="system.shadow.sm"
                   data-meta="shadow · System"
@@ -9051,6 +9620,16 @@
                             <path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></svg
                         ></span></button
                       ><span class="pill">shadow</span>
+                    </div>
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>shadow-sm</code>
+                      </button>
                     </div>
                   </div>
                   <div class="row-preview">
@@ -9082,7 +9661,7 @@
                 <div
                   class="row"
                   id="t-system.shadow.xs"
-                  data-search="system.shadow.xs shadow System"
+                  data-search="system.shadow.xs shadow System --system-shadow-xs shadow-xs"
                   data-kind="token"
                   data-name="system.shadow.xs"
                   data-meta="shadow · System"
@@ -9107,6 +9686,16 @@
                             <path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></svg
                         ></span></button
                       ><span class="pill">shadow</span>
+                    </div>
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>shadow-xs</code>
+                      </button>
                     </div>
                   </div>
                   <div class="row-preview">
@@ -9143,7 +9732,7 @@
                 <div
                   class="row"
                   id="t-system.spacing"
-                  data-search="system.spacing dimension System"
+                  data-search="system.spacing dimension System --system-spacing p-* / gap-* (base unit)"
                   data-kind="token"
                   data-name="system.spacing"
                   data-meta="dimension · System"
@@ -9173,6 +9762,16 @@
                       Base spacing unit: `p-4` is 4 × 0.25rem. Stick to multiples of 2 (`gap-2`,
                       `p-4`).
                     </p>
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>p-* / gap-* (base unit)</code>
+                      </button>
+                    </div>
                   </div>
                   <div class="row-preview">
                     <span class="dim" style="width: min(var(--system-spacing), 100%)"></span>
@@ -9208,7 +9807,7 @@
                 <div
                   class="row"
                   id="t-system.typography.body"
-                  data-search="system.typography.body typography System"
+                  data-search="system.typography.body typography System --system-typography-body text-body"
                   data-kind="token"
                   data-name="system.typography.body"
                   data-meta="typography · System"
@@ -9233,6 +9832,16 @@
                             <path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></svg
                         ></span></button
                       ><span class="pill">typography</span>
+                    </div>
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-body</code>
+                      </button>
                     </div>
                   </div>
                   <div class="row-preview">
@@ -9275,7 +9884,7 @@
                 <div
                   class="row"
                   id="t-system.typography.caption"
-                  data-search="system.typography.caption typography System"
+                  data-search="system.typography.caption typography System --system-typography-caption text-caption"
                   data-kind="token"
                   data-name="system.typography.caption"
                   data-meta="typography · System"
@@ -9300,6 +9909,16 @@
                             <path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></svg
                         ></span></button
                       ><span class="pill">typography</span>
+                    </div>
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-caption</code>
+                      </button>
                     </div>
                   </div>
                   <div class="row-preview">
@@ -9342,7 +9961,7 @@
                 <div
                   class="row"
                   id="t-system.typography.code"
-                  data-search="system.typography.code typography System"
+                  data-search="system.typography.code typography System --system-typography-code text-code"
                   data-kind="token"
                   data-name="system.typography.code"
                   data-meta="typography · System"
@@ -9367,6 +9986,16 @@
                             <path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></svg
                         ></span></button
                       ><span class="pill">typography</span>
+                    </div>
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-code</code>
+                      </button>
                     </div>
                   </div>
                   <div class="row-preview">
@@ -9409,7 +10038,7 @@
                 <div
                   class="row"
                   id="t-system.typography.display"
-                  data-search="system.typography.display typography System"
+                  data-search="system.typography.display typography System --system-typography-display text-display"
                   data-kind="token"
                   data-name="system.typography.display"
                   data-meta="typography · System"
@@ -9434,6 +10063,16 @@
                             <path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></svg
                         ></span></button
                       ><span class="pill">typography</span>
+                    </div>
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-display</code>
+                      </button>
                     </div>
                   </div>
                   <div class="row-preview">
@@ -9476,7 +10115,7 @@
                 <div
                   class="row"
                   id="t-system.typography.heading"
-                  data-search="system.typography.heading typography System"
+                  data-search="system.typography.heading typography System --system-typography-heading text-heading"
                   data-kind="token"
                   data-name="system.typography.heading"
                   data-meta="typography · System"
@@ -9501,6 +10140,16 @@
                             <path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></svg
                         ></span></button
                       ><span class="pill">typography</span>
+                    </div>
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-heading</code>
+                      </button>
                     </div>
                   </div>
                   <div class="row-preview">
@@ -9543,7 +10192,7 @@
                 <div
                   class="row"
                   id="t-system.typography.label"
-                  data-search="system.typography.label typography System"
+                  data-search="system.typography.label typography System --system-typography-label text-label"
                   data-kind="token"
                   data-name="system.typography.label"
                   data-meta="typography · System"
@@ -9568,6 +10217,16 @@
                             <path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></svg
                         ></span></button
                       ><span class="pill">typography</span>
+                    </div>
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-label</code>
+                      </button>
                     </div>
                   </div>
                   <div class="row-preview">
@@ -9610,7 +10269,7 @@
                 <div
                   class="row"
                   id="t-system.typography.lead"
-                  data-search="system.typography.lead typography System"
+                  data-search="system.typography.lead typography System --system-typography-lead text-lead"
                   data-kind="token"
                   data-name="system.typography.lead"
                   data-meta="typography · System"
@@ -9635,6 +10294,16 @@
                             <path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></svg
                         ></span></button
                       ><span class="pill">typography</span>
+                    </div>
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-lead</code>
+                      </button>
                     </div>
                   </div>
                   <div class="row-preview">
@@ -9677,7 +10346,7 @@
                 <div
                   class="row"
                   id="t-system.typography.title"
-                  data-search="system.typography.title typography System"
+                  data-search="system.typography.title typography System --system-typography-title text-title"
                   data-kind="token"
                   data-name="system.typography.title"
                   data-meta="typography · System"
@@ -9702,6 +10371,16 @@
                             <path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></svg
                         ></span></button
                       ><span class="pill">typography</span>
+                    </div>
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>text-title</code>
+                      </button>
                     </div>
                   </div>
                   <div class="row-preview">
@@ -9754,7 +10433,7 @@
                 <div
                   class="row"
                   id="t-dialog.width.lg"
-                  data-search="dialog.width.lg dimension Components"
+                  data-search="dialog.width.lg dimension Components --dialog-width-lg max-w-dialog-lg"
                   data-kind="token"
                   data-name="dialog.width.lg"
                   data-meta="dimension · Components"
@@ -9779,6 +10458,16 @@
                             <path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></svg
                         ></span></button
                       ><span class="pill">dimension</span>
+                    </div>
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>max-w-dialog-lg</code>
+                      </button>
                     </div>
                   </div>
                   <div class="row-preview">
@@ -9809,7 +10498,7 @@
                 <div
                   class="row"
                   id="t-dialog.width.md"
-                  data-search="dialog.width.md dimension Components"
+                  data-search="dialog.width.md dimension Components --dialog-width-md max-w-dialog-md"
                   data-kind="token"
                   data-name="dialog.width.md"
                   data-meta="dimension · Components"
@@ -9834,6 +10523,16 @@
                             <path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></svg
                         ></span></button
                       ><span class="pill">dimension</span>
+                    </div>
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>max-w-dialog-md</code>
+                      </button>
                     </div>
                   </div>
                   <div class="row-preview">
@@ -9864,7 +10563,7 @@
                 <div
                   class="row"
                   id="t-dialog.width.sm"
-                  data-search="dialog.width.sm dimension Components"
+                  data-search="dialog.width.sm dimension Components --dialog-width-sm max-w-dialog-sm"
                   data-kind="token"
                   data-name="dialog.width.sm"
                   data-meta="dimension · Components"
@@ -9889,6 +10588,16 @@
                             <path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></svg
                         ></span></button
                       ><span class="pill">dimension</span>
+                    </div>
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>max-w-dialog-sm</code>
+                      </button>
                     </div>
                   </div>
                   <div class="row-preview">
@@ -9925,7 +10634,7 @@
                 <div
                   class="row"
                   id="t-popover.width"
-                  data-search="popover.width dimension Components"
+                  data-search="popover.width dimension Components --popover-width max-w-popover"
                   data-kind="token"
                   data-name="popover.width"
                   data-meta="dimension · Components"
@@ -9950,6 +10659,16 @@
                             <path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></svg
                         ></span></button
                       ><span class="pill">dimension</span>
+                    </div>
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>max-w-popover</code>
+                      </button>
                     </div>
                   </div>
                   <div class="row-preview">
@@ -9986,7 +10705,7 @@
                 <div
                   class="row"
                   id="t-sheet.width"
-                  data-search="sheet.width dimension Components"
+                  data-search="sheet.width dimension Components --sheet-width max-w-sheet"
                   data-kind="token"
                   data-name="sheet.width"
                   data-meta="dimension · Components"
@@ -10011,6 +10730,16 @@
                             <path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></svg
                         ></span></button
                       ><span class="pill">dimension</span>
+                    </div>
+                    <div class="usage">
+                      <button
+                        type="button"
+                        class="copy-btn usage-pill"
+                        data-copy-token
+                        title="Copy tailwind syntax"
+                      >
+                        <code>max-w-sheet</code>
+                      </button>
                     </div>
                   </div>
                   <div class="row-preview">

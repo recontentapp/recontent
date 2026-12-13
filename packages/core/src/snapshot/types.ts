@@ -1,14 +1,15 @@
 import { GuideInfo, isValidGuideId } from '../guides/model.js'
 import { ComponentInfo, isComponentDocumented, TypeInfo } from '../introspection/model.js'
+import { ResolvedAnnotations, ThemeUsage } from '../plugins/types.js'
 import { pathKey } from '../token-model/guards.js'
 import { ThemeAxis, TokenRegistry } from '../token-model/registry.js'
 import { buildToken, DocToken, SnapshotThemeAxis } from './doc-token.js'
 
 /** Shared by the snapshot and every `recontent inspect --format json` output. */
-export const SCHEMA_VERSION = '5'
+export const SCHEMA_VERSION = '6'
 
-/** Snapshot versions readable by `validateSnapshot` (v4 is identical to v5 without optional `guides`). */
-const SUPPORTED_SNAPSHOT_VERSIONS = new Set(['4', SCHEMA_VERSION])
+/** Snapshot versions readable by `validateSnapshot` (v4/v5 omit optional v6 annotation fields). */
+const SUPPORTED_SNAPSHOT_VERSIONS = new Set(['4', '5', SCHEMA_VERSION])
 
 export type Introspected = { components: ComponentInfo[]; types: TypeInfo[] }
 
@@ -24,6 +25,10 @@ export type Snapshot = {
   kind: 'snapshot'
   themes: SnapshotThemeAxis[]
   tokens: DocToken[]
+  /** Runtime theme activation syntax contributed by configured output plugins. */
+  themeUsage?: ThemeUsage[]
+  /** Target-level conventions contributed by configured output plugins. */
+  notes?: string[]
   guides?: GuideInfo[]
 } & Partial<Introspected>
 
@@ -43,10 +48,14 @@ export function toSnapshotThemes(axes: readonly ThemeAxis[]): SnapshotThemeAxis[
 }
 
 export function createSnapshot(
-  config: { registry: TokenRegistry; themes: ThemeAxis[] },
+  config: { registry: TokenRegistry; themes: ThemeAxis[]; annotations?: ResolvedAnnotations },
   introspected?: Introspected,
   guides?: GuideInfo[],
+  annotations?: ResolvedAnnotations,
 ): Snapshot {
+  const resolvedAnnotations = annotations ?? config.annotations
+  const tokenCtx = resolvedAnnotations ? { ...config, annotations: resolvedAnnotations } : config
+
   return {
     schemaVersion: SCHEMA_VERSION,
     kind: 'snapshot',
@@ -54,7 +63,9 @@ export function createSnapshot(
     tokens: [...config.registry.values()]
       .map((entry) => ({ key: pathKey(entry.path), entry }))
       .toSorted((a, b) => numericCompare(a.key, b.key))
-      .map(({ entry }) => buildToken(config, entry)),
+      .map(({ entry }) => buildToken(tokenCtx, entry)),
+    ...(resolvedAnnotations?.themes.length ? { themeUsage: resolvedAnnotations.themes } : {}),
+    ...(resolvedAnnotations?.notes.length ? { notes: resolvedAnnotations.notes } : {}),
     ...(introspected ? { components: introspected.components, types: introspected.types } : {}),
     ...(guides !== undefined ? { guides } : {}),
   }
@@ -98,6 +109,29 @@ export function validateSnapshot(
   )
 
   if (!validAxes) {
+    throw new Error(`${sourceLabel} is not a recontent snapshot.`)
+  }
+
+  if (snapshot.themeUsage !== undefined) {
+    const validThemeUsage =
+      Array.isArray(snapshot.themeUsage) &&
+      snapshot.themeUsage.every(
+        (entry): entry is ThemeUsage =>
+          isRecord(entry) &&
+          typeof entry.target === 'string' &&
+          isRecord(entry.contexts) &&
+          Object.values(entry.contexts).every((syntax) => typeof syntax === 'string'),
+      )
+
+    if (!validThemeUsage) {
+      throw new Error(`${sourceLabel} is not a recontent snapshot.`)
+    }
+  }
+
+  if (
+    snapshot.notes !== undefined &&
+    (!Array.isArray(snapshot.notes) || !snapshot.notes.every((note) => typeof note === 'string'))
+  ) {
     throw new Error(`${sourceLabel} is not a recontent snapshot.`)
   }
 

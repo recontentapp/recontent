@@ -57,7 +57,8 @@ export async function loadIntrospection(
 ): Promise<Components> {
   const { config, logger, configPath, root } = project
   const introspection = config.introspection!
-  const { entry, tsconfigPath } = resolveInputs(introspection, root)
+  const { entries, tsconfigPath } = resolveInputs(introspection, root)
+  const entryPaths = entries.map((item) => item.entry)
 
   const key =
     options.cache &&
@@ -65,7 +66,7 @@ export async function loadIntrospection(
       recontent: options.cache.version,
       typescript: ts.version,
       config: introspection,
-      entry,
+      entries: entryPaths,
       tsconfigPath,
     })
 
@@ -77,7 +78,7 @@ export async function loadIntrospection(
     return {
       introspection: cached.introspection,
       warnings: cached.warnings,
-      watch: watchableFiles(entry, cached.files),
+      watch: watchableFiles(entryPaths, cached.files),
     }
   }
 
@@ -89,7 +90,7 @@ export async function loadIntrospection(
   })
   const warnings = [...result.warnings]
 
-  const watch = watchableFiles(entry, result.files)
+  const watch = watchableFiles(entryPaths, result.files)
 
   if (key !== undefined) {
     writeCache(root, configPath, key, {

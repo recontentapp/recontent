@@ -52,7 +52,9 @@ export function loadStories(
     return stories
   }
 
-  const entries = readIndex(ctx, path.resolve(ctx.root, storybook.outDir, 'index.json'))
+  const indexPath = path.resolve(ctx.root, storybook.outDir, 'index.json')
+  ctx.addWatchFile(indexPath)
+  const entries = readIndex(ctx, indexPath)
 
   if (!entries) {
     return stories

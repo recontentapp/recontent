@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 
 import { afterAll, describe, expect, test } from '@jest/globals'
-import { ComponentInfo, PluginContext } from '@recontentapp/core'
+import { ComponentInfo, emptyAnnotations, PluginContext } from '@recontentapp/core'
 
 import {
   defineConfig,
@@ -25,6 +25,8 @@ function ctxFor(config: Config): PluginContext {
     themes: config.themes,
     root: '/project',
     logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+    annotations: emptyAnnotations(),
+    addWatchFile: () => {},
   }
 }
 
@@ -144,7 +146,7 @@ describe('design.html', () => {
     }
 
     expect(html).toContain(
-      'data-search="ref.color.black color Reference" data-kind="token" data-name="ref.color.black" data-meta="color · Reference" data-swatch="--ref-color-black"',
+      'data-search="ref.color.black color Reference --ref-color-black" data-kind="token" data-name="ref.color.black" data-meta="color · Reference" data-swatch="--ref-color-black"',
     )
   })
 
@@ -848,6 +850,8 @@ describe('design.html guides', () => {
       themes: [],
       root: '/project',
       logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+      annotations: emptyAnnotations(),
+      addWatchFile: () => {},
       guides: [guides[1]],
     })
 

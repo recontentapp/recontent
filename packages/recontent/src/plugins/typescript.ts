@@ -12,10 +12,14 @@ import {
   TokenTypeMap,
   GeneratorContext,
   OutputFile,
+  PluginAnnotation,
+  PluginAnnotationContext,
   RecontentPlugin,
+  TokenUsage,
+  pathKey,
 } from '@recontentapp/core'
 
-import { escapeTemplateLiteral, SourceTree, SourceValue } from '../ts-source.js'
+import { escapeTemplateLiteral, propertyAccess, SourceTree, SourceValue } from '../ts-source.js'
 import { outputPlugin } from './factory.js'
 import {
   generateThemeSource,
@@ -23,7 +27,7 @@ import {
   MemberLookup,
   ThemeTargetSpec,
 } from './shared/theme-source.js'
-import { generateThemeModule, scaleExportsForConfig } from './shared/ts-source.js'
+import { entryPath, generateThemeModule, scaleExportsForConfig } from './shared/ts-source.js'
 
 function scalarSourceValue(type: TokenType, value: TokenTypeMap[TokenType]): SourceValue {
   switch (type) {
@@ -170,6 +174,41 @@ export function generateTypeScriptFiles(
   return [{ filename: options.filename ?? 'tokens.ts', content: generateTypeScriptSource(config) }]
 }
 
+export function annotateThemeTarget(
+  ctx: PluginAnnotationContext,
+  target: string,
+): PluginAnnotation {
+  const tokens: Record<string, TokenUsage[]> = {}
+
+  for (const entry of ctx.registry.values()) {
+    tokens[pathKey(entry.path)] = [
+      { target, syntax: propertyAccess('theme', [entry.layer, ...entryPath(entry)]) },
+    ]
+  }
+
+  const contexts: Record<string, string> = {}
+
+  if (ctx.themes.length === 1) {
+    const axis = ctx.themes[0]
+
+    for (const contextName of Object.keys(axis.contexts)) {
+      contexts[contextName] = propertyAccess('themes', [contextName])
+    }
+  } else if (ctx.themes.length > 1) {
+    for (const axis of ctx.themes) {
+      for (const contextName of Object.keys(axis.contexts)) {
+        contexts[`${axis.name}=${contextName}`] =
+          `resolveTheme({ ${axis.name}: ${JSON.stringify(contextName)} })`
+      }
+    }
+  }
+
+  return {
+    ...(Object.keys(tokens).length > 0 ? { tokens } : {}),
+    ...(Object.keys(contexts).length > 0 ? { themes: { target, contexts } } : {}),
+  }
+}
+
 export function typescript(options: TypeScriptPluginOptions): RecontentPlugin {
   return outputPlugin(
     'recontent:typescript',
@@ -177,5 +216,6 @@ export function typescript(options: TypeScriptPluginOptions): RecontentPlugin {
     options,
     generateTypeScriptFiles,
     themeNameDiagnostics('typescript'),
+    (ctx) => annotateThemeTarget(ctx, 'ts'),
   )
 }

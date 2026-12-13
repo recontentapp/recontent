@@ -1,4 +1,5 @@
 import {
+  collectPluginAnnotations,
   typeClosure,
   ComponentInfo,
   GuideWarning,
@@ -245,7 +246,7 @@ function executeInspectInternal(
     warnings = [],
     guideWarnings = [],
   } = loaded
-  const { tokens, themes, components, types, guides } = snapshot
+  const { tokens, themes, themeUsage, notes, components, types, guides } = snapshot
   function failure(errors: InspectError[], exitCode: 1 | 2 = NO_MATCH) {
     return {
       ok: false as const,
@@ -333,6 +334,8 @@ function executeInspectInternal(
             config: source,
             tokens,
             themes,
+            themeUsage,
+            notes,
             components,
             types,
             guides,
@@ -511,9 +514,11 @@ async function loadLocalSnapshot(
   const { guides, error: guidesError } =
     needsGuides(target) && config.guides ? tryGuides(project) : {}
 
+  const annotations = collectPluginAnnotations(config, project.root)
+
   return {
     loaded: {
-      snapshot: createSnapshot(config, components?.introspection, guides?.guides),
+      snapshot: createSnapshot(config, components?.introspection, guides?.guides, annotations),
       source: displayPath(cwd, configPath),
       sourceKind: 'config',
       introspectionError: error,

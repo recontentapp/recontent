@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals'
-import { ComponentInfo, PluginContext } from '@recontentapp/core'
+import { ComponentInfo, emptyAnnotations, PluginContext } from '@recontentapp/core'
 
 import {
   defineConfig,
@@ -18,6 +18,8 @@ function ctxFor(config: ReturnType<typeof goldenConfig>['config']): PluginContex
     themes: config.themes,
     root: '/project',
     logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+    annotations: emptyAnnotations(),
+    addWatchFile: () => {},
   }
 }
 

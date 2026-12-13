@@ -3,35 +3,75 @@ import path from 'node:path'
 
 import ts from 'typescript'
 
-import { IntrospectionConfigInput } from './model.js'
+import {
+  ImportPathConfig,
+  IntrospectionConfigInput,
+  IntrospectionEntry,
+  NormalizedIntrospectionConfig,
+} from './model.js'
 
 function formatDiagnostic(diagnostic: ts.Diagnostic): string {
   return ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')
 }
 
-export function resolveInputs(
-  config: IntrospectionConfigInput,
-  root: string,
-): { entry: string; tsconfigPath: string } {
-  const entry = path.resolve(root, config.entry)
+export type ResolvedIntrospectionEntry = {
+  entry: string
+  importPath: ImportPathConfig
+  exclude?: string[]
+}
 
-  if (!fs.existsSync(entry)) {
-    throw new Error(`introspection.entry not found: "${entry}".`)
+function toEntries(
+  config: IntrospectionConfigInput | NormalizedIntrospectionConfig,
+): IntrospectionEntry[] {
+  if ('entries' in config) {
+    if (Array.isArray(config.entries)) {
+      return config.entries
+    }
+
+    return Object.entries(config.entries).map(([importPath, entry]) => ({ entry, importPath }))
   }
 
+  return [{ entry: config.entry, importPath: config.importPath }]
+}
+
+export function resolveInputs(
+  config: IntrospectionConfigInput | NormalizedIntrospectionConfig,
+  root: string,
+): { entries: ResolvedIntrospectionEntry[]; tsconfigPath: string } {
+  const rawEntries = toEntries(config)
+
+  if (rawEntries.length === 0) {
+    throw new Error('introspection.entries must contain at least one entry.')
+  }
+
+  const entries: ResolvedIntrospectionEntry[] = rawEntries.map((item) => {
+    const entry = path.resolve(root, item.entry)
+
+    if (!fs.existsSync(entry)) {
+      throw new Error(`introspection.entry not found: "${entry}".`)
+    }
+
+    return {
+      entry,
+      importPath: item.importPath,
+      ...(item.exclude !== undefined ? { exclude: item.exclude } : {}),
+    }
+  })
+
+  const firstEntry = entries[0].entry
   const tsconfigPath = config.tsconfig
     ? path.resolve(root, config.tsconfig)
-    : ts.findConfigFile(path.dirname(entry), ts.sys.fileExists, 'tsconfig.json')
+    : ts.findConfigFile(path.dirname(firstEntry), ts.sys.fileExists, 'tsconfig.json')
 
   if (!tsconfigPath || !fs.existsSync(tsconfigPath)) {
     throw new Error(
       config.tsconfig
         ? `introspection.tsconfig not found: "${tsconfigPath}".`
-        : `No tsconfig.json found above "${entry}". Set introspection.tsconfig.`,
+        : `No tsconfig.json found above "${firstEntry}". Set introspection.tsconfig.`,
     )
   }
 
-  return { entry, tsconfigPath }
+  return { entries, tsconfigPath }
 }
 
 /**
@@ -105,11 +145,11 @@ function createCachingHost(options: ts.CompilerOptions): ts.CompilerHost {
 }
 
 export function createIntrospectionProgram(options: {
-  entry: string
+  entries: readonly string[]
   tsconfigPath: string
   oldProgram?: ts.Program
 }): { program: ts.Program; configFiles: string[] } {
-  const { entry, tsconfigPath } = options
+  const { entries, tsconfigPath } = options
   const source = ts.readJsonConfigFile(tsconfigPath, ts.sys.readFile)
   const parsed = ts.parseJsonSourceFileConfigFileContent(source, ts.sys, path.dirname(tsconfigPath))
 
@@ -119,12 +159,14 @@ export function createIntrospectionProgram(options: {
 
   // A solution-style tsconfig (`files: []` plus references) would otherwise
   // be silently applied with none of the options its project files set.
-  const included = parsed.fileNames.some((name) => path.resolve(name) === entry)
+  const includedSet = new Set(parsed.fileNames.map((name) => path.resolve(name)))
 
-  if (!included) {
-    throw new Error(
-      `introspection.entry "${entry}" is not included by "${tsconfigPath}". Set introspection.tsconfig to the tsconfig that covers it.`,
-    )
+  for (const entry of entries) {
+    if (!includedSet.has(entry)) {
+      throw new Error(
+        `introspection.entry "${entry}" is not included by "${tsconfigPath}". Set introspection.tsconfig to the tsconfig that covers it.`,
+      )
+    }
   }
 
   const compilerOptions: ts.CompilerOptions = {
@@ -135,7 +177,7 @@ export function createIntrospectionProgram(options: {
     noEmit: true,
   }
   const program = ts.createProgram({
-    rootNames: [entry],
+    rootNames: [...entries],
     options: compilerOptions,
     host: createCachingHost(compilerOptions),
     oldProgram: options.oldProgram,

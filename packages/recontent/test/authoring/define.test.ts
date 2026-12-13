@@ -7,18 +7,19 @@ import {
   defineTheme,
   defineThemeAxis,
   tokens,
+  TokenTree,
 } from '../../src/index.js'
 import { css } from '../../src/plugins/index.js'
 import { runPlugins } from '../../src/plugins/runner.js'
 
-function configWithRef(ref: Record<string, unknown>) {
+function configWithRef(ref: TokenTree) {
   return () =>
     defineConfig({
-      tokens: { ref: ref, system: {}, components: {} },
+      tokens: { ref, system: {}, components: {} },
     })
 }
 
-test.each<[string, Record<string, unknown>, RegExp]>([
+test.each<[string, TokenTree, RegExp]>([
   [
     'a token name containing a dot',
     { spacing: { '0.5': tokens.dimension('2px') } },
@@ -109,15 +110,29 @@ test('scale describe/deprecate/extend return new scales without changing members
   expect(tokens.dimensionScale({ 0: '0px' }).deprecate().$deprecated).toBe(true)
 })
 
-test('scale metadata reaches the registry and survives stamping and aliasing', () => {
+test('scale and token metadata do not leak across aliases unless explicitly attached on the alias', () => {
   const ref = defineReferenceTokens({
+    color: {
+      brand: tokens
+        .color('#2563eb')
+        .describe('Ref brand')
+        .deprecate('Use system.color.brand')
+        .extend('com.ref', { internal: true }),
+    },
     spacing: tokens
       .dimensionScale({ 0: '0px', 1: '4px' })
       .describe('Spacing scale')
       .deprecate('Use system.spacing'),
     plain: tokens.dimensionScale({ a: '1px' }),
   })
-  const system = defineSystemTokens({ spacing: ref.spacing })
+  const system = defineSystemTokens({
+    color: {
+      brand: ref.color.brand,
+      accent: ref.color.brand.describe('System accent').extend('com.sys', { role: 'accent' }),
+    },
+    spacing: ref.spacing,
+    customSpacing: ref.spacing.describe('System spacing'),
+  })
   const config = defineConfig({ tokens: { ref, system, components: {} } })
 
   expect(Object.keys(ref.spacing)).toEqual(['0', '1'])
@@ -127,9 +142,25 @@ test('scale metadata reaches the registry and survives stamping and aliasing', (
   expect(refEntry.$deprecated).toBeUndefined()
   expect(config.registry.get('ref.plain.a')!.scale?.$description).toBeUndefined()
 
-  const systemEntry = config.registry.get('system.spacing.0')!
-  expect(systemEntry.scale?.$description).toBe('Spacing scale')
-  expect(systemEntry.scale?.$deprecated).toBe('Use system.spacing')
+  // Unmodified aliases do not inherit target metadata
+  const systemSpacing = config.registry.get('system.spacing.0')!
+  expect(systemSpacing.scale?.$description).toBeUndefined()
+  expect(systemSpacing.scale?.$deprecated).toBeUndefined()
+
+  const systemBrand = config.registry.get('system.color.brand')!
+  expect(systemBrand.$description).toBeUndefined()
+  expect(systemBrand.$deprecated).toBeUndefined()
+  expect(systemBrand.$extensions).toBeUndefined()
+
+  // Metadata explicitly attached on the alias applies only to the alias
+  const systemAccent = config.registry.get('system.color.accent')!
+  expect(systemAccent.$description).toBe('System accent')
+  expect(systemAccent.$deprecated).toBeUndefined()
+  expect(systemAccent.$extensions).toEqual({ 'com.sys': { role: 'accent' } })
+
+  const customSpacing = config.registry.get('system.customSpacing.0')!
+  expect(customSpacing.scale?.$description).toBe('System spacing')
+  expect(customSpacing.scale?.$deprecated).toBeUndefined()
 })
 
 test('group metadata reaches config.groups and survives stamping', () => {
@@ -196,7 +227,7 @@ test('defineConfig requires tokens, introspection, or guides', () => {
   ).not.toThrow()
 })
 
-test('introspection is validated and passed through', () => {
+test('introspection is validated and normalized', () => {
   const config = defineConfig({
     introspection: {
       entry: 'src/index.ts',
@@ -206,12 +237,29 @@ test('introspection is validated and passed through', () => {
     },
   })
   expect(config.introspection).toEqual({
-    entry: 'src/index.ts',
+    entries: [{ entry: 'src/index.ts', importPath: '@acme/ds' }],
     tsconfig: 'tsconfig.app.json',
     exclude: ['Internal'],
-    importPath: '@acme/ds',
   })
   expect(config.registry.size).toBe(0)
+
+  const multiMap = defineConfig({
+    introspection: {
+      entries: {
+        '@acme/ds/button': 'src/button/index.ts',
+        '@acme/ds/dialog': 'src/dialog/index.ts',
+      },
+    },
+  })
+  expect(multiMap.introspection).toEqual({
+    entries: [
+      { entry: 'src/button/index.ts', importPath: '@acme/ds/button' },
+      { entry: 'src/dialog/index.ts', importPath: '@acme/ds/dialog' },
+    ],
+  })
+
+  expect(() => defineConfig({ introspection: { entries: [] } })).toThrow(/introspection\.entries/)
+  expect(() => defineConfig({ introspection: { entries: {} } })).toThrow(/introspection\.entries/)
 
   expect(() => defineConfig({ introspection: { entry: '', importPath: '@acme/ds' } })).toThrow(
     /introspection\.entry/,
@@ -485,4 +533,58 @@ test('defineConfig rejects invalid theme axis configurations', () => {
   expect(() => defineConfig({ tokens: { ref }, themes: { mode: { 'bad name': dark } } })).toThrow(
     /Invalid context name/,
   )
+})
+
+test('TokenTree rejects unwrapped primitives at compile time and supports tokens.fontFamily arrays', () => {
+  defineReferenceTokens({
+    color: {
+      // @ts-expect-error raw strings are not valid TokenNodes
+      invalid: '#ffffff',
+    },
+  })
+
+  const ref = defineReferenceTokens({
+    font: {
+      sans: tokens.fontFamily(['Inter', 'ui-sans-serif', 'sans-serif']),
+    },
+  })
+  expect(ref.font.sans.$value).toEqual({ value: ['Inter', 'ui-sans-serif', 'sans-serif'] })
+})
+
+test('defineTheme supports partial scale overrides and theme composition via extends', () => {
+  const ref = defineReferenceTokens({
+    gray: tokens.colorScale({ 100: '#f4f4f5', 500: '#71717a', 900: '#18181b' }),
+    accent: tokens.color('#4f46e5'),
+  })
+
+  const partial = defineTheme(ref, {
+    gray: { 900: tokens.color('#000000') },
+  })
+  expect([...partial.keys()]).toEqual(['ref.gray.900'])
+  expect(partial.get('ref.gray.900')?.$value).toMatchObject({ hex: '#000000' })
+
+  expect(() =>
+    // @ts-expect-error unknown step key on partial scale override
+    defineTheme(ref, { gray: { 999: tokens.color('#000000') } }),
+  ).toThrow(/does not match an existing token path/)
+
+  expect(() =>
+    // @ts-expect-error mismatched token type on partial scale override
+    defineTheme(ref, { gray: { 900: tokens.dimension('4px') } }),
+  ).toThrow(/expected "color"/)
+
+  const base = defineTheme(ref, {
+    gray: { 100: tokens.color('#222222') },
+    accent: tokens.color('#0f766e'),
+  })
+  const composed = defineTheme(
+    ref,
+    { accent: tokens.color('#e11d48') },
+    { extends: [partial, base] },
+  )
+
+  expect([...composed.keys()].toSorted()).toEqual(['ref.accent', 'ref.gray.100', 'ref.gray.900'])
+  expect(composed.get('ref.gray.900')?.$value).toMatchObject({ hex: '#000000' })
+  expect(composed.get('ref.gray.100')?.$value).toMatchObject({ hex: '#222222' })
+  expect(composed.get('ref.accent')?.$value).toMatchObject({ hex: '#e11d48' })
 })
