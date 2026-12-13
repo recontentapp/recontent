@@ -211,43 +211,71 @@ shadcn/ui-inspired React components built on Base UI and Tailwind CSS v4, themed
 
 Keys mirror token paths and CSS variables: `system-colors-accent` is `system.colors.accent` (`--system-colors-accent`).
 
+- Tailwind default scales are reset for: color, radius, shadow, text, font.
+
 Query tokens, props, types and guides on demand with `recontent inspect` (or over MCP with `recontent mcp`).
 
 ## Colors
 
 - `ref-color-gray`: Zinc-tinted neutrals used for every surface, border and text color.
-- `system-colors-accent`: Hover and highlight background of interactive items.
-- `system-colors-background`: Page background.
-- `system-colors-border`: Default border and divider color.
-- `system-colors-card`: Raised containers such as cards and tables.
-- `system-colors-destructive`: Irreversible or dangerous actions and errors.
-- `system-colors-foreground`: Default text on \`background\`.
-- `system-colors-input`: Border of form controls.
-- `system-colors-muted`: Subdued backgrounds: skeletons, tracks, code.
-- `system-colors-mutedForeground`: Secondary text such as descriptions and hints.
-- `system-colors-overlay`: Backdrop behind modal surfaces.
-- `system-colors-popover`: Floating surfaces: menus, popovers, tooltips, selects.
-- `system-colors-primary`: Brand color for the main call to action on a surface.
-- `system-colors-ring`: Focus ring around keyboard-focused controls.
-- `system-colors-secondary`: Low-emphasis filled controls.
+- `system-colors-accent` (`bg-accent`, `text-accent`): Hover and highlight background of interactive items.
+- `system-colors-accentForeground`: `bg-accent-foreground`, `text-accent-foreground`
+- `system-colors-background` (`bg-background`, `text-background`): Page background.
+- `system-colors-border` (`bg-border`, `text-border`): Default border and divider color.
+- `system-colors-card` (`bg-card`, `text-card`): Raised containers such as cards and tables.
+- `system-colors-cardForeground`: `bg-card-foreground`, `text-card-foreground`
+- `system-colors-destructive` (`bg-destructive`, `text-destructive`): Irreversible or dangerous actions and errors.
+- `system-colors-destructiveForeground`: `bg-destructive-foreground`, `text-destructive-foreground`
+- `system-colors-foreground` (`bg-foreground`, `text-foreground`): Default text on \`background\`.
+- `system-colors-input` (`bg-input`, `text-input`): Border of form controls.
+- `system-colors-muted` (`bg-muted`, `text-muted`): Subdued backgrounds: skeletons, tracks, code.
+- `system-colors-mutedForeground` (`bg-muted-foreground`, `text-muted-foreground`): Secondary text such as descriptions and hints.
+- `system-colors-overlay` (`bg-overlay`, `text-overlay`): Backdrop behind modal surfaces.
+- `system-colors-popover` (`bg-popover`, `text-popover`): Floating surfaces: menus, popovers, tooltips, selects.
+- `system-colors-popoverForeground`: `bg-popover-foreground`, `text-popover-foreground`
+- `system-colors-primary` (`bg-primary`, `text-primary`): Brand color for the main call to action on a surface.
+- `system-colors-primaryForeground`: `bg-primary-foreground`, `text-primary-foreground`
+- `system-colors-ring` (`bg-ring`, `text-ring`): Focus ring around keyboard-focused controls.
+- `system-colors-secondary` (`bg-secondary`, `text-secondary`): Low-emphasis filled controls.
+- `system-colors-secondaryForeground`: `bg-secondary-foreground`, `text-secondary-foreground`
+- `system-colors-success`: `bg-success`, `text-success`
+- `system-colors-successForeground`: `bg-success-foreground`, `text-success-foreground`
+- `system-colors-warning`: `bg-warning`, `text-warning`
+- `system-colors-warningForeground`: `bg-warning-foreground`, `text-warning-foreground`
 
 ## Typography
 
 - `ref-fontFamily-mono`: `JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace`
 - `ref-fontFamily-sans`: `Inter, ui-sans-serif, system-ui, "-apple-system", Segoe UI, Roboto, Helvetica, Arial, sans-serif`
-- `system-fontFamily-mono`: `JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace`
-- `system-fontFamily-sans`: `Inter, ui-sans-serif, system-ui, "-apple-system", Segoe UI, Roboto, Helvetica, Arial, sans-serif`
+- `system-fontFamily-mono`: `JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace` (`font-mono`)
+- `system-fontFamily-sans`: `Inter, ui-sans-serif, system-ui, "-apple-system", Segoe UI, Roboto, Helvetica, Arial, sans-serif` (`font-sans`)
+- `system-typography-body`: `text-body`
+- `system-typography-caption`: `text-caption`
+- `system-typography-code`: `text-code`
+- `system-typography-display`: `text-display`
+- `system-typography-heading`: `text-heading`
+- `system-typography-label`: `text-label`
+- `system-typography-lead`: `text-lead`
+- `system-typography-title`: `text-title`
 
 ## Layout
 
-- `system-spacing`: Base spacing unit: \`p-4\` is 4 × 0.25rem. Stick to multiples of 2 (\`gap-2\`, \`p-4\`).
+- `system-spacing` (`p-* / gap-* (base unit)`): Base spacing unit: \`p-4\` is 4 × 0.25rem. Stick to multiples of 2 (\`gap-2\`, \`p-4\`).
 
 ## Elevation & Depth
 
-- `system-shadow-lg`: `0px 16px 32px -8px var(--ref-color-shadow), 0px 4px 8px -4px var(--ref-color-shadow)`
-- `system-shadow-md`: `0px 4px 12px -2px var(--ref-color-shadow), 0px 2px 4px -2px var(--ref-color-shadow)`
-- `system-shadow-sm`: `0px 1px 3px 0px var(--ref-color-shadow), 0px 1px 2px -1px var(--ref-color-shadow)`
-- `system-shadow-xs`: `0px 1px 2px 0px var(--ref-color-shadow)`
+- `system-shadow-lg`: `0px 16px 32px -8px var(--ref-color-shadow), 0px 4px 8px -4px var(--ref-color-shadow)` (`shadow-lg`)
+- `system-shadow-md`: `0px 4px 12px -2px var(--ref-color-shadow), 0px 2px 4px -2px var(--ref-color-shadow)` (`shadow-md`)
+- `system-shadow-sm`: `0px 1px 3px 0px var(--ref-color-shadow), 0px 1px 2px -1px var(--ref-color-shadow)` (`shadow-sm`)
+- `system-shadow-xs`: `0px 1px 2px 0px var(--ref-color-shadow)` (`shadow-xs`)
+
+## Shapes
+
+- `system-radius-2xl`: `rounded-2xl`
+- `system-radius-lg`: `rounded-lg`
+- `system-radius-md`: `rounded-md`
+- `system-radius-sm`: `rounded-sm`
+- `system-radius-xl`: `rounded-xl`
 
 ## Themes
 
@@ -283,6 +311,10 @@ Brand hue of primary actions and focus rings.
 | ----------------------- | ----------------------------- | ---------------------------- | ---------------------------- |
 | `system-colors-primary` | `#4f46e5`                     | `#0f766e`                    | `oklch(0.5421 0.2171 17.58)` |
 | `system-colors-ring`    | `oklch(0.7293 0.1413 276.97)` | `oklch(0.722 0.0965 186.39)` | `oklch(0.7476 0.1189 17.58)` |
+
+Activate themes at runtime:
+
+- **tailwind**: `mode=dark` → `.mode-dark (mode-dark:*)`, `brand=teal` → `.brand-teal (brand-teal:*)`, `brand=rose` → `.brand-rose (brand-rose:*)`
 
 ## Components
 

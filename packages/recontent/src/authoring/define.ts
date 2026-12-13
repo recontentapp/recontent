@@ -1,9 +1,12 @@
 import {
   Config,
   GuidesConfigInput,
+  ImportPathConfig,
   IntrospectionConfigInput,
+  IntrospectionEntry,
   LogLevel,
   NormalizedGuidesConfig,
+  NormalizedIntrospectionConfig,
   RecontentPlugin,
   isRawToken,
   isStampedToken,
@@ -23,15 +26,19 @@ import {
   TokenGroups,
   TokenRegistry,
   TokenScaleMetadata,
+  TokenTree,
   TokenType,
 } from '@recontentapp/core'
 
 import { assertWithinMaxDepth } from './depth.js'
 import { diagnoseTokenTrees } from './diagnostics.js'
-import { withScaleMethods, withStampedTokenMethods, ChainableMethods } from './metadata.js'
+import {
+  getAliasMetadata,
+  withScaleMethods,
+  withStampedTokenMethods,
+  ChainableMethods,
+} from './metadata.js'
 import { isThemeAxisDefinition, isThemeOverride, ThemeAxisDefinition } from './theme.js'
-
-type TokenTree = Record<string, unknown>
 
 function metadataFields(source: TokenMetadata): TokenMetadata {
   return {
@@ -61,16 +68,17 @@ function stampToken<T extends TokenType, Layer extends TokenLayer>(
   path: string[],
   layer: Layer,
 ): StampedToken<T, Layer> {
+  const isAlias = isStampedToken(token)
   const stamped: StampedToken<T, Layer> = {
     _kind: 'stamped',
     $type: token.$type,
     $value: token.$value,
     _path: path,
     _layer: layer,
-    ...metadataFields(token),
+    ...metadataFields(isAlias ? getAliasMetadata(token) : token),
   }
 
-  if (isStampedToken(token)) {
+  if (isAlias) {
     stamped._alias = token._path
   }
 
@@ -95,7 +103,13 @@ function stampScale<T extends TokenType, Layer extends TokenLayer>(
     _layer: { value: layer, enumerable: false },
   })
 
-  return withScaleMethods(result, scale) as TokenScale<string | number, T, StampedToken<T, Layer>>
+  const isAlias = scale._path !== undefined
+
+  return withScaleMethods(result, isAlias ? getAliasMetadata(scale) : scale) as TokenScale<
+    string | number,
+    T,
+    StampedToken<T, Layer>
+  >
 }
 
 function walkAndStamp(input: unknown, path: string[], layer: TokenLayer, depth = 0): unknown {
@@ -173,12 +187,13 @@ function collectEntries(
   assertWithinMaxDepth(depth, path)
 
   if (isTokenScale(node)) {
+    const isUnstampedAlias = node._path !== undefined && pathKey(node._path) !== pathKey(path)
     const scaleMetadata: TokenScaleMetadata = {
       path: [...path],
       layer,
       type: node.$type,
       keys: Object.keys(node),
-      ...metadataFields(node),
+      ...metadataFields(isUnstampedAlias ? getAliasMetadata(node) : node),
     }
 
     for (const [key, value] of Object.entries(node)) {
@@ -190,9 +205,8 @@ function collectEntries(
   }
 
   if (isRawToken(node) || isStampedToken(node)) {
-    const alias = isStampedToken(node)
-      ? (node._alias ?? (pathKey(node._path) !== pathKey(path) ? node._path : undefined))
-      : undefined
+    const isUnstampedAlias = isStampedToken(node) && pathKey(node._path) !== pathKey(path)
+    const alias = isStampedToken(node) ? (isUnstampedAlias ? node._path : node._alias) : undefined
     registry.set(pathKey(path), {
       path,
       $type: node.$type,
@@ -200,7 +214,7 @@ function collectEntries(
       ...(alias ? { alias } : {}),
       layer,
       ...(scale ? { scale } : {}),
-      ...metadataFields(node),
+      ...metadataFields(isUnstampedAlias ? getAliasMetadata(node) : node),
     })
 
     return
@@ -306,9 +320,41 @@ function normalizePlugins(
   return list
 }
 
+function validateImportPath(importPath: unknown, label: string): ImportPathConfig {
+  const valid =
+    typeof importPath === 'string'
+      ? importPath !== ''
+      : typeof importPath === 'object' &&
+        importPath !== null &&
+        typeof (importPath as { root?: unknown }).root === 'string' &&
+        (importPath as { root: string }).root.trim() !== '' &&
+        ((importPath as { prefix?: unknown }).prefix === undefined ||
+          typeof (importPath as { prefix?: unknown }).prefix === 'string')
+
+  if (!valid) {
+    throw new Error(
+      `defineConfig's \`${label}\` must be a module specifier or \`{ root: string; prefix?: string }\`.`,
+    )
+  }
+
+  return importPath as ImportPathConfig
+}
+
+function validateExclude(exclude: unknown, label: string): string[] | undefined {
+  if (exclude === undefined) {
+    return undefined
+  }
+
+  if (!Array.isArray(exclude) || exclude.some((n) => typeof n !== 'string')) {
+    throw new Error(`defineConfig's \`${label}\` must be an array of export names.`)
+  }
+
+  return exclude
+}
+
 function normalizeIntrospection(
   introspection: IntrospectionConfigInput | undefined,
-): IntrospectionConfigInput | undefined {
+): NormalizedIntrospectionConfig | undefined {
   if (introspection === undefined) {
     return undefined
   }
@@ -317,43 +363,91 @@ function normalizeIntrospection(
     throw new Error("defineConfig's `introspection` must be an object.")
   }
 
-  const { entry, tsconfig, exclude, importPath } = introspection
-
-  if (typeof entry !== 'string' || entry === '') {
-    throw new Error("defineConfig's `introspection.entry` must be a non-empty string.")
-  }
+  const { tsconfig, exclude } = introspection
 
   if (tsconfig !== undefined && (typeof tsconfig !== 'string' || tsconfig === '')) {
     throw new Error("defineConfig's `introspection.tsconfig` must be a non-empty string.")
   }
 
-  if (
-    exclude !== undefined &&
-    (!Array.isArray(exclude) || exclude.some((n) => typeof n !== 'string'))
-  ) {
-    throw new Error("defineConfig's `introspection.exclude` must be an array of export names.")
-  }
+  const normalizedExclude = validateExclude(exclude, 'introspection.exclude')
 
-  const validImportPath =
-    typeof importPath === 'string'
-      ? importPath !== ''
-      : typeof importPath === 'object' &&
-        importPath !== null &&
-        typeof importPath.root === 'string' &&
-        importPath.root.trim() !== '' &&
-        (importPath.prefix === undefined || typeof importPath.prefix === 'string')
+  let entries: IntrospectionEntry[]
 
-  if (!validImportPath) {
-    throw new Error(
-      "defineConfig's `introspection.importPath` must be a module specifier or `{ root: string; prefix?: string }`.",
-    )
+  if ('entries' in introspection && introspection.entries !== undefined) {
+    const rawEntries = introspection.entries
+
+    if (Array.isArray(rawEntries)) {
+      if (rawEntries.length === 0) {
+        throw new Error("defineConfig's `introspection.entries` must contain at least one entry.")
+      }
+
+      entries = rawEntries.map((item, index) => {
+        if (typeof item !== 'object' || item === null) {
+          throw new Error(
+            `defineConfig's \`introspection.entries[${index}]\` must be an object with \`entry\` and \`importPath\`.`,
+          )
+        }
+
+        if (typeof item.entry !== 'string' || item.entry === '') {
+          throw new Error(
+            `defineConfig's \`introspection.entries[${index}].entry\` must be a non-empty string.`,
+          )
+        }
+
+        const importPath = validateImportPath(
+          item.importPath,
+          `introspection.entries[${index}].importPath`,
+        )
+        const itemExclude = validateExclude(item.exclude, `introspection.entries[${index}].exclude`)
+
+        return {
+          entry: item.entry,
+          importPath,
+          ...(itemExclude !== undefined ? { exclude: itemExclude } : {}),
+        }
+      })
+    } else if (typeof rawEntries === 'object' && rawEntries !== null) {
+      const pairs = Object.entries(rawEntries)
+
+      if (pairs.length === 0) {
+        throw new Error("defineConfig's `introspection.entries` must contain at least one entry.")
+      }
+
+      entries = pairs.map(([importPath, entry]) => {
+        if (importPath.trim() === '') {
+          throw new Error(
+            "defineConfig's `introspection.entries` keys must be non-empty module specifiers.",
+          )
+        }
+
+        if (typeof entry !== 'string' || entry === '') {
+          throw new Error(
+            `defineConfig's \`introspection.entries[${JSON.stringify(importPath)}]\` must be a non-empty entry path.`,
+          )
+        }
+
+        return { entry, importPath }
+      })
+    } else {
+      throw new Error(
+        "defineConfig's `introspection.entries` must be an array of `{ entry, importPath }` objects or a `{ [importPath]: entry }` map.",
+      )
+    }
+  } else {
+    const single = introspection as { entry?: unknown; importPath?: unknown }
+
+    if (typeof single.entry !== 'string' || single.entry === '') {
+      throw new Error("defineConfig's `introspection.entry` must be a non-empty string.")
+    }
+
+    const importPath = validateImportPath(single.importPath, 'introspection.importPath')
+    entries = [{ entry: single.entry, importPath }]
   }
 
   return {
-    entry,
+    entries,
     ...(tsconfig !== undefined ? { tsconfig } : {}),
-    ...(exclude !== undefined ? { exclude } : {}),
-    importPath,
+    ...(normalizedExclude !== undefined ? { exclude: normalizedExclude } : {}),
   }
 }
 

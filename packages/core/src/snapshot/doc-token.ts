@@ -1,4 +1,5 @@
 import { GeneratorContext } from '../plugins/shared/context.js'
+import { TokenUsage } from '../plugins/types.js'
 import {
   cssVarName,
   serializeCompositeCss,
@@ -40,6 +41,8 @@ export type DocToken = {
   description?: string
   deprecated?: true | string
   cssVar: string
+  /** Consumer reference syntax contributed by configured output plugins. */
+  usage?: TokenUsage[]
   /** `default` plus one entry per theme whose value differs from the default. */
   values: Record<string, string>
 }
@@ -374,6 +377,7 @@ export function buildToken(ctx: GeneratorContext, entry: TokenEntry): DocToken {
   }
 
   const deprecated = deprecation(entry.$deprecated)
+  const usage = ctx.annotations?.tokens[key]
 
   return {
     layer: entry.layer,
@@ -383,7 +387,8 @@ export function buildToken(ctx: GeneratorContext, entry: TokenEntry): DocToken {
     ...(entry.alias ? { alias: pathKey(entry.alias) } : {}),
     ...(entry.$description !== undefined ? { description: entry.$description } : {}),
     ...(deprecated !== undefined ? { deprecated } : {}),
-    cssVar: cssVarName(entry.path),
+    cssVar: cssVarName(entry.path, ctx.annotations?.cssPrefix),
+    ...(usage && usage.length > 0 ? { usage } : {}),
     values,
   }
 }

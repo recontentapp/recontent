@@ -181,12 +181,10 @@ function stripMatchingQuotes(value: string): string {
 }
 
 function fontFamily(
-  input: string,
+  input: string | readonly string[],
 ): RawToken<'fontFamily'> & ChainableMethods<RawToken<'fontFamily'>> {
-  const families = input
-    .split(',')
-    .map((f) => stripMatchingQuotes(f.trim()))
-    .filter(Boolean)
+  const rawList = typeof input === 'string' ? input.split(',') : input
+  const families = rawList.map((f) => stripMatchingQuotes(f.trim())).filter(Boolean)
 
   if (families.length === 0) {
     throw new Error(`Invalid fontFamily: ${JSON.stringify(input)}. Expected at least one family.`)
@@ -514,7 +512,7 @@ function gradient(
 }
 
 type TypographyInput = {
-  fontFamily: string | RawToken<'fontFamily'> | StampedToken<'fontFamily'>
+  fontFamily: string | readonly string[] | RawToken<'fontFamily'> | StampedToken<'fontFamily'>
   fontSize: string | RawToken<'dimension'> | StampedToken<'dimension'>
   fontWeight: number | FontWeightName | RawToken<'fontWeight'> | StampedToken<'fontWeight'>
   letterSpacing?: string | RawToken<'dimension'> | StampedToken<'dimension'>
@@ -571,7 +569,9 @@ function typography(
   )
 
   const value: TypographyValue = {
-    fontFamily: toMember('fontFamily', input.fontFamily, (raw) => fontFamily(raw as string)),
+    fontFamily: toMember('fontFamily', input.fontFamily, (raw) =>
+      fontFamily(raw as string | readonly string[]),
+    ),
     fontSize,
     fontWeight: toMember('fontWeight', input.fontWeight, (raw) =>
       fontWeight(raw as number | FontWeightName),
@@ -695,6 +695,12 @@ function colorValueOf(input: ColorInput | RawToken<'color'> | StampedToken<'colo
  * borders, 9-10 solid colors (9 is `base`, 10 its hover state) and 11-12 text.
  * Generated steps are fitted to the sRGB gamut and emitted as oklch colors.
  */
+function generateColorScale(
+  input: GenerateColorScaleInput<never> & { steps?: undefined },
+): ChainableScale<ScaleStep, 'color'>
+function generateColorScale<Key extends string | number>(
+  input: GenerateColorScaleInput<Key> & { steps: readonly Key[] },
+): ChainableScale<Key, 'color'>
 function generateColorScale<Key extends string | number = ScaleStep>(
   input: GenerateColorScaleInput<Key>,
 ): ChainableScale<Key, 'color'> {
@@ -795,7 +801,10 @@ function numberScale<Key extends string | number>(
 }
 
 function fontFamilyScale<Key extends string | number>(
-  scale: Record<Key, string | RawToken<'fontFamily'> | StampedToken<'fontFamily'>>,
+  scale: Record<
+    Key,
+    string | readonly string[] | RawToken<'fontFamily'> | StampedToken<'fontFamily'>
+  >,
 ): ChainableScale<Key, 'fontFamily'> {
   return scaleFrom('fontFamily', scale, fontFamily)
 }

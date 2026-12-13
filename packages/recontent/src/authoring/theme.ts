@@ -16,14 +16,15 @@ import { assertWithinMaxDepth } from './depth.js'
 type TokenTree = Record<string, unknown>
 
 /**
- * A theme may replace any token subtree, but a scale replacement must retain
- * the original scale's keys and token type. This also allows constructing the
- * replacement with a fresh `tokens.*Scale()` call. A leaf is either a raw value
+ * A theme may replace any token subtree. A scale accepts either a full replacement
+ * retaining the original keys and token type (e.g. a fresh `tokens.*Scale()` call),
+ * or a partial step map overriding individual steps. A leaf is either a raw value
  * or a stamped token, which the theme then aliases.
  */
 type ThemeInput<T> =
   T extends TokenScale<infer Key, infer Type, infer _Value>
-    ? TokenScale<Key, Type, RawToken<Type> | StampedToken<Type>>
+    ? | TokenScale<Key, Type, RawToken<Type> | StampedToken<Type>>
+      | { [K in Key]?: RawToken<Type> | StampedToken<Type> }
     : T extends RawToken<infer Type> | StampedToken<infer Type, infer _Layer>
       ? RawToken<Type> | StampedToken<Type>
       : T extends { readonly _kind: 'group' }
@@ -39,15 +40,30 @@ type SameKeys<Left, Right> = [Left] extends [Right]
     : false
   : false
 
+type ScaleKeyName<K> = K extends string | number ? `${K}` : never
+
 type ValidateThemeInput<Template, Override> =
   Template extends TokenScale<infer ExpectedKeys, infer ExpectedType, infer _>
     ? Override extends TokenScale<infer ActualKeys, infer ActualType, infer _Override>
-      ? SameKeys<ActualKeys, ExpectedKeys> extends true
+      ? SameKeys<ScaleKeyName<ActualKeys>, ScaleKeyName<ExpectedKeys>> extends true
         ? ActualType extends ExpectedType
           ? Override
           : never
         : never
-      : never
+      : Override extends object
+        ? {
+            [Key in keyof Override]: Key extends string | number
+              ? `${Key}` extends ScaleKeyName<ExpectedKeys>
+                ? Override[Key] extends
+                    | RawToken<ExpectedType>
+                    | StampedToken<ExpectedType>
+                    | undefined
+                  ? Override[Key]
+                  : never
+                : never
+              : never
+          }
+        : never
     : Template extends RawToken | StampedToken
       ? Override
       : Template extends object
@@ -90,11 +106,14 @@ function collectTokenPaths(
   return paths
 }
 
+const themeEntryTypes = new WeakMap<ThemeOverride, Map<string, TokenType>>()
+
 function collectOverrides(
   node: unknown,
   relativePath: string[],
   validPaths: Map<string, { path: string[]; type: TokenType }>,
   overrides: ThemeOverride,
+  entryTypes: Map<string, TokenType>,
   depth = 0,
 ): void {
   assertWithinMaxDepth(depth, relativePath)
@@ -113,10 +132,12 @@ function collectOverrides(
       )
     }
 
+    const targetKey = pathKey(target.path)
     overrides.set(
-      pathKey(target.path),
+      targetKey,
       isStampedToken(node) ? { $value: node.$value, alias: node._path } : { $value: node.$value },
     )
+    entryTypes.set(targetKey, node.$type)
 
     return
   }
@@ -133,8 +154,13 @@ function collectOverrides(
   }
 
   for (const [key, value] of Object.entries(node)) {
-    collectOverrides(value, [...relativePath, key], validPaths, overrides, depth + 1)
+    collectOverrides(value, [...relativePath, key], validPaths, overrides, entryTypes, depth + 1)
   }
+}
+
+export type DefineThemeOptions = {
+  /** Base theme override(s) to inherit from; later entries and `overrides` win. */
+  extends?: ThemeOverride | readonly ThemeOverride[]
 }
 
 /**
@@ -144,10 +170,51 @@ function collectOverrides(
 export function defineTheme<Tokens extends TokenTree, Overrides extends ThemeInput<Tokens>>(
   tokens: Tokens,
   overrides: Overrides & ValidateThemeInput<Tokens, Overrides>,
+  options?: DefineThemeOptions,
 ): ThemeOverride {
   const validPaths = collectTokenPaths(tokens)
+  const expectedTypesByTarget = new Map<string, TokenType>()
+
+  for (const target of validPaths.values()) {
+    expectedTypesByTarget.set(pathKey(target.path), target.type)
+  }
+
   const themeOverride: ThemeOverride = new Map()
-  collectOverrides(overrides, [], validPaths, themeOverride)
+  const entryTypes = new Map<string, TokenType>()
+
+  if (options?.extends !== undefined) {
+    const bases = Array.isArray(options.extends) ? options.extends : [options.extends]
+
+    for (const base of bases) {
+      if (!isThemeOverride(base)) {
+        throw new Error(
+          'defineTheme `extends` expects a ThemeOverride or array of ThemeOverrides from defineTheme().',
+        )
+      }
+
+      const baseTypes = themeEntryTypes.get(base)
+
+      for (const [key, value] of base) {
+        const baseType = baseTypes?.get(key)
+        const expectedType = expectedTypesByTarget.get(key)
+
+        if (baseType !== undefined && expectedType !== undefined && baseType !== expectedType) {
+          throw new Error(
+            `Theme override at "${key}" has type "${baseType}", expected "${expectedType}".`,
+          )
+        }
+
+        themeOverride.set(key, value)
+
+        if (baseType !== undefined) {
+          entryTypes.set(key, baseType)
+        }
+      }
+    }
+  }
+
+  collectOverrides(overrides, [], validPaths, themeOverride, entryTypes)
+  themeEntryTypes.set(themeOverride, entryTypes)
 
   return themeOverride
 }

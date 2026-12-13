@@ -1,4 +1,21 @@
-import { RawToken, StampedToken, TokenLayer, ColorValue, TokenType } from '@recontentapp/core'
+import {
+  RawToken,
+  StampedToken,
+  TokenLayer,
+  ColorValue,
+  TokenMetadata,
+  TokenType,
+} from '@recontentapp/core'
+
+const ALIAS_METADATA = Symbol('recontent.aliasMetadata')
+
+export function getAliasMetadata(node: unknown): TokenMetadata {
+  if (typeof node !== 'object' || node === null) {
+    return {}
+  }
+
+  return (node as { [ALIAS_METADATA]?: TokenMetadata })[ALIAS_METADATA] ?? {}
+}
 
 export type ChainableMethods<Token> = {
   describe(description: string): Token & ChainableMethods<Token>
@@ -25,25 +42,48 @@ function attachChainable<
     $deprecated?: boolean | string
     $extensions?: Record<string, unknown>
   },
->(token: Token, rebuild: (patch: Partial<Token>) => Token): Token & ChainableMethods<Token> {
+>(
+  token: Token,
+  rebuild: (patch: Partial<Token>, aliasPatch: TokenMetadata) => Token,
+  aliasMetadata?: TokenMetadata,
+): Token & ChainableMethods<Token> {
+  if (aliasMetadata && Object.keys(aliasMetadata).length > 0) {
+    Object.defineProperty(token, ALIAS_METADATA, {
+      enumerable: false,
+      configurable: true,
+      value: aliasMetadata,
+    })
+  }
+
   Object.defineProperties(token, {
     describe: {
       enumerable: false,
-      value: (description: string) => rebuild({ $description: description } as Partial<Token>),
+      value: (description: string) =>
+        rebuild({ $description: description } as Partial<Token>, {
+          ...aliasMetadata,
+          $description: description,
+        }),
     },
     deprecate: {
       enumerable: false,
-      value: (reason?: string) =>
-        rebuild({
-          $deprecated: (reason ?? true) as Token['$deprecated'],
-        } as Partial<Token>),
+      value: (reason?: string) => {
+        const $deprecated = (reason ?? true) as Token['$deprecated']
+
+        return rebuild({ $deprecated } as Partial<Token>, { ...aliasMetadata, $deprecated })
+      },
     },
     extend: {
       enumerable: false,
       value: (namespace: string, value: Record<string, unknown>) =>
-        rebuild({
-          $extensions: { ...token.$extensions, [namespace]: value },
-        } as Partial<Token>),
+        rebuild(
+          {
+            $extensions: { ...token.$extensions, [namespace]: value },
+          } as Partial<Token>,
+          {
+            ...aliasMetadata,
+            $extensions: { ...aliasMetadata?.$extensions, [namespace]: value },
+          },
+        ),
     },
   })
 
@@ -73,8 +113,14 @@ export function withRawTokenMethods<T extends TokenType>(
 
 export function withStampedTokenMethods<T extends TokenType, Layer extends TokenLayer>(
   token: StampedToken<T, Layer>,
+  aliasMetadata?: TokenMetadata,
 ): StampedToken<T, Layer> & ChainableMethods<StampedToken<T, Layer>> {
-  return attachChainable(token, (patch) => withStampedTokenMethods({ ...token, ...patch }))
+  return attachChainable(
+    token,
+    (patch, nextAliasMetadata) =>
+      withStampedTokenMethods({ ...token, ...patch }, nextAliasMetadata),
+    aliasMetadata,
+  )
 }
 
 const SCALE_METADATA_KEYS = ['$description', '$deprecated', '$extensions'] as const
@@ -86,6 +132,7 @@ const SCALE_METADATA_KEYS = ['$description', '$deprecated', '$extensions'] as co
 export function withScaleMethods<Scale extends object>(
   scale: Scale,
   source?: Partial<Record<(typeof SCALE_METADATA_KEYS)[number], unknown>>,
+  aliasMetadata?: TokenMetadata,
 ): Scale & ChainableMethods<Scale> {
   const metadata: Record<string, unknown> = {}
 
@@ -95,10 +142,24 @@ export function withScaleMethods<Scale extends object>(
     }
   }
 
-  function rebuild(patch: Record<string, unknown>) {
+  const isStamped = '_path' in scale && (scale as { _path?: unknown })._path !== undefined
+
+  if (isStamped && aliasMetadata && Object.keys(aliasMetadata).length > 0) {
+    Object.defineProperty(scale, ALIAS_METADATA, {
+      enumerable: false,
+      configurable: true,
+      value: aliasMetadata,
+    })
+  }
+
+  function rebuild(patch: Record<string, unknown>, nextAliasMetadata?: TokenMetadata) {
     const copy: Record<string, unknown> = { ...(scale as Record<string, unknown>) }
 
     for (const key of Reflect.ownKeys(scale)) {
+      if (key === ALIAS_METADATA) {
+        continue
+      }
+
       const descriptor = Object.getOwnPropertyDescriptor(scale, key)
 
       if (descriptor && !descriptor.enumerable && typeof descriptor.value !== 'function') {
@@ -106,7 +167,11 @@ export function withScaleMethods<Scale extends object>(
       }
     }
 
-    return withScaleMethods(copy as Scale, { ...metadata, ...patch })
+    return withScaleMethods(
+      copy as Scale,
+      { ...metadata, ...patch },
+      isStamped ? nextAliasMetadata : undefined,
+    )
   }
 
   for (const key of SCALE_METADATA_KEYS) {
@@ -123,23 +188,34 @@ export function withScaleMethods<Scale extends object>(
     describe: {
       enumerable: false,
       configurable: true,
-      value: (description: string) => rebuild({ $description: description }),
+      value: (description: string) =>
+        rebuild({ $description: description }, { ...aliasMetadata, $description: description }),
     },
     deprecate: {
       enumerable: false,
       configurable: true,
-      value: (reason?: string) => rebuild({ $deprecated: reason ?? true }),
+      value: (reason?: string) => {
+        const $deprecated = reason ?? true
+
+        return rebuild({ $deprecated }, { ...aliasMetadata, $deprecated })
+      },
     },
     extend: {
       enumerable: false,
       configurable: true,
       value: (namespace: string, value: Record<string, unknown>) =>
-        rebuild({
-          $extensions: {
-            ...(metadata.$extensions as Record<string, unknown> | undefined),
-            [namespace]: value,
+        rebuild(
+          {
+            $extensions: {
+              ...(metadata.$extensions as Record<string, unknown> | undefined),
+              [namespace]: value,
+            },
           },
-        }),
+          {
+            ...aliasMetadata,
+            $extensions: { ...aliasMetadata?.$extensions, [namespace]: value },
+          },
+        ),
     },
   })
 

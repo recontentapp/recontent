@@ -1,8 +1,10 @@
 import path from 'node:path'
 
 import {
+  collectPluginAnnotations,
   Config,
   ComponentInfo,
+  formatCssPrefixConflict,
   GuideInfo,
   TypeInfo,
   Logger,
@@ -92,6 +94,8 @@ export type RunPluginsOptions = {
   write?: (files: readonly EmittedFile[]) => void | Promise<void>
   /** When true (e.g. `build --check`), skips `buildEnd` side effects. */
   skipBuildEnd?: boolean
+  /** Called immediately when a plugin registers a watch target, so callers retain it even if a hook throws. */
+  onWatchFile?: (resolvedPath: string) => void
 }
 
 type RunDiagnostic = PluginDiagnostic & { plugin: string }
@@ -101,6 +105,8 @@ export type RunPluginsResult = {
   diagnostics: RunDiagnostic[]
   /** Plugins that could not run, as `[plugin] message`. Their absence does not stop the other plugins' files. */
   failures: string[]
+  /** External files or directories registered via `ctx.addWatchFile(...)`. */
+  watchFiles: string[]
 }
 
 /** Runs a plugin hook, so a failure says which plugin and hook it came from. */
@@ -137,12 +143,24 @@ export async function runPlugins(
 
     return !blockedByIntrospection && !blockedByGuides
   })
+  const annotations = collectPluginAnnotations(config, options.root)
+  const watchFiles = new Set<string>()
   const base: PluginContext = {
     registry: config.registry,
     groups: config.groups,
     themes: config.themes,
     root: options.root,
     logger: options.logger,
+    annotations,
+    addWatchFile(fileOrDir: string) {
+      if (fileOrDir.trim() === '') {
+        return
+      }
+
+      const resolved = path.resolve(options.root, fileOrDir)
+      watchFiles.add(resolved)
+      options.onWatchFile?.(resolved)
+    },
   }
   function contextFor(plugin: RecontentPlugin): PluginContext {
     return {
@@ -162,6 +180,14 @@ export async function runPlugins(
 
   const diagnostics: RunDiagnostic[] = []
 
+  if (annotations.cssPrefixConflict && annotations.cssPrefixConflict.length > 1) {
+    diagnostics.push({
+      plugin: 'recontent',
+      severity: 'error',
+      message: formatCssPrefixConflict(annotations.cssPrefixConflict),
+    })
+  }
+
   for (const plugin of plugins) {
     if (!plugin.validate) {
       continue
@@ -175,7 +201,7 @@ export async function runPlugins(
   }
 
   if (diagnostics.some((diagnostic) => diagnostic.severity === 'error')) {
-    return { files: [], diagnostics, failures }
+    return { files: [], diagnostics, failures, watchFiles: [...watchFiles] }
   }
 
   const files: EmittedFile[] = []
@@ -237,5 +263,5 @@ export async function runPlugins(
     }
   }
 
-  return { files: [...frozenFiles], diagnostics, failures }
+  return { files: [...frozenFiles], diagnostics, failures, watchFiles: [...watchFiles] }
 }

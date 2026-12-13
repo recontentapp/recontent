@@ -42,12 +42,19 @@ export type TokenScale<
   }
 
 /** Keys a group carries besides its children. */
-export type TokenGroupKey = '_kind' | 'describe' | 'deprecate' | 'extend' | keyof TokenMetadata
+export type TokenGroupKey =
+  | '_kind'
+  | '_group'
+  | 'describe'
+  | 'deprecate'
+  | 'extend'
+  | keyof TokenMetadata
 
 /** A plain group of tokens with metadata, made by `tokens.group(...)`. */
 export type TokenGroup<Tree extends object = object> = Tree &
   TokenMetadata & {
     readonly _kind: 'group'
+    readonly _group?: Tree
     describe(description: string): TokenGroup<Tree>
     deprecate(reason?: string): TokenGroup<Tree>
     extend(namespace: string, value: Record<string, unknown>): TokenGroup<Tree>
@@ -55,3 +62,12 @@ export type TokenGroup<Tree extends object = object> = Tree &
 
 export type ScaleBinding<T extends TokenType = TokenType> = TokenScale<never, T, StampedToken<T>>
 export type TokenBinding<T extends TokenType = TokenType> = StampedToken<T>
+
+export type TokenNode =
+  | RawToken
+  | StampedToken
+  | { readonly _kind: 'scale'; readonly $type: TokenType }
+  | { readonly _kind: 'group' }
+  | { readonly [key: string]: TokenNode }
+
+export type TokenTree = { readonly [key: string]: TokenNode }

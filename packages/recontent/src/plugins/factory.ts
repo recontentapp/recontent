@@ -1,6 +1,18 @@
 import path from 'node:path'
 
-import { OutputFile, PluginContext, PluginDiagnostic, RecontentPlugin } from '@recontentapp/core'
+import {
+  OutputFile,
+  PluginAnnotation,
+  PluginAnnotationContext,
+  PluginContext,
+  PluginDiagnostic,
+  RecontentPlugin,
+} from '@recontentapp/core'
+
+/** Identity helper that preserves full TypeScript inference when authoring a custom plugin. */
+export function definePlugin(plugin: RecontentPlugin): RecontentPlugin {
+  return plugin
+}
 
 /**
  * Builds a `RecontentPlugin` around a generator that produces `OutputFile[]`
@@ -13,10 +25,12 @@ export function outputPlugin<Options extends { outDir: string }>(
   options: Options,
   generate: (ctx: PluginContext, options: Options) => OutputFile[],
   validate?: (ctx: PluginContext) => PluginDiagnostic[],
+  annotate?: (ctx: PluginAnnotationContext) => PluginAnnotation,
 ): RecontentPlugin {
   return {
     name,
     dependsOn,
+    ...(annotate ? { annotate } : {}),
     ...(validate ? { validate } : {}),
     generate: (ctx) => {
       const outDir = path.posix.normalize(options.outDir.replaceAll('\\', '/'))

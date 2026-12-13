@@ -3,7 +3,7 @@ import { groupByCategory } from './introspection/markdown.js'
 import { ComponentInfo } from './introspection/model.js'
 import { code, escapeText } from './markdown.js'
 import { OutputFile } from './plugins/shared/context.js'
-import { PluginContext } from './plugins/types.js'
+import { PluginContext, ThemeUsage } from './plugins/types.js'
 import { serializeValueCss } from './serialize/values.js'
 import { buildToken, deprecation, DocToken } from './snapshot/doc-token.js'
 import { numericCompare, Snapshot } from './snapshot/types.js'
@@ -265,6 +265,7 @@ function overview(
   hasComponents: boolean,
   hasGuides: boolean,
   options: DesignMdPluginOptions,
+  notes: readonly string[] = [],
 ): string | undefined {
   const example = items.find((item) => item.entry.layer === 'system') ?? items[0]
   const parts: string[] = []
@@ -277,6 +278,10 @@ function overview(
     parts.push(
       `Keys mirror token paths and CSS variables: ${code(example.key)} is ${code(example.token.path)} (${code(example.token.cssVar)}).`,
     )
+  }
+
+  if (notes.length > 0) {
+    parts.push(notes.map((note) => `- ${escapeText(note)}`).join('\n'))
   }
 
   if (example || hasComponents || hasGuides) {
@@ -309,22 +314,65 @@ function sectionLines(ctx: PluginContext, section: Section, items: Item[]): stri
       lines.push(`- ${code(entry.path.slice(0, -1).join('-'))}: ${escapeText(description)}`)
     }
 
+    const usageCodes = token.usage?.map((u) => code(u.syntax)).join(', ')
+
     if (item.group) {
-      if (token.description) {
+      if (token.description && usageCodes) {
+        lines.push(`- ${code(item.key)} (${usageCodes}): ${escapeText(token.description)}`)
+      } else if (token.description) {
         lines.push(`- ${code(item.key)}: ${escapeText(token.description)}`)
+      } else if (usageCodes) {
+        lines.push(`- ${code(item.key)}: ${usageCodes}`)
       }
     } else {
+      const usageSuffix = usageCodes ? ` (${usageCodes})` : ''
       const suffix = token.description ? ` — ${escapeText(token.description)}` : ''
-      lines.push(`- ${code(item.key)}: ${code(cssValue(ctx, item))}${suffix}`)
+      lines.push(`- ${code(item.key)}: ${code(cssValue(ctx, item))}${usageSuffix}${suffix}`)
     }
   }
 
   return lines
 }
 
-function themeTable(items: Item[], axes: readonly ThemeAxis[]): string | undefined {
+function themeActivationLines(themeUsage: readonly ThemeUsage[] = []): string[] {
+  const rows: string[] = []
+
+  for (const entry of themeUsage) {
+    const pairs = Object.entries(entry.contexts)
+
+    if (pairs.length === 0) {
+      continue
+    }
+
+    rows.push(
+      `- **${escapeText(entry.target)}**: ${pairs.map(([ctx, syntax]) => `${code(ctx)} → ${code(syntax)}`).join(', ')}`,
+    )
+  }
+
+  return rows.length > 0 ? ['Activate themes at runtime:', '', ...rows] : []
+}
+
+function themeTable(
+  items: Item[],
+  axes: readonly ThemeAxis[],
+  themeUsage: readonly ThemeUsage[] = [],
+): string | undefined {
+  const activation = themeActivationLines(themeUsage)
+
+  function withActivation(table: string | undefined): string | undefined {
+    if (!table && activation.length === 0) {
+      return undefined
+    }
+
+    if (!table) {
+      return activation.join('\n')
+    }
+
+    return activation.length > 0 ? `${table}\n\n${activation.join('\n')}` : table
+  }
+
   if (axes.length === 0) {
-    return undefined
+    return withActivation(undefined)
   }
 
   if (axes.length === 1) {
@@ -334,7 +382,7 @@ function themeTable(items: Item[], axes: readonly ThemeAxis[]): string | undefin
     const columns = contextNames.filter((ctx) => overridden.some((item) => item.token.values[ctx]))
 
     if (columns.length === 0) {
-      return undefined
+      return withActivation(undefined)
     }
 
     const header = ['Token', escapeText(axis.default), ...columns.map((ctx) => escapeText(ctx))]
@@ -344,13 +392,15 @@ function themeTable(items: Item[], axes: readonly ThemeAxis[]): string | undefin
       ...columns.map((ctx) => (item.token.values[ctx] ? code(item.token.values[ctx]) : '—')),
     ])
 
-    return [
-      'Themes override these tokens:',
-      '',
-      `| ${header.join(' | ')} |`,
-      `| ${header.map(() => '---').join(' | ')} |`,
-      ...rows.map((row) => `| ${row.join(' | ')} |`),
-    ].join('\n')
+    return withActivation(
+      [
+        'Themes override these tokens:',
+        '',
+        `| ${header.join(' | ')} |`,
+        `| ${header.map(() => '---').join(' | ')} |`,
+        ...rows.map((row) => `| ${row.join(' | ')} |`),
+      ].join('\n'),
+    )
   }
 
   const axisBlocks: string[] = []
@@ -420,14 +470,16 @@ function themeTable(items: Item[], axes: readonly ThemeAxis[]): string | undefin
   }
 
   if (axisBlocks.length === 0) {
-    return undefined
+    return withActivation(undefined)
   }
 
-  return [
-    `Theme axes apply in resolution order: ${axes.map((axis) => code(axis.name)).join(' → ')}.`,
-    '',
-    axisBlocks.join('\n\n'),
-  ].join('\n')
+  return withActivation(
+    [
+      `Theme axes apply in resolution order: ${axes.map((axis) => code(axis.name)).join(' → ')}.`,
+      '',
+      axisBlocks.join('\n\n'),
+    ].join('\n'),
+  )
 }
 
 function componentLines(components: ComponentInfo[], options: { packageName?: string }): string[] {
@@ -598,13 +650,16 @@ export function generateDesignMdFiles(
     }
   }
 
-  add('Overview', overview(items, components.length > 0, guides.length > 0, options))
+  add(
+    'Overview',
+    overview(items, components.length > 0, guides.length > 0, options, ctx.annotations?.notes),
+  )
 
   for (const section of SECTIONS) {
     add(section, sectionLines(ctx, section, items).join('\n'))
   }
 
-  add('Themes', themeTable(items, ctx.themes))
+  add('Themes', themeTable(items, ctx.themes, ctx.annotations?.themes))
   add('Components', componentLines(components, options).join('\n'))
   add('Guides', guideLines(guides, options).join('\n'))
   add("Do's and Don'ts", guidance(ctx, items, components, guides, options).join('\n'))
@@ -672,6 +727,10 @@ export function renderDesignMdFromSnapshot(
     )
   }
 
+  if (snapshot.notes && snapshot.notes.length > 0) {
+    overviewParts.push(snapshot.notes.map((note) => `- ${escapeText(note)}`).join('\n'))
+  }
+
   if (exampleToken || components.length > 0 || guides.length > 0) {
     const from = fromArgument(options)
     const subject =
@@ -683,14 +742,29 @@ export function renderDesignMdFromSnapshot(
 
   add('Overview', overviewParts.length > 0 ? overviewParts.join('\n\n') : undefined)
 
-  if (snapshot.themes.length > 0) {
-    const themeLines = snapshot.themes.map((axis) => {
-      const choices = [axis.default, ...axis.contexts].map(code).join(', ')
-      const desc = axis.description ? ` — ${escapeText(axis.description)}` : ''
+  const themeParts: string[] = []
 
-      return `- **${escapeText(axis.name)}** (default: ${code(axis.default)}): ${choices}${desc}`
-    })
-    add('Themes', themeLines.join('\n'))
+  if (snapshot.themes.length > 0) {
+    themeParts.push(
+      snapshot.themes
+        .map((axis) => {
+          const choices = [axis.default, ...axis.contexts].map(code).join(', ')
+          const desc = axis.description ? ` — ${escapeText(axis.description)}` : ''
+
+          return `- **${escapeText(axis.name)}** (default: ${code(axis.default)}): ${choices}${desc}`
+        })
+        .join('\n'),
+    )
+  }
+
+  const activationLines = themeActivationLines(snapshot.themeUsage)
+
+  if (activationLines.length > 0) {
+    themeParts.push(activationLines.join('\n'))
+  }
+
+  if (themeParts.length > 0) {
+    add('Themes', themeParts.join('\n\n'))
   }
 
   add('Components', componentLines(components, options).join('\n'))

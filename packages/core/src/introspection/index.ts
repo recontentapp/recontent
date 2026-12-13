@@ -8,7 +8,13 @@ import { Analysis, IntrospectionWarning } from './analysis.js'
 import { findComponents, findReactNode } from './components.js'
 import { createImportResolver } from './imports.js'
 import { PendingLinks } from './jsdoc.js'
-import { ComponentInfo, Documentation, IntrospectionConfigInput, TypeInfo } from './model.js'
+import {
+  ComponentInfo,
+  Documentation,
+  IntrospectionConfigInput,
+  NormalizedIntrospectionConfig,
+  TypeInfo,
+} from './model.js'
 import { createIntrospectionProgram, resolveInputs } from './program.js'
 import { describeComponent } from './props.js'
 import { createTypeStore, finishTypes } from './types.js'
@@ -93,28 +99,30 @@ function resolveLinks(components: ComponentInfo[], types: TypeInfo[], logger: Lo
 }
 
 export function introspect(options: {
-  config: IntrospectionConfigInput
+  config: IntrospectionConfigInput | NormalizedIntrospectionConfig
   root: string
   logger: Logger
   oldProgram?: ts.Program
 }): IntrospectionResult {
   const { config, root, logger } = options
-  const { entry, tsconfigPath } = resolveInputs(config, root)
+  const { entries, tsconfigPath } = resolveInputs(config, root)
+  const entryPaths = entries.map((item) => item.entry)
 
   const programStart = performance.now()
   const { program, configFiles } = createIntrospectionProgram({
-    entry,
+    entries: entryPaths,
     tsconfigPath,
     oldProgram: options.oldProgram,
   })
   const checker = program.getTypeChecker()
   const programMs = performance.now() - programStart
 
-  const reactNode = findReactNode(program, checker, entry)
+  const entryReactNodes = entryPaths.map((entryPath) => findReactNode(program, checker, entryPath))
+  const defaultReactNode = entryReactNodes.find(Boolean)
 
-  if (!reactNode) {
+  if (!defaultReactNode) {
     throw new Error(
-      `Could not find React's types from "${entry}". Install @types/react and import it in the entry's module graph.`,
+      `Could not find React's types from "${entryPaths[0]}". Install @types/react and import it in the entry's module graph.`,
     )
   }
 
@@ -122,7 +130,7 @@ export function introspect(options: {
   const analysis: Analysis = {
     program,
     checker,
-    reactNode,
+    reactNode: defaultReactNode,
     logger,
     types: createTypeStore(root),
     docFiles: new Set(),
@@ -130,13 +138,45 @@ export function introspect(options: {
     ancestorsCache: new Map(),
     warnings: [],
   }
-  const importOf = createImportResolver(analysis, { entry, root, importPath: config.importPath })
-  const components = findComponents(analysis, entry, config.exclude).map((candidate) => {
-    const component = describeComponent(analysis, candidate, root)
-    const statement = importOf(component.name)
 
-    return statement ? Object.assign(component, { import: statement }) : component
-  })
+  const components: ComponentInfo[] = []
+  const seen = new Map<string, { symbol: ts.Symbol; entry: string }>()
+
+  for (const [index, entrySpec] of entries.entries()) {
+    analysis.reactNode = entryReactNodes[index] ?? defaultReactNode
+    const combinedExclude =
+      config.exclude || entrySpec.exclude
+        ? [...(config.exclude ?? []), ...(entrySpec.exclude ?? [])]
+        : undefined
+    const importOf = createImportResolver(analysis, {
+      entry: entrySpec.entry,
+      root,
+      importPath: entrySpec.importPath,
+    })
+
+    for (const candidate of findComponents(analysis, entrySpec.entry, combinedExclude)) {
+      const existing = seen.get(candidate.name)
+
+      if (existing) {
+        if (existing.symbol !== candidate.symbol) {
+          const prevRel = path.relative(root, existing.entry).split(path.sep).join('/')
+          const curRel = path.relative(root, entrySpec.entry).split(path.sep).join('/')
+          analysis.warnings.push({
+            component: candidate.name,
+            message: `Component "${candidate.name}" is exported by both "${prevRel}" and "${curRel}" with different implementations; keeping the first.`,
+          })
+        }
+
+        continue
+      }
+
+      seen.set(candidate.name, { symbol: candidate.symbol, entry: entrySpec.entry })
+      const component = describeComponent(analysis, candidate, root)
+      const statement = importOf(component.name)
+      components.push(statement ? Object.assign(component, { import: statement }) : component)
+    }
+  }
+
   components.sort((a, b) => a.name.localeCompare(b.name))
   const types = finishTypes(analysis, components)
   resolveLinks(components, types, logger)
@@ -149,12 +189,17 @@ export function introspect(options: {
     .filter((file) => !program.isSourceFileDefaultLibrary(file))
     .map((file) => path.resolve(file.fileName))
 
-  const packageJson = ts.findConfigFile(path.dirname(entry), ts.sys.fileExists, 'package.json')
+  const packageJsons = entryPaths
+    .map((entryPath) =>
+      ts.findConfigFile(path.dirname(entryPath), ts.sys.fileExists, 'package.json'),
+    )
+    .filter((pkg): pkg is string => pkg !== undefined)
+    .map((pkg) => path.resolve(pkg))
   const allFiles = [
     ...new Set([
       ...files,
       ...configFiles.map((file) => path.resolve(file)),
-      ...(packageJson ? [path.resolve(packageJson)] : []),
+      ...packageJsons,
       ...analysis.docFiles,
     ]),
   ]
@@ -172,21 +217,38 @@ export function introspect(options: {
 }
 
 /**
- * The files a watcher should follow: the project's own, within the entry's
- * package. Following everything the barrel reaches would register a watcher
+ * The files a watcher should follow: the project's own, within the entries'
+ * packages. Following everything the barrel reaches would register a watcher
  * per directory of a large app, and dependencies don't change while you work.
  */
-export function watchableFiles(entry: string, files: string[]): string[] {
-  const packageJson = ts.findConfigFile(path.dirname(entry), ts.sys.fileExists, 'package.json')
-  const packageRoot = path.dirname(packageJson ?? entry)
+export function watchableFiles(
+  entryOrEntries: string | readonly string[],
+  files: string[],
+): string[] {
+  const entryList = typeof entryOrEntries === 'string' ? [entryOrEntries] : entryOrEntries
+  const packageRoots = [
+    ...new Set(
+      entryList.map((entry) => {
+        const packageJson = ts.findConfigFile(
+          path.dirname(entry),
+          ts.sys.fileExists,
+          'package.json',
+        )
 
-  return files.filter((file) => {
-    const relative = path.relative(packageRoot, file)
+        return path.dirname(packageJson ?? entry)
+      }),
+    ),
+  ]
 
-    return (
-      !relative.startsWith('..') &&
-      !path.isAbsolute(relative) &&
-      !relative.split(path.sep).includes('node_modules')
-    )
-  })
+  return files.filter((file) =>
+    packageRoots.some((packageRoot) => {
+      const relative = path.relative(packageRoot, file)
+
+      return (
+        !relative.startsWith('..') &&
+        !path.isAbsolute(relative) &&
+        !relative.split(path.sep).includes('node_modules')
+      )
+    }),
+  )
 }

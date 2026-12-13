@@ -157,7 +157,7 @@ describe('recontent diff', () => {
     const result = runCli(['--cwd', dir, 'diff', '--fail-on-breaking'])
 
     expect(result.status).toBe(0)
-    expect(result.stdout).toContain('## Metadata (2)')
+    expect(result.stdout).toContain('## Metadata (1)')
     expect(result.stdout).toContain(
       '`ref.color.brand.primary`: now deprecated: Use something else.',
     )

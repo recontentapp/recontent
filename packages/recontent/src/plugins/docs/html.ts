@@ -111,6 +111,16 @@ function annotationsHtml(token: DocToken): string {
     )
   }
 
+  if (token.usage?.length) {
+    const items = token.usage
+      .map(
+        (u) =>
+          `<button type="button" class="copy-btn usage-pill" data-copy-token title="Copy ${escapeHtml(u.target)} syntax"><code>${escapeHtml(u.syntax)}</code></button>`,
+      )
+      .join(' ')
+    parts.push(`<div class="usage">${items}</div>`)
+  }
+
   return parts.join('')
 }
 
@@ -159,7 +169,7 @@ function tokenSearchAttrs(token: DocToken): string {
 
   return searchAttrs(
     token.path,
-    [token.type, layer],
+    [token.type, layer, token.cssVar, ...(token.usage?.map((u) => u.syntax) ?? [])],
     'token',
     `${token.type} · ${layer}`,
     token.type === 'color' ? token.cssVar : undefined,
@@ -581,7 +591,7 @@ function tokenCss(ctx: GeneratorContext): string {
   // Scope both `:root` and `[data-...]` to `body` so a token axis named `mode` never
   // collides with `:root[data-mode="dark"]` (the docs UI chrome toggle on <html>), and
   // `var(--ref-...)` aliases resolve on `<body>` where `data-<axis>` is toggled.
-  return generateCss(ctx, { themeSelector: 'attribute' })
+  return generateCss(ctx, { themeSelector: 'attribute', prefix: ctx.annotations?.cssPrefix })
     .replaceAll(/^:root\b/gm, 'body')
     .replaceAll(/^(\[data-[^\]]+\])/gm, 'body$1')
     .replaceAll(/<\/(style)/gi, '<\\/$1')
@@ -863,6 +873,9 @@ pre { margin: 0 0 16px; padding: 12px 14px; overflow-x: auto; border-radius: 12p
 .reason { color: var(--hig-orange-text); }
 .alias { display: inline-block; margin-top: 4px; font-family: var(--hig-mono); font-size: var(--hig-fs-xs); color: var(--hig-accent); text-decoration: none; word-break: break-all; }
 .alias:hover { text-decoration: underline; }
+.usage { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.usage-pill { padding: 1px 6px; border-radius: 4px; background: var(--hig-bg-2); font-family: var(--hig-mono); font-size: var(--hig-fs-xs); color: var(--hig-text-2); }
+.usage-pill:hover { color: var(--hig-text); }
 .flash { animation: flash 1.6s ease-out; }
 @keyframes flash { 0%, 40% { background: var(--hig-accent-bg); } 100% { background: transparent; } }
 .sample { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

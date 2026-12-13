@@ -47,10 +47,10 @@ Recontent walks each tree once:
 
 ### `introspection`
 
-|          |                                                                                                                     |
-| -------- | ------------------------------------------------------------------------------------------------------------------- |
-| Type     | `{ entry: string; tsconfig?: string; exclude?: string[]; importPath: string \| { root: string; prefix?: string } }` |
-| Required | Yes, unless you configure [`tokens`](#tokens) or [`guides`](#guides)                                                |
+|          |                                                                                                                            |
+| -------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Type     | `{ entry: string; importPath: ImportPathConfig; ... } \| { entries: IntrospectionEntry[] \| Record<string, string>; ... }` |
+| Required | Yes, unless you configure [`tokens`](#tokens) or [`guides`](#guides)                                                       |
 
 Configures React component introspection so [`recontent inspect`](/cli/inspect) and plugins read component props and transitively referenced project types (interfaces, type aliases, and enums, excluding `node_modules`). `defineConfig` throws when you omit `tokens`, `introspection`, and `guides`.
 
@@ -66,12 +66,13 @@ export default defineConfig({
 })
 ```
 
-| Field        | Description                                                                                                                                                                        |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `entry`      | Required. Barrel file path relative to the config file. Recontent introspects every export resolving to a React component.                                                         |
-| `tsconfig`   | Path to a tsconfig relative to the config file. Defaults to the nearest `tsconfig.json` above `entry`; must include `entry` (for solution-style configs, use `tsconfig.app.json`). |
-| `exclude`    | Export names to skip, such as `"ThemeProvider"` or `"Dialog.Root"`.                                                                                                                |
-| `importPath` | Required. Module specifier string (`"@acme/ds"`) or `{ root, prefix }` object describing how consumers import components. See [Import statements](#import-statements) below.       |
+| Field        | Description                                                                                                                                                                                    |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `entry`      | Single-entry shorthand. Barrel file path relative to the config file. Recontent introspects every export resolving to a React component.                                                       |
+| `entries`    | Multi-entry alternative for subpath-exported packages or multi-barrel repos: either `IntrospectionEntry[]` (`{ entry, importPath, exclude? }`) or a `{ [importPath]: entryFile }` map.         |
+| `tsconfig`   | Path to a tsconfig relative to the config file. Defaults to the nearest `tsconfig.json` above the first entry; must include every entry (for solution-style configs, use `tsconfig.app.json`). |
+| `exclude`    | Export names to skip across all entries, such as `"ThemeProvider"` or `"Dialog.Root"`.                                                                                                         |
+| `importPath` | Required with `entry`. Module specifier string (`"@acme/ds"`) or `{ root, prefix }` object describing how consumers import components. See [Import statements](#import-statements) below.      |
 
 See [Introspecting components](/guides/introspecting-components) for component detection rules, subcomponents, inherited props, generics, warnings, and [when the TypeScript program builds](/guides/introspecting-components#when-it-runs).
 
@@ -147,12 +148,12 @@ The `define*` functions turn plain object trees into typed token layers. See [De
 ### Layer functions
 
 ```ts
-defineReferenceTokens<T>(input: T): StampTree<T, "ref">
-defineSystemTokens<T>(input: T): StampTree<T, "system">
-defineComponentTokens<T>(input: T): StampTree<T, "components">
+defineReferenceTokens<T extends TokenTree>(input: T): StampTree<T, "ref">
+defineSystemTokens<T extends TokenTree>(input: T): StampTree<T, "system">
+defineComponentTokens<T extends TokenTree>(input: T): StampTree<T, "components">
 ```
 
-Each function accepts a tree of plain objects whose leaves are [`tokens` factories](/config/primitives), scales, or tokens from an earlier layer. It returns a tree of identical shape with every token _stamped_ with its layer and path.
+Each function accepts a `TokenTree` whose leaves are [`tokens` factories](/config/primitives), scales, or tokens from an earlier layer—TypeScript rejects unwrapped raw values at compile time. It returns a tree of identical shape with every token _stamped_ with its layer and path.
 
 | Function                | Layer        | Path prefix | Example path          |
 | ----------------------- | ------------ | ----------- | --------------------- |
@@ -202,6 +203,7 @@ const system = defineSystemTokens({
 defineTheme(
   tokens: TokenTree,
   overrides: PartialTree,
+  options?: { extends?: ThemeOverride | readonly ThemeOverride[] },
 ): ThemeOverride
 
 defineThemeAxis(input: {
@@ -211,10 +213,11 @@ defineThemeAxis(input: {
 }): ThemeAxisDefinition
 ```
 
-| Parameter   | Description                                                                                           |
-| ----------- | ----------------------------------------------------------------------------------------------------- |
-| `tokens`    | Target token tree: a layer, a group inside a layer, or `{ ref, system }` to override multiple layers. |
-| `overrides` | Partial tree mirroring `tokens`, with raw or stamped tokens at the leaves.                            |
+| Parameter   | Description                                                                                                  |
+| ----------- | ------------------------------------------------------------------------------------------------------------ |
+| `tokens`    | Target token tree: a layer, a group inside a layer, or `{ ref, system }` to override multiple layers.        |
+| `overrides` | Partial tree mirroring `tokens`, with raw or stamped tokens at the leaves.                                   |
+| `options`   | Optional `{ extends }` to inherit from one or more base `ThemeOverride`s; later entries and `overrides` win. |
 
 `defineTheme` returns a `ThemeOverride` mapping dotted token paths to their overriding values (and alias targets). Register it in [`themes`](#themes) directly (`themes: { dark }`) or inside an axis (`themes: { mode: defineThemeAxis({ default: "light", contexts: { dark } }) }`).
 
@@ -233,7 +236,7 @@ TypeScript enforces these rules on `overrides`:
 
 - **Leaves** must match the replaced token's type, using either a raw token or a `ref`/`system` alias.
 - **Keys** must exist in `tokens`; typos fail at compile time.
-- **Scales** allow full replacement only with identical keys and token type.
+- **Scales** accept either a full replacement with identical keys and token type, or a partial step map overriding individual steps (`{ gray: { 900: tokens.color('#000000') } }`).
 
 #### defineTheme errors
 

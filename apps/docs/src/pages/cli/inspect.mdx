@@ -77,7 +77,7 @@ A `Next:` hint points to `--props` and `inspect types` for truncated details. `-
 
 `inspect search <query...>` finds items when you do not know their exact names: `"danger"`, `"tooltip"`, or a hardcoded `"#ef4444"`. Matching uses case-insensitive substrings; each argument acts as a separate query, and an item matches when **any** query hits.
 
-- **Tokens:** Searches path, CSS variable (`--system-color-accent`), alias, description, deprecation text, and every default or themed value.
+- **Tokens:** Searches path, CSS variable (including any configured prefix), consumer usage syntax (such as `bg-primary` or `vars.systemColorsAccent`), alias, description, deprecation text, and every default or themed value.
 - **Components:** Searches name, category, description, usage notes, deprecation text, and own prop names and descriptions.
 - **Types:** Searches id, description, usage notes, deprecation text, member names and descriptions, and literal values.
 - **Guides:** Searches id, title, category, description, tags, deprecation text, and Markdown content.
@@ -111,13 +111,13 @@ Markdown output lets coding agents use your design system accurately without rea
 | Command              | Document                                                                                                                                                                                                                                                                                                         |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `inspect`            | `{ schemaVersion, kind: "overview", config, tokens: { total, layers }, themes, components?, types?, guides? }` where `themes` is an array of `{ name, default, description?, contexts }` axes, `components` is `{ total, documented, undocumented, names, undocumentedNames }`, and `guides` is `{ total, ids }` |
-| `inspect tokens`     | `{ schemaVersion, kind: "tokens", tokens }` with `layer`, `path`, `name`, `type`, `alias?`, `description?`, `deprecated?`, `cssVar`, and `values` (`default` plus differing themes)                                                                                                                              |
+| `inspect tokens`     | `{ schemaVersion, kind: "tokens", tokens }` with `layer`, `path`, `name`, `type`, `alias?`, `description?`, `deprecated?`, `cssVar`, `usage?`, and `values` (`default` plus differing themes)                                                                                                                    |
 | `inspect components` | `{ schemaVersion, kind: "components", components, types }` matching [ComponentInfo](/plugin-api#componentinfo) and transitive [TypeInfo](/plugin-api#typeinfo)                                                                                                                                                   |
 | `inspect types`      | `{ schemaVersion, kind: "types", types }` with selected types and transitive references                                                                                                                                                                                                                          |
 | `inspect guides`     | `{ schemaVersion, kind: "guides", guides }` with `id`, `title`, `description?`, `category?`, `order?`, `tags?`, `deprecated?`, `sourceFilePath`, and `content`                                                                                                                                                   |
 | `inspect search`     | `{ schemaVersion, kind: "search", queries, tokens, components, types, guides, suggestions? }` with full hits plus `matchedIn`, and `suggestions` only on zero hits                                                                                                                                               |
 
-`schemaVersion` is `"5"` and bumps only on breaking schema changes.
+`schemaVersion` is `"6"` and bumps only on breaking schema changes.
 
 - **stdout** carries only the result. Logs and warnings go to stderr; `inspect components` and `inspect guides` warn only about displayed items and project-wide issues.
 - With `--theme`, every token includes that theme in `values`, falling back to its default value when not overridden.

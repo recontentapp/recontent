@@ -3,7 +3,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 
 import { describe, expect, test } from '@jest/globals'
-import { PluginContext } from '@recontentapp/core'
+import { emptyAnnotations, PluginContext } from '@recontentapp/core'
 
 import {
   defineConfig,
@@ -12,6 +12,7 @@ import {
   defineTheme,
   tokens,
 } from '../../src/index.js'
+import { runPlugins } from '../../src/plugins/runner.js'
 import { generateTailwindFiles, tailwind } from '../../src/plugins/tailwind.js'
 function build() {
   const ref = defineReferenceTokens({
@@ -62,6 +63,8 @@ function ctxOf(config: ReturnType<typeof build>['config']): PluginContext {
     themes: config.themes,
     root: '/project',
     logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+    annotations: emptyAnnotations(),
+    addWatchFile: () => {},
   }
 }
 
@@ -558,5 +561,44 @@ process.stdout.write(compiler.build(${JSON.stringify(candidates)}));`,
     } finally {
       await fs.rm(dir, { recursive: true, force: true })
     }
+  })
+
+  test('annotate() does not cache stale mappings before buildStart mutates the registry', async () => {
+    const fixture = build()
+    const tw = tailwind({
+      outDir: 'out',
+      theme: { shadow: { card: fixture.system.shadow.card } },
+    })
+    const mutator = {
+      name: 'acme:mutate-shadow',
+      buildStart(ctx: PluginContext) {
+        const entry = ctx.registry.get('system.shadow.card')
+
+        if (entry?.$type === 'shadow') {
+          ctx.registry.set('system.shadow.card', {
+            ...entry,
+            $value: tokens.shadow({
+              color: fixture.ref.color.primary,
+              offsetX: '0px',
+              offsetY: '2px',
+              blur: '16px',
+              spread: '0px',
+            }).$value,
+          })
+        }
+      },
+    }
+    const config = defineConfig({
+      tokens: { ref: fixture.ref, system: fixture.system, components: {} },
+      plugins: [mutator, tw],
+    })
+    const result = await runPlugins(config, {
+      root: '/',
+      logger: { info() {}, warn() {}, error() {}, debug() {} },
+    })
+    const css = result.files[0].content
+
+    expect(css).toContain('0px 2px 16px 0px')
+    expect(css).not.toContain('0px 2px 4px 0px')
   })
 })

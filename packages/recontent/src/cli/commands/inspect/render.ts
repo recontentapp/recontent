@@ -20,6 +20,7 @@ import {
   resolveDocTokenValue,
   DocToken,
   SnapshotThemeAxis,
+  ThemeUsage,
   SCHEMA_VERSION,
   TokenLayer,
   parseThemeSpec,
@@ -38,6 +39,8 @@ export type Overview = {
   config: string
   tokens: DocToken[]
   themes: SnapshotThemeAxis[]
+  themeUsage?: ThemeUsage[]
+  notes?: string[]
   components?: ComponentInfo[]
   types?: TypeInfo[]
   guides?: GuideInfo[]
@@ -208,7 +211,17 @@ function defaultThemeColumns(themes: readonly SnapshotThemeAxis[]): string[] {
 }
 
 export function renderOverview(overview: Overview, format: Format, hints = true): string {
-  const { tokens, themes, components, types, guides, introspectionError, guidesError } = overview
+  const {
+    tokens,
+    themes,
+    themeUsage,
+    notes,
+    components,
+    types,
+    guides,
+    introspectionError,
+    guidesError,
+  } = overview
   const layers = LAYERS.map((layer) => {
     const inLayer = tokens.filter((token) => token.layer === layer)
 
@@ -265,6 +278,8 @@ export function renderOverview(overview: Overview, format: Format, hints = true)
         config: overview.config,
         tokens: { total: tokens.length, layers },
         themes,
+        ...(themeUsage?.length ? { themeUsage } : {}),
+        ...(notes?.length ? { notes } : {}),
         ...(componentsJson ? { components: componentsJson } : {}),
         ...(components ? { types: (types ?? []).map((type) => type.id) } : {}),
         ...(guidesJson ? { guides: guidesJson } : {}),
@@ -280,6 +295,22 @@ export function renderOverview(overview: Overview, format: Format, hints = true)
     `Config: ${code(overview.config)}`,
     `Themes: ${formatOverviewThemes(themes)}`,
   ]
+
+  if (themeUsage?.length) {
+    for (const entry of themeUsage) {
+      const pairs = Object.entries(entry.contexts)
+
+      if (pairs.length > 0) {
+        lines.push(
+          `Theme activation (${entry.target}): ${pairs.map(([ctx, syntax]) => `${code(ctx)} → ${code(syntax)}`).join(', ')}`,
+        )
+      }
+    }
+  }
+
+  if (notes?.length) {
+    lines.push('', ...notes.map((note) => `- ${escapeText(note)}`))
+  }
 
   lines.push('', `## Tokens (${tokens.length})`, '')
 
@@ -458,6 +489,10 @@ function tokenNotes(token: DocToken): string {
 
   if (token.alias) {
     parts.push(`→ ${code(token.alias)}`)
+  }
+
+  if (token.usage?.length) {
+    parts.push(`Usage: ${token.usage.map((u) => code(u.syntax)).join(', ')}`)
   }
 
   if (token.description) {

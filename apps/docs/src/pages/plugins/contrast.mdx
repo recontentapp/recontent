@@ -23,12 +23,12 @@ contrast(options: ContrastPluginOptions): RecontentPlugin
 
 Each rule accepts these fields:
 
-| Field        | Type                   | Default   | Description                                                             |
-| ------------ | ---------------------- | --------- | ----------------------------------------------------------------------- |
-| `foreground` | `string`               | required  | Dotted key for a color token or group (`system.color.text`).            |
-| `background` | `string`               | required  | Dotted key for a color token or group.                                  |
-| `min`        | `number`               | `4.5`     | Minimum contrast ratio (`3` for large text and UI, `7` for AAA).        |
-| `severity`   | `"error" \| "warning"` | `"error"` | Errors fail the build; warnings print to stderr and let the build pass. |
+| Field        | Type                   | Default   | Description                                                                                |
+| ------------ | ---------------------- | --------- | ------------------------------------------------------------------------------------------ |
+| `foreground` | `ColorTarget`          | required  | Typed color token, scale, nested color group (`system.color.text`), or dotted path string. |
+| `background` | `ColorTarget`          | required  | Typed color token, scale, nested color group, or dotted path string.                       |
+| `min`        | `number`               | `4.5`     | Minimum contrast ratio (`3` for large text and UI, `7` for AAA).                           |
+| `severity`   | `"error" \| "warning"` | `"error"` | Errors fail the build; warnings print to stderr and let the build pass.                    |
 
 Plugin name: `recontent:contrast`.
 

@@ -1,4 +1,6 @@
 import {
+  collectPluginAnnotations,
+  formatCssPrefixConflict,
   typeClosure,
   ComponentInfo,
   GuideWarning,
@@ -245,7 +247,7 @@ function executeInspectInternal(
     warnings = [],
     guideWarnings = [],
   } = loaded
-  const { tokens, themes, components, types, guides } = snapshot
+  const { tokens, themes, themeUsage, notes, components, types, guides } = snapshot
   function failure(errors: InspectError[], exitCode: 1 | 2 = NO_MATCH) {
     return {
       ok: false as const,
@@ -333,6 +335,8 @@ function executeInspectInternal(
             config: source,
             tokens,
             themes,
+            themeUsage,
+            notes,
             components,
             types,
             guides,
@@ -498,12 +502,23 @@ export function executeInspect(
   return executeInspectInternal(loaded, target, format, hints, false)
 }
 
+export function collectCheckedAnnotations(project: Project) {
+  const annotations = collectPluginAnnotations(project.config, project.root)
+
+  if (annotations.cssPrefixConflict && annotations.cssPrefixConflict.length > 1) {
+    throw new Error(formatCssPrefixConflict(annotations.cssPrefixConflict))
+  }
+
+  return annotations
+}
+
 async function loadLocalSnapshot(
   options: Extract<InspectOptions, { configPath: string }>,
 ): Promise<{ loaded: LoadedSnapshot; logger: Logger }> {
   const { configPath, cwd, logLevel, target } = options
   const project = await loadCheckedProject({ configPath, cwd, logLevel })
   const { config, logger } = project
+  const annotations = collectCheckedAnnotations(project)
   const { components, error } =
     needsIntrospection(target) && config.introspection
       ? await tryIntrospection(project, { cache: options.cache })
@@ -513,7 +528,7 @@ async function loadLocalSnapshot(
 
   return {
     loaded: {
-      snapshot: createSnapshot(config, components?.introspection, guides?.guides),
+      snapshot: createSnapshot(config, components?.introspection, guides?.guides, annotations),
       source: displayPath(cwd, configPath),
       sourceKind: 'config',
       introspectionError: error,

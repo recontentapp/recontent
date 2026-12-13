@@ -96,10 +96,10 @@ describe('composites', () => {
 })
 
 describe('themes', () => {
-  test('a ref override produces a [data-theme="dark"] block containing only the overridden var', () => {
+  test('a ref override produces a .dark block containing only the overridden var', () => {
     const { config } = themedConfig({ layer: 'ref' })
     const css = generateCss(config)
-    const match = css.match(/\[data-theme="dark"\] \{\n([\s\S]*?)\n\}/)
+    const match = css.match(/\.dark \{\n([\s\S]*?)\n\}/)
     expect(match).not.toBeNull()
     // The system and component tokens aliasing it follow through var(), so they are not repeated.
     expect(match![1]).toBe('  --ref-color-black: #111111;')
@@ -108,7 +108,7 @@ describe('themes', () => {
   test('a system-layer override produces a theme block (Fix A)', () => {
     const { config } = themedConfig({ layer: 'system' })
     const css = generateCss(config)
-    const match = css.match(/\[data-theme="dark"\] \{\n([\s\S]*?)\n\}/)
+    const match = css.match(/\.dark \{\n([\s\S]*?)\n\}/)
     expect(match).not.toBeNull()
     expect(match![1]).toBe('  --system-colors-accent: #111111;')
   })
@@ -116,14 +116,14 @@ describe('themes', () => {
   test("a theme alias emits var() instead of the target's value", () => {
     const { config } = themedConfig({ layer: 'system', alias: true })
     const css = generateCss(config)
-    const match = css.match(/\[data-theme="dark"\] \{\n([\s\S]*?)\n\}/)
+    const match = css.match(/\.dark \{\n([\s\S]*?)\n\}/)
     expect(match![1]).toBe('  --system-colors-accent: var(--ref-color-white);')
   })
 
   test('a component-layer override produces a theme block', () => {
     const { config } = themedConfig({ layer: 'components' })
     const css = generateCss(config)
-    const match = css.match(/\[data-theme="dark"\] \{\n([\s\S]*?)\n\}/)
+    const match = css.match(/\.dark \{\n([\s\S]*?)\n\}/)
     expect(match).not.toBeNull()
     expect(match![1]).toBe('  --button-background: #111111;')
   })
@@ -145,7 +145,7 @@ describe('themes', () => {
       themes: { dark },
     })
     const css = generateCss(config)
-    const match = css.match(/\[data-theme="dark"\] \{\n([\s\S]*?)\n\}/)
+    const match = css.match(/\.dark \{\n([\s\S]*?)\n\}/)
     expect(match![1]).toMatch(/--system-typography-body-font-family: Georgia;/)
     expect(match![1]).toMatch(/--system-typography-body-font-size: 18px;/)
     expect(match![1]).toMatch(/--system-typography-body-font-weight: 700;/)
@@ -161,8 +161,8 @@ describe('themes', () => {
       themes: { dark, light },
     })
     const css = generateCss(config)
-    const darkIndex = css.indexOf('[data-theme="dark"]')
-    const lightIndex = css.indexOf('[data-theme="light"]')
+    const darkIndex = css.indexOf('.dark {')
+    const lightIndex = css.indexOf('.light {')
     expect(darkIndex).toBeGreaterThan(-1)
     expect(lightIndex).toBeGreaterThan(darkIndex)
   })
@@ -191,14 +191,16 @@ describe('structure & options', () => {
     expect(blocks[1]).toMatch(/--system-colors-accent/)
     expect(blocks[2]).toMatch(/^:root \{/)
     expect(blocks[2]).toMatch(/--button-background/)
-    expect(blocks[3]).toMatch(/^\[data-theme="dark"\] \{/)
+    expect(blocks[3]).toMatch(/^\.dark \{/)
   })
 
-  test('default selector is [data-theme="x"]; themeSelector \'class\' emits .x; themeAttribute is honoured', () => {
+  test('default selector is .x; themeSelector \'attribute\' emits [data-theme="x"]; themeAttribute is honoured', () => {
     const { config } = themedConfig({ layer: 'ref' })
-    expect(generateCss(config)).toMatch(/\[data-theme="dark"\]/)
-    expect(generateCss(config, { themeSelector: 'class' })).toMatch(/\.dark \{/)
-    expect(generateCss(config, { themeAttribute: 'data-mode' })).toMatch(/\[data-mode="dark"\]/)
+    expect(generateCss(config)).toMatch(/\.dark \{/)
+    expect(generateCss(config, { themeSelector: 'attribute' })).toMatch(/\[data-theme="dark"\]/)
+    expect(
+      generateCss(config, { themeSelector: 'attribute', themeAttribute: 'data-mode' }),
+    ).toMatch(/\[data-mode="dark"\]/)
   })
 
   test('generateCssFiles returns exactly one tokens.css with class selectors, by default or when the selector is undefined', () => {
@@ -248,7 +250,7 @@ describe('structure & options', () => {
     expect(output).toContain('--ds-system-body-font-size: var(--ds-ref-typography-base-font-size);')
     expect(output).toContain('0px 2px 4px 0px var(--ds-ref-color-black)')
     expect(output).toContain('--ds-button-background: var(--ds-system-accent);')
-    expect(output).toContain('[data-theme="dark"] {\n  --ds-ref-color-black: #111111;')
+    expect(output).toContain('.dark {\n  --ds-ref-color-black: #111111;')
     expect(output).not.toMatch(/--(?!ds-)[a-z]/)
   })
 
@@ -269,7 +271,7 @@ describe('structure & options', () => {
 
   test('a theme name that is no TypeScript identifier is fine, hyphens are valid in CSS', () => {
     const { config } = themedConfig({ layer: 'ref', name: 'dark-mode' })
-    expect(generateCss(config)).toContain('[data-theme="dark-mode"]')
+    expect(generateCss(config)).toContain('.dark-mode {')
   })
 
   test('a themeAttribute containing a quote throws', () => {

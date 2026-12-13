@@ -9,6 +9,7 @@ import ts from 'typescript'
 import { collectLocalImports } from '../../config-graph.js'
 import { displayPath } from '../../utils/fs.js'
 import {
+  collectCheckedAnnotations,
   executeInspect,
   loadCheckedProject,
   loadHeadlessSnapshot,
@@ -83,13 +84,14 @@ function createLocalInspector(
 
   async function loadState(): Promise<LocalState> {
     const project = await loadCheckedProject({ configPath, cwd, logLevel })
+    const annotations = collectCheckedAnnotations(project)
     const configFiles = [...new Set([...collectLocalImports(configPath), configPath])]
 
     return {
       project,
       configFiles,
       configStamp: stampOf(configFiles),
-      baseSnapshot: createSnapshot(project.config),
+      baseSnapshot: createSnapshot(project.config, undefined, undefined, annotations),
       source: displayPath(cwd, configPath),
       // The previous program makes the next one incremental.
       program: state?.program,

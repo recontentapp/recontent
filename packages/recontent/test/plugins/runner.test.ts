@@ -1,8 +1,29 @@
-import { describe, expect, test } from '@jest/globals'
-import { Config, PluginContext, RecontentPlugin } from '@recontentapp/core'
+import path from 'node:path'
 
-import { defineConfig, defineReferenceTokens, tokens } from '../../src/index.js'
-import { stylex, typescript, typescriptNative, vanillaExtract } from '../../src/plugins/index.js'
+import { describe, expect, test } from '@jest/globals'
+import {
+  collectPluginAnnotations,
+  Config,
+  createSnapshot,
+  PluginContext,
+  RecontentPlugin,
+  searchSnapshot,
+} from '@recontentapp/core'
+
+import {
+  defineConfig,
+  defineReferenceTokens,
+  defineSystemTokens,
+  defineTheme,
+  tokens,
+} from '../../src/index.js'
+import {
+  css,
+  stylex,
+  typescript,
+  typescriptNative,
+  vanillaExtract,
+} from '../../src/plugins/index.js'
 import { needsGuides, needsIntrospection, runPlugins } from '../../src/plugins/runner.js'
 import { generateStylexFiles } from '../../src/plugins/stylex.js'
 import { generateTypeScriptNativeFiles } from '../../src/plugins/typescript-native.js'
@@ -234,7 +255,9 @@ describe('dependsOn', () => {
     }
 
     expect(needsIntrospection(baseConfig([record('tokens-only', ['tokens'])]))).toBe(false)
-    expect(needsIntrospection(config({ entry: 'src/index.ts', importPath: '@acme/ds' }))).toBe(true)
+    expect(
+      needsIntrospection(config({ entries: [{ entry: 'src/index.ts', importPath: '@acme/ds' }] })),
+    ).toBe(true)
   })
 
   test('a plugin whose components are optional runs without introspection, and gets them with it', async () => {
@@ -244,7 +267,7 @@ describe('dependsOn', () => {
     expect(
       needsIntrospection({
         ...baseConfig([optional]),
-        introspection: { entry: 'src/index.ts', importPath: '@acme/ds' },
+        introspection: { entries: [{ entry: 'src/index.ts', importPath: '@acme/ds' }] },
       }),
     ).toBe(true)
 
@@ -340,4 +363,122 @@ test.each([
   expect(() => generate(config)).toThrow(
     `Theme name "dark-mode" cannot be used with the "${target}" output target`,
   )
+})
+
+describe('annotations, watchFiles, and cross-output cohesion', () => {
+  test('aggregates annotate() metadata, propagates addWatchFile, and detects conflicting cssPrefix', async () => {
+    const ref = defineReferenceTokens({ gray: { 900: tokens.color('#111111') } })
+    const system = defineSystemTokens({ primary: ref.gray[900] })
+    const dark = defineTheme(system, { primary: tokens.color('#eeeeee') })
+
+    const watcherPlugin: RecontentPlugin = {
+      name: 'acme:watcher',
+      annotate: () => ({
+        tokens: { 'system.primary': [{ target: 'swift', syntax: 'DSColor.primary' }] },
+        notes: ['Use DSColor in iOS views.'],
+      }),
+      buildStart: (ctx) => {
+        ctx.addWatchFile('external/tokens.json')
+      },
+      validate: () => [
+        { severity: 'warning', component: 'Button', message: 'Check contrast' },
+        { severity: 'warning', guide: 'theming', message: 'Update guide' },
+      ],
+    }
+
+    const config = defineConfig({
+      tokens: { ref, system },
+      themes: { dark },
+      plugins: [
+        css({ outDir: 'out', prefix: 'ds' }),
+        stylex({ outDir: 'out/stylex' }),
+        vanillaExtract({ outDir: 'out/ve' }),
+        typescript({ outDir: 'out/ts' }),
+        typescriptNative({ outDir: 'out/native' }),
+        watcherPlugin,
+      ],
+    })
+
+    const result = await runPlugins(config, runOptions)
+    expect(result.watchFiles).toEqual([path.resolve(runOptions.root, 'external/tokens.json')])
+    expect(result.diagnostics).toEqual([
+      expect.objectContaining({ component: 'Button', message: 'Check contrast' }),
+      expect.objectContaining({ guide: 'theming', message: 'Update guide' }),
+    ])
+
+    const annotations = collectPluginAnnotations(config, runOptions.root)
+    expect(annotations.cssPrefix).toBe('ds')
+    expect(annotations.tokens['system.primary']).toEqual(
+      expect.arrayContaining([
+        { target: 'stylex', syntax: 'vars.systemPrimary' },
+        { target: 'vanilla-extract', syntax: 'systemVars.primary' },
+        { target: 'ts', syntax: 'theme.system.primary' },
+        { target: 'ts-native', syntax: 'theme.system.primary' },
+        { target: 'swift', syntax: 'DSColor.primary' },
+      ]),
+    )
+    expect(annotations.themes.map((t) => t.target)).toEqual([
+      'css',
+      'stylex',
+      'vanilla-extract',
+      'ts',
+      'ts-native',
+    ])
+
+    const snapshot = createSnapshot(config, undefined, undefined, annotations)
+    expect(snapshot.schemaVersion).toBe('6')
+    const primary = snapshot.tokens.find((t) => t.path === 'system.primary')!
+    expect(primary.cssVar).toBe('--ds-system-primary')
+    expect(primary.usage?.some((u) => u.syntax === 'vars.systemPrimary')).toBe(true)
+
+    const hits = searchSnapshot({ tokens: snapshot.tokens, components: [], types: [] }, [
+      'vars.systemPrimary',
+    ])
+    expect(hits.tokens.map((h) => h.item.path)).toEqual(['system.primary'])
+
+    const conflicting = defineConfig({
+      tokens: { ref, system },
+      plugins: [css({ outDir: 'out/a', prefix: 'a' }), css({ outDir: 'out/b', prefix: 'b' })],
+    })
+    const conflictResult = await runPlugins(conflicting, runOptions)
+    expect(conflictResult.files).toEqual([])
+    expect(conflictResult.diagnostics).toEqual([
+      expect.objectContaining({
+        severity: 'error',
+        message: expect.stringContaining('Conflicting CSS variable prefixes'),
+      }),
+    ])
+
+    const hyphenated = defineConfig({
+      tokens: { ref, system },
+      themes: {
+        'color-mode': { dark },
+        density: { compact: defineTheme(system, { primary: tokens.color('#cccccc') }) },
+      },
+      plugins: [stylex({ outDir: 'out/stylex' }), typescript({ outDir: 'out/ts' })],
+    })
+    const hyphenAnnotations = collectPluginAnnotations(hyphenated, runOptions.root)
+    expect(
+      hyphenAnnotations.themes.find((t) => t.target === 'stylex')?.contexts['color-mode=dark'],
+    ).toBe('getTheme({ "color-mode": "dark" })')
+    expect(
+      hyphenAnnotations.themes.find((t) => t.target === 'ts')?.contexts['color-mode=dark'],
+    ).toBe('resolveTheme({ "color-mode": "dark" })')
+
+    const watchedOnError: string[] = []
+    const throwingPlugin: RecontentPlugin = {
+      name: 'acme:throws',
+      generate(ctx) {
+        ctx.addWatchFile('external/broken.json')
+        throw new Error('broken input')
+      },
+    }
+    await expect(
+      runPlugins(defineConfig({ tokens: { ref }, plugins: [throwingPlugin] }), {
+        ...runOptions,
+        onWatchFile: (resolved) => watchedOnError.push(resolved),
+      }),
+    ).rejects.toThrow('broken input')
+    expect(watchedOnError).toEqual([path.resolve(runOptions.root, 'external/broken.json')])
+  })
 })

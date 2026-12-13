@@ -1,18 +1,46 @@
-export type IntrospectionConfigInput = {
+export type ImportPathConfig = string | { root: string; prefix?: string }
+
+export type IntrospectionEntry = {
   /** Barrel file, relative to the config. Every export that resolves to a React component is introspected. */
   entry: string
-  /** Defaults to the nearest tsconfig.json upward from `entry`. */
-  tsconfig?: string
-  /** Export names to skip. */
-  exclude?: string[]
   /**
-   * How consumers import the components, to print an import statement for each.
+   * How consumers import the components from this entry, to print an import statement for each.
    * - A module specifier (a package, or an alias of `entry`): `import { Button } from "<specifier>"`.
    * - `{ root, prefix }` when there is no barrel for consumers and each component's own file is imported:
    *   the specifier is `prefix` plus the path of the file defining the component relative to `root`
    *   (relative to the config), without extension or trailing `/index`. A default export is imported as a default import.
    */
-  importPath: string | { root: string; prefix?: string }
+  importPath: ImportPathConfig
+  /** Export names to skip for this entry. */
+  exclude?: string[]
+}
+
+export type IntrospectionConfigInput = (
+  | {
+      /** Barrel file, relative to the config. Every export that resolves to a React component is introspected. */
+      entry: string
+      /** How consumers import the components, to print an import statement for each. */
+      importPath: ImportPathConfig
+    }
+  | {
+      /**
+       * Multiple entrypoints for subpath-exported packages or multi-barrel repos.
+       * Pass either an array of `{ entry, importPath, exclude? }` objects or a map
+       * of `{ [importPath]: entryFile }` (e.g. `{ "@acme/ds/button": "src/button/index.ts" }`).
+       */
+      entries: IntrospectionEntry[] | Record<string, string>
+    }
+) & {
+  /** Defaults to the nearest tsconfig.json upward from the first entry. */
+  tsconfig?: string
+  /** Export names to skip across all entries. */
+  exclude?: string[]
+}
+
+export type NormalizedIntrospectionConfig = {
+  entries: IntrospectionEntry[]
+  tsconfig?: string
+  exclude?: string[]
 }
 
 export type ExampleInfo = {
