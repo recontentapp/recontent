@@ -553,9 +553,15 @@ test('TokenTree rejects unwrapped primitives at compile time and supports tokens
 
 test('defineTheme supports partial scale overrides and theme composition via extends', () => {
   const ref = defineReferenceTokens({
+    brand: tokens.generateColorScale({ base: '#2563eb' }),
     gray: tokens.colorScale({ 100: '#f4f4f5', 500: '#71717a', 900: '#18181b' }),
     accent: tokens.color('#4f46e5'),
   })
+
+  const darkBrand = defineTheme(ref, {
+    brand: tokens.generateColorScale({ base: '#2563eb', appearance: 'dark' }),
+  })
+  expect(darkBrand.size).toBe(12)
 
   const partial = defineTheme(ref, {
     gray: { 900: tokens.color('#000000') },

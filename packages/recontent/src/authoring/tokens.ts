@@ -695,6 +695,12 @@ function colorValueOf(input: ColorInput | RawToken<'color'> | StampedToken<'colo
  * borders, 9-10 solid colors (9 is `base`, 10 its hover state) and 11-12 text.
  * Generated steps are fitted to the sRGB gamut and emitted as oklch colors.
  */
+function generateColorScale(
+  input: GenerateColorScaleInput<never> & { steps?: undefined },
+): ChainableScale<ScaleStep, 'color'>
+function generateColorScale<Key extends string | number>(
+  input: GenerateColorScaleInput<Key> & { steps: readonly Key[] },
+): ChainableScale<Key, 'color'>
 function generateColorScale<Key extends string | number = ScaleStep>(
   input: GenerateColorScaleInput<Key>,
 ): ChainableScale<Key, 'color'> {
