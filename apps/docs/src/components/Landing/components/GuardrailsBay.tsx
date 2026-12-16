@@ -57,6 +57,11 @@ const CI_CHECKS = [
       'Compares tokens, props, and unions against git history. Pipe clean markdown to PR comments or pass --format json.',
   },
   {
+    command: 'recontent inspect components --undocumented --fail-on-undocumented',
+    detail:
+      'Fails CI when any exported component is missing both @usage notes and @example snippets.',
+  },
+  {
     command: 'contrast({ rules })',
     detail: 'Checks WCAG AA/AAA ratios across the Cartesian product of every color-affecting axis.',
   },
@@ -75,7 +80,8 @@ export function GuardrailsBay() {
             </h2>
             <p className="lp-sub">
               Compare tokens and component APIs against git history, fail builds when generated
-              files drift, and verify WCAG contrast across every theme combination.
+              files drift or components lack docs, and verify WCAG contrast across every theme
+              combination.
             </p>
           </div>
           <div className="lp-rack-links">

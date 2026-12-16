@@ -18,6 +18,7 @@ import {
 export default defineConfig({
   tokens: { ref, system },
   introspection: { entry: "src/components/index.ts", importPath: "@acme/ds" },
+  guides: "docs/guides",
   plugins: [
     css({ outDir: "src/styles" }),
     tailwind({ outDir: "src/styles", theme: { color: system.color } }),
@@ -27,7 +28,7 @@ export default defineConfig({
     designMD({ outDir: "." }),
     inspect({ outDir: "dist" }),
     contrast({
-      rules: [{ foreground: "system.color.text", background: "system.color.surface" }],
+      rules: [{ foreground: system.color.text, background: system.color.surface }],
     }),
   ],
 });`)
@@ -73,14 +74,14 @@ const FEATURED_PLUGINS: PluginPatch[] = [
     label: 'Docs site',
     fn: 'docs()',
     to: '/plugins/docs',
-    text: 'Self-contained searchable (⌘K) static catalog with Storybook embeds.',
+    text: 'Self-contained searchable (⌘K) catalog for tokens, components, guides, and Storybook.',
     tone: 'yellow',
   },
   {
     label: 'DESIGN.md',
     fn: 'designMD()',
     to: '/plugins/design-md',
-    text: 'Concise tokens, themes, and component rules agents load up front.',
+    text: 'Concise tokens, usage syntax, themes, components, and guides agents load up front.',
     tone: 'green',
   },
   {
@@ -102,9 +103,10 @@ export function PluginsMatrix() {
             <span className="lp-mono-tag">Built-in plugins</span>
             <h2 className="lp-h2">Quit maintaining separate token files for every styling tool</h2>
             <p className="lp-sub">
-              Emit CSS variables, Tailwind, TypeScript, DTCG, docs, and agent files from one config.
-              Run <code>recontent build --watch</code> alongside Vite or Storybook without
-              triggering extra HMR.
+              Emit CSS variables, Tailwind, TypeScript, DTCG, docs, and agent files from one
+              config—with each output plugin annotating its consumer syntax for docs and agents. Run{' '}
+              <code>recontent build --watch</code> alongside Vite or Storybook without triggering
+              extra HMR.
             </p>
           </div>
           <div className="lp-rack-links">

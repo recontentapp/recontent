@@ -11,6 +11,7 @@ const INPUT_BAYS = [
   {
     id: 'config',
     kind: 'ts' as const,
+    language: 'ts' as const,
     file: 'recontent.config.ts',
     code: lines(`import { defineConfig, defineReferenceTokens, defineSystemTokens, tokens } from "recontent";
 import { contrast, css, designMD, docs, inspect, tailwind } from "recontent/plugins";
@@ -20,18 +21,31 @@ const ref = defineReferenceTokens({
 });
 
 const system = defineSystemTokens({
-  color: { accent: ref.color.blue[9], surface: tokens.color("#ffffff") },
+  color: {
+    accent: ref.color.blue[9],
+    text: tokens.color("#111111"),
+    surface: tokens.color("#ffffff"),
+  },
 });
 
 export default defineConfig({
   tokens: { ref, system },
   introspection: { entry: "src/components/index.ts", importPath: "@acme/ds" },
-  plugins: [css(), tailwind(), docs(), designMD(), inspect(), contrast({ rules })],
+  guides: "docs/guides",
+  plugins: [
+    css({ outDir: "src/styles" }),
+    tailwind({ outDir: "src/styles", theme: { color: system.color } }),
+    docs({ outDir: "public/design" }),
+    designMD({ outDir: "." }),
+    inspect({ outDir: "dist" }),
+    contrast({ rules: [{ foreground: system.color.text, background: system.color.surface }] }),
+  ],
 });`),
   },
   {
     id: 'button',
     kind: 'tsx' as const,
+    language: 'ts' as const,
     file: 'src/components/Button.tsx',
     code: lines(`/**
  * Triggers an action.
@@ -47,6 +61,19 @@ export function Button(props: ButtonProps) {}
 
 /** @deprecated Use {@link Button} instead. */
 export function PrimaryButton(props: ButtonProps) {}`),
+  },
+  {
+    id: 'guide',
+    kind: 'md' as const,
+    language: 'md' as const,
+    file: 'docs/guides/toast.md',
+    code: lines(`---
+title: Toast notifications
+category: Patterns
+tags: [notifications, feedback]
+---
+
+Call \`toast.success("Saved")\` after mutations instead of rendering inline alerts.`),
   },
 ] as const
 
@@ -70,11 +97,11 @@ Source: \`src/components/Button.tsx\`
 
 Prefer a link when the click only navigates.
 
-| Prop | Type | Default |
-| --- | --- | --- |
-| \`label\` | \`string\` | — |
-| \`loading\` | \`boolean\` | \`false\` |
-| \`variant\` | \`"primary" \\| "ghost"\` | \`"primary"\` |
+| Prop | Type | Default | Required | Notes |
+| --- | --- | --- | --- | --- |
+| \`label\` | \`string\` | — | yes | |
+| \`loading\` | \`boolean\` | \`false\` | no | |
+| \`variant\` | \`"primary" \\| "ghost"\` | \`"primary"\` | no | |
 
 Also accepts: \`ButtonHTMLAttributes\` (288 props from @types/react)`),
   },
@@ -89,11 +116,11 @@ Also accepts: \`ButtonHTMLAttributes\` (288 props from @types/react)`),
   --button-background: var(--system-color-accent);
 }
 
-[data-mode="dark"] {
+.mode-dark {
   --system-color-accent: var(--ref-color-blue-7);
 }
 
-[data-density="compact"] {
+.density-compact {
   --system-spacing-md: 12px;
 }`),
   },
@@ -104,13 +131,15 @@ Also accepts: \`ButtonHTMLAttributes\` (288 props from @types/react)`),
     language: 'sh' as const,
     code: lines(`$ recontent mcp
 
-# MCP stdio server ready (6 read-only tools)
+# MCP stdio server ready (8 read-only tools)
 
 → get_design_system_overview()
 → get_tokens({ layer: "system", theme: "dark" })
 → list_components({ category: "Actions" })
 → get_components({ names: ["Button"] })
 → get_component_types({ names: ["ButtonProps"] })
+→ list_guides({ category: "Patterns" })
+→ get_guides({ ids: ["toast"] })
 → search_design_system({ queries: ["danger", "#ef4444"] })`),
   },
   {
@@ -223,14 +252,14 @@ export function HeroWorkbench() {
                   onClick={() => setInIdx(index)}
                 >
                   <span className={`lp-tab-glyph is-${bay.kind}`} aria-hidden="true">
-                    {bay.kind === 'tsx' ? 'TSX' : 'TS'}
+                    {bay.kind.toUpperCase()}
                   </span>
                   <span>{bay.file}</span>
                 </button>
               ))}
             </div>
             <div className="lp-bay-screen">
-              <CodeLines code={currentIn.code} language="ts" showLineNumbers />
+              <CodeLines code={currentIn.code} language={currentIn.language} showLineNumbers />
             </div>
           </div>
 

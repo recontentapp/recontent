@@ -1,10 +1,11 @@
 export { definePlugin, outputPlugin } from './factory.js'
+export { runPlugins, type RunPluginsOptions, type RunPluginsResult } from './runner.js'
 export {
   resolveTokenTarget,
   type ColorTarget,
   type ResolvedTokenTarget,
   type TokenTarget,
-} from './shared/token-target.js'
+} from '@recontentapp/core'
 
 export type {
   RecontentPlugin,

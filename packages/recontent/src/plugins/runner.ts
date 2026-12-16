@@ -1,5 +1,3 @@
-import path from 'node:path'
-
 import {
   collectPluginAnnotations,
   Config,
@@ -13,6 +11,13 @@ import {
   PluginDiagnostic,
   RecontentPlugin,
 } from '@recontentapp/core'
+
+import {
+  posixIsAbsolute,
+  posixNormalize,
+  posixRelative,
+  posixResolve,
+} from './shared/posix-path.js'
 
 function sortPlugins(plugins: RecontentPlugin[]): RecontentPlugin[] {
   const pre: RecontentPlugin[] = []
@@ -157,7 +162,7 @@ export async function runPlugins(
         return
       }
 
-      const resolved = path.resolve(options.root, fileOrDir)
+      const resolved = posixResolve(options.root, fileOrDir)
       watchFiles.add(resolved)
       options.onWatchFile?.(resolved)
     },
@@ -218,11 +223,11 @@ export async function runPlugins(
     )
 
     for (const file of pluginFiles) {
-      const normalized = path.posix.normalize(file.path.replaceAll('\\', '/'))
-      const resolved = path.resolve(options.root, normalized)
-      const relToRoot = path.relative(options.root, resolved)
+      const normalized = posixNormalize(file.path)
+      const resolved = posixResolve(options.root, normalized)
+      const relToRoot = posixRelative(options.root, resolved)
 
-      if (relToRoot.startsWith('..') || path.isAbsolute(relToRoot)) {
+      if (relToRoot.startsWith('..') || posixIsAbsolute(relToRoot)) {
         throw new Error(
           `Plugin "${plugin.name}" attempted to emit a file outside project root: "${file.path}".`,
         )

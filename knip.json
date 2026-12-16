@@ -41,10 +41,13 @@
         "vocs.config.ts",
         "recontent.config.ts",
         "src/pages/**/*.{md,mdx,tsx}",
+        "src/components/Landing/Landing.tsx",
+        "src/playground/PlaygroundIsland.tsx",
+        "src/playground/engine/playground.worker.ts",
         "src/snippets/*.config.ts",
         "test/*.test.mjs"
       ],
-      "project": ["src/**/*.ts", "test/*.mjs", "*.ts"],
+      "project": ["src/**/*.{ts,tsx}", "test/*.mjs", "*.ts"],
       "ignore": ["src/pages.gen.ts"]
     }
   }

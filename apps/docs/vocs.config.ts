@@ -30,6 +30,10 @@ export default defineConfig({
   socials: [{ icon: 'github', link: 'https://github.com/recontentapp/recontent' }],
   topNav: [
     {
+      text: 'Playground',
+      link: '/playground',
+    },
+    {
       text: 'Changelog',
       link: 'https://github.com/recontentapp/recontent/releases',
       external: true,

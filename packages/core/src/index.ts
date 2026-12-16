@@ -10,6 +10,15 @@ export {
   type SrgbColor,
 } from './color/contrast.js'
 export {
+  contrastRatio,
+  evaluateContrastRules,
+  relevantAxesForColor,
+  type ContrastEvaluationResult,
+  type ContrastPairResult,
+  type ContrastRule,
+  type ResolvedContrastColor,
+} from './color/contrast-rules.js'
+export {
   colorLuminance,
   fitOklchToSrgb,
   relativeLuminance,
@@ -193,6 +202,17 @@ export type {
   TokenScale,
   TokenTree,
 } from './token-model/model.js'
+export {
+  buildReverseAliasIndex,
+  type ReverseAliasIndex,
+  type ReverseAliasReference,
+} from './token-model/reverse-alias.js'
+export {
+  resolveTokenTarget,
+  type ColorTarget,
+  type ResolvedTokenTarget,
+  type TokenTarget,
+} from './token-model/token-target.js'
 export type {
   ThemeAxis,
   ThemeOverride,

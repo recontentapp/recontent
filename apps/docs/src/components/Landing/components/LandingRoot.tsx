@@ -93,6 +93,9 @@ export function LandingRoot({ children }: { children: ReactNode }) {
                   <Link to="/introduction/getting-started">DOCS</Link>
                 </li>
                 <li>
+                  <Link to="/playground">PLAYGROUND</Link>
+                </li>
+                <li>
                   <a
                     target="_blank"
                     rel="noopener noreferrer"

@@ -339,8 +339,13 @@
 .lp-root :is(a, button).lp-key-yellow {
   background: var(--system-color-accent-yellow);
   color: var(--system-color-onAccent);
-  border: 1px solid var(--system-color-onAccent);
+  border: 1px solid var(--system-color-lineStrong);
   box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.25);
+}
+
+.lp-root :is(a, button).lp-key-yellow:hover {
+  filter: brightness(0.95);
+  border-color: var(--system-color-foreground);
 }
 
 .lp-root :is(a, button).lp-key-yellow:active {
@@ -450,6 +455,10 @@
 
 .lp-tab-glyph.is-sh {
   color: #2db87c;
+}
+
+.lp-tab-glyph.is-md {
+  color: #f05a3c;
 }
 
 .lp-bay-head {
@@ -733,8 +742,7 @@
   border: 1px solid var(--system-color-lineStrong);
 }
 
-.lp-switch-bank,
-.lp-selector-readout {
+.lp-switch-bank {
   display: grid;
   gap: 0.35rem;
 }
@@ -1851,7 +1859,7 @@
   background: var(--system-color-bay);
   color: var(--system-color-foreground);
   border: 1px solid var(--system-color-line);
-  border-bottom: 3px solid transparent;
+  border-bottom: 3px solid var(--system-color-line);
   cursor: pointer;
 }
 
@@ -1962,9 +1970,15 @@
   gap: 1px;
 }
 
-@media (min-width: 52rem) {
+@media (min-width: 44rem) {
   .lp-ci-strip {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 68rem) {
+  .lp-ci-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 

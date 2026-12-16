@@ -48,7 +48,7 @@ const SLIDES: ComponentSlide[] = [
     ],
     transitiveType: {
       name: 'interface TabItem',
-      source: 'src/components/Tabs.tsx:1',
+      source: 'src/components/Tabs.tsx',
       definition: '{ value: string; label: string; disabled?: boolean }',
     },
     inherited: {
@@ -134,7 +134,7 @@ export function Button({
     ],
     transitiveType: {
       name: 'type DialogSize',
-      source: 'src/components/Dialog.tsx:1',
+      source: 'src/components/Dialog.tsx',
       definition: '"sm" | "md" | "lg" | "fullscreen"',
     },
     source: lines(`export type DialogSize = "sm" | "md" | "lg" | "fullscreen";
@@ -173,24 +173,25 @@ export function ComponentIntrospection() {
             <span className="lp-mono-tag">Component introspection</span>
             <h2 className="lp-h2">Keep component docs from drifting behind your code</h2>
             <p className="lp-sub">
-              Point Recontent at your React entry file to read props, defaults, subcomponents, and
-              JSDoc straight from TypeScript. Works with or without tokens.
+              Point Recontent at your React entry file—or multiple subpath entries—to read props,
+              defaults, subcomponents, and JSDoc straight from TypeScript. Pair with Markdown
+              guides, with or without tokens.
             </p>
           </div>
           <div className="lp-rack-links">
-            <Link to="/guides/introspecting-components" className="lp-link">
-              <span>Introspecting components</span>
-              <ArrowUpRightIcon />
-            </Link>
             <a
               href="https://example-docs.recontent.app/"
               target="_blank"
               rel="noopener noreferrer"
               className="lp-link"
             >
-              <span>Live docs() example</span>
+              <span>Live docs example</span>
               <ArrowUpRightIcon />
             </a>
+            <Link to="/guides/introspecting-components" className="lp-link">
+              <span>Introspecting components</span>
+              <ArrowUpRightIcon />
+            </Link>
           </div>
         </div>
 

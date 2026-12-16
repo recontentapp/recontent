@@ -5,7 +5,7 @@ import { Link } from 'vocs'
 
 import { ArrowUpRightIcon, LogoMark } from './Icons.tsx'
 
-type HookId = 'buildStart' | 'validate' | 'generate' | 'buildEnd'
+type HookId = 'annotate' | 'buildStart' | 'validate' | 'generate' | 'buildEnd'
 
 type HookDef = {
   id: HookId
@@ -18,8 +18,16 @@ type HookDef = {
 
 const HOOKS: HookDef[] = [
   {
-    id: 'buildStart',
+    id: 'annotate',
     index: '01',
+    name: 'annotate',
+    returns: 'PluginAnnotation',
+    tone: 'blue',
+    summary: 'Publish CSS prefixes, consumer usage syntax, and theme activation to docs & agents.',
+  },
+  {
+    id: 'buildStart',
+    index: '02',
     name: 'buildStart',
     returns: 'void | Promise<void>',
     tone: 'blue',
@@ -27,7 +35,7 @@ const HOOKS: HookDef[] = [
   },
   {
     id: 'validate',
-    index: '02',
+    index: '03',
     name: 'validate',
     returns: 'PluginDiagnostic[]',
     tone: 'coral',
@@ -35,7 +43,7 @@ const HOOKS: HookDef[] = [
   },
   {
     id: 'generate',
-    index: '03',
+    index: '04',
     name: 'generate',
     returns: 'EmittedFile[]',
     tone: 'yellow',
@@ -43,7 +51,7 @@ const HOOKS: HookDef[] = [
   },
   {
     id: 'buildEnd',
-    index: '04',
+    index: '05',
     name: 'buildEnd',
     returns: 'void | Promise<void>',
     tone: 'green',
@@ -55,10 +63,14 @@ const API_PRIMITIVES = [
   'ctx.registry',
   'ctx.themes',
   'ctx.components',
-  'ctx.types',
+  'ctx.guides',
+  'ctx.annotations',
+  'ctx.addWatchFile()',
+  'definePlugin()',
+  'outputPlugin()',
+  'resolveTokenTarget()',
   'resolveValue()',
   'aliasChain()',
-  'dependsOn',
 ] as const
 
 type CloudGroup = {
@@ -91,9 +103,10 @@ const CLOUD_GROUPS: CloudGroup[] = [
   {
     label: 'COMPONENT & WORKFLOW TOOLS',
     items: [
+      { label: 'Token usage syntax', hook: 'annotate', tone: 'blue' },
+      { label: 'Theme activation notes', hook: 'annotate', tone: 'blue' },
       { label: 'Figma Code Connect', hook: 'generate', tone: 'yellow' },
       { label: 'Storybook argTypes', hook: 'generate', tone: 'yellow' },
-      { label: 'IDE snippets', hook: 'generate', tone: 'yellow' },
       { label: 'Build telemetry', hook: 'buildStart', tone: 'blue' },
       { label: 'Release manifests', hook: 'buildEnd', tone: 'green' },
       { label: 'PR bot summaries', hook: 'buildEnd', tone: 'green' },
@@ -113,9 +126,9 @@ export function PluginApiBay() {
             <span className="lp-mono-tag">Plugin API</span>
             <h2 className="lp-h2">Extend Recontent to your custom needs & stack</h2>
             <p className="lp-sub">
-              Write targets, validators, or workflow tools on the same four-hook lifecycle as
-              built-in plugins, with resolved tokens, themes, and introspected components already in
-              context.
+              Write targets, validators, or workflow tools on the same five-hook lifecycle as
+              built-in plugins, with resolved tokens, themes, introspected components, guides, and
+              plugin annotations already in context.
             </p>
           </div>
           <div className="lp-rack-links">

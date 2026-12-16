@@ -24,10 +24,12 @@ type Page =
   | { path: '/guides/troubleshooting'; render: 'static' }
   | { path: '/guides/using-plugins'; render: 'static' }
   | { path: '/guides/working-with-themes'; render: 'static' }
+  | { path: '/guides/writing-guides'; render: 'static' }
   | { path: '/'; render: 'static' }
   | { path: '/introduction/getting-started'; render: 'static' }
   | { path: '/introduction/installation'; render: 'static' }
   | { path: '/introduction/why-recontent'; render: 'static' }
+  | { path: '/playground'; render: 'static' }
   | { path: '/plugin-api'; render: 'static' }
   | { path: '/plugins/contrast'; render: 'static' }
   | { path: '/plugins/css'; render: 'static' }

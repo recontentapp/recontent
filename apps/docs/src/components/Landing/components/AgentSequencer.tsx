@@ -20,43 +20,61 @@ const AGENT_STEPS: SeqStep[] = [
   {
     id: 'orient',
     title: 'Orient',
-    summary: 'Inspect themes, token counts, and exported components in one call.',
+    summary: 'Inspect themes, token layers, component coverage, and guides in one call.',
     command: 'recontent inspect',
     tone: 'blue',
     code: lines(`$ recontent inspect
 
 # Overview
 
+Config: \`recontent.config.ts\`
+Themes: \`dark\`
+Theme activation (css): \`dark\` → \`.dark\`
+
 ## Tokens (15)
-## Themes (2)
-\`default\`, \`dark\`
+
+| Layer | Tokens | Types |
+| --- | --- | --- |
+| ref | 10 | color 10 |
+| system | 5 | color 3, dimension 2 |
+
 ## Components (2)
+
+2 documented.
 
 \`Button\`, \`Select\`
 
-Next: \`recontent inspect components Button\``),
+## Guides (2)
+
+\`forms\`, \`toast\`
+
+Next: \`recontent inspect tokens system.color\` · \`recontent inspect components Button\``),
   },
   {
     id: 'search',
     title: 'Search',
-    summary: 'Query tokens, components, and types by keyword, CSS variable, or raw hex.',
+    summary: 'Query tokens, consumer usage syntax, components, types, and guides.',
     command: 'recontent inspect search danger "#ef4444"',
     tone: 'yellow',
     code: lines(`$ recontent inspect search danger "#ef4444"
 
 # Search: \`danger\`, \`"#ef4444"\`
 
-2 matches.
+3 matches.
 
 ## Tokens (1)
 
-| Token | Value | CSS |
-| --- | --- | --- |
-| \`system.color.danger\` | \`#ef4444\` | \`--system-color-danger\` |
+| Token | Value | CSS | Notes |
+| --- | --- | --- | --- |
+| \`system.color.danger\` | \`#ef4444\` | \`--system-color-danger\` | Usage: \`bg-danger\` |
 
 ## Components (1)
 
 - \`Alert\` — Status banner. · matched in prop \`tone\`
+
+## Guides (1)
+
+- \`toast\` — Toast notifications · matched in content
 
 Next: \`recontent inspect components Alert\``),
   },
@@ -76,11 +94,11 @@ Import: \`import { Select } from "@acme/ds"\`
 
 Source: \`src/components/Select.tsx\`
 
-| Prop | Type | Required |
-| --- | --- | --- |
-| \`onChange\` | \`(value: string) => void\` | no |
-| \`options\` | \`{ value: string; label: string; }[]\` | yes |
-| \`value\` | \`string\` | no |`),
+| Prop | Type | Default | Required | Notes |
+| --- | --- | --- | --- | --- |
+| \`onChange\` | \`(value: string) => void\` | — | no | |
+| \`options\` | \`{ value: string; label: string; }[]\` | — | yes | |
+| \`value\` | \`string\` | — | no | |`),
   },
   {
     id: 'recover',
@@ -94,18 +112,20 @@ Source: \`src/components/Select.tsx\`
   {
     id: 'mcp',
     title: 'MCP Stdio',
-    summary: 'Serve 6 read-only tools over stdio for Claude Code, Cursor, and VS Code.',
+    summary: 'Serve 8 read-only tools over stdio for Claude Code, Cursor, and VS Code.',
     command: 'recontent mcp',
     tone: 'blue',
     code: lines(`$ recontent mcp
 
-# MCP stdio server ready (reloads on config or component edit)
+# MCP stdio server ready (reloads on config, component, or guide edit)
 
 → get_design_system_overview()
 → get_tokens({ layer: "system", theme: "dark" })
 → list_components({ category: "Actions" })
 → get_components({ names: ["Button"] })
 → get_component_types({ names: ["ButtonProps"] })
+→ list_guides({ category: "Patterns" })
+→ get_guides({ ids: ["toast"] })
 → search_design_system({ queries: ["danger", "#ef4444"] })`),
   },
   {
@@ -119,16 +139,27 @@ Source: \`src/components/Select.tsx\`
 
 # Overview
 
-Package: \`@acme/ds@1.4.0\` (snapshot: dist/recontent.json)
+Config: \`@acme/ds\`
+Themes: \`dark\`
 
 ## Tokens (48)
-## Themes (2)
-\`default\`, \`dark\`
+
+| Layer | Tokens | Types |
+| --- | --- | --- |
+| ref | 32 | color 24, dimension 8 |
+| system | 16 | color 10, dimension 6 |
+
 ## Components (12)
+
+12 documented.
 
 \`Alert\`, \`Badge\`, \`Button\`, \`Dialog\`, \`Input\`, \`Select\`, …
 
-Next: \`recontent inspect components Button --from @acme/ds\``),
+## Guides (3)
+
+\`forms\`, \`layout\`, \`toast\`
+
+Next: \`recontent inspect components Alert\``),
   },
 ]
 
@@ -147,7 +178,8 @@ export function AgentSequencer() {
               Prevent coding agents from guessing props and hardcoding colors
             </h2>
             <p className="lp-sub">
-              Let agents query tokens, props, and usage notes on demand over CLI or MCP. Ship a{' '}
+              Let agents query tokens, consumer usage syntax, props, and Markdown guides on demand
+              over CLI or MCP—with deprecated APIs separated clearly. Ship a{' '}
               <code>recontent.json</code> snapshot in your npm package so consuming repos can
               inspect it with <code>--from</code>.
             </p>

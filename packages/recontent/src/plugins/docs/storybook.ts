@@ -1,7 +1,7 @@
-import fs from 'node:fs'
-import path from 'node:path'
-
 import { PluginContext } from '@recontentapp/core'
+
+import { posixRelative, posixResolve } from '../shared/posix-path.js'
+
 export type StorybookOptions = {
   /**
    * Storybook's build output (`storybook build`), relative to the config file. Its `index.json` is read to
@@ -18,13 +18,38 @@ export type Story = { id: string; name: string }
 
 type IndexEntry = { type?: string; id?: string; name?: string; importPath?: string }
 
-function posix(file: string) {
-  return file.split(path.sep).join('/')
+type FsReader = (file: string) => string
+
+function defaultReadFile(): FsReader | undefined {
+  const proc = globalThis.process as
+    | { getBuiltinModule?: (id: string) => { readFileSync?: (p: string, enc: string) => string } }
+    | undefined
+  const fsMod = proc?.getBuiltinModule?.('node:fs')
+
+  if (typeof fsMod?.readFileSync === 'function') {
+    const readFileSync = fsMod.readFileSync
+
+    return (file: string) => readFileSync(file, 'utf8')
+  }
+
+  return undefined
 }
 
-function readIndex(ctx: PluginContext, file: string): IndexEntry[] | undefined {
+function readIndex(
+  ctx: PluginContext,
+  file: string,
+  readFile: FsReader | undefined,
+): IndexEntry[] | undefined {
+  if (!readFile) {
+    ctx.logger.warn(
+      `docs: ${posixRelative(ctx.root, file)} cannot be read in this environment, components are documented without stories.`,
+    )
+
+    return undefined
+  }
+
   try {
-    const { entries } = JSON.parse(fs.readFileSync(file, 'utf8')) as { entries?: unknown }
+    const { entries } = JSON.parse(readFile(file)) as { entries?: unknown }
 
     if (entries && typeof entries === 'object') {
       return Object.values(entries)
@@ -34,7 +59,7 @@ function readIndex(ctx: PluginContext, file: string): IndexEntry[] | undefined {
   }
 
   ctx.logger.warn(
-    `docs: ${posix(path.relative(ctx.root, file))} is missing or not a Storybook index, components are documented without stories. Build Storybook first.`,
+    `docs: ${posixRelative(ctx.root, file)} is missing or not a Storybook index, components are documented without stories. Build Storybook first.`,
   )
 
   return undefined
@@ -44,6 +69,7 @@ function readIndex(ctx: PluginContext, file: string): IndexEntry[] | undefined {
 export function loadStories(
   ctx: PluginContext,
   storybook: StorybookOptions | undefined,
+  readFile: FsReader | undefined = defaultReadFile(),
 ): Map<string, Story[]> {
   const stories = new Map<string, Story[]>()
   const components = ctx.components?.filter((component) => component.stories?.length)
@@ -52,15 +78,15 @@ export function loadStories(
     return stories
   }
 
-  const indexPath = path.resolve(ctx.root, storybook.outDir, 'index.json')
+  const indexPath = posixResolve(ctx.root, storybook.outDir, 'index.json')
   ctx.addWatchFile(indexPath)
-  const entries = readIndex(ctx, indexPath)
+  const entries = readIndex(ctx, indexPath, readFile)
 
   if (!entries) {
     return stories
   }
 
-  const storybookRoot = path.resolve(ctx.root, storybook.root ?? '.')
+  const storybookRoot = posixResolve(ctx.root, storybook.root ?? '.')
   const byFile = new Map<string, Story[]>()
 
   for (const entry of entries) {
@@ -74,7 +100,7 @@ export function loadStories(
       continue
     }
 
-    const file = posix(path.relative(ctx.root, path.resolve(storybookRoot, importPath)))
+    const file = posixRelative(ctx.root, posixResolve(storybookRoot, importPath))
     let list = byFile.get(file)
 
     if (!list) {

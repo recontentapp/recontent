@@ -58,7 +58,7 @@ const SPECIMENS: SpecimenDef[] = [
     label: 'Gradient',
     badge: 'LINEAR / CONIC',
     factory:
-      'tokens.gradient({ kind: "linear", angle: "115deg", stops: [{ color: ref.blue[9], position: 0 }, ...] })',
+      'tokens.gradient({ kind: "linear", angle: "115deg", stops: [{ color: ref.color.blue[9], position: 0 }, ...] })',
     note: 'Linear, radial, and conic gradients with aliased stops and DTCG $extensions["com.recontent"] metadata.',
   },
   {

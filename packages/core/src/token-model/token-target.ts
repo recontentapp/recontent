@@ -1,13 +1,7 @@
-import {
-  isStampedToken,
-  isTokenScale,
-  pathKey,
-  ScaleBinding,
-  TokenBinding,
-  TokenEntry,
-  TokenRegistry,
-  TokenType,
-} from '@recontentapp/core'
+import { isStampedToken, isTokenScale, pathKey } from './guards.js'
+import { ScaleBinding, TokenBinding } from './model.js'
+import { TokenEntry, TokenRegistry } from './registry.js'
+import { TokenType } from './values.js'
 
 export type TokenTarget<T extends TokenType = TokenType> =
   | string

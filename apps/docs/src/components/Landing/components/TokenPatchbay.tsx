@@ -24,14 +24,12 @@ export function TokenPatchbay() {
   const selectorParts: string[] = []
 
   if (modeAxis === 'dark') {
-    selectorParts.push('[data-mode="dark"]')
+    selectorParts.push('.mode-dark')
   }
 
   if (densityAxis === 'compact') {
-    selectorParts.push('[data-density="compact"]')
+    selectorParts.push('.density-compact')
   }
-
-  const specimenSelector = selectorParts.length > 0 ? selectorParts.join('') : ':root'
 
   return (
     <section className="lp-rack-band" id="tokens">
@@ -102,11 +100,6 @@ export function TokenPatchbay() {
                   COMPACT
                 </button>
               </div>
-            </div>
-
-            <div className="lp-selector-readout">
-              <span className="lp-mono-sm">ACTIVE CSS SELECTOR</span>
-              <code>{specimenSelector}</code>
             </div>
           </div>
 
