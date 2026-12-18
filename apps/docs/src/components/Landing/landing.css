@@ -142,13 +142,14 @@
   padding: 0;
   background: var(--system-color-bay);
   color: var(--system-color-foreground);
-  border: 1px solid var(--system-color-lineStrong);
+  border: 1px solid var(--system-color-line);
   border-radius: var(--system-radius-xs);
   cursor: pointer;
+  transition: border-color var(--system-motion-duration) var(--system-motion-easing);
 }
 
 .lp-hw-toggle:hover {
-  border-color: var(--system-color-foreground);
+  border-color: var(--system-color-lineStrong);
 }
 
 .lp-hw-toggle svg {
@@ -339,13 +340,13 @@
 .lp-root :is(a, button).lp-key-yellow {
   background: var(--system-color-accent-yellow);
   color: var(--system-color-onAccent);
-  border: 1px solid var(--system-color-lineStrong);
+  border: 1px solid var(--system-color-line);
   box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.25);
 }
 
 .lp-root :is(a, button).lp-key-yellow:hover {
   filter: brightness(0.95);
-  border-color: var(--system-color-foreground);
+  border-color: var(--system-color-lineStrong);
 }
 
 .lp-root :is(a, button).lp-key-yellow:active {
@@ -356,18 +357,18 @@
 .lp-root :is(a, button).lp-key-matte {
   background: var(--system-color-bay);
   color: var(--system-color-foreground);
-  border: 1px solid var(--system-color-lineStrong);
+  border: 1px solid var(--system-color-line);
   box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.2);
 }
 
 .lp-root :is(a, button).lp-key-matte:hover {
-  border-color: var(--system-color-foreground);
+  border-color: var(--system-color-lineStrong);
 }
 
 /* Dual-Bay Rack Workbench */
 .lp-bench {
   display: grid;
-  border: 1px solid var(--system-color-lineStrong);
+  border: 1px solid var(--system-color-line);
   background: var(--system-color-screen);
 }
 
@@ -739,7 +740,7 @@
   gap: 1.25rem 2rem;
   padding: 1rem 1.2rem;
   background: var(--system-color-bay);
-  border: 1px solid var(--system-color-lineStrong);
+  border: 1px solid var(--system-color-line);
 }
 
 .lp-switch-bank {
@@ -857,7 +858,7 @@
 .lp-specimen {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--system-color-lineStrong);
+  border: 1px solid var(--system-color-line);
   transition:
     background 180ms ease,
     color 180ms ease;
@@ -914,7 +915,7 @@
   display: flex;
   flex-direction: column;
   background: var(--system-color-bay);
-  border: 1px solid var(--system-color-lineStrong);
+  border: 1px solid var(--system-color-line);
 }
 
 .lp-sub-bay-dark {
@@ -989,7 +990,7 @@
   display: flex;
   flex-direction: column;
   background: var(--system-color-bay);
-  border: 1px solid var(--system-color-lineStrong);
+  border: 1px solid var(--system-color-line);
 }
 
 .lp-stage-canvas {
@@ -1131,7 +1132,7 @@
   position: relative;
   height: 2.2rem;
   background: var(--system-color-bay);
-  border: 1px solid var(--system-color-lineStrong);
+  border: 1px solid var(--system-color-line);
   overflow: hidden;
 }
 
@@ -1192,7 +1193,7 @@
 .lp-gradient-bar {
   height: 5rem;
   border-radius: var(--system-radius-sm);
-  border: 1px solid var(--system-color-lineStrong);
+  border: 1px solid var(--system-color-line);
   background: linear-gradient(115deg, #2563eb 0%, #ffd84d 50%, #f05a3c 100%);
   background-size: 160% 160%;
   animation: lp-grad-shift 6s ease infinite alternate;
@@ -1264,7 +1265,7 @@
   margin-bottom: 1rem;
   padding: 0.65rem 0.9rem;
   background: var(--system-color-bay);
-  border: 1px solid var(--system-color-lineStrong);
+  border: 1px solid var(--system-color-line);
 }
 
 .lp-carousel-tabs {
@@ -1320,7 +1321,7 @@
   padding: 0;
   background: var(--system-color-background);
   color: var(--system-color-foreground);
-  border: 1px solid var(--system-color-lineStrong);
+  border: 1px solid var(--system-color-line);
   font-family: var(--system-fontFamily-mono);
   font-size: 0.85rem;
   cursor: pointer;
@@ -1330,7 +1331,7 @@
 }
 
 .lp-carousel-btn:hover {
-  border-color: var(--system-color-accent-yellow);
+  border-color: var(--system-color-lineStrong);
   background: var(--system-color-bay);
 }
 
@@ -1350,7 +1351,7 @@
   display: flex;
   flex-direction: column;
   background: var(--system-color-background);
-  border: 1px solid var(--system-color-lineStrong);
+  border: 1px solid var(--system-color-line);
   border-radius: var(--system-radius-sm);
   overflow: hidden;
 }
@@ -1478,7 +1479,7 @@
 .lp-docs-kbd {
   padding: 0.14rem 0.42rem;
   background: var(--system-color-bay);
-  border: 1px solid var(--system-color-lineStrong);
+  border: 1px solid var(--system-color-line);
   color: var(--system-color-muted);
   flex-shrink: 0;
 }
@@ -1537,7 +1538,7 @@
 
 .lp-tag-chip {
   padding: 0.14rem 0.45rem;
-  border: 1px solid var(--system-color-lineStrong);
+  border: 1px solid var(--system-color-line);
   font-family: var(--system-fontFamily-mono);
   font-size: 0.66rem;
   color: var(--system-color-muted);
@@ -1644,7 +1645,7 @@
   background: var(--system-color-bay);
   color: var(--system-color-foreground);
   border: 1px solid var(--system-color-line);
-  border-left: 3px solid var(--system-color-lineStrong);
+  border-left: 3px solid var(--system-color-line);
   cursor: pointer;
   transition:
     border-color var(--system-motion-duration) var(--system-motion-easing),
@@ -1652,6 +1653,11 @@
 }
 
 .lp-hook-card:hover {
+  border-color: var(--system-color-lineStrong);
+}
+
+.lp-hook-card.is-active {
+  background: var(--system-color-background);
   border-color: var(--system-color-lineStrong);
 }
 
@@ -1669,11 +1675,6 @@
 
 .lp-hook-card.is-green {
   border-left-color: var(--system-color-accent-green);
-}
-
-.lp-hook-card.is-active {
-  background: var(--system-color-background);
-  border-color: var(--system-color-foreground);
 }
 
 .lp-hook-card-top {
@@ -1775,7 +1776,7 @@
   flex: 1;
   padding: 1.05rem 1.1rem;
   background: var(--system-color-bay);
-  border: 1px solid var(--system-color-lineStrong);
+  border: 1px solid var(--system-color-line);
 }
 
 .lp-cloud-group {
@@ -1796,7 +1797,7 @@
   gap: 0.4rem;
   padding: 0.34rem 0.68rem;
   background: var(--system-color-background);
-  border: 1px solid var(--system-color-lineStrong);
+  border: 1px solid var(--system-color-line);
   border-radius: var(--system-radius-full);
   font-family: var(--system-fontFamily-mono);
   font-size: 0.72rem;
@@ -1861,6 +1862,11 @@
   border: 1px solid var(--system-color-line);
   border-bottom: 3px solid var(--system-color-line);
   cursor: pointer;
+  transition: border-color var(--system-motion-duration) var(--system-motion-easing);
+}
+
+.lp-seq-key:hover {
+  border-color: var(--system-color-lineStrong);
 }
 
 .lp-seq-top {
@@ -1924,7 +1930,7 @@
 .lp-seq-monitor {
   background: var(--system-color-screen);
   color: var(--system-color-onScreen);
-  border: 1px solid var(--system-color-lineStrong);
+  border: 1px solid var(--system-color-line);
 }
 
 /* CH.05 // Git Diff & CI Guardrails */
@@ -2037,6 +2043,10 @@
   transition: border-color var(--system-motion-duration) var(--system-motion-easing);
 }
 
+.lp-root a.lp-patch-tile:hover {
+  border-color: var(--system-color-lineStrong);
+}
+
 .lp-root a.lp-patch-tile.is-blue {
   border-top-color: var(--system-color-accent-blue);
 }
@@ -2051,10 +2061,6 @@
 
 .lp-root a.lp-patch-tile.is-yellow {
   border-top-color: var(--system-color-accent-yellow);
-}
-
-.lp-root a.lp-patch-tile:hover {
-  border-color: var(--system-color-foreground);
 }
 
 .lp-root a.lp-patch-tile-more {
@@ -2092,7 +2098,7 @@
   align-items: center;
   padding: clamp(1.5rem, 4vw, 2.5rem);
   background: var(--system-color-bay);
-  border: 1px solid var(--system-color-lineStrong);
+  border: 1px solid var(--system-color-line);
 }
 
 @media (min-width: 58rem) {
@@ -2134,15 +2140,16 @@
   padding: 0.95rem 1.05rem;
   background: var(--system-color-screen);
   color: var(--system-color-onScreen);
-  border: 1px solid var(--system-color-lineStrong);
+  border: 1px solid var(--system-color-line);
   font-family: var(--system-fontFamily-mono);
   font-size: 0.84rem;
   cursor: pointer;
   text-align: left;
+  transition: border-color var(--system-motion-duration) var(--system-motion-easing);
 }
 
 .lp-cmd-slot:hover {
-  border-color: var(--system-color-accent-yellow);
+  border-color: var(--system-color-lineStrong);
 }
 
 .lp-cmd-prefix {
@@ -2174,6 +2181,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .lp-hw-toggle,
   .lp-specimen,
   .lp-specimen-btn,
   .lp-ramp-swatch,
@@ -2182,6 +2190,8 @@
   .lp-editor-tab,
   .lp-carousel-pill,
   .lp-carousel-btn,
+  .lp-seq-key,
+  .lp-cmd-slot,
   .lp-root :is(a, button).lp-key,
   .lp-root a.lp-patch-tile {
     transition: none;

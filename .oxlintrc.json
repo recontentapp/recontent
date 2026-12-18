@@ -191,6 +191,7 @@
   "ignorePatterns": [
     "**/dist/**",
     "**/.vocs/**",
+    "**/.wrangler/**",
     "**/*.gen.ts",
     "**/*.gen.tsx",
     "**/*.gen.css.ts",

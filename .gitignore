@@ -183,6 +183,9 @@ dist
 # Vocs
 .vocs/
 
+# Wrangler
+.wrangler/
+
 # Storybook
 storybook-static
 

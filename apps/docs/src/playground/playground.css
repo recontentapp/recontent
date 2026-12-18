@@ -1480,6 +1480,26 @@
   min-height: 0;
 }
 
+/* Isolate the preview from dark playground chrome tokens so it starts on its light fallbacks
+   before the worker emits scoped user CSS (and never leaks chrome tokens for omitted vars).
+   Zero-specificity :where() ensures emitted .pg-preview-scope rules always win. */
+:where(.pg-preview-scope) {
+  color-scheme: light;
+  --system-color-background: initial;
+  --system-color-chassis: initial;
+  --system-color-bay: initial;
+  --system-color-foreground: initial;
+  --system-color-muted: initial;
+  --system-color-lineStrong: initial;
+  --system-color-accent-coral: initial;
+  --system-color-onAccent: initial;
+  --system-radius-sm: initial;
+  --system-radius-md: initial;
+  --system-radius-full: initial;
+  --system-spacing-sm: initial;
+  --system-spacing-md: initial;
+}
+
 .pg-preview-scope {
   flex: 1;
   min-height: 0;

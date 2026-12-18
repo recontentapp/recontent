@@ -6,6 +6,7 @@ const baseUrl = process.env.DOCS_BASE_URL ?? 'https://recontent.app'
 
 export default defineConfig({
   title: 'Recontent.app',
+  titleTemplate: `%s · Recontent.app`,
   description:
     'Define typed tokens, introspect React components, and serve both from one CLI to your team, coding agents, and CI.',
   baseUrl,
