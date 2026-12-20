@@ -17,8 +17,8 @@ const ref = defineReferenceTokens({
       700: '#2a2722',
     }),
     cream: tokens.colorScale({
-      50: '#faf5e6',
-      100: '#f1ead6',
+      50: '#fcf8ee',
+      100: '#f5f0e1',
       200: '#f7f1df',
     }),
     white: tokens.color('#ffffff'),
