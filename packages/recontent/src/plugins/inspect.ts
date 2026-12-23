@@ -16,16 +16,20 @@ export type InspectPluginOptions = {
 export function inspect(options: InspectPluginOptions): RecontentPlugin {
   return outputPlugin(
     'recontent:inspect',
-    ['tokens', 'introspection?', 'guides?'],
+    ['tokens', 'introspection?', 'guides?', 'patterns?'],
     options,
     (ctx) => {
       const introspected =
         ctx.components && ctx.types ? { components: ctx.components, types: ctx.types } : undefined
+      const patternData =
+        ctx.patterns !== undefined || ctx.patternConfig !== undefined
+          ? { patterns: ctx.patterns, patternConfig: ctx.patternConfig }
+          : undefined
 
       return [
         {
           filename: options.filename ?? 'recontent.json',
-          content: `${JSON.stringify(createSnapshot(ctx, introspected, ctx.guides), null, 2)}\n`,
+          content: `${JSON.stringify(createSnapshot(ctx, introspected, ctx.guides, undefined, patternData), null, 2)}\n`,
         },
       ]
     },

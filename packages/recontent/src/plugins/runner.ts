@@ -7,6 +7,8 @@ import {
   TypeInfo,
   Logger,
   EmittedFile,
+  PatternConfig,
+  PatternSpec,
   PluginContext,
   PluginDiagnostic,
   RecontentPlugin,
@@ -50,6 +52,13 @@ function consumesGuides(plugin: RecontentPlugin): boolean {
   )
 }
 
+function consumesPatterns(plugin: RecontentPlugin): boolean {
+  return (
+    plugin.dependsOn?.includes('patterns') === true ||
+    plugin.dependsOn?.includes('patterns?') === true
+  )
+}
+
 /**
  * Whether the project needs introspecting: it has an `introspection` block and
  * a plugin consumes components. A plugin that requires them (`"introspection"`,
@@ -82,6 +91,16 @@ export function needsGuides(config: Config): boolean {
   return config.guides !== undefined && config.plugins.some(consumesGuides)
 }
 
+export function needsPatterns(config: Config): boolean {
+  const required = config.plugins.find((plugin) => plugin.dependsOn?.includes('patterns'))
+
+  if (required && !config.patterns) {
+    throw new Error(`\`${required.name}\` depends on patterns; add \`patterns\` to defineConfig().`)
+  }
+
+  return config.patterns !== undefined && config.plugins.some(consumesPatterns)
+}
+
 export type RunPluginsOptions = {
   root: string
   logger: Logger
@@ -91,10 +110,16 @@ export type RunPluginsOptions = {
   types?: TypeInfo[]
   /** Handed to the plugins that depend on guides. */
   guides?: GuideInfo[]
+  /** Handed to the plugins that depend on patterns. */
+  patterns?: PatternSpec[]
+  /** Pattern config accompanying `patterns`. */
+  patternConfig?: PatternConfig
   /** Why `components` is missing: the plugins that depend on it fail with this message, the others still run. */
   introspectionError?: string
   /** Why `guides` is missing: the plugins that depend on it fail with this message, the others still run. */
   guidesError?: string
+  /** Why `patterns` is missing: the plugins that depend on it fail with this message, the others still run. */
+  patternsError?: string
   /** Called with the generated files before `buildEnd` runs, so `buildEnd` sees the written files on disk. */
   write?: (files: readonly EmittedFile[]) => void | Promise<void>
   /** When true (e.g. `build --check`), skips `buildEnd` side effects. */
@@ -137,6 +162,7 @@ export async function runPlugins(
     const blockedByIntrospection =
       options.introspectionError !== undefined && consumesIntrospection(plugin)
     const blockedByGuides = options.guidesError !== undefined && consumesGuides(plugin)
+    const blockedByPatterns = options.patternsError !== undefined && consumesPatterns(plugin)
 
     if (blockedByIntrospection) {
       failures.push(`[${plugin.name}] ${options.introspectionError}`)
@@ -146,7 +172,11 @@ export async function runPlugins(
       failures.push(`[${plugin.name}] ${options.guidesError}`)
     }
 
-    return !blockedByIntrospection && !blockedByGuides
+    if (blockedByPatterns) {
+      failures.push(`[${plugin.name}] ${options.patternsError}`)
+    }
+
+    return !blockedByIntrospection && !blockedByGuides && !blockedByPatterns
   })
   const annotations = collectPluginAnnotations(config, options.root)
   const watchFiles = new Set<string>()
@@ -174,6 +204,9 @@ export async function runPlugins(
         ? { components: options.components, types: options.types }
         : {}),
       ...(consumesGuides(plugin) ? { guides: options.guides } : {}),
+      ...(consumesPatterns(plugin)
+        ? { patterns: options.patterns, patternConfig: options.patternConfig }
+        : {}),
     }
   }
 

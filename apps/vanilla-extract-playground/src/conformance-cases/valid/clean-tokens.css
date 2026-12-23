@@ -1,0 +1,7 @@
+/* Clean token-only CSS file — must NOT receive violations from other CSS files. */
+.clean-surface {
+  color: var(--color-text-primary);
+  background-color: var(--color-background-card);
+  padding: var(--spacing-16);
+  border-radius: var(--radius-container);
+}

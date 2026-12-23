@@ -10,6 +10,8 @@ import { readCache, writeCache } from './introspection/cache.js'
 import { introspect, watchableFiles } from './introspection/index.js'
 import { resolveInputs } from './introspection/program.js'
 import { Logger, LogLevel, createLogger } from './logger.js'
+import { LoadedPatterns, loadPatterns } from './patterns/load.js'
+import type { PatternPropRequirements } from './patterns/model.js'
 import { Introspected } from './snapshot/types.js'
 
 export type Project = {
@@ -53,6 +55,12 @@ export async function loadIntrospection(
     oldProgram?: ts.Program
     /** Absent for `--no-cache`: neither read nor written. `version` is recontent's, since a new one may analyze differently. */
     cache?: { version: string }
+    /**
+     * Lightweight mode for `recontent check`: reuses a fresh full cache when present,
+     * otherwise introspects component identities/source paths plus only the props
+     * constrained by active patterns, storing the result in a separate `-check` cache.
+     */
+    checkOnly?: { props?: PatternPropRequirements }
   },
 ): Promise<Components> {
   const { config, logger, configPath, root } = project
@@ -60,7 +68,7 @@ export async function loadIntrospection(
   const { entries, tsconfigPath } = resolveInputs(introspection, root)
   const entryPaths = entries.map((item) => item.entry)
 
-  const key =
+  const fullKey =
     options.cache &&
     JSON.stringify({
       recontent: options.cache.version,
@@ -70,15 +78,41 @@ export async function loadIntrospection(
       tsconfigPath,
     })
 
-  const cached = key === undefined ? undefined : readCache(root, configPath, key)
+  // A fresh full cache satisfies both full and checkOnly callers.
+  const cachedFull = fullKey === undefined ? undefined : readCache(root, configPath, fullKey)
 
-  if (cached) {
+  if (cachedFull) {
     logger.debug('introspection: reused the cache.')
 
     return {
-      introspection: cached.introspection,
-      warnings: cached.warnings,
-      watch: watchableFiles(entryPaths, cached.files),
+      introspection: cachedFull.introspection,
+      warnings: cachedFull.warnings,
+      watch: watchableFiles(entryPaths, cachedFull.files),
+    }
+  }
+
+  const checkKey =
+    options.checkOnly && options.cache
+      ? JSON.stringify({
+          recontent: options.cache.version,
+          typescript: ts.version,
+          config: introspection,
+          entries: entryPaths,
+          tsconfigPath,
+          checkProps: options.checkOnly.props ?? null,
+        })
+      : undefined
+
+  const cachedCheck =
+    checkKey === undefined ? undefined : readCache(root, configPath, checkKey, '-check')
+
+  if (cachedCheck) {
+    logger.debug('introspection: reused the check cache.')
+
+    return {
+      introspection: cachedCheck.introspection,
+      warnings: cachedCheck.warnings,
+      watch: watchableFiles(entryPaths, cachedCheck.files),
     }
   }
 
@@ -87,22 +121,32 @@ export async function loadIntrospection(
     root,
     logger,
     oldProgram: options.oldProgram,
+    ...(options.checkOnly ? { checkOnly: options.checkOnly } : {}),
   })
   const warnings = [...result.warnings]
 
   const watch = watchableFiles(entryPaths, result.files)
 
-  if (key !== undefined) {
-    writeCache(root, configPath, key, {
-      introspection: { components: result.components, types: result.types },
-      warnings,
-      files: result.files,
-      missingFiles: result.missingFiles,
-      // Not the config's own: `.recontent` and the plugins' output are created there after this is stamped.
-      directories: [...new Set(watch.map((file) => path.dirname(file)))].filter(
-        (directory) => directory !== root,
-      ),
-    })
+  const writeKey = options.checkOnly ? checkKey : fullKey
+  const cacheSuffix = options.checkOnly ? '-check' : ''
+
+  if (writeKey !== undefined) {
+    writeCache(
+      root,
+      configPath,
+      writeKey,
+      {
+        introspection: { components: result.components, types: result.types },
+        warnings,
+        files: result.files,
+        missingFiles: result.missingFiles,
+        // Not the config's own: `.recontent` and the plugins' output are created there after this is stamped.
+        directories: [...new Set(watch.map((file) => path.dirname(file)))].filter(
+          (directory) => directory !== root,
+        ),
+      },
+      cacheSuffix,
+    )
   }
 
   return {
@@ -120,4 +164,13 @@ export function loadProjectGuides(project: Project): LoadedGuides {
   }
 
   return loadGuides({ config: project.config.guides, root: project.root })
+}
+
+/** Loads the composition patterns configured on a project whose config sets `patterns`. */
+export async function loadProjectPatterns(project: Project): Promise<LoadedPatterns> {
+  if (!project.config.patterns) {
+    throw new Error('Project has no `patterns` configured.')
+  }
+
+  return loadPatterns({ config: project.config.patterns, root: project.root })
 }

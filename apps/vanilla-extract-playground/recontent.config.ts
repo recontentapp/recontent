@@ -1,4 +1,5 @@
 import {
+  createPatternHelpers,
   defineConfig,
   defineReferenceTokens,
   defineComponentTokens,
@@ -7,7 +8,44 @@ import {
   defineThemeAxis,
   tokens,
 } from 'recontent'
-import { contrast, designMD, docs, vanillaExtract } from 'recontent/plugins'
+import { contrast, designMD, docs, inspect, vanillaExtract } from 'recontent/plugins'
+
+import type * as DS from './src/components'
+
+const { definePattern, definePatterns } = createPatternHelpers<typeof DS>()
+
+const stickerPlacement = definePattern({
+  id: 'sticker-placement',
+  name: 'Sticker Placement',
+  category: 'data-display',
+  status: 'recommended',
+  description: 'Keeps decorative Sticker labels restrained and out of dialog action footers.',
+  whenNotToUse: ['Action footers — Stickers are decorative badges, not interactive triggers.'],
+  rules: [
+    {
+      id: 'no-sticker-in-dialog-footer',
+      severity: 'warning',
+      when: { component: 'Dialog.Footer' },
+      assert: {
+        kind: 'forbids_descendant',
+        match: { component: 'Sticker' },
+      },
+      message: 'Avoid placing Sticker badges inside Dialog.Footer.',
+      suggestion: 'Move the Sticker to Dialog.Header or Dialog.Body.',
+    },
+    {
+      id: 'card-max-two-stickers',
+      severity: 'info',
+      when: { component: 'Card' },
+      assert: {
+        kind: 'max_descendants',
+        match: { component: 'Sticker' },
+        max: 2,
+      },
+      message: 'Keep at most two Sticker badges per Card to avoid visual clutter.',
+    },
+  ],
+})
 
 const ref = defineReferenceTokens({
   color: {
@@ -582,6 +620,11 @@ const compact = defineTheme(
 export default defineConfig({
   introspection: { entry: 'src/components.ts', importPath: { root: 'src' } },
   guides: 'guides',
+  patterns: definePatterns({
+    include: ['patterns'],
+    transparentComponents: ['Box', 'Stack'],
+    inline: [stickerPlacement],
+  }),
   tokens: { ref, system, components },
   themes: {
     mode: defineThemeAxis({
@@ -621,6 +664,9 @@ export default defineConfig({
     designMD({
       outDir: 'docs',
       description: 'Calm, dense UI components and tokens for the vanilla-extract playground.',
+    }),
+    inspect({
+      outDir: 'docs',
     }),
     vanillaExtract({
       outDir: 'src/generated',

@@ -111,7 +111,7 @@ describe('browser-safe plugin execution', () => {
     )
   })
 
-  test('built browser entrypoints contain zero static node:* imports', () => {
+  test('built browser entrypoints contain zero static node:*, oxc-parser, or typescript imports', () => {
     const pkgDir = process.cwd()
     const entryFiles = [
       path.join(pkgDir, 'dist/index.mjs'),
@@ -123,6 +123,8 @@ describe('browser-safe plugin execution', () => {
       const source = readFileSync(file, 'utf8')
       expect(source).not.toMatch(/from\s+["']node:/)
       expect(source).not.toMatch(/import\s+["']node:/)
+      expect(source).not.toMatch(/from\s+["']oxc-parser["']/)
+      expect(source).not.toMatch(/from\s+["']typescript["']/)
     }
   })
 })

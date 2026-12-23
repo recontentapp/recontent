@@ -70,14 +70,23 @@ export function declaredTypeId(
   analysis: Analysis,
   declaration: ts.InterfaceDeclaration | ts.TypeAliasDeclaration,
 ): string | undefined {
+  const cache = analysis.declaredTypeIdCache
+
+  if (cache?.has(declaration)) {
+    return cache.get(declaration)
+  }
+
   const symbol = analysis.checker.getSymbolAtLocation(declaration.name)
 
   if (!symbol || isExternal(analysis, declaration.getSourceFile())) {
+    cache?.set(declaration, undefined)
+
     return undefined
   }
 
   const id = typeId(analysis.types, declaration)
   analysis.types.declarers.set(id, { symbol, declaration })
+  cache?.set(declaration, id)
 
   return id
 }
@@ -152,17 +161,32 @@ export function referencesOfProperty(
   analysis: Analysis,
   property: ts.Symbol,
   type: ts.Type,
+  precomputedInstantiated?: boolean,
 ): string[] {
   const node = declaredTypeNode(property)
-  const found = new Set<string>()
 
-  if (node && !hasInstantiatedTypeParam(analysis.checker, node, type)) {
+  if (
+    node &&
+    !(precomputedInstantiated ?? hasInstantiatedTypeParam(analysis.checker, node, type))
+  ) {
+    const found = new Set<string>()
     referencesIn(analysis, node, found)
-  } else {
-    referencesOfType(analysis, type, found)
+
+    return [...found]
   }
 
-  return [...found]
+  const cached = analysis.referencesOfTypeCache?.get(type)
+
+  if (cached !== undefined) {
+    return cached
+  }
+
+  const found = new Set<string>()
+  referencesOfType(analysis, type, found)
+  const list = [...found]
+  analysis.referencesOfTypeCache?.set(type, list)
+
+  return list
 }
 
 function typeParametersOf(declaration: TypeDeclaration): TypeParameterInfo[] | undefined {

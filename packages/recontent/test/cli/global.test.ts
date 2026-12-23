@@ -9,11 +9,25 @@ import { binPath, copyFixture, makeScratchDir, runCli, useCliScratch } from '../
 useCliScratch()
 
 describe('recontent (global behavior)', () => {
-  test('a bare invocation prints help on stdout and exits 0', () => {
+  test('a bare invocation prints help with the CLI header on stdout and exits 0', () => {
     const result = runCli([])
 
     expect(result.status).toBe(0)
+    expect(result.stdout).toContain('Design system toolchain for humans & agents')
     expect(result.stdout).toContain('Usage: recontent')
+  })
+
+  test('subcommand --help also prints the CLI header', () => {
+    const checkHelp = runCli(['check', '--help'])
+    const nestedHelp = runCli(['inspect', 'tokens', '--help'])
+
+    expect(checkHelp.status).toBe(0)
+    expect(checkHelp.stdout).toContain('Design system toolchain for humans & agents')
+    expect(checkHelp.stdout).toContain('Usage: recontent check')
+
+    expect(nestedHelp.status).toBe(0)
+    expect(nestedHelp.stdout).toContain('Design system toolchain for humans & agents')
+    expect(nestedHelp.stdout).toContain('Usage: recontent inspect tokens')
   })
 
   test('a usage error is a single line plus a pointer to --help, not the full help', () => {

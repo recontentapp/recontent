@@ -6,6 +6,7 @@
   "scripts": {
     "recontent": "recontent",
     "dev:tokens": "recontent build -c recontent.config.ts",
+    "check:patterns": "recontent check -c recontent.config.ts src/conformance-cases",
     "start": "pnpm dev:tokens && vite",
     "build": "pnpm dev:tokens && vite build",
     "preview": "vite preview",

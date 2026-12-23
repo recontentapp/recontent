@@ -13,6 +13,7 @@ import {
   searchSnapshot,
   selectComponents,
   selectGuides,
+  selectPatterns,
   selectTokens,
   selectTypes,
   SearchScope,
@@ -20,10 +21,12 @@ import {
 import {
   IntrospectionWarning,
   LoadedGuides,
+  LoadedPatterns,
   readSnapshot,
   loadIntrospection,
   loadProject,
   loadProjectGuides,
+  loadProjectPatterns,
   Components,
   Project,
 } from '@recontentapp/core/node'
@@ -36,6 +39,7 @@ import {
   renderErrors,
   renderGuides,
   renderOverview,
+  renderPatterns,
   renderSearch,
   renderTokens,
   renderTypes,
@@ -64,10 +68,17 @@ export type InspectTarget =
     }
   | { kind: 'types'; names: string[]; deprecated?: boolean }
   | { kind: 'guides'; ids: string[]; category?: string; deprecated?: boolean }
+  | {
+      kind: 'patterns'
+      ids: string[]
+      category?: string
+      components?: string[]
+      status?: string
+    }
   | { kind: 'search'; queries: string[]; scope?: SearchScope[] }
 
 export function needsIntrospection(target: InspectTarget): boolean {
-  if (target.kind === 'tokens' || target.kind === 'guides') {
+  if (target.kind === 'tokens' || target.kind === 'guides' || target.kind === 'patterns') {
     return false
   }
 
@@ -79,12 +90,34 @@ export function needsIntrospection(target: InspectTarget): boolean {
 }
 
 export function needsGuides(target: InspectTarget): boolean {
-  if (target.kind === 'tokens' || target.kind === 'components' || target.kind === 'types') {
+  if (
+    target.kind === 'tokens' ||
+    target.kind === 'components' ||
+    target.kind === 'types' ||
+    target.kind === 'patterns'
+  ) {
     return false
   }
 
   if (target.kind === 'search' && target.scope?.length) {
     return target.scope.includes('guides')
+  }
+
+  return true
+}
+
+export function needsPatterns(target: InspectTarget): boolean {
+  if (
+    target.kind === 'tokens' ||
+    target.kind === 'components' ||
+    target.kind === 'types' ||
+    target.kind === 'guides'
+  ) {
+    return false
+  }
+
+  if (target.kind === 'search' && target.scope?.length) {
+    return target.scope.includes('patterns')
   }
 
   return true
@@ -137,6 +170,7 @@ export type LoadedSnapshot = {
   sourceKind: 'config' | 'snapshot'
   introspectionError?: string
   guidesError?: string
+  patternsError?: string
   /** What introspecting the project had to say; none from a published snapshot. */
   warnings?: IntrospectionWarning[]
   /** What loading the project's guides had to say; none from a published snapshot. */
@@ -221,6 +255,16 @@ export function tryGuides(project: Project): { guides?: LoadedGuides; error?: st
   }
 }
 
+export async function tryPatterns(
+  project: Project,
+): Promise<{ patterns?: LoadedPatterns; error?: string }> {
+  try {
+    return { patterns: await loadProjectPatterns(project) }
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
 export function loadHeadlessSnapshot(
   from: string,
   cwd: string,
@@ -244,10 +288,11 @@ function executeInspectInternal(
     sourceKind,
     introspectionError,
     guidesError,
+    patternsError,
     warnings = [],
     guideWarnings = [],
   } = loaded
-  const { tokens, themes, themeUsage, notes, components, types, guides } = snapshot
+  const { tokens, themes, themeUsage, notes, components, types, guides, patterns } = snapshot
   function failure(errors: InspectError[], exitCode: 1 | 2 = NO_MATCH) {
     return {
       ok: false as const,
@@ -340,8 +385,10 @@ function executeInspectInternal(
             components,
             types,
             guides,
+            patterns,
             introspectionError,
             guidesError,
+            patternsError,
           },
           format,
           hints,
@@ -359,7 +406,13 @@ function executeInspectInternal(
 
       const output = renderSearch(
         searchSnapshot(
-          { tokens, components: components ?? [], types: types ?? [], guides: guides ?? [] },
+          {
+            tokens,
+            components: components ?? [],
+            types: types ?? [],
+            guides: guides ?? [],
+            patterns: patterns ?? [],
+          },
           queries,
           target.scope,
         ),
@@ -488,6 +541,44 @@ function executeInspectInternal(
           .map((warning) => ({ message: warning.message })),
       )
     }
+    case 'patterns': {
+      if (patternsError !== undefined) {
+        return failure([{ message: patternsError }], 1)
+      }
+
+      if (!patterns) {
+        return failure(
+          [
+            {
+              message:
+                sourceKind === 'config'
+                  ? `${source} has no \`patterns\` configured. Add \`patterns\` to defineConfig() to inspect composition patterns.`
+                  : `${source} has no patterns in its snapshot.`,
+            },
+          ],
+          1,
+        )
+      }
+
+      const { selected, errors } = selectPatterns(patterns, {
+        ids: target.ids,
+        category: target.category,
+        components: target.components,
+        status: target.status,
+      })
+
+      if (errors.length > 0) {
+        return failure(errors)
+      }
+
+      return succeed(
+        renderPatterns(selected, {
+          format,
+          summary: target.ids.length === 0,
+          hints,
+        }),
+      )
+    }
   }
 }
 
@@ -525,14 +616,25 @@ async function loadLocalSnapshot(
       : {}
   const { guides, error: guidesError } =
     needsGuides(target) && config.guides ? tryGuides(project) : {}
+  const { patterns, error: patternsError } =
+    needsPatterns(target) && config.patterns ? await tryPatterns(project) : {}
 
   return {
     loaded: {
-      snapshot: createSnapshot(config, components?.introspection, guides?.guides, annotations),
+      snapshot: createSnapshot(
+        config,
+        components?.introspection,
+        guides?.guides,
+        annotations,
+        patterns
+          ? { patterns: patterns.patterns, patternConfig: patterns.patternConfig }
+          : undefined,
+      ),
       source: displayPath(cwd, configPath),
       sourceKind: 'config',
       introspectionError: error,
       guidesError,
+      patternsError,
       warnings: components?.warnings,
       guideWarnings: guides?.warnings,
     },

@@ -385,7 +385,14 @@ describe('searchSnapshot', () => {
 
   test('scope limits search and suggestions to the requested kinds', () => {
     const scoped = searchSnapshot(snapshot, ['tooltip'], ['tokens'])
-    expect(scoped).toEqual({ tokens: [], components: [], types: [], guides: [], suggestions: [] })
+    expect(scoped).toEqual({
+      tokens: [],
+      components: [],
+      types: [],
+      guides: [],
+      patterns: [],
+      suggestions: [],
+    })
 
     const componentsOnly = searchSnapshot(snapshot, ['tooltip'], ['components'])
     expect(componentsOnly.components.map((hit) => hit.item.name)).toEqual(['Tooltip'])

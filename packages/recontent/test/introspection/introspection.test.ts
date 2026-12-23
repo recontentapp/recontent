@@ -1,13 +1,33 @@
-import { readFileSync } from 'node:fs'
+import fs, { readFileSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { beforeAll, describe, expect, test } from '@jest/globals'
-import { ComponentInfo, PropInfo, TypeInfo } from '@recontentapp/core'
-import { IntrospectionWarning, introspect } from '@recontentapp/core/node'
+import { beforeAll, describe, expect, jest, test } from '@jest/globals'
+import {
+  ComponentInfo,
+  PropInfo,
+  TypeInfo,
+  closestMatches,
+  collectPatternPropRequirements,
+  definePattern,
+  validatePatternsAgainstComponents,
+} from '@recontentapp/core'
+import { IntrospectionWarning, introspect, loadIntrospection } from '@recontentapp/core/node'
+import ts from 'typescript'
+
+import { defineConfig } from '../../src/index.js'
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '../fixtures/introspection')
-const logger = { info() {}, warn() {}, error() {}, debug() {} }
+const debugLogs: string[] = []
+const logger = {
+  info() {},
+  warn() {},
+  error() {},
+  debug(message: string) {
+    debugLogs.push(message)
+  },
+}
 
 let components: ComponentInfo[]
 let types: TypeInfo[]
@@ -211,12 +231,20 @@ describe('C. compound components', () => {
     expect(names('Sheet.Root')).toEqual(['open'])
     expect(names('Sheet.Trigger')).toEqual(['label'])
     expect(byName.has('Sheet')).toBe(false)
+    expect(debugLogs).toContain(
+      'introspection: Sheet is a component namespace (2 subcomponents extracted).',
+    )
+    expect(debugLogs).not.toContain('introspection: Sheet is not a React component.')
   })
 
   test('C4 plain object of components: members only', () => {
     expect(byName.has('Menu')).toBe(false)
     expect(names('Menu.Root')).toEqual(['open'])
     expect(names('Menu.Item')).toEqual(['label'])
+    expect(debugLogs).toContain(
+      'introspection: Menu is a component namespace (2 subcomponents extracted).',
+    )
+    expect(debugLogs).not.toContain('introspection: Menu is not a React component.')
   })
 
   test('C5 context provider is a normal component', () => {
@@ -762,6 +790,283 @@ describe('F. JSDoc', () => {
       expect(a1s).toHaveLength(1)
       expect(a1s[0].import).toBe('import { A1 } from "@acme/ds/a1"')
       expect(deduped.warnings.some((w) => w.message.includes('A1'))).toBe(false)
+    }, 60_000)
+
+    test('discovers 3-level nested subcomponents like Modal.Header.Stepper (Bug #10)', () => {
+      const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'recontent-nested-sub-'))
+
+      try {
+        fs.mkdirSync(path.join(tempRoot, 'src'), { recursive: true })
+        fs.writeFileSync(
+          path.join(tempRoot, 'tsconfig.json'),
+          JSON.stringify({
+            compilerOptions: {
+              jsx: 'react-jsx',
+              module: 'ESNext',
+              moduleResolution: 'Bundler',
+              strict: true,
+              typeRoots: [path.resolve(root, '../../..', 'node_modules/@types')],
+            },
+          }),
+        )
+        fs.writeFileSync(
+          path.join(tempRoot, 'src/index.tsx'),
+          `
+          import type { ReactNode } from 'react'
+          function Stepper(_props: { step: number }): ReactNode { return null }
+          const Header = Object.assign(function Header(_props: { title?: string }): ReactNode { return null }, { Stepper })
+          export const Modal = Object.assign(function Modal(_props: { open?: boolean }): ReactNode { return null }, { Header })
+          `,
+        )
+
+        const result = introspect({
+          config: { entry: 'src/index.tsx', importPath: '@acme/ds' },
+          root: tempRoot,
+          logger,
+        })
+
+        const names = result.components.map((c) => c.name)
+        expect(names).toEqual(
+          expect.arrayContaining(['Modal', 'Modal.Header', 'Modal.Header.Stepper']),
+        )
+        const stepper = result.components.find((c) => c.name === 'Modal.Header.Stepper')
+        expect(stepper?.props.map((p) => p.name)).toContain('step')
+      } finally {
+        fs.rmSync(tempRoot, { recursive: true, force: true })
+      }
+    }, 60_000)
+
+    test('scopes tsconfig discovery to entries without walking the full include tree', () => {
+      const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'recontent-scoped-ts-'))
+
+      try {
+        fs.mkdirSync(path.join(tempRoot, 'ui'), { recursive: true })
+        fs.mkdirSync(path.join(tempRoot, 'excluded'), { recursive: true })
+        fs.writeFileSync(
+          path.join(tempRoot, 'tsconfig.json'),
+          JSON.stringify({
+            compilerOptions: {
+              jsx: 'react-jsx',
+              module: 'ESNext',
+              moduleResolution: 'Bundler',
+              strict: true,
+              typeRoots: [path.resolve(root, '../../..', 'node_modules/@types')],
+            },
+            include: ['.'],
+            exclude: ['excluded'],
+          }),
+        )
+        fs.writeFileSync(
+          path.join(tempRoot, 'ui/index.tsx'),
+          `import type { ReactNode } from 'react'\nexport function Badge(_props: { label: string }): ReactNode { return null }\n`,
+        )
+        fs.writeFileSync(
+          path.join(tempRoot, 'excluded/index.tsx'),
+          `import type { ReactNode } from 'react'\nexport function Hidden(_props: { label: string }): ReactNode { return null }\n`,
+        )
+
+        const readDirSpy = jest.spyOn(ts.sys, 'readDirectory')
+
+        try {
+          const ok = introspect({
+            config: { entry: 'ui/index.tsx', importPath: 'ui' },
+            root: tempRoot,
+            logger,
+          })
+          expect(ok.components.map((c) => c.name)).toEqual(['Badge'])
+          expect(readDirSpy).not.toHaveBeenCalled()
+
+          expect(() =>
+            introspect({
+              config: { entry: 'excluded/index.tsx', importPath: 'ui' },
+              root: tempRoot,
+              logger,
+            }),
+          ).toThrow(/excluded[\\/]index\.tsx" is not included by/)
+
+          // Solution-style tsconfig (`files: []` plus references) still rejects entries
+          fs.writeFileSync(
+            path.join(tempRoot, 'tsconfig.solution.json'),
+            JSON.stringify({ files: [], references: [{ path: './tsconfig.json' }] }),
+          )
+          expect(() =>
+            introspect({
+              config: {
+                entry: 'ui/index.tsx',
+                tsconfig: 'tsconfig.solution.json',
+                importPath: 'ui',
+              },
+              root: tempRoot,
+              logger,
+            }),
+          ).toThrow(/ui[\\/]index\.tsx" is not included by/)
+        } finally {
+          readDirSpy.mockRestore()
+        }
+      } finally {
+        fs.rmSync(tempRoot, { recursive: true, force: true })
+      }
+    }, 60_000)
+
+    test('checkOnly mode preserves component identities/paths, validates pattern props identically, and isolates check cache from full cache', async () => {
+      const patterns = [
+        definePattern({
+          id: 'check-only-parity',
+          name: 'Check Only Parity',
+          category: 'action',
+          status: 'recommended',
+          description: 'Exercises prop existence, enum values, and unknown prop diagnostics.',
+          rules: [
+            {
+              id: 'valid-and-invalid-props',
+              severity: 'warning',
+              when: { component: 'A6', props: { tone: 'bogus', labl: 'hi' } },
+              assert: { kind: 'prop_constraints', props: { tone: { oneOf: ['a', 'c'] } } },
+              message: 'Check A6 props.',
+            },
+            {
+              id: 'unknown-comp',
+              severity: 'warning',
+              when: { component: 'DoesNotExist' },
+              assert: { kind: 'no_raw_html', tags: ['button'] },
+              message: 'Unknown component.',
+            },
+          ],
+        }),
+      ]
+
+      const propRequirements = collectPatternPropRequirements(patterns)
+      expect(propRequirements).toEqual({
+        exact: { A6: ['labl', 'tone'] },
+        prefixes: {},
+      })
+
+      const checkResult = introspect({
+        config: { entry: 'src/index.ts', exclude: ['Excluded'], importPath: '@acme/ds' },
+        root,
+        logger,
+        checkOnly: { props: propRequirements },
+      })
+
+      // Same component names, sourceFilePaths, and imports; zero types collected
+      expect(checkResult.types).toEqual([])
+      expect(
+        checkResult.components.map((c) => ({
+          name: c.name,
+          sourceFilePath: c.sourceFilePath,
+          import: c.import,
+        })),
+      ).toEqual(
+        components.map((c) => ({
+          name: c.name,
+          sourceFilePath: c.sourceFilePath,
+          import: c.import,
+        })),
+      )
+
+      // Unreferenced components skip prop expansion completely
+      const a1Check = checkResult.components.find((c) => c.name === 'A1')!
+      expect(a1Check.props).toEqual([])
+      expect(a1Check.inherits).toEqual([])
+
+      // Pattern validation diagnostics match full introspection identically
+      const fullDiags = validatePatternsAgainstComponents({
+        patterns,
+        components,
+        closestMatchesFn: closestMatches,
+      })
+      const checkDiags = validatePatternsAgainstComponents({
+        patterns,
+        components: checkResult.components,
+        closestMatchesFn: closestMatches,
+      })
+      expect(checkDiags).toEqual(fullDiags)
+      expect(checkDiags.some((d) => d.message.includes('Value "bogus" is not in "A6.tone"'))).toBe(
+        true,
+      )
+      expect(checkDiags.some((d) => d.message.includes('Unknown prop "labl"'))).toBe(true)
+
+      // Cache behavior: checkOnly writes `-check` cache without polluting full cache, and reuses a warm full cache
+      const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'recontent-check-cache-'))
+
+      try {
+        fs.mkdirSync(path.join(tempRoot, 'src'), { recursive: true })
+        fs.writeFileSync(
+          path.join(tempRoot, 'tsconfig.json'),
+          JSON.stringify({
+            compilerOptions: {
+              jsx: 'react-jsx',
+              module: 'ESNext',
+              moduleResolution: 'Bundler',
+              strict: true,
+              typeRoots: [path.resolve(root, '../../..', 'node_modules/@types')],
+            },
+          }),
+        )
+        fs.writeFileSync(
+          path.join(tempRoot, 'src/index.tsx'),
+          `import type { ReactNode } from 'react'\nexport function Pill(_props: { tone?: 'info' | 'warn'; label: string }): ReactNode { return null }\n`,
+        )
+
+        const project = {
+          config: defineConfig({
+            introspection: {
+              entry: 'src/index.tsx',
+              importPath: '@acme/ds',
+            },
+          }),
+          logger,
+          configPath: path.join(tempRoot, 'recontent.config.ts'),
+          root: tempRoot,
+        }
+        const cache = { version: 'test-1' }
+
+        // 1. Cold checkOnly writes cache-*-check.json (not full cache-*.json)
+        const coldCheck = await loadIntrospection(project, {
+          cache,
+          checkOnly: { props: { exact: {}, prefixes: {} } },
+        })
+        expect(coldCheck.program).toBeDefined()
+        expect(coldCheck.introspection.components[0].props).toEqual([])
+        const cacheDir = path.join(tempRoot, '.recontent')
+        const afterCheckFiles = fs.readdirSync(cacheDir).filter((f) => f.endsWith('.json'))
+        expect(afterCheckFiles).toHaveLength(1)
+        expect(afterCheckFiles[0]).toMatch(/-check\.json$/)
+
+        // 2. Warm checkOnly with same props hits check cache (no TS program created)
+        const warmCheck = await loadIntrospection(project, {
+          cache,
+          checkOnly: { props: { exact: {}, prefixes: {} } },
+        })
+        expect(warmCheck.program).toBeUndefined()
+
+        // 3. Changing required props invalidates check cache and introspects the constrained prop
+        const updatedCheck = await loadIntrospection(project, {
+          cache,
+          checkOnly: { props: { exact: { Pill: ['tone'] }, prefixes: {} } },
+        })
+        expect(updatedCheck.program).toBeDefined()
+        expect(updatedCheck.introspection.components[0].props).toEqual([
+          { name: 'label', type: '', required: false },
+          { name: 'tone', type: '', required: false, values: ['info', 'warn'] },
+        ])
+
+        // 4. Full loadIntrospection misses check cache and writes full cache with complete prop types
+        const fullRun = await loadIntrospection(project, { cache })
+        expect(fullRun.program).toBeDefined()
+        expect(
+          fullRun.introspection.components[0].props.find((p) => p.name === 'label')?.type,
+        ).toBe('string')
+
+        // 5. Subsequent checkOnly reuses the warm full cache (even for different prop requirements)
+        const checkFromFull = await loadIntrospection(project, {
+          cache,
+          checkOnly: { props: { exact: { Pill: ['label'] }, prefixes: {} } },
+        })
+        expect(checkFromFull.program).toBeUndefined()
+      } finally {
+        fs.rmSync(tempRoot, { recursive: true, force: true })
+      }
     }, 60_000)
   })
 })

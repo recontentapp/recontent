@@ -3,7 +3,10 @@ import {
   groupGuidesByCategory,
   renderComponentMarkdown,
   renderGuideMarkdown,
+  renderPatternMarkdown,
   renderTypeMarkdown,
+  formatAnatomySummary,
+  PatternSpec,
   Brevity,
   ComponentView,
   ComponentInfo,
@@ -14,6 +17,7 @@ import {
   activeTypeReferences,
   typeClosure,
   code,
+  inlineCode,
   deprecatedBullet,
   deprecationNotice,
   escapeText,
@@ -44,10 +48,13 @@ export type Overview = {
   components?: ComponentInfo[]
   types?: TypeInfo[]
   guides?: GuideInfo[]
+  patterns?: PatternSpec[]
   /** Why `components` is missing although the config asks for them. */
   introspectionError?: string
   /** Why `guides` is missing although the config asks for them. */
   guidesError?: string
+  /** Why `patterns` is missing although the config asks for them. */
+  patternsError?: string
 }
 
 export type InspectError = { message: string; input?: string; suggestions?: string[] }
@@ -78,7 +85,7 @@ function groupOf(token: DocToken): string {
 }
 
 type Hint = {
-  target: 'overview' | 'tokens' | 'components' | 'types' | 'guides' | 'search'
+  target: 'overview' | 'tokens' | 'components' | 'types' | 'guides' | 'patterns' | 'search'
   query?: string[]
   props?: string[]
 }
@@ -219,8 +226,10 @@ export function renderOverview(overview: Overview, format: Format, hints = true)
     components,
     types,
     guides,
+    patterns,
     introspectionError,
     guidesError,
+    patternsError,
   } = overview
   const layers = LAYERS.map((layer) => {
     const inLayer = tokens.filter((token) => token.layer === layer)
@@ -271,6 +280,14 @@ export function renderOverview(overview: Overview, format: Format, hints = true)
       guidesJson = { error: guidesError }
     }
 
+    let patternsJson: { total: number; ids: string[] } | { error: string } | undefined
+
+    if (patterns) {
+      patternsJson = { total: patterns.length, ids: patterns.map((pattern) => pattern.id) }
+    } else if (patternsError !== undefined) {
+      patternsJson = { error: patternsError }
+    }
+
     return JSON.stringify(
       {
         schemaVersion: SCHEMA_VERSION,
@@ -283,6 +300,7 @@ export function renderOverview(overview: Overview, format: Format, hints = true)
         ...(componentsJson ? { components: componentsJson } : {}),
         ...(components ? { types: (types ?? []).map((type) => type.id) } : {}),
         ...(guidesJson ? { guides: guidesJson } : {}),
+        ...(patternsJson ? { patterns: patternsJson } : {}),
       },
       null,
       2,
@@ -438,6 +456,38 @@ export function renderOverview(overview: Overview, format: Format, hints = true)
     lines.push('', '## Guides', '', `_Unavailable: ${escapeText(guidesError)}_`)
   }
 
+  if (patterns) {
+    lines.push('', `## Patterns (${patterns.length})`, '')
+
+    if (patterns.length === 0) {
+      lines.push('_None found._')
+    } else {
+      const activePatterns = patterns.filter((pattern) => pattern.status !== 'deprecated')
+      const deprecatedPatterns = patterns.filter((pattern) => pattern.status === 'deprecated')
+
+      if (deprecatedPatterns.length > 0) {
+        lines.push(`${activePatterns.length} active, ${deprecatedPatterns.length} deprecated.`)
+      }
+
+      if (activePatterns.length > 0) {
+        if (deprecatedPatterns.length > 0) {
+          lines.push('')
+        }
+
+        lines.push(activePatterns.map((pattern) => code(pattern.id)).join(', '))
+      }
+
+      if (deprecatedPatterns.length > 0) {
+        lines.push(
+          '',
+          deprecatedOverviewList(deprecatedPatterns.map((pattern) => ({ label: pattern.id }))),
+        )
+      }
+    }
+  } else if (patternsError !== undefined) {
+    lines.push('', '## Patterns', '', `_Unavailable: ${escapeText(patternsError)}_`)
+  }
+
   const targets: Hint[] = []
   const firstGroup =
     activeTokens.find((token) => token.layer === 'system') ??
@@ -473,6 +523,14 @@ export function renderOverview(overview: Overview, format: Format, hints = true)
     targets.push({ target: 'guides', query: [firstActiveGuide.id] })
   } else if (guides?.[0]) {
     targets.push({ target: 'guides', query: [guides[0].id] })
+  }
+
+  const firstActivePattern = patterns?.find((pattern) => pattern.status !== 'deprecated')
+
+  if (firstActivePattern) {
+    targets.push({ target: 'patterns', query: [firstActivePattern.id] })
+  } else if (patterns?.[0]) {
+    targets.push({ target: 'patterns', query: [patterns[0].id] })
   }
 
   targets.push({ target: 'search', query: ['<term>'] })
@@ -1242,6 +1300,51 @@ export function renderGuides(
   return filtered.map((guide) => renderGuideMarkdown(guide, 2)).join('\n\n')
 }
 
+export function renderPatterns(
+  patterns: PatternSpec[],
+  options: { format: Format; summary: boolean; hints?: boolean },
+): string {
+  const { format, summary, hints = true } = options
+
+  if (format === 'json') {
+    return JSON.stringify(
+      {
+        schemaVersion: SCHEMA_VERSION,
+        kind: 'patterns',
+        patterns,
+      },
+      null,
+      2,
+    )
+  }
+
+  if (patterns.length === 0) {
+    return withNext(['# Patterns', '', '_No matching patterns._'], hints, [
+      { target: 'overview' },
+    ]).join('\n')
+  }
+
+  if (summary) {
+    const lines = ['# Patterns', '']
+
+    for (const pattern of patterns) {
+      const anatomy = pattern.anatomy
+        ? ` · ${inlineCode(formatAnatomySummary(pattern.anatomy))}${pattern.anatomy.enforce ? '' : ' (not enforced)'}`
+        : ''
+      const ruleCount = plural(pattern.rules.length, 'rule')
+      lines.push(
+        `- ${code(pattern.id)} (${pattern.category}, ${pattern.status}, ${ruleCount}) — ${escapeText(pattern.description)}${anatomy}`,
+      )
+    }
+
+    return withNext(lines, hints, [{ target: 'patterns', query: [patterns[0].id] }]).join('\n')
+  }
+
+  const sections = patterns.map((pattern) => renderPatternMarkdown(pattern))
+
+  return withNext(sections.join('\n\n').split('\n'), hints, [{ target: 'patterns' }]).join('\n')
+}
+
 export function renderSearch(
   result: SearchResult,
   options: {
@@ -1262,8 +1365,8 @@ export function renderSearch(
     hints = true,
   } = options
   const columns = defaultThemeColumns(themes)
-  const { tokens, components, types, guides, suggestions } = result
-  const total = tokens.length + components.length + types.length + guides.length
+  const { tokens, components, types, guides, patterns, suggestions } = result
+  const total = tokens.length + components.length + types.length + guides.length + patterns.length
 
   if (format === 'json') {
     function flat<T>(hits: Hit<T>[]) {
@@ -1279,6 +1382,7 @@ export function renderSearch(
         components: flat(components),
         types: flat(types),
         guides: flat(guides),
+        patterns: flat(patterns),
         ...(total === 0 ? { suggestions } : {}),
       },
       null,

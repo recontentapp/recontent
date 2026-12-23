@@ -1,9 +1,24 @@
 import ts from 'typescript'
 
 import type { Logger } from '../logger.js'
-import type { TypeInfo } from './model.js'
+import type { Documentation, TypeInfo } from './model.js'
 
 export type TypeDeclaration = ts.InterfaceDeclaration | ts.TypeAliasDeclaration | ts.EnumDeclaration
+
+export type CachedPropOccurrence = {
+  declared: string
+  resolved?: string
+  literals?: (string | number | boolean)[]
+  aliasText: string
+  references: string[]
+  declaredIn?: string
+}
+
+export type CachedPropJsDoc = Documentation & {
+  linkTargets?: string[]
+  replacementTargets?: string[]
+  defaultValue?: string
+}
 
 /**
  * The project types met so far. Until `finishTypes` runs, a type's id is
@@ -33,6 +48,29 @@ export type Analysis = {
   missingDocFiles?: Set<string>
   /** Memoized interface ancestor sets for `groupInherited`. */
   ancestorsCache?: Map<ts.Symbol, Set<ts.Symbol>>
+  /** Memoized `isExternal` check per source file. */
+  externalFileCache?: Map<ts.SourceFile, boolean>
+  /** Memoized `isTypeAssignableTo(type, reactNode)` keyed by `reactNode` -> `type`. */
+  assignableToReactNodeCache?: Map<ts.Type, Map<ts.Type, boolean>>
+  /** Memoized `declaredTypeId` per interface/type alias declaration. */
+  declaredTypeIdCache?: Map<ts.Declaration, string | undefined>
+  /** Memoized `literalValues` per type. */
+  literalValuesCache?: Map<ts.Type, (string | number | boolean)[] | undefined>
+  /** Memoized `pickedKeys` per constituent props type. */
+  pickedKeysCache?: Map<ts.Type, Set<string>>
+  /** Memoized `referencesOfType` per type. */
+  referencesOfTypeCache?: Map<ts.Type, string[]>
+  /** Memoized per-occurrence prop rendering keyed by `declaration` -> `propType` -> `{ req, opt }`. */
+  occurrenceCache?: Map<
+    ts.Declaration,
+    Map<ts.Type, { req?: CachedPropOccurrence; opt?: CachedPropOccurrence }>
+  >
+  /** Memoized `typeToString` for declaration-less properties keyed by `propType` -> `sourceFile`. */
+  syntheticTypeTextCache?: Map<ts.Type, Map<ts.SourceFile, { req?: string; opt?: string }>>
+  /** Memoized `resolvedText` for declaration-less properties keyed by `propType` -> `declared`. */
+  syntheticResolvedTextCache?: Map<ts.Type, Map<string, string | undefined>>
+  /** Memoized warning-free `jsDoc` for property declarations/symbols. */
+  propJsDocCache?: Map<ts.Node | ts.Symbol, CachedPropJsDoc>
   /** Reported by the CLI, not part of what plugins see. */
   warnings: IntrospectionWarning[]
 }

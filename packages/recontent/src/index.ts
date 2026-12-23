@@ -6,6 +6,20 @@ export {
   defineConfig,
 } from './authoring/define.js'
 export type { DefineConfigInput, DefineThemesInput } from './authoring/define.js'
+export {
+  createPatternHelpers,
+  definePattern,
+  definePatterns,
+  type PatternCategory,
+  type PatternConfig,
+  type PatternNode,
+  type PatternRule,
+  type PatternRuleAssertion,
+  type PatternsConfigInput,
+  type PatternSpec,
+  type PatternStatus,
+  type PropConstraint,
+} from '@recontentapp/core'
 export type { Config } from '@recontentapp/core'
 export type { GuidesConfigInput } from '@recontentapp/core'
 export type {

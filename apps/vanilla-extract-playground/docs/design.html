@@ -741,7 +741,7 @@ body[data-density="compact"] {
 <body>
 <header class="bar">
   <h1>Design system</h1>
-  <div class="views" role="tablist" aria-label="Sections"><button type="button" role="tab" data-view-tab="tokens" aria-selected="false">Design tokens<span class="n">202</span></button><button type="button" role="tab" data-view-tab="components" aria-selected="false">Components<span class="n">1</span></button><button type="button" role="tab" data-view-tab="guides" aria-selected="false">Guides<span class="n">4</span></button></div>
+  <div class="views" role="tablist" aria-label="Sections"><button type="button" role="tab" data-view-tab="tokens" aria-selected="false">Design tokens<span class="n">202</span></button><button type="button" role="tab" data-view-tab="components" aria-selected="false">Components<span class="n">13</span></button><button type="button" role="tab" data-view-tab="guides" aria-selected="false">Guides<span class="n">4</span></button></div>
   <div class="bar-end">
     <button type="button" class="search-btn" id="palette-open" aria-haspopup="dialog"><span>Search</span><kbd>⌘K</kbd></button>
     <div class="theme-menu">
@@ -2548,17 +2548,471 @@ body[data-density="compact"] {
   <div class="layout">
     <aside class="side">
       <button type="button" class="side-toggle" aria-expanded="false">Contents</button>
-      <nav aria-label="Components"><a href="#components-overview" data-goto="components-overview">Overview</a><span class="cat">Data display</span><a href="#c-Sticker" data-goto="c-Sticker">Sticker<span class="mini">experimental</span></a></nav>
+      <nav aria-label="Components"><a href="#components-overview" data-goto="components-overview">Overview</a><span class="cat">Action</span><a href="#c-Button" data-goto="c-Button">Button</a><span class="cat">Data display</span><a href="#c-Sticker" data-goto="c-Sticker">Sticker<span class="mini">experimental</span></a><span class="cat">Layout</span><a href="#c-Box" data-goto="c-Box">Box</a><a href="#c-Card" data-goto="c-Card">Card</a><a href="#c-CardBody" data-goto="c-CardBody">CardBody</a><a href="#c-CardFooter" data-goto="c-CardFooter">CardFooter</a><a href="#c-CardHeader" data-goto="c-CardHeader">CardHeader</a><a href="#c-Stack" data-goto="c-Stack">Stack</a><span class="cat">Overlay</span><a href="#c-Dialog" data-goto="c-Dialog">Dialog</a><a href="#c-Popover" data-goto="c-Popover">Popover</a><a href="#c-Dialog-Body" data-goto="c-Dialog-Body">Dialog.Body</a><a href="#c-Dialog-Footer" data-goto="c-Dialog-Footer">Dialog.Footer</a><a href="#c-Dialog-Header" data-goto="c-Dialog-Header">Dialog.Header</a></nav>
     </aside>
     <main>
       <div class="group" id="components-overview" data-page>
         <h2 class="title">Components</h2>
-        <p class="sub">1 component</p>
+        <p class="sub">13 components</p>
+<section class="category">
+  <h2 class="category-title">Action <span class="count">1</span></h2>
+  <div class="comp-grid"><a class="comp-card" href="#c-Button" data-goto="c-Button"><strong><span class="comp-name">Button</span></strong><span>Interactive action button.</span></a></div>
+</section>
 <section class="category">
   <h2 class="category-title">Data display <span class="count">1</span></h2>
   <div class="comp-grid"><a class="comp-card" href="#c-Sticker" data-goto="c-Sticker"><strong><span class="comp-name">Sticker</span><span class="capsule exp">Experimental</span></strong><span>Playful label stuck on the corner of a card or an image.</span></a></div>
 </section>
+<section class="category">
+  <h2 class="category-title">Layout <span class="count">6</span></h2>
+  <div class="comp-grid"><a class="comp-card" href="#c-Box" data-goto="c-Box"><strong><span class="comp-name">Box</span></strong><span>Neutral layout container primitive.</span></a><a class="comp-card" href="#c-Card" data-goto="c-Card"><strong><span class="comp-name">Card</span></strong><span>Structured content surface with flat `CardHeader`, `CardBody`, and `CardFooter` slots.</span></a><a class="comp-card" href="#c-CardBody" data-goto="c-CardBody"><strong><span class="comp-name">CardBody</span></strong><span>Primary body slot for a `Card`.</span></a><a class="comp-card" href="#c-CardFooter" data-goto="c-CardFooter"><strong><span class="comp-name">CardFooter</span></strong><span>Footer action slot for a `Card`.</span></a><a class="comp-card" href="#c-CardHeader" data-goto="c-CardHeader"><strong><span class="comp-name">CardHeader</span></strong><span>Header slot for a `Card`.</span></a><a class="comp-card" href="#c-Stack" data-goto="c-Stack"><strong><span class="comp-name">Stack</span></strong><span>Flex layout primitive for arranging items along a single axis.</span></a></div>
+</section>
+<section class="category">
+  <h2 class="category-title">Overlay <span class="count">2</span></h2>
+  <div class="comp-grid"><a class="comp-card" href="#c-Dialog" data-goto="c-Dialog"><strong><span class="comp-name">Dialog</span></strong><span>Modal overlay dialog composed of `Dialog.Header`, `Dialog.Body`, and `Dialog.Footer`.</span></a><a class="comp-card" href="#c-Popover" data-goto="c-Popover"><strong><span class="comp-name">Popover</span></strong><span>Lightweight anchored floating panel.</span></a></div>
+</section>
+<section class="category">
+  <h2 class="category-title">Other <span class="count">3</span></h2>
+  <div class="comp-grid"><a class="comp-card" href="#c-Dialog-Body" data-goto="c-Dialog-Body"><strong><span class="comp-name">Dialog.Body</span></strong></a><a class="comp-card" href="#c-Dialog-Footer" data-goto="c-Dialog-Footer"><strong><span class="comp-name">Dialog.Footer</span></strong></a><a class="comp-card" href="#c-Dialog-Header" data-goto="c-Dialog-Header"><strong><span class="comp-name">Dialog.Header</span></strong></a></div>
+</section>
       </div>
+<section class="group" id="c-Box" data-page data-search="Box Layout" data-kind="component" data-name="Box" data-meta="Layout" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#components-overview" data-goto="components-overview">Components</a> / Layout</p>
+    <div class="comp-intro">
+      <h2 class="title">Box</h2>
+      <p class="lead">Neutral layout container primitive.</p>
+      <div class="tags"><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/src/Layout.tsx" target="_blank" rel="noopener noreferrer">Source code ↗</a></div>
+    </div>
+  </header>
+  <div class="comp-section">
+  <h4>Import</h4>
+  <div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { Box } <span class="tk-keyword">from</span> <span class="tk-string">"Layout"</span></code></pre></div>
+  </div>
+  
+  
+  
+  <div class="comp-section">
+    <h4>Props</h4>
+    <div class="list"><table class="props">
+  <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+  <tbody><tr>
+  <td><code class="">children</code></td>
+  <td class="type"><code>ReactNode</code></td>
+  <td></td>
+  <td></td>
+</tr>
+<tr>
+  <td><code class="">padding</code></td>
+  <td class="type"><code>&quot;none&quot; |<wbr> &quot;sm&quot; |<wbr> &quot;md&quot; |<wbr> &quot;lg&quot;</code></td>
+  <td><code>'none'</code></td>
+  <td><p class="desc">Spacing token applied around the box contents.</p></td>
+</tr></tbody>
+</table></div>
+    <p class="lead">Also accepts: <code>HTMLAttributes</code> (277 props from @types/react)</p>
+  </div>
+</section>
+<section class="group" id="c-Button" data-page data-search="Button Action" data-kind="component" data-name="Button" data-meta="Action" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#components-overview" data-goto="components-overview">Components</a> / Action</p>
+    <div class="comp-intro">
+      <h2 class="title">Button</h2>
+      <p class="lead">Interactive action button.</p>
+      <div class="tags"><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/src/Button.tsx" target="_blank" rel="noopener noreferrer">Source code ↗</a></div>
+    </div>
+  </header>
+  <div class="comp-section">
+  <h4>Import</h4>
+  <div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { Button } <span class="tk-keyword">from</span> <span class="tk-string">"Button"</span></code></pre></div>
+  </div>
+  
+  
+  
+  <div class="comp-section">
+    <h4>Props</h4>
+    <div class="list"><table class="props">
+  <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+  <tbody><tr>
+  <td><code class="">children</code></td>
+  <td class="type"><code>ReactNode</code></td>
+  <td></td>
+  <td></td>
+</tr>
+<tr>
+  <td><code class="">size</code></td>
+  <td class="type"><code>&quot;sm&quot; |<wbr> &quot;md&quot;</code></td>
+  <td><code>'md'</code></td>
+  <td><p class="desc">Control height and horizontal padding.</p></td>
+</tr>
+<tr>
+  <td><code class="">variant</code></td>
+  <td class="type"><code>&quot;primary&quot; |<wbr> &quot;secondary&quot; |<wbr> &quot;ghost&quot; |<wbr> &quot;destructive&quot; |<wbr> &quot;legacy&quot;</code></td>
+  <td><code>'secondary'</code></td>
+  <td><p class="desc">Visual emphasis of the button. Avoid `'legacy'` in new UI.</p></td>
+</tr></tbody>
+</table></div>
+    <p class="lead">Also accepts: <code>ButtonHTMLAttributes</code> (287 props from @types/react)</p>
+  </div>
+</section>
+<section class="group" id="c-Card" data-page data-search="Card Layout" data-kind="component" data-name="Card" data-meta="Layout" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#components-overview" data-goto="components-overview">Components</a> / Layout</p>
+    <div class="comp-intro">
+      <h2 class="title">Card</h2>
+      <p class="lead">Structured content surface with flat `CardHeader`, `CardBody`, and `CardFooter` slots.</p>
+      <div class="tags"><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/src/Card.tsx" target="_blank" rel="noopener noreferrer">Source code ↗</a></div>
+    </div>
+  </header>
+  <div class="comp-section">
+  <h4>Import</h4>
+  <div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { Card } <span class="tk-keyword">from</span> <span class="tk-string">"Card"</span></code></pre></div>
+  </div>
+  
+  
+  
+  <div class="comp-section">
+    <h4>Props</h4>
+    <div class="list"><table class="props">
+  <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+  <tbody><tr>
+  <td><code class="">children</code></td>
+  <td class="type"><code>ReactNode</code></td>
+  <td></td>
+  <td></td>
+</tr>
+<tr>
+  <td><code class="">elevation</code></td>
+  <td class="type"><code>&quot;flat&quot; |<wbr> &quot;raised&quot;</code></td>
+  <td><code>'raised'</code></td>
+  <td><p class="desc">Visual elevation surface.</p></td>
+</tr>
+<tr>
+  <td><code class="">footer</code></td>
+  <td class="type"><code>ReactNode</code></td>
+  <td></td>
+  <td><p class="desc">Optional footer slot rendered below the body.</p></td>
+</tr></tbody>
+</table></div>
+    <p class="lead">Also accepts: <code>HTMLAttributes</code> (277 props from @types/react)</p>
+  </div>
+</section>
+<section class="group" id="c-CardBody" data-page data-search="CardBody Layout" data-kind="component" data-name="CardBody" data-meta="Layout" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#components-overview" data-goto="components-overview">Components</a> / Layout</p>
+    <div class="comp-intro">
+      <h2 class="title">CardBody</h2>
+      <p class="lead">Primary body slot for a `Card`.</p>
+      <div class="tags"><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/src/Card.tsx" target="_blank" rel="noopener noreferrer">Source code ↗</a></div>
+    </div>
+  </header>
+  <div class="comp-section">
+  <h4>Import</h4>
+  <div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { CardBody } <span class="tk-keyword">from</span> <span class="tk-string">"Card"</span></code></pre></div>
+  </div>
+  
+  
+  
+  <div class="comp-section">
+    <h4>Props</h4>
+    <div class="list"><table class="props">
+  <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+  <tbody><tr>
+  <td><code class="">children</code></td>
+  <td class="type"><code>ReactNode</code></td>
+  <td></td>
+  <td></td>
+</tr></tbody>
+</table></div>
+    <p class="lead">Also accepts: <code>HTMLAttributes</code> (277 props from @types/react)</p>
+  </div>
+</section>
+<section class="group" id="c-CardFooter" data-page data-search="CardFooter Layout" data-kind="component" data-name="CardFooter" data-meta="Layout" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#components-overview" data-goto="components-overview">Components</a> / Layout</p>
+    <div class="comp-intro">
+      <h2 class="title">CardFooter</h2>
+      <p class="lead">Footer action slot for a `Card`.</p>
+      <div class="tags"><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/src/Card.tsx" target="_blank" rel="noopener noreferrer">Source code ↗</a></div>
+    </div>
+  </header>
+  <div class="comp-section">
+  <h4>Import</h4>
+  <div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { CardFooter } <span class="tk-keyword">from</span> <span class="tk-string">"Card"</span></code></pre></div>
+  </div>
+  
+  
+  
+  <div class="comp-section">
+    <h4>Props</h4>
+    <div class="list"><table class="props">
+  <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+  <tbody><tr>
+  <td><code class="">children</code></td>
+  <td class="type"><code>ReactNode</code></td>
+  <td></td>
+  <td></td>
+</tr>
+<tr>
+  <td><code class="">sticky</code></td>
+  <td class="type"><code>boolean</code></td>
+  <td><code>false</code></td>
+  <td><p class="desc">Keeps the footer pinned when the card body scrolls.</p></td>
+</tr></tbody>
+</table></div>
+    <p class="lead">Also accepts: <code>HTMLAttributes</code> (277 props from @types/react)</p>
+  </div>
+</section>
+<section class="group" id="c-CardHeader" data-page data-search="CardHeader Layout" data-kind="component" data-name="CardHeader" data-meta="Layout" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#components-overview" data-goto="components-overview">Components</a> / Layout</p>
+    <div class="comp-intro">
+      <h2 class="title">CardHeader</h2>
+      <p class="lead">Header slot for a `Card`.</p>
+      <div class="tags"><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/src/Card.tsx" target="_blank" rel="noopener noreferrer">Source code ↗</a></div>
+    </div>
+  </header>
+  <div class="comp-section">
+  <h4>Import</h4>
+  <div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { CardHeader } <span class="tk-keyword">from</span> <span class="tk-string">"Card"</span></code></pre></div>
+  </div>
+  
+  
+  
+  <div class="comp-section">
+    <h4>Props</h4>
+    <div class="list"><table class="props">
+  <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+  <tbody><tr>
+  <td><code class="">children</code></td>
+  <td class="type"><code>ReactNode</code></td>
+  <td></td>
+  <td></td>
+</tr></tbody>
+</table></div>
+    <p class="lead">Also accepts: <code>HTMLAttributes</code> (277 props from @types/react)</p>
+  </div>
+</section>
+<section class="group" id="c-Dialog" data-page data-search="Dialog Overlay" data-kind="component" data-name="Dialog" data-meta="Overlay" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#components-overview" data-goto="components-overview">Components</a> / Overlay</p>
+    <div class="comp-intro">
+      <h2 class="title">Dialog</h2>
+      <p class="lead">Modal overlay dialog composed of `Dialog.Header`, `Dialog.Body`, and `Dialog.Footer`.</p>
+      <div class="tags"><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/src/Dialog.tsx" target="_blank" rel="noopener noreferrer">Source code ↗</a></div>
+    </div>
+  </header>
+  <div class="comp-section">
+  <h4>Import</h4>
+  <div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { Dialog } <span class="tk-keyword">from</span> <span class="tk-string">"Dialog"</span></code></pre></div>
+  </div>
+  
+  
+  
+  <div class="comp-section">
+    <h4>Props</h4>
+    <div class="list"><table class="props">
+  <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+  <tbody><tr>
+  <td><code class="">children</code></td>
+  <td class="type"><code>ReactNode</code></td>
+  <td></td>
+  <td></td>
+</tr>
+<tr>
+  <td><code class="">open</code></td>
+  <td class="type"><code>boolean</code></td>
+  <td><code>true</code></td>
+  <td><p class="desc">Whether the dialog is open.</p></td>
+</tr></tbody>
+</table></div>
+    <p class="lead">Also accepts: <code>HTMLAttributes</code> (277 props from @types/react)</p>
+  </div>
+</section>
+<section class="group" id="c-Dialog-Body" data-page data-search="Dialog.Body" data-kind="component" data-name="Dialog.Body" data-meta="Component" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#components-overview" data-goto="components-overview">Components</a></p>
+    <div class="comp-intro">
+      <h2 class="title">Dialog.Body</h2>
+      
+      <div class="tags"><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/src/Dialog.tsx" target="_blank" rel="noopener noreferrer">Source code ↗</a></div>
+    </div>
+  </header>
+  <div class="comp-section">
+  <h4>Import</h4>
+  <div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { Dialog } <span class="tk-keyword">from</span> <span class="tk-string">"Dialog"</span></code></pre></div>
+  </div>
+  
+  
+  
+  <div class="comp-section">
+    <h4>Props</h4>
+    <div class="list"><table class="props">
+  <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+  <tbody><tr>
+  <td><code class="">children</code></td>
+  <td class="type"><code>ReactNode</code></td>
+  <td></td>
+  <td></td>
+</tr></tbody>
+</table></div>
+    <p class="lead">Also accepts: <code>HTMLAttributes</code> (277 props from @types/react)</p>
+  </div>
+</section>
+<section class="group" id="c-Dialog-Footer" data-page data-search="Dialog.Footer" data-kind="component" data-name="Dialog.Footer" data-meta="Component" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#components-overview" data-goto="components-overview">Components</a></p>
+    <div class="comp-intro">
+      <h2 class="title">Dialog.Footer</h2>
+      
+      <div class="tags"><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/src/Dialog.tsx" target="_blank" rel="noopener noreferrer">Source code ↗</a></div>
+    </div>
+  </header>
+  <div class="comp-section">
+  <h4>Import</h4>
+  <div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { Dialog } <span class="tk-keyword">from</span> <span class="tk-string">"Dialog"</span></code></pre></div>
+  </div>
+  
+  
+  
+  <div class="comp-section">
+    <h4>Props</h4>
+    <div class="list"><table class="props">
+  <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+  <tbody><tr>
+  <td><code class="">align</code></td>
+  <td class="type"><code>&quot;start&quot; |<wbr> &quot;end&quot;</code></td>
+  <td><code>'end'</code></td>
+  <td><p class="desc">Alignment of footer actions.</p></td>
+</tr>
+<tr>
+  <td><code class="">children</code></td>
+  <td class="type"><code>ReactNode</code></td>
+  <td></td>
+  <td></td>
+</tr></tbody>
+</table></div>
+    <p class="lead">Also accepts: <code>HTMLAttributes</code> (277 props from @types/react)</p>
+  </div>
+</section>
+<section class="group" id="c-Dialog-Header" data-page data-search="Dialog.Header" data-kind="component" data-name="Dialog.Header" data-meta="Component" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#components-overview" data-goto="components-overview">Components</a></p>
+    <div class="comp-intro">
+      <h2 class="title">Dialog.Header</h2>
+      
+      <div class="tags"><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/src/Dialog.tsx" target="_blank" rel="noopener noreferrer">Source code ↗</a></div>
+    </div>
+  </header>
+  <div class="comp-section">
+  <h4>Import</h4>
+  <div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { Dialog } <span class="tk-keyword">from</span> <span class="tk-string">"Dialog"</span></code></pre></div>
+  </div>
+  
+  
+  
+  <div class="comp-section">
+    <h4>Props</h4>
+    <div class="list"><table class="props">
+  <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+  <tbody><tr>
+  <td><code class="">children</code></td>
+  <td class="type"><code>ReactNode</code></td>
+  <td></td>
+  <td></td>
+</tr>
+<tr>
+  <td><code class="">title</code></td>
+  <td class="type"><code>string</code></td>
+  <td></td>
+  <td><p class="desc">Required accessible heading displayed at the top of the dialog.</p></td>
+</tr></tbody>
+</table></div>
+    <p class="lead">Also accepts: <code>HTMLAttributes</code> (276 props from @types/react)</p>
+  </div>
+</section>
+<section class="group" id="c-Popover" data-page data-search="Popover Overlay" data-kind="component" data-name="Popover" data-meta="Overlay" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#components-overview" data-goto="components-overview">Components</a> / Overlay</p>
+    <div class="comp-intro">
+      <h2 class="title">Popover</h2>
+      <p class="lead">Lightweight anchored floating panel.</p>
+      <div class="tags"><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/src/Popover.tsx" target="_blank" rel="noopener noreferrer">Source code ↗</a></div>
+    </div>
+  </header>
+  <div class="comp-section">
+  <h4>Import</h4>
+  <div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { Popover } <span class="tk-keyword">from</span> <span class="tk-string">"Popover"</span></code></pre></div>
+  </div>
+  
+  
+  
+  <div class="comp-section">
+    <h4>Props</h4>
+    <div class="list"><table class="props">
+  <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+  <tbody><tr>
+  <td><code class="">children</code></td>
+  <td class="type"><code>ReactNode</code></td>
+  <td></td>
+  <td></td>
+</tr>
+<tr>
+  <td><code class="">open</code></td>
+  <td class="type"><code>boolean</code></td>
+  <td><code>false</code></td>
+  <td><p class="desc">Whether the popover content is visible.</p></td>
+</tr>
+<tr>
+  <td><code class="">placement</code></td>
+  <td class="type"><code>&quot;top&quot; |<wbr> &quot;bottom&quot;</code></td>
+  <td><code>'bottom'</code></td>
+  <td><p class="desc">Preferred placement relative to the trigger.</p></td>
+</tr></tbody>
+</table></div>
+    <p class="lead">Also accepts: <code>HTMLAttributes</code> (277 props from @types/react)</p>
+  </div>
+</section>
+<section class="group" id="c-Stack" data-page data-search="Stack Layout" data-kind="component" data-name="Stack" data-meta="Layout" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#components-overview" data-goto="components-overview">Components</a> / Layout</p>
+    <div class="comp-intro">
+      <h2 class="title">Stack</h2>
+      <p class="lead">Flex layout primitive for arranging items along a single axis.</p>
+      <div class="tags"><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/src/Layout.tsx" target="_blank" rel="noopener noreferrer">Source code ↗</a></div>
+    </div>
+  </header>
+  <div class="comp-section">
+  <h4>Import</h4>
+  <div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { Stack } <span class="tk-keyword">from</span> <span class="tk-string">"Layout"</span></code></pre></div>
+  </div>
+  
+  
+  
+  <div class="comp-section">
+    <h4>Props</h4>
+    <div class="list"><table class="props">
+  <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+  <tbody><tr>
+  <td><code class="">children</code></td>
+  <td class="type"><code>ReactNode</code></td>
+  <td></td>
+  <td></td>
+</tr>
+<tr>
+  <td><code class="">direction</code></td>
+  <td class="type"><code>&quot;row&quot; |<wbr> &quot;column&quot;</code></td>
+  <td><code>'column'</code></td>
+  <td><p class="desc">Flex axis for arranging children.</p></td>
+</tr>
+<tr>
+  <td><code class="">gap</code></td>
+  <td class="type"><code>&quot;sm&quot; |<wbr> &quot;md&quot; |<wbr> &quot;lg&quot;</code></td>
+  <td><code>'md'</code></td>
+  <td><p class="desc">Gap size between stacked items.</p></td>
+</tr></tbody>
+</table></div>
+    <p class="lead">Also accepts: <code>HTMLAttributes</code> (277 props from @types/react)</p>
+  </div>
+</section>
 <section class="group" id="c-Sticker" data-page data-search="Sticker Data display Experimental" data-kind="component" data-name="Sticker" data-meta="Data display · Experimental" hidden>
   <header class="comp-head">
     <p class="breadcrumb"><a class="crumb" href="#components-overview" data-goto="components-overview">Components</a> / Data display</p>

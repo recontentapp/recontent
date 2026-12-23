@@ -2,29 +2,36 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import {
+  closestMatches,
   ComponentInfo,
   GuideInfo,
+  PatternConfig,
+  PatternSpec,
   TypeInfo,
   LogLevel,
   Logger,
   createLogger,
   EmittedFile,
   diagnoseRegistry,
+  validatePatternsAgainstComponents,
 } from '@recontentapp/core'
 import {
   GuideLoadError,
+  PatternLoadError,
   loadIntrospection,
   loadProject,
   loadProjectGuides,
+  loadProjectPatterns,
   Components,
 } from '@recontentapp/core/node'
 import ts from 'typescript'
 
-import { needsGuides, needsIntrospection, runPlugins } from '../../plugins/runner.js'
+import { needsGuides, needsIntrospection, needsPatterns, runPlugins } from '../../plugins/runner.js'
 import { collectLocalImports } from '../config-graph.js'
 import { exitWithError, reportError, summarizeDiagnostics } from '../utils/exit.js'
 import { plural } from '../utils/format.js'
 import { checkOutputFile, displayPath, writeOutputFile } from '../utils/fs.js'
+import { collectDefaultDsExcludes } from './check-files.js'
 
 export type BuildOptions = {
   cwd: string
@@ -425,6 +432,7 @@ async function executeBuild(
   let warnings = config.diagnostics.length
   const wantsIntrospection = needsIntrospection(config)
   const wantsGuides = needsGuides(config)
+  const wantsPatterns = needsPatterns(config)
 
   const registryDiagnostics = diagnoseRegistry(config.registry, config.themes)
 
@@ -537,6 +545,65 @@ async function executeBuild(
     state = { ...state, guideWatch: undefined, guideWatchDirs: undefined }
   }
 
+  let patterns: PatternSpec[] | undefined
+  let patternConfig: PatternConfig | undefined
+  let patternsError: string | undefined
+
+  if (wantsPatterns) {
+    try {
+      const loadedPatterns = await loadProjectPatterns(project)
+      patterns = loadedPatterns.patterns
+      patternConfig = loadedPatterns.patternConfig
+
+      for (const warning of loadedPatterns.warnings) {
+        logger.warn(warning.message)
+      }
+
+      warnings += loadedPatterns.warnings.length
+
+      const crossCheck = validatePatternsAgainstComponents({
+        patterns,
+        components,
+        transparentComponents: patternConfig?.transparentComponents,
+        boundaryComponents: patternConfig?.boundaryComponents,
+        closestMatchesFn: closestMatches,
+      })
+
+      for (const diag of crossCheck) {
+        if (diag.severity === 'error') {
+          logger.error(`[patterns] ${diag.message}`)
+          patternsError = diag.message
+        } else {
+          logger.warn(`[patterns] ${diag.message}`)
+          warnings += 1
+        }
+      }
+
+      if (config.introspection && components) {
+        const dsExcludes = collectDefaultDsExcludes({
+          root: configDir,
+          entries: config.introspection.entries,
+          components,
+          watch: state.watch,
+        })
+
+        if (dsExcludes.dirs.length > 0 || dsExcludes.files.length > 0) {
+          patternConfig = {
+            ...patternConfig,
+            ...(dsExcludes.dirs.length > 0 ? { dsExcludedDirs: dsExcludes.dirs } : {}),
+            ...(dsExcludes.files.length > 0 ? { dsExcludedFiles: dsExcludes.files } : {}),
+          }
+        }
+      }
+    } catch (error) {
+      patternsError = error instanceof Error ? error.message : String(error)
+
+      if (error instanceof PatternLoadError) {
+        // watch paths recorded if needed
+      }
+    }
+  }
+
   const collectedWatchFiles = new Set<string>()
   let result
 
@@ -547,8 +614,11 @@ async function executeBuild(
       components,
       types,
       guides,
+      patterns,
+      patternConfig,
       introspectionError,
       guidesError,
+      patternsError,
       skipBuildEnd: options.check,
       onWatchFile(resolvedPath) {
         collectedWatchFiles.add(resolvedPath)

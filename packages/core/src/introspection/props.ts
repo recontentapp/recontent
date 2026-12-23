@@ -2,7 +2,13 @@ import path from 'node:path'
 
 import ts from 'typescript'
 
-import { resolveAlias, Analysis, Candidate } from './analysis.js'
+import {
+  resolveAlias,
+  Analysis,
+  CachedPropJsDoc,
+  CachedPropOccurrence,
+  Candidate,
+} from './analysis.js'
 import { componentSignatures } from './components.js'
 import { categoryOf, jsDoc } from './jsdoc.js'
 import {
@@ -50,13 +56,20 @@ function lookupPackage(fileName: string): string | undefined {
 }
 
 export function isExternal(analysis: Analysis, file: ts.SourceFile): boolean {
-  const { program } = analysis
+  const cached = analysis.externalFileCache?.get(file)
 
-  return (
+  if (cached !== undefined) {
+    return cached
+  }
+
+  const { program } = analysis
+  const result =
     program.isSourceFileFromExternalLibrary(file) ||
     program.isSourceFileDefaultLibrary(file) ||
     packageOf(file.fileName) !== undefined
-  )
+  analysis.externalFileCache?.set(file, result)
+
+  return result
 }
 
 function declarationOf(symbol: ts.Symbol): ts.Declaration | undefined {
@@ -207,11 +220,16 @@ function typeText(
   propType: ts.Type,
   optional: boolean,
   location: ts.Node,
+  precomputedInstantiated?: boolean,
 ): string {
   const declaration = declarationOf(symbol)
   const node = declaredTypeNode(symbol)
+  const instantiated =
+    node !== undefined
+      ? (precomputedInstantiated ?? hasInstantiatedTypeParam(checker, node, propType))
+      : true
   const text =
-    node && !hasInstantiatedTypeParam(checker, node, propType)
+    node && !instantiated
       ? oneLine(printer.printNode(ts.EmitHint.Unspecified, node, node.getSourceFile()))
       : checker.typeToString(
           optional ? stripUndefined(checker, propType) : propType,
@@ -301,7 +319,12 @@ function typeParametersOf(
 export function literalValues(
   checker: ts.TypeChecker,
   type: ts.Type,
+  cache?: Map<ts.Type, (string | number | boolean)[] | undefined>,
 ): (string | number | boolean)[] | undefined {
+  if (cache?.has(type)) {
+    return cache.get(type)
+  }
+
   const nonNull = checker.getNonNullableType(type)
   const values: (string | number | boolean)[] = []
 
@@ -311,16 +334,23 @@ export function literalValues(
     } else if (member.flags & ts.TypeFlags.BooleanLiteral) {
       values.push(member === checker.getTrueType())
     } else {
+      cache?.set(type, undefined)
+
       return undefined
     }
   }
 
   // A plain `boolean` is `true | false`, which says nothing more than its name.
   if (values.length === 2 && values.every((value) => typeof value === 'boolean')) {
+    cache?.set(type, undefined)
+
     return undefined
   }
 
-  return values.length > 0 ? values : undefined
+  const result = values.length > 0 ? values : undefined
+  cache?.set(type, result)
+
+  return result
 }
 
 /** Union members come back in type-id order; prefer the order they were written in. */
@@ -686,7 +716,13 @@ const TRANSPARENT = new Set([
  * the project never named. Only the project's own declarations are walked, and
  * the library types whose keys are not picked are not entered.
  */
-function pickedKeys(analysis: Analysis, propsTypes: Iterable<ts.Type>): Set<string> {
+function pickedKeysForType(analysis: Analysis, rootType: ts.Type): Set<string> {
+  const cached = analysis.pickedKeysCache?.get(rootType)
+
+  if (cached !== undefined) {
+    return cached
+  }
+
   const { checker } = analysis
   const keys = new Set<string>()
   const seen = new Set<unknown>()
@@ -699,7 +735,7 @@ function pickedKeys(analysis: Analysis, propsTypes: Iterable<ts.Type>): Set<stri
   }
 
   function addKeys(type: ts.Type) {
-    for (const value of literalValues(checker, type) ?? []) {
+    for (const value of literalValues(checker, type, analysis.literalValuesCache) ?? []) {
       if (typeof value === 'string') {
         keys.add(value)
       }
@@ -783,11 +819,172 @@ function pickedKeys(analysis: Analysis, propsTypes: Iterable<ts.Type>): Set<stri
     }
   }
 
-  for (const type of propsTypes) {
-    fromType(type)
+  fromType(rootType)
+  analysis.pickedKeysCache?.set(rootType, keys)
+
+  return keys
+}
+
+function pickedKeys(analysis: Analysis, propsTypes: Iterable<ts.Type>): Set<string> {
+  const list = [...propsTypes]
+
+  if (list.length === 1) {
+    return pickedKeysForType(analysis, list[0])
+  }
+
+  const keys = new Set<string>()
+
+  for (const type of list) {
+    for (const key of pickedKeysForType(analysis, type)) {
+      keys.add(key)
+    }
   }
 
   return keys
+}
+
+function describePropOccurrence(
+  analysis: Analysis,
+  property: ts.Symbol,
+  propType: ts.Type,
+  location: ts.Node,
+): CachedPropOccurrence {
+  const { checker } = analysis
+  const declaration = declarationOf(property)
+  const optional = !!(property.flags & ts.SymbolFlags.Optional)
+
+  if (declaration) {
+    let byType = analysis.occurrenceCache?.get(declaration)
+    let entry = byType?.get(propType)
+    const hit = optional ? entry?.opt : entry?.req
+
+    if (hit) {
+      return hit
+    }
+
+    const node = declaredTypeNode(property)
+    const instantiated = node ? hasInstantiatedTypeParam(checker, node, propType) : false
+    const declared = typeText(checker, property, propType, optional, location, instantiated)
+    const resolved = resolvedText(analysis, property, propType, declared)
+    const literals = literalValues(checker, propType, analysis.literalValuesCache)
+    const alias = literals ? aliasText(checker, propType) : ''
+    const references = referencesOfProperty(analysis, property, propType, instantiated)
+    const declaredIn = declaringType(analysis, declaration)
+    const computed: CachedPropOccurrence = {
+      declared,
+      ...(resolved !== undefined ? { resolved } : {}),
+      ...(literals !== undefined ? { literals } : {}),
+      aliasText: alias,
+      references,
+      ...(declaredIn !== undefined ? { declaredIn } : {}),
+    }
+
+    if (analysis.occurrenceCache) {
+      if (!byType) {
+        byType = new Map()
+        analysis.occurrenceCache.set(declaration, byType)
+      }
+
+      if (!entry) {
+        entry = {}
+        byType.set(propType, entry)
+      }
+
+      if (optional) {
+        entry.opt = computed
+      } else {
+        entry.req = computed
+      }
+    }
+
+    return computed
+  }
+
+  // Declaration-less synthetic property (e.g. non-homomorphic mapped type)
+  const sourceFile = location.getSourceFile()
+  let byFile = analysis.syntheticTypeTextCache?.get(propType)
+  let fileEntry = byFile?.get(sourceFile)
+  let declared = optional ? fileEntry?.opt : fileEntry?.req
+
+  if (declared === undefined) {
+    declared = typeText(checker, property, propType, optional, location, true)
+
+    if (analysis.syntheticTypeTextCache) {
+      if (!byFile) {
+        byFile = new Map()
+        analysis.syntheticTypeTextCache.set(propType, byFile)
+      }
+
+      if (!fileEntry) {
+        fileEntry = {}
+        byFile.set(sourceFile, fileEntry)
+      }
+
+      if (optional) {
+        fileEntry.opt = declared
+      } else {
+        fileEntry.req = declared
+      }
+    }
+  }
+
+  let byDeclared = analysis.syntheticResolvedTextCache?.get(propType)
+  let resolved: string | undefined
+
+  if (byDeclared?.has(declared)) {
+    resolved = byDeclared.get(declared)
+  } else {
+    resolved = resolvedText(analysis, property, propType, declared)
+
+    if (analysis.syntheticResolvedTextCache) {
+      if (!byDeclared) {
+        byDeclared = new Map()
+        analysis.syntheticResolvedTextCache.set(propType, byDeclared)
+      }
+
+      byDeclared.set(declared, resolved)
+    }
+  }
+
+  const literals = literalValues(checker, propType, analysis.literalValuesCache)
+  const alias = literals ? aliasText(checker, propType) : ''
+  const references = referencesOfProperty(analysis, property, propType, true)
+
+  return {
+    declared,
+    ...(resolved !== undefined ? { resolved } : {}),
+    ...(literals !== undefined ? { literals } : {}),
+    aliasText: alias,
+    references,
+  }
+}
+
+function propJsDoc(analysis: Analysis, symbol: ts.Symbol, component?: string): CachedPropJsDoc {
+  const cache = analysis.propJsDocCache
+  const key: ts.Node | ts.Symbol =
+    symbol.declarations?.length === 1 ? symbol.declarations[0] : symbol
+  const cached = cache?.get(key)
+
+  if (cached) {
+    return {
+      ...cached,
+      ...(cached.linkTargets ? { linkTargets: [...cached.linkTargets] } : {}),
+      ...(cached.replacementTargets ? { replacementTargets: [...cached.replacementTargets] } : {}),
+    }
+  }
+
+  const warnBefore = analysis.warnings.length
+  const { storiesFiles: _stories, ...doc } = jsDoc(analysis, symbol, component)
+
+  if (cache && analysis.warnings.length === warnBefore) {
+    cache.set(key, {
+      ...doc,
+      ...(doc.linkTargets ? { linkTargets: [...doc.linkTargets] } : {}),
+      ...(doc.replacementTargets ? { replacementTargets: [...doc.replacementTargets] } : {}),
+    })
+  }
+
+  return doc
 }
 
 /**
@@ -843,44 +1040,58 @@ export function describeMembers(
       continue
     }
 
-    const rendered = own.map(({ symbol: property, type: propType }) => {
-      const declared = typeText(
-        checker,
-        property,
-        propType,
-        !!(property.flags & ts.SymbolFlags.Optional),
-        location,
-      )
+    // Deduplicate identical occurrences across union props branches (e.g. shared Sprinkles props)
+    let uniqueOwn = own
 
-      return { declared, resolved: resolvedText(analysis, property, propType, declared) }
-    })
-    function unique(texts: string[]) {
-      return [...new Set(texts)].join(' | ')
+    if (own.length > 1) {
+      uniqueOwn = []
+      const seenOwn: Occurrence[] = []
+
+      for (const item of own) {
+        const itemDecl = declarationOf(item.symbol)
+        const itemOpt = !!(item.symbol.flags & ts.SymbolFlags.Optional)
+        const dup = seenOwn.some(
+          (prev) =>
+            prev.type === item.type &&
+            !!(prev.symbol.flags & ts.SymbolFlags.Optional) === itemOpt &&
+            (itemDecl !== undefined
+              ? declarationOf(prev.symbol) === itemDecl
+              : prev.symbol === item.symbol),
+        )
+
+        if (!dup) {
+          seenOwn.push(item)
+          uniqueOwn.push(item)
+        }
+      }
     }
 
-    const text = unique(rendered.map(({ declared }) => declared))
-    const resolved = rendered.some((entry) => entry.resolved !== undefined)
-      ? unique(rendered.map((entry) => entry.resolved ?? entry.declared))
+    const analyzed = uniqueOwn.map(({ symbol: property, type: propType }) =>
+      describePropOccurrence(analysis, property, propType, location),
+    )
+
+    function unique(texts: string[]) {
+      return texts.length === 1 ? texts[0] : [...new Set(texts)].join(' | ')
+    }
+
+    const text = unique(analyzed.map((entry) => entry.declared))
+    const resolved = analyzed.some((entry) => entry.resolved !== undefined)
+      ? unique(analyzed.map((entry) => entry.resolved ?? entry.declared))
       : undefined
-    const literals = own.map(({ type: propType }) => literalValues(checker, propType))
-    const values = literals.every((list) => list !== undefined)
+    const values = analyzed.every((entry) => entry.literals !== undefined)
       ? inSourceOrder(
-          [...new Set<string | number | boolean>(literals.flat())],
-          `${text} ${own.map(({ type: propType }) => aliasText(checker, propType)).join(' ')}`,
+          [...new Set<string | number | boolean>(analyzed.flatMap((entry) => entry.literals!))],
+          `${text} ${analyzed.map((entry) => entry.aliasText).join(' ')}`,
         )
       : undefined
-    const references = [
-      ...new Set(
-        own.flatMap(({ symbol: property, type: propType }) =>
-          referencesOfProperty(analysis, property, propType),
-        ),
-      ),
-    ].toSorted((a, b) => a.localeCompare(b))
+    const rawRefs = analyzed.flatMap((entry) => entry.references)
+    const references =
+      rawRefs.length === 0 ? [] : [...new Set(rawRefs)].toSorted((a, b) => a.localeCompare(b))
 
-    const owners = new Set(own.map(({ symbol }) => declaringType(analysis, declarationOf(symbol))))
+    const owners = new Set(analyzed.map((entry) => entry.declaredIn))
     const [declaredIn] = owners.size === 1 ? owners : []
 
-    const { storiesFiles: _stories, ...doc } = jsDoc(analysis, own[0].symbol, component)
+    const doc = propJsDoc(analysis, own[0].symbol, component)
     const defaultValue = doc.defaultValue ?? defaults.get(name)
     props.push({
       name,
@@ -990,4 +1201,151 @@ export function describeComponent(
   }
 
   return info
+}
+
+/**
+ * Lightweight component description for `recontent check`: resolves `sourceFilePath`
+ * identically to `describeComponent`, skips JSDoc/type-string/referenced-type expansion,
+ * and inspects props ONLY when `checkedPropNames` is non-empty (computing literal enum
+ * values only for the specifically constrained prop names).
+ */
+export function describeComponentForCheck(
+  analysis: Analysis,
+  candidate: Candidate,
+  root: string,
+  checkedPropNames: ReadonlySet<string> | undefined,
+): ComponentInfo {
+  const { checker } = analysis
+  const { symbol, matches } = candidate
+  const declaration = locate(checker, symbol)
+  const located = declaration ?? declarationOf(symbol) ?? candidate.fallbackDeclaration
+
+  if (!located) {
+    throw new Error(`Cannot find the declaration of ${candidate.name}.`)
+  }
+
+  const impl = findImplementation(analysis, located)
+  const locatedFile = located.getSourceFile()
+  const locatedPath = path.relative(root, locatedFile.fileName).split(path.sep).join('/')
+  const implFile = impl?.node.getSourceFile()
+  const implPath =
+    implFile && !isExternal(analysis, implFile) && !implFile.isDeclarationFile
+      ? path.relative(root, implFile.fileName).split(path.sep).join('/')
+      : undefined
+  const implInProject = implPath !== undefined && isWithinRoot(implPath)
+  const sourceFilePath = implInProject && implFile !== locatedFile ? implPath : locatedPath
+
+  if (!checkedPropNames || checkedPropNames.size === 0) {
+    return {
+      name: candidate.name,
+      sourceFilePath,
+      documented: false,
+      props: [],
+      inherits: [],
+      references: [],
+    }
+  }
+
+  const propsTypes = new Set<ts.Type>()
+
+  for (const { signature } of matches) {
+    const parameter = signature.parameters[0]
+
+    if (!parameter) {
+      continue
+    }
+
+    const propsType = checker.getNonNullableType(
+      checker.getTypeOfSymbolAtLocation(parameter, located),
+    )
+
+    for (const member of propsType.isUnion() ? propsType.types : [propsType]) {
+      propsTypes.add(member)
+    }
+  }
+
+  const byName = new Map<string, ts.Symbol[]>()
+
+  for (const member of propsTypes) {
+    for (const property of checker.getPropertiesOfType(member)) {
+      let list = byName.get(property.name)
+
+      if (!list) {
+        list = []
+        byName.set(property.name, list)
+      }
+
+      list.push(property)
+    }
+  }
+
+  const props: PropInfo[] = []
+  const inheritedNames: string[] = []
+  let picked: Set<string> | undefined
+
+  for (const [name, symbols] of byName) {
+    if (!checkedPropNames.has(name)) {
+      // Unconstrained props only need their names present for unknown-prop checks & suggestions.
+      props.push({ name, type: '', required: false })
+      continue
+    }
+
+    let ownSymbols = symbols.filter((property) => {
+      const propertyDeclaration = declarationOf(property)
+
+      return !propertyDeclaration || !isExternal(analysis, propertyDeclaration.getSourceFile())
+    })
+
+    if (ownSymbols.length === 0 && (picked ??= pickedKeys(analysis, propsTypes)).has(name)) {
+      ownSymbols = symbols
+    }
+
+    if (ownSymbols.length === 0) {
+      inheritedNames.push(name)
+      continue
+    }
+
+    const ownTypes = ownSymbols.map((property) => ({
+      symbol: property,
+      type: checker.getTypeOfSymbolAtLocation(property, located),
+    }))
+    const literals = ownTypes.map(({ type: propType }) =>
+      literalValues(checker, propType, analysis.literalValuesCache),
+    )
+
+    let values: (string | number | boolean)[] | undefined
+
+    if (literals.every((list) => list !== undefined)) {
+      const hintText = ownTypes
+        .map(({ symbol: property, type: propType }) => {
+          const node = declaredTypeNode(property)
+          const nodeText = node
+            ? oneLine(printer.printNode(ts.EmitHint.Unspecified, node, node.getSourceFile()))
+            : ''
+
+          return `${nodeText} ${aliasText(checker, propType)}`
+        })
+        .join(' ')
+      values = inSourceOrder([...new Set<string | number | boolean>(literals.flat())], hintText)
+    }
+
+    props.push({
+      name,
+      type: '',
+      required: false,
+      ...(values ? { values } : {}),
+    })
+  }
+
+  props.sort((a, b) => a.name.localeCompare(b.name))
+  inheritedNames.sort((a, b) => a.localeCompare(b))
+
+  return {
+    name: candidate.name,
+    sourceFilePath,
+    documented: false,
+    props,
+    inherits: inheritedNames.length > 0 ? [{ name: 'inherited', props: inheritedNames }] : [],
+    references: [],
+  }
 }

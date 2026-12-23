@@ -7,6 +7,8 @@ import {
   LogLevel,
   NormalizedGuidesConfig,
   NormalizedIntrospectionConfig,
+  NormalizedPatternsConfig,
+  PatternsConfigInput,
   RecontentPlugin,
   isRawToken,
   isStampedToken,
@@ -265,6 +267,7 @@ export type DefineConfigInput = {
   logLevel?: LogLevel
   introspection?: IntrospectionConfigInput
   guides?: GuidesConfigInput
+  patterns?: PatternsConfigInput
 }
 
 function normalizePlugins(
@@ -292,7 +295,7 @@ function normalizePlugins(
       continue
     }
 
-    const expected = `Plugin "${plugin.name}": \`dependsOn\` must be an array of "tokens", "introspection", "introspection?", "guides" and/or "guides?".`
+    const expected = `Plugin "${plugin.name}": \`dependsOn\` must be an array of "tokens", "introspection", "introspection?", "guides", "guides?", "patterns" and/or "patterns?".`
 
     if (!Array.isArray(plugin.dependsOn)) {
       throw new TypeError(expected)
@@ -310,7 +313,9 @@ function normalizePlugins(
         input !== 'introspection' &&
         input !== 'introspection?' &&
         input !== 'guides' &&
-        input !== 'guides?'
+        input !== 'guides?' &&
+        input !== 'patterns' &&
+        input !== 'patterns?'
       ) {
         throw new Error(expected)
       }
@@ -515,6 +520,120 @@ function normalizeGuides(
   return { include }
 }
 
+function normalizePatterns(
+  patterns: PatternsConfigInput | undefined,
+): NormalizedPatternsConfig | undefined {
+  if (patterns === undefined) {
+    return undefined
+  }
+
+  function validateStringArray(value: unknown, label: string): string[] | undefined {
+    if (value === undefined) {
+      return undefined
+    }
+
+    if (!Array.isArray(value)) {
+      throw new TypeError(`defineConfig's \`${label}\` must be an array of non-empty strings.`)
+    }
+
+    const dense = Array.from(value)
+
+    if (dense.some((v) => typeof v !== 'string' || v.trim() === '')) {
+      throw new Error(`defineConfig's \`${label}\` must be an array of non-empty strings.`)
+    }
+
+    return dense
+  }
+
+  if (typeof patterns === 'string') {
+    if (patterns.trim() === '') {
+      throw new Error("defineConfig's `patterns` must be a non-empty string, array, or object.")
+    }
+
+    return { include: [patterns] }
+  }
+
+  if (Array.isArray(patterns)) {
+    return { include: validateStringArray(patterns, 'patterns')! }
+  }
+
+  if (typeof patterns !== 'object' || patterns === null) {
+    throw new Error("defineConfig's `patterns` must be a path, array of paths, or config object.")
+  }
+
+  const config = patterns as Exclude<PatternsConfigInput, string | readonly string[]>
+
+  function validateStringOrArray(value: unknown, label: string): string[] | undefined {
+    if (value === undefined) {
+      return undefined
+    }
+
+    if (typeof value === 'string') {
+      if (value.trim() === '') {
+        throw new Error(
+          `defineConfig's \`${label}\` must be a non-empty string or array of non-empty strings.`,
+        )
+      }
+
+      return [value]
+    }
+
+    return validateStringArray(value, label)
+  }
+
+  const include = validateStringOrArray(config.include, 'patterns.include')
+  const exclude = validateStringOrArray(config.exclude, 'patterns.exclude')
+  const ignorePatterns = validateStringOrArray(config.ignorePatterns, 'patterns.ignorePatterns')
+  const transparentComponents = validateStringArray(
+    config.transparentComponents,
+    'patterns.transparentComponents',
+  )
+  const boundaryComponents = validateStringArray(
+    config.boundaryComponents,
+    'patterns.boundaryComponents',
+  )
+  const transparentHtmlTags = validateStringArray(
+    config.transparentHtmlTags,
+    'patterns.transparentHtmlTags',
+  )
+  const interactiveHtmlTags = validateStringArray(
+    config.interactiveHtmlTags,
+    'patterns.interactiveHtmlTags',
+  )
+  const nonVisualComponents = validateStringArray(
+    config.nonVisualComponents,
+    'patterns.nonVisualComponents',
+  )
+
+  if (
+    config.maxInlineDepth !== undefined &&
+    (!Number.isInteger(config.maxInlineDepth) || config.maxInlineDepth < 1)
+  ) {
+    throw new Error("defineConfig's `patterns.maxInlineDepth` must be a positive integer.")
+  }
+
+  if (
+    config.maxInlinedNodes !== undefined &&
+    (!Number.isInteger(config.maxInlinedNodes) || config.maxInlinedNodes < 1)
+  ) {
+    throw new Error("defineConfig's `patterns.maxInlinedNodes` must be a positive integer.")
+  }
+
+  return {
+    ...(include !== undefined ? { include } : {}),
+    ...(exclude !== undefined ? { exclude } : {}),
+    ...(ignorePatterns !== undefined ? { ignorePatterns } : {}),
+    ...(transparentComponents !== undefined ? { transparentComponents } : {}),
+    ...(boundaryComponents !== undefined ? { boundaryComponents } : {}),
+    ...(transparentHtmlTags !== undefined ? { transparentHtmlTags } : {}),
+    ...(interactiveHtmlTags !== undefined ? { interactiveHtmlTags } : {}),
+    ...(nonVisualComponents !== undefined ? { nonVisualComponents } : {}),
+    ...(config.maxInlineDepth !== undefined ? { maxInlineDepth: config.maxInlineDepth } : {}),
+    ...(config.maxInlinedNodes !== undefined ? { maxInlinedNodes: config.maxInlinedNodes } : {}),
+    ...(config.inline !== undefined ? { inline: [...config.inline] } : {}),
+  }
+}
+
 function normalizeLogLevel(logLevel: LogLevel | undefined): LogLevel {
   if (logLevel === undefined) {
     return 'info'
@@ -692,8 +811,13 @@ export function defineConfig(input: DefineConfigInput): Config {
   const hasLayer =
     input.tokens && (input.tokens.ref || input.tokens.system || input.tokens.components)
 
-  if (!hasLayer && !input.introspection && input.guides === undefined) {
-    throw new Error('defineConfig requires tokens, an introspection block, or guides.')
+  if (
+    !hasLayer &&
+    !input.introspection &&
+    input.guides === undefined &&
+    input.patterns === undefined
+  ) {
+    throw new Error('defineConfig requires tokens, an introspection block, guides, or patterns.')
   }
 
   return {
@@ -705,5 +829,6 @@ export function defineConfig(input: DefineConfigInput): Config {
     logLevel: normalizeLogLevel(input.logLevel),
     introspection: normalizeIntrospection(input.introspection),
     guides: normalizeGuides(input.guides),
+    patterns: normalizePatterns(input.patterns),
   }
 }

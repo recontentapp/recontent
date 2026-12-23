@@ -1,6 +1,7 @@
 import { GuideInfo } from '../guides/model.js'
 import { ComponentInfo, TypeInfo } from '../introspection/model.js'
 import { Logger } from '../logger.js'
+import { PatternConfig, PatternSpec } from '../patterns/model.js'
 import { TokenGroups, TokenRegistry, ThemeAxis } from '../token-model/registry.js'
 
 /** A file a plugin wants written. `path` is relative to the project root — the
@@ -80,6 +81,10 @@ export type PluginContext = {
   types?: TypeInfo[]
   /** Sorted by order, then title/id. Only set for plugins that declare `"guides"` or `"guides?"` in `dependsOn`, and only when `guides` is configured. */
   guides?: GuideInfo[]
+  /** Sorted by id. Only set for plugins that declare `"patterns"` or `"patterns?"` in `dependsOn`, and only when `patterns` is configured. */
+  patterns?: PatternSpec[]
+  /** Explicit wrapper/coverage config accompanying `patterns`. */
+  patternConfig?: PatternConfig
 }
 
 export type RecontentPlugin = {
@@ -88,9 +93,17 @@ export type RecontentPlugin = {
   name: string
   /** Vite semantics: "pre" runs before unenforced plugins, "post" after. */
   enforce?: 'pre' | 'post'
-  /** What the plugin consumes. `"introspection"` / `"guides"` require the corresponding block in defineConfig();
-   *  `"introspection?"` / `"guides?"` use them when configured and work without them otherwise. */
-  dependsOn?: ('tokens' | 'introspection' | 'introspection?' | 'guides' | 'guides?')[]
+  /** What the plugin consumes. `"introspection"` / `"guides"` / `"patterns"` require the corresponding block in defineConfig();
+   *  `"introspection?"` / `"guides?"` / `"patterns?"` use them when configured and work without them otherwise. */
+  dependsOn?: (
+    | 'tokens'
+    | 'introspection'
+    | 'introspection?'
+    | 'guides'
+    | 'guides?'
+    | 'patterns'
+    | 'patterns?'
+  )[]
 
   /** Pure, fast metadata contribution read by `inspect`, `mcp`, `docs()`, `designMD()`, and `recontent.json`. */
   annotate?(ctx: PluginAnnotationContext): PluginAnnotation

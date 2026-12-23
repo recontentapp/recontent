@@ -1,0 +1,186 @@
+import fs from 'node:fs'
+import path from 'node:path'
+
+import { ConformanceFinding } from './model.js'
+
+export type BaselineFile = {
+  version: 1
+  violations: string[]
+}
+
+export class BaselineError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'BaselineError'
+  }
+}
+
+export function findingBaselineKey(finding: ConformanceFinding): string {
+  if (finding.baselineKey) {
+    return finding.baselineKey
+  }
+
+  const ruleLabel = finding.patternId ? `${finding.patternId}/${finding.ruleId}` : finding.ruleId
+
+  return `${ruleLabel}:${finding.file ?? ''}:${finding.structuralPath ?? finding.id}`
+}
+
+/**
+ * Extracts the file path embedded in a baseline key (`<ruleLabel>:<file>:<structuralPath>`),
+ * or `undefined` if none is present.
+ */
+export function baselineKeyFile(key: string): string | undefined {
+  const firstColon = key.indexOf(':')
+
+  if (firstColon === -1) {
+    return undefined
+  }
+
+  const secondColon = key.indexOf(':', firstColon + 1)
+
+  if (secondColon === -1) {
+    return undefined
+  }
+
+  const file = key.slice(firstColon + 1, secondColon)
+
+  return file || undefined
+}
+
+/**
+ * Reads and validates a ratcheting baseline JSON file (`{ version: 1, violations: string[] }`).
+ * Deduplicates keys so git merge-conflict resolutions are safe.
+ */
+export function readBaseline(filePath: string): Set<string> {
+  if (!fs.existsSync(filePath)) {
+    throw new BaselineError(`Baseline file not found: "${filePath}".`)
+  }
+
+  let raw: string
+
+  try {
+    raw = fs.readFileSync(filePath, 'utf8')
+  } catch (error) {
+    throw new BaselineError(
+      `Could not read baseline file "${filePath}": ${error instanceof Error ? error.message : String(error)}`,
+    )
+  }
+
+  let parsed: unknown
+
+  try {
+    parsed = JSON.parse(raw)
+  } catch (error) {
+    throw new BaselineError(
+      `Invalid JSON in baseline file "${filePath}": ${error instanceof Error ? error.message : String(error)}`,
+    )
+  }
+
+  if (
+    typeof parsed !== 'object' ||
+    parsed === null ||
+    Array.isArray(parsed) ||
+    (parsed as { version?: unknown }).version !== 1 ||
+    !Array.isArray((parsed as { violations?: unknown }).violations) ||
+    !(parsed as { violations: unknown[] }).violations.every((v) => typeof v === 'string')
+  ) {
+    throw new BaselineError(
+      `Invalid baseline file "${filePath}": expected { "version": 1, "violations": string[] }.`,
+    )
+  }
+
+  return new Set((parsed as BaselineFile).violations)
+}
+
+/**
+ * Writes a sorted, deduplicated baseline file with a trailing newline.
+ */
+export function writeBaseline(filePath: string, keys: Iterable<string>): number {
+  const sorted = [...new Set(keys)].toSorted((a, b) => a.localeCompare(b))
+  const content: BaselineFile = {
+    version: 1,
+    violations: sorted,
+  }
+  fs.mkdirSync(path.dirname(filePath), { recursive: true })
+  fs.writeFileSync(filePath, `${JSON.stringify(content, null, 2)}\n`, 'utf8')
+
+  return sorted.length
+}
+
+/**
+ * Filters findings against a baseline set, returning active (new) findings,
+ * the count of baselined findings hidden, and sorted stale keys that no longer occur.
+ */
+export function applyBaseline(
+  findings: readonly ConformanceFinding[],
+  baselineKeys: ReadonlySet<string>,
+  options?: {
+    /**
+     * When provided, only baseline entries whose file falls inside the scanned scope
+     * are considered stale if absent from `findings`.
+     */
+    isInScope?: (file: string | undefined) => boolean
+  },
+): {
+  activeFindings: ConformanceFinding[]
+  baselinedCount: number
+  staleKeys: string[]
+} {
+  const activeFindings: ConformanceFinding[] = []
+  const matchedKeys = new Set<string>()
+  let baselinedCount = 0
+
+  for (const finding of findings) {
+    const key = findingBaselineKey(finding)
+
+    if (baselineKeys.has(key)) {
+      matchedKeys.add(key)
+      baselinedCount += 1
+    } else {
+      activeFindings.push(finding)
+    }
+  }
+
+  const isInScope = options?.isInScope
+  const staleKeys = [...baselineKeys]
+    .filter((key) => !matchedKeys.has(key) && (!isInScope || isInScope(baselineKeyFile(key))))
+    .toSorted((a, b) => a.localeCompare(b))
+
+  return {
+    activeFindings,
+    baselinedCount,
+    staleKeys,
+  }
+}
+
+/**
+ * Removes stale entries from an existing baseline file without adding new ones.
+ * When `options.isInScope` is provided, entries outside the scanned scope are preserved.
+ */
+export function pruneBaseline(
+  filePath: string,
+  currentKeys: ReadonlySet<string>,
+  options?: {
+    isInScope?: (file: string | undefined) => boolean
+  },
+): { removedCount: number; remainingCount: number } {
+  const existing = readBaseline(filePath)
+  const isInScope = options?.isInScope
+  const kept: string[] = []
+  let removedCount = 0
+
+  for (const key of existing) {
+    if (currentKeys.has(key) || (isInScope && !isInScope(baselineKeyFile(key)))) {
+      kept.push(key)
+    } else {
+      removedCount += 1
+    }
+  }
+
+  writeBaseline(filePath, kept)
+
+  return {
+    removedCount,
+    remainingCount: kept.length,
+  }
+}

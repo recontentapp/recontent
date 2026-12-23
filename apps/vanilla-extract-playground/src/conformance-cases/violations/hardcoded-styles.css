@@ -1,0 +1,7 @@
+/* Un-tokenized hardcoded styles — violation MUST be reported on this file, not clean-tokens.css */
+.legacy-banner {
+  color: #dc2626;
+  background-color: #fef2f2;
+  padding: 16px;
+  border-radius: 8px;
+}

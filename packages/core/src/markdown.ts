@@ -5,8 +5,8 @@ export function escapeText(text: string, newline = ' '): string {
   return text.replaceAll(MARKDOWN_SPECIAL_RE, '\\$&').replaceAll(/\r?\n/g, newline)
 }
 
-function codeSpan(text: string): string {
-  const escaped = text.replaceAll('|', '\\|')
+function codeSpan(text: string, escapePipe: boolean): string {
+  const escaped = escapePipe ? text.replaceAll('|', '\\|') : text
 
   if (escaped === '') {
     return ''
@@ -24,8 +24,8 @@ function codeSpan(text: string): string {
 }
 
 /**
- * Wraps `text` in a code span that is safe inside a table cell. Backticks in
- * the text are kept: the fence is one longer than the longest run inside it.
+ * Wraps `text` in a code span that is safe inside a table cell (escapes `|`).
+ * Backticks in the text are kept: the fence is one longer than the longest run inside it.
  * Multi-line text splits spans around `<br>` so `<br>` is rendered as a line
  * break rather than literal characters inside backticks.
  */
@@ -34,7 +34,24 @@ export function code(text: string): string {
     return ''
   }
 
-  return text.split(/\r?\n/).map(codeSpan).join('<br>')
+  return text
+    .split(/\r?\n/)
+    .map((line) => codeSpan(line, true))
+    .join('<br>')
+}
+
+/**
+ * Wraps `text` in an inline code span outside of markdown tables (does NOT escape `|`).
+ */
+export function inlineCode(text: string): string {
+  if (text === '') {
+    return ''
+  }
+
+  return text
+    .split(/\r?\n/)
+    .map((line) => codeSpan(line, false))
+    .join('<br>')
 }
 
 function stripLeadingReplacement(text: string, replacement: string): string {

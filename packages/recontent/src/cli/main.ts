@@ -15,6 +15,16 @@ import {
 import { Command, CommanderError, Option } from 'commander'
 
 import { runBuild } from './commands/build.js'
+import { isGitRevision } from './commands/check-files.js'
+import {
+  CHECK_FAIL_ON,
+  CHECK_FORMATS,
+  CheckFailOn,
+  CheckFormat,
+  emitCheckError,
+  formatCheckErrorJson,
+  runCheck,
+} from './commands/check.js'
 import { DIFF_FORMATS, formatDiffError, DiffFormat } from './commands/diff/format.js'
 import { runDiff } from './commands/diff/index.js'
 import { InstructionFile, McpClient, SkillTarget } from './commands/init/agents/index.js'
@@ -26,6 +36,7 @@ import { finishInitPrompt, promptInitPlan } from './commands/init/prompts.js'
 import { runInspect, InspectRequest } from './commands/inspect/index.js'
 import { FORMATS, renderErrors, Format } from './commands/inspect/render.js'
 import { runMcp } from './commands/mcp/index.js'
+import { renderCliHeader } from './utils/banner.js'
 import { reportError } from './utils/exit.js'
 import { displayPath } from './utils/fs.js'
 
@@ -56,6 +67,9 @@ program
   )
   .showHelpAfterError('(run with --help for usage)')
   .configureHelp({ showGlobalOptions: true })
+  .addHelpText('beforeAll', ({ error }) =>
+    renderCliHeader(packageJson.version, error ? process.stderr : process.stdout),
+  )
   .exitOverride()
 
 type GlobalOptions = {
@@ -626,6 +640,33 @@ inspect
   )
 
 inspect
+  .command('patterns [id...]')
+  .description('List composition patterns, or print the given patterns in full')
+  .option('--category <category>', 'Only patterns in this category')
+  .option('--component <name...>', 'Only patterns involving these components')
+  .option('--status <status>', 'Only patterns with this status')
+  .action(
+    async (
+      ids: string[],
+      options: { category?: string; component?: string[]; status?: string },
+      command: Command,
+    ) => {
+      await runInspectTarget(
+        {
+          target: {
+            kind: 'patterns',
+            ids,
+            category: options.category,
+            components: options.component,
+            status: options.status,
+          },
+        },
+        inspectOptions(command),
+      )
+    },
+  )
+
+inspect
   .command('search <query...>')
   .description(
     'Find tokens, components, types and guides whose names, descriptions, usage notes, content or values contain any of the queries',
@@ -633,6 +674,223 @@ inspect
   .action(async (queries: string[], _options: object, command: Command) => {
     await runInspectTarget({ target: { kind: 'search', queries } }, inspectOptions(command))
   })
+
+program
+  .command('check [paths...]')
+  .description('Check TSX/JSX/CSS files against composition patterns and conformance rules')
+  .addOption(
+    new Option(
+      '--from <package|file>',
+      "Check against a design system's published snapshot instead of a local config (local file snapshots preserve DS source exclusions from `recontent build`; package snapshots apply only `ignorePatterns`)",
+    ),
+  )
+  .addOption(
+    new Option('--format <format>', 'Output format').choices(CHECK_FORMATS).default('text'),
+  )
+  .addOption(
+    new Option('--fail-on <level>', 'Exit 1 when findings reach this severity')
+      .choices(CHECK_FAIL_ON)
+      .default('error'),
+  )
+  .option(
+    '--max-warnings <n>',
+    'Exit 1 if remaining warnings exceed this number (0 fails on any warning)',
+  )
+  .option('--quiet', 'Report errors only (warnings still count toward --max-warnings / --fail-on)')
+  .option(
+    '--ignore-pattern <glob>',
+    'Exclude matching source files (repeatable; supports ! negation)',
+    (pattern: string, previous: string[] = []) => [...previous, pattern],
+  )
+  .option('--baseline <file>', 'Ignore violations listed in the baseline file')
+  .option('--write-baseline <file>', 'Snapshot current violations to a baseline file')
+  .option('--prune-baseline <file>', 'Remove stale entries from an existing baseline file')
+  .option(
+    '--fail-on-stale-baseline',
+    'Exit 1 when the baseline contains stale entries (requires --baseline)',
+  )
+  .option(
+    '--report-unused-disable-directives [level]',
+    'Report unused or unknown recontent-ignore directives (off, warning, or error; default: warning when flag is present)',
+  )
+  .option(
+    '--affected [git-ref]',
+    'Check full graph, report only findings in files changed since git-ref (default: HEAD) and their dependents',
+  )
+  .option(
+    '--affected-files <file>',
+    'Check full graph, report only findings in these files and their dependents (repeatable)',
+    (file: string, previous: string[] = []) => [...previous, file],
+  )
+  .option(
+    '--stats',
+    'Include run diagnostics (parsed/skipped/ignored files, unknown checks): stderr for text, embedded in json (`stats`) and sarif (`runs[0].properties.stats`); summary always includes them',
+  )
+  .option(
+    '--explain',
+    'Print the structural path for each finding (useful for debugging rules and fingerprints)',
+  )
+  .option(
+    '--no-cache',
+    'Neither read nor write the introspection cache or the --affected import-edge cache (.recontent/ next to the config or cwd). With --from <snapshot>, disables the import-edge cache; in CI, prefer --from <snapshot> to skip TypeScript introspection altogether',
+  )
+  .addHelpText(
+    'after',
+    `
+Examples:
+  recontent check                                 Check all source files against local patterns
+  recontent check --affected                      Check only files changed since HEAD and dependents
+  recontent check --from @acme/ds --format sarif  Check against a published snapshot and emit SARIF
+
+Introspected design system source directories are excluded automatically. On existing apps, add
+starter exclusions in \`recontent.config.ts\` so test fixtures and stories don't dominate findings:
+  patterns: definePatterns({
+    include: ['patterns'],
+    ignorePatterns: ['**/*.spec.*', '**/*.test.*', '**/*.stories.*'],
+  })
+
+When a pattern file or config file is modified, --affected automatically falls back to a full check.
+In CI, pair --affected with --from <snapshot> (skips TypeScript introspection) and cache
+.recontent/import-edges.json across runs so unchanged files are not re-scanned on every build.
+Exit codes: 0 clean, 1 violations or pattern validation errors, 2 usage/config/pattern load errors.`,
+  )
+  .action(
+    async (
+      paths: string[],
+      options: {
+        from?: string
+        format: CheckFormat
+        failOn: CheckFailOn
+        maxWarnings?: string
+        quiet?: boolean
+        ignorePattern?: string[]
+        baseline?: string
+        writeBaseline?: string
+        pruneBaseline?: string
+        failOnStaleBaseline?: boolean
+        reportUnusedDisableDirectives?: boolean | string
+        affected?: boolean | string
+        affectedFiles?: string[]
+        stats?: boolean
+        explain?: boolean
+        cache: boolean
+      },
+    ) => {
+      let source: Source
+
+      try {
+        source = resolveSource(options.from)
+      } catch (error) {
+        if (error instanceof CommanderError) {
+          throw error
+        }
+
+        if (options.format === 'json') {
+          emitCheckError(options.format, error instanceof Error ? error.message : String(error), 2)
+
+          return
+        }
+
+        reportFatalError(error)
+        process.exitCode = 2
+
+        return
+      }
+
+      let maxWarnings: number | undefined
+
+      if (options.maxWarnings !== undefined) {
+        const parsed = Number(options.maxWarnings)
+
+        if (!/^\d+$/.test(options.maxWarnings) || !Number.isInteger(parsed)) {
+          emitCheckError(
+            options.format,
+            `--max-warnings must be a non-negative integer, got "${options.maxWarnings}".`,
+            2,
+          )
+
+          return
+        }
+
+        maxWarnings = parsed
+      }
+
+      let reportUnused: 'off' | 'warning' | 'error' | undefined
+      let targetPaths = paths
+
+      if (options.reportUnusedDisableDirectives !== undefined) {
+        const raw =
+          options.reportUnusedDisableDirectives === true
+            ? 'warning'
+            : options.reportUnusedDisableDirectives
+
+        if (raw === 'off' || raw === 'warning' || raw === 'error') {
+          reportUnused = raw
+        } else if (
+          typeof raw === 'string' &&
+          !argv.includes(`--report-unused-disable-directives=${raw}`) &&
+          fs.existsSync(path.resolve(source.cwd, raw))
+        ) {
+          // Commander parses optional `[level]` greedily and can consume a following positional path.
+          reportUnused = 'warning'
+          targetPaths = [raw, ...paths]
+        } else {
+          emitCheckError(
+            options.format,
+            `--report-unused-disable-directives must be "off", "warning", or "error", got "${raw}".`,
+            2,
+          )
+
+          return
+        }
+      }
+
+      let affected: string | undefined
+
+      if (options.affected === true) {
+        affected = 'HEAD'
+      } else if (typeof options.affected === 'string') {
+        const raw = options.affected
+
+        if (
+          !argv.includes(`--affected=${raw}`) &&
+          fs.existsSync(path.resolve(source.cwd, raw)) &&
+          !isGitRevision(source.cwd, raw)
+        ) {
+          // Commander parses optional `[git-ref]` greedily and can consume a following positional path.
+          affected = 'HEAD'
+          targetPaths = [raw, ...targetPaths]
+        } else {
+          affected = raw
+        }
+      }
+
+      const explicitConfig = program.opts<GlobalOptions>().config !== undefined
+
+      await runCheck({
+        ...source,
+        ...('configPath' in source ? { explicitConfig } : {}),
+        paths: targetPaths,
+        format: options.format,
+        failOn: options.failOn,
+        maxWarnings,
+        quiet: options.quiet,
+        ignorePatterns: options.ignorePattern,
+        baseline: options.baseline,
+        writeBaseline: options.writeBaseline,
+        pruneBaseline: options.pruneBaseline,
+        failOnStaleBaseline: options.failOnStaleBaseline,
+        reportUnusedDisableDirectives: reportUnused,
+        affected,
+        affectedFiles: options.affectedFiles,
+        stats: options.stats,
+        explain: options.explain,
+        cache: 'from' in source ? undefined : cacheOption(options),
+        importEdgeCache: options.cache,
+        version: packageJson.version,
+      })
+    },
+  )
 
 program
   .command('mcp')
@@ -683,13 +941,70 @@ process.on('unhandledRejection', (error: unknown) => {
   process.exitCode = 1
 })
 
+function isCheckSubcommand(args: readonly string[]): boolean {
+  const valueFlags = new Set(['-c', '--config', '--cwd', '--log-level'])
+
+  for (let i = 2; i < args.length; i++) {
+    const token = args[i]
+
+    if (token === '--') {
+      return false
+    }
+
+    if (valueFlags.has(token)) {
+      i++
+      continue
+    }
+
+    if (token.startsWith('-')) {
+      continue
+    }
+
+    return token === 'check'
+  }
+
+  return false
+}
+
+function isCheckJsonFormat(args: readonly string[]): boolean {
+  let format: string | undefined
+
+  for (let i = 2; i < args.length; i++) {
+    const token = args[i]
+
+    if (token === '--') {
+      break
+    }
+
+    if (token === '--format' && i + 1 < args.length) {
+      format = args[++i]
+    } else if (token.startsWith('--format=')) {
+      format = token.slice('--format='.length)
+    }
+  }
+
+  return format === 'json'
+}
+
 // A bare `recontent` behaves like `recontent --help`: help on stdout, exit 0.
 const argv = process.argv.length > 2 ? process.argv : [...process.argv, '--help']
 
 program.parseAsync(argv).catch((error: unknown) => {
   if (error instanceof CommanderError) {
     // Commander already wrote the message (or help/version output) to the
-    // right stream; its exit code is 0 for help/version and 1 for usage errors.
+    // right stream; its exit code is 0 for help/version. For `check`, usage
+    // errors exit 2 so callers can distinguish them from exit 1 (violations found).
+    if (error.exitCode !== 0 && isCheckSubcommand(argv)) {
+      if (isCheckJsonFormat(argv)) {
+        const message = error.message.replace(/^error:\s*/, '')
+        process.stdout.write(`${formatCheckErrorJson(message)}\n`)
+      }
+
+      process.exitCode = 2
+
+      return
+    }
+
     process.exitCode = error.exitCode
 
     return

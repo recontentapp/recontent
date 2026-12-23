@@ -198,6 +198,57 @@ describe('renderComponents', () => {
     expect(allDepNoReplacement).toContain(
       'Next: `recontent inspect components Legacy` · `recontent inspect search <term>`',
     )
+
+    // Patterns and patternsError render in both Markdown and JSON, with Next hint
+    const withPatterns = {
+      config: 'recontent.config.ts',
+      tokens: [],
+      themes: [],
+      patterns: [
+        {
+          schemaVersion: '1' as const,
+          id: 'confirm-dialog',
+          name: 'Confirm Dialog',
+          category: 'overlay' as const,
+          status: 'recommended' as const,
+          description: 'Confirmation dialog.',
+          relatedComponents: ['Dialog'],
+          rules: [],
+        },
+        {
+          schemaVersion: '1' as const,
+          id: 'legacy-form',
+          name: 'Legacy Form',
+          category: 'form' as const,
+          status: 'deprecated' as const,
+          description: 'Old form.',
+          relatedComponents: [],
+          rules: [],
+        },
+      ],
+    }
+    const patternsMd = renderOverview(withPatterns, 'markdown')
+    expect(patternsMd).toContain(
+      '## Patterns (2)\n\n1 active, 1 deprecated.\n\n`confirm-dialog`\n\nDeprecated (do not use): ~~`legacy-form`~~',
+    )
+    expect(patternsMd).toContain('`recontent inspect patterns confirm-dialog`')
+    expect(JSON.parse(renderOverview(withPatterns, 'json')).patterns).toEqual({
+      total: 2,
+      ids: ['confirm-dialog', 'legacy-form'],
+    })
+
+    const patternsErrOverview = {
+      config: 'recontent.config.ts',
+      tokens: [],
+      themes: [],
+      patternsError: 'Broken pattern file',
+    }
+    expect(renderOverview(patternsErrOverview, 'markdown')).toContain(
+      '## Patterns\n\n_Unavailable: Broken pattern file_',
+    )
+    expect(JSON.parse(renderOverview(patternsErrOverview, 'json')).patterns).toEqual({
+      error: 'Broken pattern file',
+    })
   })
 
   test('components summary separates deprecated components and supports --deprecated mode', () => {
@@ -738,7 +789,15 @@ describe('renderSearch', () => {
   ]
   function render(result: Partial<Parameters<typeof renderSearch>[0]>) {
     return renderSearch(
-      { tokens: [], components: [], types: [], guides: [], suggestions: [], ...result },
+      {
+        tokens: [],
+        components: [],
+        types: [],
+        guides: [],
+        patterns: [],
+        suggestions: [],
+        ...result,
+      },
       { format: 'markdown', queries: ['tooltip', '#ef4444'], themes: singleAxis },
     )
   }
@@ -783,7 +842,14 @@ describe('renderSearch', () => {
     const hits = { components: [{ item: component('Tooltip'), matchedIn: ['name' as const] }] }
     expect(
       renderSearch(
-        { tokens: [], components: hits.components, types: [], guides: [], suggestions: [] },
+        {
+          tokens: [],
+          components: hits.components,
+          types: [],
+          guides: [],
+          patterns: [],
+          suggestions: [],
+        },
         { format: 'markdown', queries: ['tip'], themes: [], hints: false },
       ),
     ).not.toContain('Next:')
@@ -895,6 +961,7 @@ describe('renderSearch', () => {
           },
         ],
         guides: [],
+        patterns: [],
         suggestions: [],
       },
       {
@@ -1025,6 +1092,7 @@ describe('renderGuides', () => {
           components: [],
           types: [],
           guides: [{ item: { ...apostropheGuide, id: 'a$b' }, matchedIn: ['id'] }],
+          patterns: [],
           suggestions: [],
         },
         { format: 'markdown', queries: ['a$b'], themes: [] },
@@ -1037,6 +1105,7 @@ describe('renderGuides', () => {
         components: [],
         types: [],
         guides: [{ item: guides[1], matchedIn: ['title'] }],
+        patterns: [],
         suggestions: [],
       },
       { format: 'markdown', queries: ['Legacy'], themes: [] },

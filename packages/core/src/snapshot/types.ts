@@ -1,5 +1,6 @@
 import { GuideInfo, isValidGuideId } from '../guides/model.js'
 import { ComponentInfo, isComponentDocumented, TypeInfo } from '../introspection/model.js'
+import { isValidPatternSpec, PatternConfig, PatternSpec } from '../patterns/model.js'
 import { ResolvedAnnotations, ThemeUsage } from '../plugins/types.js'
 import { pathKey } from '../token-model/guards.js'
 import { ThemeAxis, TokenRegistry } from '../token-model/registry.js'
@@ -30,6 +31,8 @@ export type Snapshot = {
   /** Target-level conventions contributed by configured output plugins. */
   notes?: string[]
   guides?: GuideInfo[]
+  patterns?: PatternSpec[]
+  patternConfig?: PatternConfig
 } & Partial<Introspected>
 
 const numericCollator = new Intl.Collator('en', { numeric: true })
@@ -52,6 +55,7 @@ export function createSnapshot(
   introspected?: Introspected,
   guides?: GuideInfo[],
   annotations?: ResolvedAnnotations,
+  patterns?: { patterns?: PatternSpec[]; patternConfig?: PatternConfig },
 ): Snapshot {
   const resolvedAnnotations = annotations ?? config.annotations
   const tokenCtx = resolvedAnnotations ? { ...config, annotations: resolvedAnnotations } : config
@@ -68,6 +72,8 @@ export function createSnapshot(
     ...(resolvedAnnotations?.notes.length ? { notes: resolvedAnnotations.notes } : {}),
     ...(introspected ? { components: introspected.components, types: introspected.types } : {}),
     ...(guides !== undefined ? { guides } : {}),
+    ...(patterns?.patterns !== undefined ? { patterns: patterns.patterns } : {}),
+    ...(patterns?.patternConfig !== undefined ? { patternConfig: patterns.patternConfig } : {}),
   }
 }
 
@@ -191,6 +197,29 @@ export function validateSnapshot(
     if (!validGuides) {
       throw new Error(`${sourceLabel} is not a recontent snapshot.`)
     }
+  }
+
+  if (snapshot.patterns !== undefined) {
+    const seenPatternIds = new Set<string>()
+    const validPatterns =
+      Array.isArray(snapshot.patterns) &&
+      snapshot.patterns.every((pattern): pattern is PatternSpec => {
+        if (!isValidPatternSpec(pattern) || seenPatternIds.has(pattern.id)) {
+          return false
+        }
+
+        seenPatternIds.add(pattern.id)
+
+        return true
+      })
+
+    if (!validPatterns) {
+      throw new Error(`${sourceLabel} is not a recontent snapshot.`)
+    }
+  }
+
+  if (snapshot.patternConfig !== undefined && !isRecord(snapshot.patternConfig)) {
+    throw new Error(`${sourceLabel} is not a recontent snapshot.`)
   }
 
   if (snapshot.components) {

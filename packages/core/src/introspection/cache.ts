@@ -26,10 +26,10 @@ type CacheFile = {
 export type Cached = Pick<CacheFile, 'introspection' | 'warnings'> & { files: string[] }
 
 /** One file per config, so that two configs in the same directory don't evict each other. */
-function cachePath(root: string, configPath: string): string {
+function cachePath(root: string, configPath: string, suffix = ''): string {
   const id = crypto.createHash('sha256').update(path.resolve(configPath)).digest('hex').slice(0, 8)
 
-  return path.join(root, '.recontent', `cache-${id}.json`)
+  return path.join(root, '.recontent', `cache-${id}${suffix}.json`)
 }
 
 function stamp(file: string): FileStamp | undefined {
@@ -45,9 +45,16 @@ function stamp(file: string): FileStamp | undefined {
  * Not detected: a new file that changes module resolution outside the
  * directories of the project's own files, or in a dependency's.
  */
-export function readCache(root: string, configPath: string, key: string): Cached | undefined {
+export function readCache(
+  root: string,
+  configPath: string,
+  key: string,
+  suffix = '',
+): Cached | undefined {
   try {
-    const cache = JSON.parse(fs.readFileSync(cachePath(root, configPath), 'utf8')) as CacheFile
+    const cache = JSON.parse(
+      fs.readFileSync(cachePath(root, configPath, suffix), 'utf8'),
+    ) as CacheFile
 
     if (cache.format !== FORMAT || cache.key !== key) {
       return undefined
@@ -82,6 +89,7 @@ export function writeCache(
     directories: string[]
     missingFiles?: string[]
   },
+  suffix = '',
 ): void {
   let temporary: string | undefined
 
@@ -103,7 +111,7 @@ export function writeCache(
       warnings: result.warnings,
     }
 
-    const file = cachePath(root, configPath)
+    const file = cachePath(root, configPath, suffix)
     fs.mkdirSync(path.dirname(file), { recursive: true })
 
     // Keeps the directory out of version control without touching the user's .gitignore.

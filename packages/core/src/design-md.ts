@@ -2,6 +2,7 @@ import { groupGuidesByCategory, GuideInfo } from './guides/model.js'
 import { groupByCategory } from './introspection/markdown.js'
 import { ComponentInfo } from './introspection/model.js'
 import { code, escapeText } from './markdown.js'
+import { formatAnatomySummary, PatternSpec } from './patterns/model.js'
 import { OutputFile } from './plugins/shared/context.js'
 import { PluginContext, ThemeUsage } from './plugins/types.js'
 import { serializeValueCss } from './serialize/values.js'
@@ -630,6 +631,41 @@ function guidance(
   return lines
 }
 
+function patternLines(patterns: readonly PatternSpec[]): string[] {
+  const active = patterns.filter((p) => p.status === 'recommended' || p.status === 'required')
+
+  if (active.length === 0) {
+    return []
+  }
+
+  const lines: string[] = []
+
+  for (const pattern of active) {
+    lines.push(
+      `- **${escapeText(pattern.name)}** (${code(pattern.id)}, _${pattern.category}_, ${pattern.status}): ${escapeText(pattern.description)}`,
+    )
+
+    if (pattern.anatomy) {
+      lines.push(`  - Anatomy: ${code(formatAnatomySummary(pattern.anatomy))}`)
+    }
+
+    if (pattern.whenNotToUse && pattern.whenNotToUse.length > 0) {
+      lines.push(
+        `  - Avoid when: ${pattern.whenNotToUse.map((item) => escapeText(item)).join('; ')}`,
+      )
+    }
+
+    if (pattern.rules.length > 0) {
+      const ruleSummaries = pattern.rules
+        .map((r) => `[${r.severity}] ${escapeText(r.message)}`)
+        .join('; ')
+      lines.push(`  - Rules: ${ruleSummaries}`)
+    }
+  }
+
+  return lines
+}
+
 export function generateDesignMdFiles(
   ctx: PluginContext,
   options: DesignMdPluginOptions,
@@ -640,6 +676,7 @@ export function generateDesignMdFiles(
     .map(({ entry }) => buildItem(ctx, entry))
   const components = ctx.components ?? []
   const guides = ctx.guides ?? []
+  const patterns = ctx.patterns ?? []
   const title = options.title ?? 'Design system'
 
   const sections: string[] = []
@@ -661,6 +698,7 @@ export function generateDesignMdFiles(
 
   add('Themes', themeTable(items, ctx.themes, ctx.annotations?.themes))
   add('Components', componentLines(components, options).join('\n'))
+  add('Composition Patterns & Rules', patternLines(patterns).join('\n'))
   add('Guides', guideLines(guides, options).join('\n'))
   add("Do's and Don'ts", guidance(ctx, items, components, guides, options).join('\n'))
 
@@ -768,6 +806,7 @@ export function renderDesignMdFromSnapshot(
   }
 
   add('Components', componentLines(components, options).join('\n'))
+  add('Composition Patterns & Rules', patternLines(snapshot.patterns ?? []).join('\n'))
   add('Guides', guideLines(guides, options).join('\n'))
 
   const guidanceLines = [

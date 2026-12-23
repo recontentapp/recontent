@@ -67,6 +67,7 @@ export {
   searchSnapshot,
   selectComponents,
   selectGuides,
+  selectPatterns,
   selectTokens,
   selectTypes,
   TOKEN_LAYERS,
@@ -78,6 +79,84 @@ export {
   type Selection,
   type TokenQuery,
 } from './inspect/select.js'
+
+export {
+  createPatternHelpers,
+  definePattern,
+  definePatterns,
+  type DSComponentName,
+  type PropConstraintInput,
+  type TypedNodeSelector,
+  type TypedPatternConfigInput,
+  type TypedPatternInput,
+  type TypedPatternNode,
+  type TypedPatternRule,
+  type TypedPatternRuleAssertion,
+  type TypedRuleCondition,
+  type UntypedNodeSelectorInput,
+  type UntypedPatternInput,
+  type UntypedPatternNodeInput,
+  type UntypedPatternRuleAssertionInput,
+  type UntypedPatternRuleInput,
+  type UntypedRuleConditionInput,
+} from './patterns/authoring.js'
+export {
+  computeFindingFingerprint,
+  evaluatePatterns,
+  matchesSelector,
+  sortFindings,
+  type EvaluatePatternsOptions,
+} from './patterns/evaluate.js'
+export { compileGlob, matchesGlobList } from './patterns/glob.js'
+export {
+  applyInlineIgnores,
+  extractCssComments,
+  parseIgnoreDirectivesFromComments,
+  type CommentLike,
+  type IgnoreDirective,
+  type IgnoreDirectiveKind,
+  type UnusedDirectiveLevel,
+} from './patterns/ignore-directives.js'
+export {
+  collectPatternPropRequirements,
+  DEFAULT_INTERACTIVE_HTML_TAGS,
+  DEFAULT_NON_VISUAL_COMPONENTS,
+  DEFAULT_TRANSPARENT_HTML_TAGS,
+  deriveRelatedComponents,
+  formatAnatomySummary,
+  isValidPatternId,
+  isValidPatternSpec,
+  PATTERN_ASSERTION_KINDS,
+  PATTERN_CATEGORIES,
+  PATTERN_STATUSES,
+  renderPatternMarkdown,
+  sortPatterns,
+  validatePatternsAgainstComponents,
+  validatePatternSpec,
+  type ChildMatchDepth,
+  type CompositionNode,
+  type ConformanceFinding,
+  type ConformanceReport,
+  type CoverageBreakdown,
+  type InlineStyleOccurrence,
+  type InlineStyleProperty,
+  type NodeSelector,
+  type NormalizedPatternsConfig,
+  type PatternCategory,
+  type PatternConfig,
+  type PatternDismissalCategory,
+  type PatternNode,
+  type PatternPropRequirements,
+  type PatternRule,
+  type PatternRuleAssertion,
+  type PatternsConfigInput,
+  type PatternSpec,
+  type PatternStatus,
+  type PatternValidationDiagnostic,
+  type PatternWarning,
+  type PropConstraint,
+  type RuleCondition,
+} from './patterns/model.js'
 
 export {
   groupByCategory,
@@ -107,7 +186,7 @@ export {
 } from './introspection/model.js'
 
 export { createLogger, type Logger, type LogLevel } from './logger.js'
-export { code, deprecatedBullet, deprecationNotice, escapeText } from './markdown.js'
+export { code, deprecatedBullet, deprecationNotice, escapeText, inlineCode } from './markdown.js'
 
 export {
   collectPluginAnnotations,

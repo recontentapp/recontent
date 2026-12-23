@@ -1,2 +1,13 @@
 // Barrel of the playground components: the entry `recontent inspect components` introspects.
+export { Button } from './Button'
+export type { ButtonProps, ButtonSize, ButtonVariant } from './Button'
+export { Card, CardBody, CardFooter, CardHeader } from './Card'
+export type { CardBodyProps, CardFooterProps, CardHeaderProps, CardProps } from './Card'
+export { Dialog } from './Dialog'
+export type { DialogBodyProps, DialogFooterProps, DialogHeaderProps, DialogProps } from './Dialog'
+export { Box, Stack } from './Layout'
+export type { BoxProps, StackProps } from './Layout'
+export { Popover } from './Popover'
+export type { PopoverProps } from './Popover'
 export { Sticker } from './Sticker'
+export type { StickerProps } from './Sticker'

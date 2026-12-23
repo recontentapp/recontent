@@ -70,11 +70,26 @@ function hasValidPropsParameter(checker: ts.TypeChecker, signature: ts.Signature
     return true
   }
 
-  const paramType = checker.getNonNullableType(checker.getTypeOfSymbol(first))
+  const rawType = checker.getTypeOfSymbol(first)
 
   // Reject plain helper functions like `FormatBadge(count: number): JSX.Element`.
-  if (paramType.flags & NON_PROPS_PRIMITIVE_FLAGS) {
+  if (rawType.flags & NON_PROPS_PRIMITIVE_FLAGS) {
     return false
+  }
+
+  // Only invoke `getNonNullableType` when a union actually mixes nullish and primitive members
+  // (e.g. `count?: number` or `flag?: boolean`), avoiding expensive type normalization on large
+  // component props unions/intersections.
+  if (
+    rawType.isUnion() &&
+    rawType.types.some((m) => (m.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Null)) !== 0) &&
+    rawType.types.some((m) => (m.flags & NON_PROPS_PRIMITIVE_FLAGS) !== 0)
+  ) {
+    const paramType = checker.getNonNullableType(rawType)
+
+    if (paramType.flags & NON_PROPS_PRIMITIVE_FLAGS) {
+      return false
+    }
   }
 
   return true
@@ -98,6 +113,27 @@ function isObjectRenderPart(checker: ts.TypeChecker, part: ts.Type): boolean {
   return false
 }
 
+function isAssignableToReactNode(analysis: Analysis, type: ts.Type): boolean {
+  const { checker, reactNode } = analysis
+  let byType = analysis.assignableToReactNodeCache?.get(reactNode)
+
+  if (!byType && analysis.assignableToReactNodeCache) {
+    byType = new Map()
+    analysis.assignableToReactNodeCache.set(reactNode, byType)
+  }
+
+  const cached = byType?.get(type)
+
+  if (cached !== undefined) {
+    return cached
+  }
+
+  const result = checker.isTypeAssignableTo(type, reactNode)
+  byType?.set(type, result)
+
+  return result
+}
+
 /**
  * The signatures through which `type` is rendered: call signatures returning
  * something React can render, or construct signatures of classes with `render`.
@@ -105,7 +141,7 @@ function isObjectRenderPart(checker: ts.TypeChecker, part: ts.Type): boolean {
  * classes, because the checker has already resolved all of them.
  */
 export function componentSignatures(analysis: Analysis, type: ts.Type): Match[] {
-  const { checker, reactNode } = analysis
+  const { checker } = analysis
   const matches: Match[] = []
 
   for (const member of constituents(type)) {
@@ -115,10 +151,19 @@ export function componentSignatures(analysis: Analysis, type: ts.Type): Match[] 
       }
 
       // `FC` returns `ReactNode | Promise<ReactNode>`, which only fits once awaited.
+      // Check the synchronous return type first to avoid eagerly computing `getAwaitedType`.
       const returned = signature.getReturnType()
-      const renderable = [returned, checker.getAwaitedType(returned)].find(
-        (candidate) => candidate && checker.isTypeAssignableTo(candidate, reactNode),
-      )
+      let renderable: ts.Type | undefined
+
+      if (isAssignableToReactNode(analysis, returned)) {
+        renderable = returned
+      } else {
+        const awaited = checker.getAwaitedType(returned)
+
+        if (awaited && awaited !== returned && isAssignableToReactNode(analysis, awaited)) {
+          renderable = awaited
+        }
+      }
 
       if (!renderable) {
         continue
@@ -162,6 +207,8 @@ function isObjectLike(checker: ts.TypeChecker, type: ts.Type): boolean {
   )
 }
 
+const MAX_SUBCOMPONENT_DEPTH = 4
+
 export function findComponents(
   analysis: Analysis,
   entry: string,
@@ -182,7 +229,8 @@ export function findComponents(
   function visit(
     name: string,
     exported: ts.Symbol,
-    nested: boolean,
+    depth: number,
+    seenSymbols: ReadonlySet<ts.Symbol>,
     fallbackDeclaration?: ts.Declaration,
   ) {
     if (skipped.has(name)) {
@@ -197,7 +245,7 @@ export function findComponents(
       return
     }
 
-    if (!nested) {
+    if (depth === 0) {
       valueExports += 1
     }
 
@@ -220,28 +268,53 @@ export function findComponents(
           component: name,
         })
       }
-    } else {
-      logger.debug(`introspection: ${name} is not a React component.`)
     }
 
-    // One level of subcomponents: `Object.assign(Tabs, { Item })`, `Tabs.Item = …`,
-    // `export * as Dialog from …` and plain `{ Root, Item }` objects.
-    if (nested || !isObjectLike(checker, type)) {
+    // Nested subcomponents up to MAX_SUBCOMPONENT_DEPTH (e.g. `Modal.Header.Stepper`):
+    // `Object.assign(Tabs, { Item })`, `Tabs.Item = …`, `export * as Dialog from …`,
+    // and plain `{ Root, Item }` objects. Skip enums (members are always string/number values).
+    if (
+      depth >= MAX_SUBCOMPONENT_DEPTH ||
+      (symbol.flags & (ts.SymbolFlags.RegularEnum | ts.SymbolFlags.ConstEnum)) !== 0 ||
+      !isObjectLike(checker, type) ||
+      seenSymbols.has(symbol)
+    ) {
+      if (matches.length === 0) {
+        logger.debug(`introspection: ${name} is not a React component.`)
+      }
+
       return
     }
 
+    const foundBeforeChildren = found.length
+    const nextSeen = new Set(seenSymbols)
+    nextSeen.add(symbol)
     const parentDeclaration = symbol.valueDeclaration ?? symbol.declarations?.[0]
 
     for (const member of checker.getPropertiesOfType(type)) {
       if (PASCAL_CASE.test(member.name)) {
-        visit(`${name}.${member.name}`, member, true, parentDeclaration)
+        visit(`${name}.${member.name}`, member, depth + 1, nextSeen, parentDeclaration)
+      }
+    }
+
+    if (matches.length === 0) {
+      const subcomponentsExtracted = found.length - foundBeforeChildren
+
+      if (subcomponentsExtracted > 0) {
+        logger.debug(
+          `introspection: ${name} is a component namespace (${subcomponentsExtracted} ${subcomponentsExtracted === 1 ? 'subcomponent' : 'subcomponents'} extracted).`,
+        )
+      } else {
+        logger.debug(`introspection: ${name} is not a React component.`)
       }
     }
   }
 
+  const emptySeen = new Set<ts.Symbol>()
+
   for (const exported of checker.getExportsOfModule(moduleSymbol)) {
     if (PASCAL_CASE.test(exported.name)) {
-      visit(exported.name, exported, false)
+      visit(exported.name, exported, 0, emptySeen)
     } else {
       logger.debug(`introspection: ignored export ${exported.name} (not PascalCase).`)
     }

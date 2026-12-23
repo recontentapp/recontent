@@ -4,6 +4,7 @@ import { performance } from 'node:perf_hooks'
 import ts from 'typescript'
 
 import { Logger } from '../logger.js'
+import type { PatternPropRequirements } from '../patterns/model.js'
 import { Analysis, IntrospectionWarning } from './analysis.js'
 import { findComponents, findReactNode } from './components.js'
 import { createImportResolver } from './imports.js'
@@ -16,7 +17,7 @@ import {
   TypeInfo,
 } from './model.js'
 import { createIntrospectionProgram, resolveInputs } from './program.js'
-import { describeComponent } from './props.js'
+import { describeComponent, describeComponentForCheck } from './props.js'
 import { createTypeStore, finishTypes } from './types.js'
 
 export type IntrospectionResult = {
@@ -98,13 +99,46 @@ function resolveLinks(components: ComponentInfo[], types: TypeInfo[], logger: Lo
   }
 }
 
+function checkedPropsForComponent(
+  name: string,
+  requirements: PatternPropRequirements | undefined,
+): ReadonlySet<string> | undefined {
+  if (!requirements) {
+    return undefined
+  }
+
+  const exact = requirements.exact[name]
+  const prefixEntries = Object.entries(requirements.prefixes).filter(
+    ([prefix]) => name === prefix || name.startsWith(`${prefix}.`),
+  )
+
+  if (!exact && prefixEntries.length === 0) {
+    return undefined
+  }
+
+  const set = new Set<string>(exact ?? [])
+
+  for (const [, propNames] of prefixEntries) {
+    for (const propName of propNames) {
+      set.add(propName)
+    }
+  }
+
+  return set.size > 0 ? set : undefined
+}
+
 export function introspect(options: {
   config: IntrospectionConfigInput | NormalizedIntrospectionConfig
   root: string
   logger: Logger
   oldProgram?: ts.Program
+  /**
+   * Lightweight mode for `recontent check`: skips full prop/type/JSDoc expansion and
+   * inspects props only for components constrained by active patterns.
+   */
+  checkOnly?: { props?: PatternPropRequirements }
 }): IntrospectionResult {
-  const { config, root, logger } = options
+  const { config, root, logger, checkOnly } = options
   const { entries, tsconfigPath } = resolveInputs(config, root)
   const entryPaths = entries.map((item) => item.entry)
 
@@ -136,6 +170,16 @@ export function introspect(options: {
     docFiles: new Set(),
     missingDocFiles: new Set(),
     ancestorsCache: new Map(),
+    externalFileCache: new Map(),
+    assignableToReactNodeCache: new Map(),
+    declaredTypeIdCache: new Map(),
+    literalValuesCache: new Map(),
+    pickedKeysCache: new Map(),
+    referencesOfTypeCache: new Map(),
+    occurrenceCache: new Map(),
+    syntheticTypeTextCache: new Map(),
+    syntheticResolvedTextCache: new Map(),
+    propJsDocCache: new Map(),
     warnings: [],
   }
 
@@ -171,17 +215,30 @@ export function introspect(options: {
       }
 
       seen.set(candidate.name, { symbol: candidate.symbol, entry: entrySpec.entry })
-      const component = describeComponent(analysis, candidate, root)
+      const component = checkOnly
+        ? describeComponentForCheck(
+            analysis,
+            candidate,
+            root,
+            checkedPropsForComponent(candidate.name, checkOnly.props),
+          )
+        : describeComponent(analysis, candidate, root)
       const statement = importOf(component.name)
       components.push(statement ? Object.assign(component, { import: statement }) : component)
     }
   }
 
   components.sort((a, b) => a.name.localeCompare(b.name))
-  const types = finishTypes(analysis, components)
-  resolveLinks(components, types, logger)
+  const types = checkOnly ? [] : finishTypes(analysis, components)
+
+  if (!checkOnly) {
+    resolveLinks(components, types, logger)
+  }
+
   logger.debug(
-    `introspection: ${components.length} component(s), ${types.length} type(s), program ${Math.round(programMs)}ms, analysis ${Math.round(performance.now() - analyzeStart)}ms.`,
+    checkOnly
+      ? `introspection (check): ${components.length} component(s), program ${Math.round(programMs)}ms, analysis ${Math.round(performance.now() - analyzeStart)}ms.`
+      : `introspection: ${components.length} component(s), ${types.length} type(s), program ${Math.round(programMs)}ms, analysis ${Math.round(performance.now() - analyzeStart)}ms.`,
   )
 
   const files = program

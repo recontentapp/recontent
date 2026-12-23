@@ -54,15 +54,25 @@ export function createImportResolver(
     ]),
   )
 
+  const moduleExportsCache = new Map<ts.Symbol, ts.Symbol[]>()
+
   function isExported(symbol: ts.Symbol): boolean {
     const declaration = symbol.declarations?.[0]
     const file = declaration?.getSourceFile()
     const module = file && checker.getSymbolAtLocation(file)
 
-    return (
-      !!module &&
-      checker.getExportsOfModule(module).some((other) => other.declarations?.[0] === declaration)
-    )
+    if (!module) {
+      return false
+    }
+
+    let exports = moduleExportsCache.get(module)
+
+    if (!exports) {
+      exports = checker.getExportsOfModule(module)
+      moduleExportsCache.set(module, exports)
+    }
+
+    return exports.some((other) => other.declarations?.[0] === declaration)
   }
 
   return (name) => {

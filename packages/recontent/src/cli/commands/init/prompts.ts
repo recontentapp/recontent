@@ -1,44 +1,17 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { styleText } from 'node:util'
 
 import * as p from '@clack/prompts'
 import { isSnapshotFilePath, readSnapshot } from '@recontentapp/core/node'
 
+import { renderCliHeader } from '../../utils/banner.js'
 import { displayPath } from '../../utils/fs.js'
 import { InstructionFile, McpClient, SkillTarget } from './agents/index.js'
 import { detectMcpClients, MCP_CLIENT_NAMES, MCP_CLIENTS } from './agents/mcp.js'
 import { AgentMode } from './agents/shared.js'
 import { SKILL_TARGET_NAMES, SKILL_TARGETS } from './agents/skill.js'
 import { PRESETS } from './presets/index.js'
-
-const DESIGN_SYSTEM_QUIPS = [
-  "Component docs that don't expire by next sprint.",
-  'Rename a token without a company-wide scavenger hunt.',
-  "Friends don't let friends hardcode #3b82f6.",
-  'Because gray-450-final-v2 is not a design system.',
-  'Ending the 47-shades-of-gray era, one token at a time.',
-  "Dark mode shouldn't require a dark ritual.",
-  'Design tokens in, pixel debates out.',
-] as const
-
-function style(format: Parameters<typeof styleText>[0], text: string): string {
-  return styleText(format, text, { stream: process.stdout })
-}
-
-function renderInitHeader(version: string): string {
-  const quip = DESIGN_SYSTEM_QUIPS[Math.floor(Math.random() * DESIGN_SYSTEM_QUIPS.length)]
-
-  return [
-    '',
-    `  ${style('redBright', '▄  ▄')}`,
-    ` ${style('redBright', '▀▀▀▀▀▀')}  ${style('bold', 'recontent')} ${style('dim', `v${version}`)}`,
-    ` ${style('yellow', '▀▀▀▀▀▀')}  Design system toolchain for humans & agents`,
-    ` ${style('blueBright', '▀▀▀▀▀▀')}  ${style(['dim', 'italic'], `"${quip}"`)}`,
-    '',
-  ].join('\n')
-}
 
 export type InitPlan = {
   source?: { preset: string } | { dtcg: string[] }
@@ -84,7 +57,7 @@ export function finishInitPrompt(): void {
 }
 
 export async function promptInitPlan(context: PromptContext): Promise<InitPlan | 'cancelled'> {
-  process.stdout.write(renderInitHeader(context.version))
+  process.stdout.write(renderCliHeader(context.version))
 
   let source: InitPlan['source']
   let from = context.from
