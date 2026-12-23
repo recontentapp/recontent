@@ -7694,8 +7694,7 @@
             }
           }
         }
-      ],
-      "sourceFilePath": "patterns/card-layout.pattern.ts"
+      ]
     },
     {
       "schemaVersion": "1",
@@ -7879,8 +7878,7 @@
           }
         }
       ],
-      "exampleTsx": "<Dialog open>\n  <Dialog.Header title=\"Delete workspace?\" />\n  <Dialog.Body>This action cannot be undone.</Dialog.Body>\n  <Dialog.Footer>\n    <Button variant=\"secondary\">Cancel</Button>\n    <Button variant=\"destructive\">Delete</Button>\n  </Dialog.Footer>\n</Dialog>",
-      "sourceFilePath": "patterns/destructive-confirm-dialog.pattern.ts"
+      "exampleTsx": "<Dialog open>\n  <Dialog.Header title=\"Delete workspace?\" />\n  <Dialog.Body>This action cannot be undone.</Dialog.Body>\n  <Dialog.Footer>\n    <Button variant=\"secondary\">Cancel</Button>\n    <Button variant=\"destructive\">Delete</Button>\n  </Dialog.Footer>\n</Dialog>"
     },
     {
       "schemaVersion": "1",
@@ -7897,6 +7895,8 @@
         {
           "id": "no-raw-html-controls",
           "severity": "warning",
+          "message": "Use design system components instead of raw interactive HTML elements.",
+          "suggestion": "Replace raw <button>, <input>, <dialog>, or <table> with DS primitives.",
           "assert": {
             "kind": "no_raw_html",
             "tags": [
@@ -7905,13 +7905,13 @@
               "dialog",
               "table"
             ]
-          },
-          "message": "Use design system components instead of raw interactive HTML elements.",
-          "suggestion": "Replace raw <button>, <input>, <dialog>, or <table> with DS primitives."
+          }
         },
         {
           "id": "token-only-styles",
           "severity": "warning",
+          "message": "Avoid hardcoded color, background, spacing, or radius values; use design tokens.",
+          "suggestion": "Reference CSS custom properties (var(--...)) or vanilla-extract token vars.",
           "assert": {
             "kind": "token_only_styles",
             "properties": [
@@ -7920,12 +7920,9 @@
               "spacing",
               "radius"
             ]
-          },
-          "message": "Avoid hardcoded color, background, spacing, or radius values; use design tokens.",
-          "suggestion": "Reference CSS custom properties (var(--...)) or vanilla-extract token vars."
+          }
         }
-      ],
-      "sourceFilePath": "patterns/raw-html-guardrails.pattern.json"
+      ]
     },
     {
       "schemaVersion": "1",
@@ -7982,23 +7979,19 @@
       "Stack"
     ],
     "dsExcludedFiles": [
-      "package.json",
       "src/Button.tsx",
       "src/Card.tsx",
-      "src/components.ts",
       "src/Dialog.tsx",
+      "src/Layout.tsx",
+      "src/Popover.tsx",
+      "src/Sticker.css.ts",
+      "src/Sticker.stories.tsx",
+      "src/Sticker.tsx",
       "src/examples/Sticker.basic.tsx",
       "src/examples/Sticker.card.tsx",
       "src/examples/Sticker.tilted.tsx",
       "src/generated/tokens.css.ts",
-      "src/Layout.tsx",
-      "src/Popover.tsx",
-      "src/primitives.css.ts",
-      "src/Sticker.css.ts",
-      "src/Sticker.stories.tsx",
-      "src/Sticker.tsx",
-      "src/Sticker.usage.md",
-      "tsconfig.json"
+      "src/primitives.css.ts"
     ]
   }
 }

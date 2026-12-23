@@ -102,29 +102,28 @@ function resolveLinks(components: ComponentInfo[], types: TypeInfo[], logger: Lo
 function checkedPropsForComponent(
   name: string,
   requirements: PatternPropRequirements | undefined,
+  prefixEntries: readonly [string, readonly string[]][],
 ): ReadonlySet<string> | undefined {
   if (!requirements) {
     return undefined
   }
 
   const exact = requirements.exact[name]
-  const prefixEntries = Object.entries(requirements.prefixes).filter(
-    ([prefix]) => name === prefix || name.startsWith(`${prefix}.`),
-  )
+  let set: Set<string> | undefined = exact ? new Set(exact) : undefined
 
-  if (!exact && prefixEntries.length === 0) {
-    return undefined
-  }
+  for (let i = 0; i < prefixEntries.length; i++) {
+    const [prefix, propNames] = prefixEntries[i]
 
-  const set = new Set<string>(exact ?? [])
+    if (name === prefix || name.startsWith(`${prefix}.`)) {
+      set ??= new Set()
 
-  for (const [, propNames] of prefixEntries) {
-    for (const propName of propNames) {
-      set.add(propName)
+      for (let j = 0; j < propNames.length; j++) {
+        set.add(propNames[j])
+      }
     }
   }
 
-  return set.size > 0 ? set : undefined
+  return set && set.size > 0 ? set : undefined
 }
 
 export function introspect(options: {
@@ -185,6 +184,7 @@ export function introspect(options: {
 
   const components: ComponentInfo[] = []
   const seen = new Map<string, { symbol: ts.Symbol; entry: string }>()
+  const checkPrefixEntries = checkOnly?.props ? Object.entries(checkOnly.props.prefixes) : []
 
   for (const [index, entrySpec] of entries.entries()) {
     analysis.reactNode = entryReactNodes[index] ?? defaultReactNode
@@ -220,7 +220,7 @@ export function introspect(options: {
             analysis,
             candidate,
             root,
-            checkedPropsForComponent(candidate.name, checkOnly.props),
+            checkedPropsForComponent(candidate.name, checkOnly.props, checkPrefixEntries),
           )
         : describeComponent(analysis, candidate, root)
       const statement = importOf(component.name)

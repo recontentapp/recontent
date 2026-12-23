@@ -6,7 +6,7 @@ import { Introspected } from '../snapshot/types.js'
 import { IntrospectionWarning } from './analysis.js'
 
 /** Bumped when the cache shape or introspection output semantics change. */
-const FORMAT = 10
+const FORMAT = 11
 
 type FileStamp = [path: string, mtimeMs: number, size: number]
 

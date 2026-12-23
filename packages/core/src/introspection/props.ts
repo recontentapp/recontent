@@ -1045,12 +1045,11 @@ export function describeMembers(
 
     if (own.length > 1) {
       uniqueOwn = []
-      const seenOwn: Occurrence[] = []
 
       for (const item of own) {
         const itemDecl = declarationOf(item.symbol)
         const itemOpt = !!(item.symbol.flags & ts.SymbolFlags.Optional)
-        const dup = seenOwn.some(
+        const dup = uniqueOwn.some(
           (prev) =>
             prev.type === item.type &&
             !!(prev.symbol.flags & ts.SymbolFlags.Optional) === itemOpt &&
@@ -1060,7 +1059,6 @@ export function describeMembers(
         )
 
         if (!dup) {
-          seenOwn.push(item)
           uniqueOwn.push(item)
         }
       }

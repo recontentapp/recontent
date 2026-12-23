@@ -17,21 +17,20 @@ import {
 } from '@recontentapp/core'
 import {
   GuideLoadError,
-  PatternLoadError,
   loadIntrospection,
   loadProject,
   loadProjectGuides,
-  loadProjectPatterns,
+  resolveProjectPatterns,
   Components,
 } from '@recontentapp/core/node'
 import ts from 'typescript'
 
 import { needsGuides, needsIntrospection, needsPatterns, runPlugins } from '../../plugins/runner.js'
 import { collectLocalImports } from '../config-graph.js'
+import { collectDefaultDsExcludes } from '../utils/ds-excludes.js'
 import { exitWithError, reportError, summarizeDiagnostics } from '../utils/exit.js'
 import { plural } from '../utils/format.js'
 import { checkOutputFile, displayPath, writeOutputFile } from '../utils/fs.js'
-import { collectDefaultDsExcludes } from './check-files.js'
 
 export type BuildOptions = {
   cwd: string
@@ -551,15 +550,9 @@ async function executeBuild(
 
   if (wantsPatterns) {
     try {
-      const loadedPatterns = await loadProjectPatterns(project)
-      patterns = loadedPatterns.patterns
-      patternConfig = loadedPatterns.patternConfig
-
-      for (const warning of loadedPatterns.warnings) {
-        logger.warn(warning.message)
-      }
-
-      warnings += loadedPatterns.warnings.length
+      const resolvedPatterns = resolveProjectPatterns(project)
+      patterns = resolvedPatterns.patterns
+      patternConfig = resolvedPatterns.patternConfig
 
       const crossCheck = validatePatternsAgainstComponents({
         patterns,
@@ -569,14 +562,19 @@ async function executeBuild(
         closestMatchesFn: closestMatches,
       })
 
+      const validationErrors: string[] = []
+
       for (const diag of crossCheck) {
         if (diag.severity === 'error') {
-          logger.error(`[patterns] ${diag.message}`)
-          patternsError = diag.message
+          validationErrors.push(diag.message)
         } else {
           logger.warn(`[patterns] ${diag.message}`)
           warnings += 1
         }
+      }
+
+      if (validationErrors.length > 0) {
+        patternsError = validationErrors.join('\n')
       }
 
       if (config.introspection && components) {
@@ -597,10 +595,6 @@ async function executeBuild(
       }
     } catch (error) {
       patternsError = error instanceof Error ? error.message : String(error)
-
-      if (error instanceof PatternLoadError) {
-        // watch paths recorded if needed
-      }
     }
   }
 

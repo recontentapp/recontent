@@ -1,4 +1,4 @@
-import { Box } from '../../../components'
+import { Box } from '../../../src/components'
 
 // Mutually recursive local components: MUST NOT infinite-loop during bounded inlining!
 export function RecursiveA({ depth = 0 }: { depth?: number }) {

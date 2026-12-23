@@ -617,33 +617,30 @@ test('defineTheme supports partial scale overrides and theme composition via ext
   )
 })
 
-test('defineConfig validates all string-array fields in patterns consistently', () => {
-  expect(() => defineConfig({ patterns: [''] })).toThrow(
-    /defineConfig's `patterns` must be an array of non-empty strings/,
+test('defineConfig validates patterns config shapes and string-array fields consistently', () => {
+  expect(() => defineConfig({ patterns: 'patterns' as never })).toThrow(
+    /defineConfig's `patterns` must be an array of PatternSpec objects/,
   )
-  expect(() => defineConfig({ patterns: [123 as never] })).toThrow(
-    /defineConfig's `patterns` must be an array of non-empty strings/,
+  expect(() => defineConfig({ patterns: {} as never })).toThrow(
+    /defineConfig's `patterns\.patterns` must be an array of PatternSpec objects/,
   )
-  expect(() => defineConfig({ patterns: { include: '  ' } })).toThrow(
-    /defineConfig's `patterns\.include` must be a non-empty string/,
+  expect(() => defineConfig({ patterns: { patterns: [], ignorePatterns: '  ' } })).toThrow(
+    /defineConfig's `patterns\.ignorePatterns` must be a non-empty string/,
   )
+  expect(defineConfig({ patterns: [] }).patterns).toEqual({ patterns: [] })
   expect(
     defineConfig({
       patterns: {
-        include: 'patterns',
-        exclude: 'patterns/draft.pattern.ts',
+        patterns: [],
         ignorePatterns: 'legacy/**',
       },
     }).patterns,
   ).toEqual({
-    include: ['patterns'],
-    exclude: ['patterns/draft.pattern.ts'],
+    patterns: [],
     ignorePatterns: ['legacy/**'],
   })
 
   const arrayFields = [
-    'include',
-    'exclude',
     'ignorePatterns',
     'transparentComponents',
     'boundaryComponents',
@@ -653,10 +650,10 @@ test('defineConfig validates all string-array fields in patterns consistently', 
   ] as const
 
   for (const field of arrayFields) {
-    expect(() => defineConfig({ patterns: { [field]: [''] } })).toThrow(
+    expect(() => defineConfig({ patterns: { patterns: [], [field]: [''] } })).toThrow(
       new RegExp(`defineConfig's \`patterns\\.${field}\` must be an array of non-empty strings`),
     )
-    expect(() => defineConfig({ patterns: { [field]: [42 as never] } })).toThrow(
+    expect(() => defineConfig({ patterns: { patterns: [], [field]: [42 as never] } })).toThrow(
       new RegExp(`defineConfig's \`patterns\\.${field}\` must be an array of non-empty strings`),
     )
   }

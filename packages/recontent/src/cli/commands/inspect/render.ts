@@ -1300,6 +1300,15 @@ export function renderGuides(
   return filtered.map((guide) => renderGuideMarkdown(guide, 2)).join('\n\n')
 }
 
+function patternLine(pattern: PatternSpec): string {
+  const anatomy = pattern.anatomy
+    ? ` · ${inlineCode(formatAnatomySummary(pattern.anatomy))}${pattern.anatomy.enforce ? '' : ' (not enforced)'}`
+    : ''
+  const ruleCount = plural(pattern.rules.length, 'rule')
+
+  return `- ${code(pattern.id)} (${pattern.category}, ${pattern.status}, ${ruleCount}) — ${escapeText(pattern.description)}${anatomy}`
+}
+
 export function renderPatterns(
   patterns: PatternSpec[],
   options: { format: Format; summary: boolean; hints?: boolean },
@@ -1328,13 +1337,7 @@ export function renderPatterns(
     const lines = ['# Patterns', '']
 
     for (const pattern of patterns) {
-      const anatomy = pattern.anatomy
-        ? ` · ${inlineCode(formatAnatomySummary(pattern.anatomy))}${pattern.anatomy.enforce ? '' : ' (not enforced)'}`
-        : ''
-      const ruleCount = plural(pattern.rules.length, 'rule')
-      lines.push(
-        `- ${code(pattern.id)} (${pattern.category}, ${pattern.status}, ${ruleCount}) — ${escapeText(pattern.description)}${anatomy}`,
-      )
+      lines.push(patternLine(pattern))
     }
 
     return withNext(lines, hints, [{ target: 'patterns', query: [patterns[0].id] }]).join('\n')
@@ -1517,6 +1520,41 @@ export function renderSearch(
     }
   }
 
+  const activePatternHits = patterns.filter((hit) => hit.item.status !== 'deprecated')
+  const deprecatedPatternHits = patterns.filter((hit) => hit.item.status === 'deprecated')
+
+  if (patterns.length > 0) {
+    lines.push('', `## Patterns (${patterns.length})`)
+
+    if (activePatternHits.length > 0) {
+      lines.push(
+        '',
+        ...activePatternHits.map(
+          (hit) =>
+            patternLine(hit.item) +
+            (hit.matchedIn.includes('id') || hit.matchedIn.includes('name')
+              ? ''
+              : ` · matched in ${hit.matchedIn.join(', ')}`),
+        ),
+      )
+    }
+
+    if (deprecatedPatternHits.length > 0) {
+      lines.push(
+        '',
+        '### Deprecated patterns (do not use)',
+        '',
+        ...deprecatedPatternHits.map(
+          (hit) =>
+            patternLine(hit.item) +
+            (hit.matchedIn.includes('id') || hit.matchedIn.includes('name')
+              ? ''
+              : ` · matched in ${hit.matchedIn.join(', ')}`),
+        ),
+      )
+    }
+  }
+
   const replacementContext = { components: allComponents, types: allTypes }
   const deprecatedComponentReplacement = deprecatedComponentHits.find((hit) => hit.item.replacement)
     ?.item.replacement
@@ -1526,6 +1564,8 @@ export function renderSearch(
 
   if (activeComponentHits[0]) {
     nextHint = { target: 'components', query: [activeComponentHits[0].item.name] }
+  } else if (activePatternHits[0]) {
+    nextHint = { target: 'patterns', query: [activePatternHits[0].item.id] }
   } else if (activeGuideHits[0]) {
     nextHint = { target: 'guides', query: [activeGuideHits[0].item.id] }
   } else if (activeTypeHits[0]) {
@@ -1536,6 +1576,8 @@ export function renderSearch(
     nextHint = replacementHint(deprecatedTypeReplacement, 'types', replacementContext)
   } else if (deprecatedComponentHits[0]) {
     nextHint = { target: 'components', query: [deprecatedComponentHits[0].item.name] }
+  } else if (deprecatedPatternHits[0]) {
+    nextHint = { target: 'patterns', query: [deprecatedPatternHits[0].item.id] }
   } else if (deprecatedGuideHits[0]) {
     nextHint = { target: 'guides', query: [deprecatedGuideHits[0].item.id] }
   } else if (deprecatedTypeHits[0]) {

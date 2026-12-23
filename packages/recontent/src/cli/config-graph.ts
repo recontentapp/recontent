@@ -82,7 +82,17 @@ function collectAllSpecifiers(source: string, fileName: string): string[] {
   return Array.from(specifiers)
 }
 
-const RESOLVABLE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']
+const RESOLVABLE_EXTENSIONS = [
+  '.ts',
+  '.tsx',
+  '.mts',
+  '.cts',
+  '.js',
+  '.jsx',
+  '.mjs',
+  '.cjs',
+  '.json',
+]
 const JS_TO_TS_EXTENSION: Record<string, string[]> = {
   '.js': ['.ts', '.tsx'],
   '.jsx': ['.tsx', '.ts'],
@@ -138,6 +148,10 @@ export function collectLocalImports(entry: string): Set<string> {
     }
 
     visited.add(current)
+
+    if (current.endsWith('.json')) {
+      continue
+    }
 
     let source: string
 

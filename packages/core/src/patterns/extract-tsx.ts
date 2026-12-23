@@ -5,6 +5,7 @@ import {
   parseIgnoreDirectivesFromComments,
   type IgnoreDirective,
 } from './ignore-directives.js'
+import { buildLineStarts, offsetToLine } from './line-index.js'
 import {
   CompositionNode,
   DEFAULT_TRANSPARENT_HTML_TAGS,
@@ -19,6 +20,11 @@ import {
   type ImportResolution,
   type ImportResolver,
 } from './resolve-imports.js'
+import {
+  isBarrelModuleSource,
+  isLazyNonJsxModule,
+  scanStaticImportSpecifiers,
+} from './scan-imports.js'
 
 export type ExtractCompositionTreeOptions = {
   /** Single file or multi-file map (e.g. `{ 'prototype.tsx': '...', 'components/Footer.tsx': '...' }`). */
@@ -87,164 +93,6 @@ export type ExtractionDiagnostics = {
 
 const DEFAULT_MAX_INLINE_DEPTH = 8
 const DEFAULT_MAX_INLINED_NODES = 500_000
-const STATIC_IMPORT_SPECIFIER_RE = /\b(?:from|import)\s*['"]([^'"\r\n]+)['"]/g
-const NON_JSX_MODULE_RE = /\.(?:ts|js|mts|mjs)$/i
-const DECLARATION_OR_CSS_TS_RE = /(?:\.d\.[cm]?ts|\.css\.ts)$/i
-const DIRECT_STAR_REEXPORT_RE = /\bexport\s+(?!type\b)\*(?:\s+as\s+[A-Za-z_$][\w$]*)?\s+from\s*['"]/
-const DIRECT_NAMED_REEXPORT_RE = /\bexport\s+(?!type\b)\{([^}]*)\}\s*from\s*['"]/g
-const INDIRECT_DEFAULT_EXPORT_RE =
-  /\bexport\s+default\s+(?!(?:function|class|async|abstract|interface|type)\b)([A-Za-z_$][\w$]*)\s*(?:;|as\b|satisfies\b|\r?\n|\/\/|\/\*|$)/gm
-const INDIRECT_NAMED_EXPORT_RE = /\bexport\s+(?!type\b)\{([^}]*)\}(?!\s*from\s*['"])/g
-const IMPORT_BINDINGS_RE =
-  /\bimport\s+(?!type\b)(?:([A-Za-z_$][\w$]*)(?:\s*,\s*(?:\*\s+as\s+([A-Za-z_$][\w$]*)|\{([^}]*)\}))?|\*\s+as\s+([A-Za-z_$][\w$]*)|\{([^}]*)\})\s+from\s*['"]/g
-const TYPE_MODIFIER_RE = /^type\s+(?!as\b)/
-const IDENTIFIER_RE = /^[A-Za-z_$][\w$]*$/
-
-export function isLazyNonJsxModule(filePath: string): boolean {
-  return NON_JSX_MODULE_RE.test(filePath) && !DECLARATION_OR_CSS_TS_RE.test(filePath)
-}
-
-function collectExportedLocalNames(specifierList: string, out: Set<string>): void {
-  for (const rawEntry of specifierList.split(',')) {
-    const entry = rawEntry.trim()
-
-    if (!entry || TYPE_MODIFIER_RE.test(entry)) {
-      continue
-    }
-
-    const asMatch = /^([A-Za-z_$][\w$]*)\s+as\s+/.exec(entry)
-    const localName = asMatch ? asMatch[1] : entry
-
-    if (IDENTIFIER_RE.test(localName)) {
-      out.add(localName)
-    }
-  }
-}
-
-function hasValueNamedSpecifier(specifierList: string): boolean {
-  for (const rawEntry of specifierList.split(',')) {
-    const entry = rawEntry.trim()
-
-    if (entry && !TYPE_MODIFIER_RE.test(entry)) {
-      return true
-    }
-  }
-
-  return false
-}
-
-function collectImportedBindings(code: string): Set<string> {
-  const imported = new Set<string>()
-  IMPORT_BINDINGS_RE.lastIndex = 0
-  let match: RegExpExecArray | null
-
-  while ((match = IMPORT_BINDINGS_RE.exec(code)) !== null) {
-    if (match[1]) {
-      imported.add(match[1])
-    }
-
-    if (match[2]) {
-      imported.add(match[2])
-    }
-
-    if (match[4]) {
-      imported.add(match[4])
-    }
-
-    const namedList = match[3] ?? match[5]
-
-    if (namedList) {
-      for (const rawEntry of namedList.split(',')) {
-        const entry = rawEntry.trim()
-
-        if (!entry || TYPE_MODIFIER_RE.test(entry)) {
-          continue
-        }
-
-        const asMatch = /\bas\s+([A-Za-z_$][\w$]*)$/.exec(entry)
-        const localName = asMatch ? asMatch[1] : entry
-
-        if (IDENTIFIER_RE.test(localName)) {
-          imported.add(localName)
-        }
-      }
-    }
-  }
-
-  return imported
-}
-
-export function isBarrelModuleSource(code: string): boolean {
-  if (!code.includes('from') || !code.includes('export')) {
-    return false
-  }
-
-  if (DIRECT_STAR_REEXPORT_RE.test(code)) {
-    return true
-  }
-
-  DIRECT_NAMED_REEXPORT_RE.lastIndex = 0
-  let match: RegExpExecArray | null
-
-  while ((match = DIRECT_NAMED_REEXPORT_RE.exec(code)) !== null) {
-    if (hasValueNamedSpecifier(match[1])) {
-      return true
-    }
-  }
-
-  if (!code.includes('import')) {
-    return false
-  }
-
-  const candidateLocals = new Set<string>()
-  INDIRECT_DEFAULT_EXPORT_RE.lastIndex = 0
-
-  while ((match = INDIRECT_DEFAULT_EXPORT_RE.exec(code)) !== null) {
-    if (match[1]) {
-      candidateLocals.add(match[1])
-    }
-  }
-
-  INDIRECT_NAMED_EXPORT_RE.lastIndex = 0
-
-  while ((match = INDIRECT_NAMED_EXPORT_RE.exec(code)) !== null) {
-    collectExportedLocalNames(match[1], candidateLocals)
-  }
-
-  if (candidateLocals.size === 0) {
-    return false
-  }
-
-  const importedBindings = collectImportedBindings(code)
-
-  for (const name of candidateLocals) {
-    if (importedBindings.has(name)) {
-      return true
-    }
-  }
-
-  return false
-}
-
-export function scanStaticImportSpecifiers(code: string): string[] {
-  if (!code.includes('from') && !code.includes('import')) {
-    return []
-  }
-
-  STATIC_IMPORT_SPECIFIER_RE.lastIndex = 0
-  const seen = new Set<string>()
-  let match: RegExpExecArray | null
-
-  while ((match = STATIC_IMPORT_SPECIFIER_RE.exec(code)) !== null) {
-    const specifier = match[1]
-
-    if (specifier) {
-      seen.add(specifier)
-    }
-  }
-
-  return [...seen]
-}
 
 export type ExtractionResult = {
   tree: CompositionNode[]
@@ -561,9 +409,7 @@ function stripCssVarCalls(val: string): string {
   return out
 }
 
-function hasHardcodedColor(val: string): boolean {
-  const stripped = stripCssVarCalls(val).trim()
-
+function hasHardcodedColor(stripped: string): boolean {
   if (!stripped) {
     return false
   }
@@ -670,39 +516,9 @@ function classifyStylePropValue(
 // Line/column helpers
 // ---------------------------------------------------------------------------
 
-function buildLineStarts(code: string): number[] {
-  const starts = [0]
-
-  for (let i = 0; i < code.length; i++) {
-    if (code.charCodeAt(i) === 10) {
-      starts.push(i + 1)
-    }
-  }
-
-  return starts
-}
-
-function offsetToLineCol(starts: readonly number[], offset: number): { line: number; col: number } {
-  let lo = 0
-  let hi = starts.length - 1
-
-  while (lo <= hi) {
-    const mid = (lo + hi) >>> 1
-
-    if (starts[mid] <= offset) {
-      lo = mid + 1
-    } else {
-      hi = mid - 1
-    }
-  }
-
-  const lineIdx = Math.max(0, lo - 1)
-
-  return { line: lineIdx + 1, col: offset - starts[lineIdx] + 1 }
-}
-
 function formatLoc(filePath: string, lineStarts: readonly number[], offset: number): string {
-  const { line, col } = offsetToLineCol(lineStarts, offset)
+  const line = offsetToLine(lineStarts, offset)
+  const col = offset - (lineStarts[line - 1] ?? 0) + 1
 
   return `${filePath}:${line}:${col}`
 }
@@ -762,12 +578,35 @@ function extractCssNodes(filePath: string, css: string): CompositionNode[] {
         let hasOpenBrace = false
 
         while (valPos < len && css[valPos] !== ';' && css[valPos] !== '}') {
-          if (css[valPos] === '{') {
+          const ch = css[valPos]
+
+          if (ch === '"' || ch === "'") {
+            const quote = ch
+            valPos++
+
+            while (valPos < len) {
+              if (css[valPos] === '\\') {
+                valPos += 2
+                continue
+              }
+
+              if (css[valPos] === quote) {
+                valPos++
+                break
+              }
+
+              valPos++
+            }
+
+            continue
+          }
+
+          if (ch === '{') {
             hasOpenBrace = true
             break
           }
 
-          if (css[valPos] === '/' && css[valPos + 1] === '*') {
+          if (ch === '/' && css[valPos + 1] === '*') {
             const end = css.indexOf('*/', valPos + 2)
             valPos = end === -1 ? len : end + 2
             continue
@@ -777,7 +616,10 @@ function extractCssNodes(filePath: string, css: string): CompositionNode[] {
         }
 
         if (!hasOpenBrace) {
-          const rawVal = css.slice(ws + 1, valPos).trim()
+          const rawVal = css
+            .slice(ws + 1, valPos)
+            .replaceAll(/\/\*[\s\S]*?\*\//g, '')
+            .trim()
           const kind = classifyStylePropValue(propName, rawVal)
 
           if (kind) {
@@ -938,17 +780,21 @@ function extractStaticStyleLiterals(node: AstNode | null | undefined): (string |
   }
 
   if (expr.type === 'ConditionalExpression') {
-    const leftOk =
-      isNullishLiteral(expr.consequent) || extractStaticStyleLiterals(expr.consequent).length > 0
-    const rightOk =
-      isNullishLiteral(expr.alternate) || extractStaticStyleLiterals(expr.alternate).length > 0
+    const leftNullish = isNullishLiteral(expr.consequent)
+    const leftLits = leftNullish ? [] : extractStaticStyleLiterals(expr.consequent)
 
-    if (leftOk && rightOk) {
-      return [
-        ...extractStaticStyleLiterals(expr.consequent),
-        ...extractStaticStyleLiterals(expr.alternate),
-      ]
+    if (!leftNullish && leftLits.length === 0) {
+      return []
     }
+
+    const rightNullish = isNullishLiteral(expr.alternate)
+    const rightLits = rightNullish ? [] : extractStaticStyleLiterals(expr.alternate)
+
+    if (!rightNullish && rightLits.length === 0) {
+      return []
+    }
+
+    return [...leftLits, ...rightLits]
   }
 
   return []
@@ -1034,6 +880,14 @@ function extractVanillaExtractNodes(
       return
     }
 
+    if (obj.type === 'CallExpression' && Array.isArray(obj.arguments)) {
+      for (const arg of obj.arguments) {
+        walkStyleObject(unwrapExpression(arg)!)
+      }
+
+      return
+    }
+
     if (obj.type !== 'ObjectExpression' || !Array.isArray(obj.properties)) {
       return
     }
@@ -1050,7 +904,11 @@ function extractVanillaExtractNodes(
         continue
       }
 
-      if (val.type === 'ObjectExpression' || val.type === 'ArrayExpression') {
+      if (
+        val.type === 'ObjectExpression' ||
+        val.type === 'ArrayExpression' ||
+        val.type === 'CallExpression'
+      ) {
         walkStyleObject(val)
         continue
       }
@@ -1123,7 +981,7 @@ function extractVanillaExtractNodes(
       }
     }
 
-    for (const key of Object.keys(node)) {
+    for (const key in node) {
       if (key === 'start' || key === 'end' || key === 'type' || key === 'loc') {
         continue
       }
@@ -1255,6 +1113,8 @@ type FileIndex = {
   exports: Map<string, FileExportEntry>
   /** Local imports needed for `import { X } from './Y'; export { X }` re-export chains. */
   localImports: Map<string, { file: string; exportName: string }>
+  /** Local namespace imports needed for `import * as M from './M'; export { M }` re-export chains. */
+  localNamespaces: Map<string, string>
   /** DS named/default imports needed for `import { X } from 'ui'; export { X }` re-export chains. */
   dsNamed: Map<string, string>
   /** DS namespace imports needed for `import * as UI from 'ui'; export { UI }` re-export chains. */
@@ -1383,19 +1243,72 @@ function collectFunctionLocalBindings(fnNode: AstNode): Set<string> {
     collectPatternBindings(param, locals)
   }
 
-  if (fnNode.body?.type === 'BlockStatement' && Array.isArray(fnNode.body.body)) {
-    for (const stmt of fnNode.body.body) {
+  if (fnNode.body?.type === 'BlockStatement') {
+    function walkStmt(stmt: AstNode | null | undefined): void {
+      if (!stmt || typeof stmt !== 'object') {
+        return
+      }
+
+      if (stmt.type === 'FunctionDeclaration' || stmt.type === 'ClassDeclaration') {
+        if (stmt.id?.type === 'Identifier') {
+          locals.add(stmt.id.name)
+        }
+
+        return
+      }
+
+      if (stmt.type === 'FunctionExpression' || stmt.type === 'ArrowFunctionExpression') {
+        return
+      }
+
       if (stmt.type === 'VariableDeclaration') {
         for (const decl of stmt.declarations ?? []) {
           collectPatternBindings(decl.id, locals)
         }
+
+        return
+      }
+
+      if (stmt.type === 'BlockStatement' && Array.isArray(stmt.body)) {
+        for (const s of stmt.body) {
+          walkStmt(s)
+        }
+      } else if (stmt.type === 'IfStatement') {
+        walkStmt(stmt.consequent)
+        walkStmt(stmt.alternate)
+      } else if (stmt.type === 'SwitchStatement' && Array.isArray(stmt.cases)) {
+        for (const c of stmt.cases) {
+          for (const s of c.consequent ?? []) {
+            walkStmt(s)
+          }
+        }
+      } else if (stmt.type === 'TryStatement') {
+        walkStmt(stmt.block)
+
+        if (stmt.handler?.param) {
+          collectPatternBindings(stmt.handler.param, locals)
+        }
+
+        walkStmt(stmt.handler?.body)
+        walkStmt(stmt.finalizer)
       } else if (
-        (stmt.type === 'FunctionDeclaration' || stmt.type === 'ClassDeclaration') &&
-        stmt.id?.type === 'Identifier'
+        stmt.type === 'ForStatement' ||
+        stmt.type === 'ForInStatement' ||
+        stmt.type === 'ForOfStatement'
       ) {
-        locals.add(stmt.id.name)
+        if (stmt.init?.type === 'VariableDeclaration') {
+          walkStmt(stmt.init)
+        } else if (stmt.left?.type === 'VariableDeclaration') {
+          walkStmt(stmt.left)
+        }
+
+        walkStmt(stmt.body)
+      } else if (stmt.type === 'WhileStatement' || stmt.type === 'DoWhileStatement') {
+        walkStmt(stmt.body)
       }
     }
+
+    walkStmt(fnNode.body)
   }
 
   return locals
@@ -1407,11 +1320,18 @@ function langForFile(filePath: string): 'tsx' | 'jsx' | 'ts' | 'js' {
   return ext === 'tsx' ? 'tsx' : ext === 'jsx' ? 'jsx' : ext === 'ts' || ext === 'mts' ? 'ts' : 'js'
 }
 
+type DeferredAssignAlias = {
+  name: string
+  targetName: string
+  exported: boolean
+}
+
 function collectDeclarationDefs(
   decl: AstNode,
   exported: boolean,
   defs: Map<string, RawComponentDef>,
   topLevelBindings: Set<string>,
+  deferredAssignAliases?: DeferredAssignAlias[],
 ): string[] {
   const names: string[] = []
 
@@ -1451,10 +1371,14 @@ function collectDeclarationDefs(
             unwrapped.callee.property?.name === 'assign' &&
             unwrapped.arguments?.[0]?.type === 'Identifier'
           ) {
-            const target = defs.get(unwrapped.arguments[0].name)
+            const targetName: string = unwrapped.arguments[0].name
+            const target = defs.get(targetName)
 
             if (target) {
               defs.set(name, { ...target, name, exported })
+              names.push(name)
+            } else if (deferredAssignAliases) {
+              deferredAssignAliases.push({ name, targetName, exported })
               names.push(name)
             }
           }
@@ -1814,14 +1738,8 @@ function classifyGuardExpr(rawNode: AstNode | null | undefined): GuardInfo | und
     return key ? { kind: 'bool', exprKey: key, negated: true } : undefined
   }
 
-  if (
-    expr.type === 'BinaryExpression' &&
-    (expr.operator === '===' ||
-      expr.operator === '==' ||
-      expr.operator === '!==' ||
-      expr.operator === '!=')
-  ) {
-    const isEq = expr.operator === '===' || expr.operator === '=='
+  if (expr.type === 'BinaryExpression' && (expr.operator === '===' || expr.operator === '!==')) {
+    const isEq = expr.operator === '==='
     const rightLit = serializeGuardLiteral(expr.right)
     const leftLit = serializeGuardLiteral(expr.left)
 
@@ -1888,6 +1806,33 @@ function makeBranchIr(branches: IrNode[][], sourceLoc?: string): IrNode {
   }
 }
 
+function mergeGuardBucket(
+  indices: readonly number[],
+  items: readonly ChildItem[],
+  splitExprKey: string,
+): IrNode[] {
+  if (indices.length <= 1) {
+    return indices.flatMap((idx) => items[idx].nodes)
+  }
+
+  const hasExtra = indices.some((idx) => (items[idx].guards?.length ?? 0) > 1)
+
+  if (!hasExtra) {
+    return indices.flatMap((idx) => items[idx].nodes)
+  }
+
+  const subItems: ChildItem[] = indices.map((idx) => {
+    const item = items[idx]
+    const remaining = item.guards?.filter((g) => g.exprKey !== splitExprKey)
+
+    return remaining && remaining.length > 0
+      ? { nodes: item.nodes, isAndGuard: true, guards: remaining, sourceLoc: item.sourceLoc }
+      : { nodes: item.nodes, sourceLoc: item.sourceLoc }
+  })
+
+  return mergeMutuallyExclusiveGuards(subItems)
+}
+
 function mergeMutuallyExclusiveGuards(items: readonly ChildItem[]): IrNode[] {
   const byExprKey = new Map<string, { idx: number; guard: GuardInfo }[]>()
 
@@ -1918,7 +1863,7 @@ function mergeMutuallyExclusiveGuards(items: readonly ChildItem[]): IrNode[] {
   const replaced = new Map<number, IrNode>()
   const omitted = new Set<number>()
 
-  for (const rawEntries of byExprKey.values()) {
+  for (const [exprKey, rawEntries] of byExprKey) {
     const entries = rawEntries.filter((e) => !omitted.has(e.idx) && !replaced.has(e.idx))
 
     if (entries.length < 2) {
@@ -1942,8 +1887,8 @@ function mergeMutuallyExclusiveGuards(items: readonly ChildItem[]): IrNode[] {
     if (posIndices.length > 0 && negIndices.length > 0) {
       const allBool = [...posIndices, ...negIndices].toSorted((a, b) => a - b)
       const firstIdx = allBool[0]
-      const posNodes = posIndices.flatMap((idx) => items[idx].nodes)
-      const negNodes = negIndices.flatMap((idx) => items[idx].nodes)
+      const posNodes = mergeGuardBucket(posIndices, items, exprKey)
+      const negNodes = mergeGuardBucket(negIndices, items, exprKey)
       const hasExtraConjuncts = allBool.some((idx) => (items[idx].guards?.length ?? 0) > 1)
       replaced.set(
         firstIdx,
@@ -1994,8 +1939,8 @@ function mergeMutuallyExclusiveGuards(items: readonly ChildItem[]): IrNode[] {
       if (neqIdxList) {
         const all = [...eqIdxList, ...neqIdxList].toSorted((a, b) => a - b)
         const firstIdx = all[0]
-        const eqNodes = eqIdxList.flatMap((idx) => items[idx].nodes)
-        const neqNodes = neqIdxList.flatMap((idx) => items[idx].nodes)
+        const eqNodes = mergeGuardBucket(eqIdxList, items, exprKey)
+        const neqNodes = mergeGuardBucket(neqIdxList, items, exprKey)
         const hasExtraConjuncts = all.some((idx) => (items[idx].guards?.length ?? 0) > 1)
         replaced.set(
           firstIdx,
@@ -2013,14 +1958,14 @@ function mergeMutuallyExclusiveGuards(items: readonly ChildItem[]): IrNode[] {
       }
     }
 
-    // Case C: 2+ distinct eq valueKeys (same valueKey repeated concatenates in its branch)
+    // Case C: 2+ distinct eq valueKeys (same valueKey repeated concatenates/merges in its branch)
     if (eqByVal.size >= 2) {
       const allEq = [...eqByVal.values()].flat().toSorted((a, b) => a - b)
       const firstIdx = allEq[0]
       const branches: IrNode[][] = []
 
       for (const idxList of eqByVal.values()) {
-        branches.push(idxList.flatMap((idx) => items[idx].nodes))
+        branches.push(mergeGuardBucket(idxList, items, exprKey))
       }
 
       branches.push([])
@@ -2150,8 +2095,14 @@ function compileFile(options: {
     diagnostics.filesParsed += 1
   }
 
-  const directives = parseIgnoreDirectivesFromComments(filePath, code, parsed.comments)
   const isJsxFile = /\.(?:tsx|jsx)$/i.test(filePath)
+  const maybeLineStarts = isJsxFile ? buildLineStarts(code) : undefined
+  const directives = parseIgnoreDirectivesFromComments(
+    filePath,
+    code,
+    parsed.comments,
+    maybeLineStarts,
+  )
   const imports: FileImportInfo = {
     dsNamed: new Map(),
     dsNamespaces: new Set(),
@@ -2160,6 +2111,7 @@ function compileFile(options: {
     nonDsImports: new Set(),
   }
   const rawDefs = new Map<string, RawComponentDef>()
+  const deferredAssignAliases: DeferredAssignAlias[] = []
   const exports = new Map<string, FileExportEntry>()
   const starReexports: string[] = []
   const dsStarReexports: string[] = []
@@ -2188,7 +2140,7 @@ function compileFile(options: {
   }
 
   function indexDeclaration(decl: AstNode, exported: boolean): string[] {
-    return collectDeclarationDefs(decl, exported, rawDefs, topLevelBindings)
+    return collectDeclarationDefs(decl, exported, rawDefs, topLevelBindings, deferredAssignAliases)
   }
 
   for (const stmt of program.body) {
@@ -2435,6 +2387,26 @@ function compileFile(options: {
     }
   }
 
+  // Resolve deferred `Object.assign(Base, ...)` aliases declared above `Base`
+  for (const alias of deferredAssignAliases) {
+    const target = rawDefs.get(alias.targetName)
+
+    if (target) {
+      rawDefs.set(alias.name, { ...target, name: alias.name, exported: alias.exported })
+    }
+  }
+
+  // Mark hoisted exported functions/classes (`export default Page; function Page() {}`) as exported
+  for (const exp of exports.values()) {
+    if (exp.kind === 'local') {
+      const def = rawDefs.get(exp.localName)
+
+      if (def) {
+        def.exported = true
+      }
+    }
+  }
+
   // Non-JSX files (.ts/.js barrels) need no JSX IR compilation; discard AST immediately.
   if (!isJsxFile) {
     return {
@@ -2443,6 +2415,7 @@ function compileFile(options: {
         defs: new Map(),
         exports,
         localImports: imports.localImports,
+        localNamespaces: imports.localNamespaces,
         dsNamed: imports.dsNamed,
         dsNamespaces: imports.dsNamespaces,
         starReexports,
@@ -2453,7 +2426,7 @@ function compileFile(options: {
     }
   }
 
-  const lineStarts = buildLineStarts(code)
+  const lineStarts = maybeLineStarts!
   const visitedJsxStarts = new Set<number>()
 
   function resolveTagIdentity(
@@ -2557,7 +2530,7 @@ function compileFile(options: {
 
     // Reserve entry first to prevent cycles if a default references itself
     slotCtx.compiledPropDefaults.set(propName, [])
-    const compiled = compileExpression(defaultExpr, localBindings, undefined)
+    const compiled = compileExpression(defaultExpr, localBindings, slotCtx)
     slotCtx.compiledPropDefaults.set(propName, compiled)
   }
 
@@ -2764,14 +2737,115 @@ function compileFile(options: {
     return []
   }
 
+  function shadowSlotContext(
+    outer: CompileSlotContext | undefined,
+    shadowed: ReadonlySet<string>,
+  ): CompileSlotContext | undefined {
+    if (!outer || shadowed.size === 0) {
+      return outer
+    }
+
+    let changed = false
+    const propsParam =
+      outer.propsParam && shadowed.has(outer.propsParam) ? undefined : outer.propsParam
+
+    if (propsParam !== outer.propsParam) {
+      changed = true
+    }
+
+    const restParam = outer.restParam && shadowed.has(outer.restParam) ? undefined : outer.restParam
+
+    if (restParam !== outer.restParam) {
+      changed = true
+    }
+
+    const identToProp = new Map<string, string>()
+
+    for (const [localName, propName] of outer.identToProp) {
+      if (shadowed.has(localName)) {
+        changed = true
+      } else {
+        identToProp.set(localName, propName)
+      }
+    }
+
+    if (!changed) {
+      return outer
+    }
+
+    return {
+      ...outer,
+      propsParam,
+      restParam,
+      identToProp,
+    }
+  }
+
+  function shadowLocalJsxVars(
+    outer: LocalJsxVarContext | undefined,
+    shadowed: ReadonlySet<string>,
+  ): LocalJsxVarContext | undefined {
+    if (!outer || shadowed.size === 0) {
+      return outer
+    }
+
+    let cur: LocalJsxVarContext | undefined = outer
+    let hasCollision = false
+
+    while (cur) {
+      for (const name of shadowed) {
+        if (cur.vars.has(name)) {
+          hasCollision = true
+          break
+        }
+      }
+
+      if (hasCollision) {
+        break
+      }
+
+      cur = cur.parent
+    }
+
+    if (!hasCollision) {
+      return outer
+    }
+
+    // Insert a masking frame with empty entries for shadowed names so lookup stops here
+    const maskVars = new Map<string, LocalJsxVarEntry>()
+    const maskCompiled = new Map<string, IrNode[]>()
+
+    for (const name of shadowed) {
+      maskVars.set(name, { exprs: [], firstOffset: 0, hasEmptyInitOrAssign: false })
+      maskCompiled.set(name, [])
+    }
+
+    return {
+      vars: maskVars,
+      compiled: maskCompiled,
+      compiling: new Set(),
+      parent: outer,
+    }
+  }
+
   function compileFunction(
     fnNode: AstNode,
     outerSlotCtx: CompileSlotContext | undefined,
     useOwnSlotCtx: boolean,
     outerLocalJsxVars?: LocalJsxVarContext,
+    outerLocalBindings?: ReadonlySet<string>,
   ): { body: IrNode[]; slotCtx?: CompileSlotContext } {
-    const localBindings = collectFunctionLocalBindings(fnNode)
-    const slotCtx = useOwnSlotCtx ? buildCompileSlotContext(fnNode) : outerSlotCtx
+    const ownBindings = collectFunctionLocalBindings(fnNode)
+    const localBindings =
+      outerLocalBindings && outerLocalBindings.size > 0
+        ? new Set([...outerLocalBindings, ...ownBindings])
+        : ownBindings
+    const slotCtx = useOwnSlotCtx
+      ? buildCompileSlotContext(fnNode)
+      : shadowSlotContext(outerSlotCtx, ownBindings)
+    const effectiveOuterJsxVars = useOwnSlotCtx
+      ? outerLocalJsxVars
+      : shadowLocalJsxVars(outerLocalJsxVars, ownBindings)
     const body = fnNode.body
 
     if (!body) {
@@ -2779,7 +2853,10 @@ function compileFile(options: {
     }
 
     if (body.type !== 'BlockStatement') {
-      return { body: compileExpression(body, localBindings, slotCtx, outerLocalJsxVars), slotCtx }
+      return {
+        body: compileExpression(body, localBindings, slotCtx, effectiveOuterJsxVars),
+        slotCtx,
+      }
     }
 
     const ownVars = collectLocalJsxVars(body)
@@ -2789,9 +2866,9 @@ function compileFile(options: {
             vars: ownVars,
             compiled: new Map(),
             compiling: new Set(),
-            parent: outerLocalJsxVars,
+            parent: effectiveOuterJsxVars,
           }
-        : outerLocalJsxVars
+        : effectiveOuterJsxVars
 
     const returnBranches: IrNode[][] = []
     let branchLocOffset = fnNode.start ?? 0
@@ -2943,7 +3020,7 @@ function compileFile(options: {
           unwrapped?.type === 'ArrowFunctionExpression' ||
           unwrapped?.type === 'FunctionExpression'
         ) {
-          out.push(...compileFunction(unwrapped, slotCtx, false, localJsxVars).body)
+          out.push(...compileFunction(unwrapped, slotCtx, false, localJsxVars, localBindings).body)
         } else {
           out.push(...compileExpression(unwrapped, localBindings, slotCtx, localJsxVars))
         }
@@ -2967,7 +3044,9 @@ function compileFile(options: {
             unwrapped?.type === 'ArrowFunctionExpression' ||
             unwrapped?.type === 'FunctionExpression'
           ) {
-            out.push(...compileFunction(unwrapped, slotCtx, false, localJsxVars).body)
+            out.push(
+              ...compileFunction(unwrapped, slotCtx, false, localJsxVars, localBindings).body,
+            )
           } else {
             out.push(...compileExpression(unwrapped, localBindings, slotCtx, localJsxVars))
           }
@@ -2980,37 +3059,56 @@ function compileFile(options: {
     }
 
     if (expr.type === 'CallExpression') {
-      if (slotCtx) {
-        const calleeExpr = unwrapExpression(expr.callee)
+      const calleeExpr = unwrapExpression(expr.callee)
 
-        if (calleeExpr) {
-          const slotKey = resolveSlotKeyFromExpr(calleeExpr, slotCtx)
+      if (slotCtx && calleeExpr) {
+        const slotKey = resolveSlotKeyFromExpr(calleeExpr, slotCtx)
 
-          if (slotKey !== undefined) {
-            ensureCompiledDefault(slotKey, slotCtx, localBindings)
+        if (slotKey !== undefined) {
+          ensureCompiledDefault(slotKey, slotCtx, localBindings)
 
-            return [{ kind: 'slot-ref', propName: slotKey }]
-          }
+          return [{ kind: 'slot-ref', propName: slotKey }]
         }
       }
 
-      if (Array.isArray(expr.arguments)) {
-        const out: IrNode[] = []
+      const out: IrNode[] = []
 
-        for (const arg of expr.arguments) {
-          const unwrapped = unwrapExpression(arg)
+      if (calleeExpr?.type === 'MemberExpression') {
+        out.push(...compileExpression(calleeExpr.object, localBindings, slotCtx, localJsxVars))
+      }
+
+      if (Array.isArray(expr.arguments)) {
+        for (const rawArg of expr.arguments) {
+          const unwrapped = unwrapExpression(
+            rawArg?.type === 'SpreadElement' ? rawArg.argument : rawArg,
+          )
 
           if (
             unwrapped?.type === 'ArrowFunctionExpression' ||
             unwrapped?.type === 'FunctionExpression'
           ) {
-            out.push(...compileFunction(unwrapped, slotCtx, false, localJsxVars).body)
+            out.push(
+              ...compileFunction(unwrapped, slotCtx, false, localJsxVars, localBindings).body,
+            )
           } else {
             out.push(...compileExpression(unwrapped, localBindings, slotCtx, localJsxVars))
           }
         }
+      }
 
-        return out
+      return out
+    }
+
+    if (expr.type === 'MemberExpression') {
+      const objExpr = unwrapExpression(expr.object)
+
+      if (
+        objExpr &&
+        (objExpr.type === 'ObjectExpression' ||
+          objExpr.type === 'ArrayExpression' ||
+          objExpr.type === 'CallExpression')
+      ) {
+        return compileExpression(objExpr, localBindings, slotCtx, localJsxVars)
       }
     }
 
@@ -3068,12 +3166,19 @@ function compileFile(options: {
           const rightNodes = compileExpression(inner.right, localBindings, slotCtx, localJsxVars)
 
           if (rightNodes.length > 0) {
+            const normalizedRight =
+              rightNodes.length === 1 && rightNodes[0].kind === 'slot-ref'
+                ? [{ ...rightNodes[0], markDynamicIfEmpty: true }]
+                : rightNodes
+
             items.push({
-              nodes: rightNodes,
+              nodes: normalizedRight,
               isAndGuard: true,
               guards: classifyGuardConjuncts(inner.left),
               sourceLoc: formatLoc(filePath, lineStarts, inner.start ?? 0),
             })
+          } else if (!isStaticNonJsxValue(inner.right)) {
+            hasDynamicChildren = true
           }
 
           continue
@@ -3181,6 +3286,8 @@ function compileFile(options: {
     for (const attr of opening?.attributes ?? []) {
       if (attr.type === 'JSXSpreadAttribute') {
         hasSpreadProps = true
+        // Explicit attributes declared before a spread can be overridden by the spread
+        explicitAttrNames.length = 0
 
         if (slotCtx) {
           const spreadArg = unwrapExpression(attr.argument)
@@ -3265,11 +3372,61 @@ function compileFile(options: {
             detectStyleOccurrencesFromObjectExpression(inner, filePath, lineStarts),
           )
         } else if (propName === 'className' || propName === 'class') {
-          const sliceStart = inner.start ?? 0
-          const rawSlice = code.slice(sliceStart, inner.end ?? sliceStart)
-          recordStyleOccurrences(
-            detectTailwindArbitraryOccurrences(rawSlice, sliceStart, filePath, lineStarts),
-          )
+          const literalChunks: { text: string; offset: number }[] = []
+
+          function collectClassLiterals(ast: AstNode | null | undefined): void {
+            if (!ast || typeof ast !== 'object') {
+              return
+            }
+
+            if (ast.type === 'Literal' && typeof ast.value === 'string') {
+              literalChunks.push({ text: ast.value, offset: (ast.start ?? 0) + 1 })
+
+              return
+            }
+
+            if (ast.type === 'TemplateLiteral') {
+              for (const q of ast.quasis ?? []) {
+                const raw = q?.value?.cooked ?? q?.value?.raw
+
+                if (typeof raw === 'string' && raw.length > 0) {
+                  literalChunks.push({ text: raw, offset: q.start ?? 0 })
+                }
+              }
+
+              for (const e of ast.expressions ?? []) {
+                collectClassLiterals(e)
+              }
+
+              return
+            }
+
+            for (const key in ast) {
+              if (key === 'start' || key === 'end' || key === 'type' || key === 'loc') {
+                continue
+              }
+
+              const child = ast[key]
+
+              if (Array.isArray(child)) {
+                for (const item of child) {
+                  if (item && typeof item === 'object' && typeof item.type === 'string') {
+                    collectClassLiterals(item)
+                  }
+                }
+              } else if (child && typeof child === 'object' && typeof child.type === 'string') {
+                collectClassLiterals(child)
+              }
+            }
+          }
+
+          collectClassLiterals(inner)
+
+          for (const chunk of literalChunks) {
+            recordStyleOccurrences(
+              detectTailwindArbitraryOccurrences(chunk.text, chunk.offset, filePath, lineStarts),
+            )
+          }
         } else {
           if (slotCtx) {
             const slotKey = resolveSlotKeyFromExpr(inner, slotCtx)
@@ -3290,6 +3447,7 @@ function compileFile(options: {
             inner.type === 'ObjectExpression' ||
             inner.type === 'ArrayExpression' ||
             inner.type === 'CallExpression' ||
+            inner.type === 'MemberExpression' ||
             (inner.type === 'Identifier' && hasLocalJsxVar(inner.name, localJsxVars))
           ) {
             const extracted = compileExpression(inner, localBindings, slotCtx, localJsxVars)
@@ -3301,7 +3459,13 @@ function compileFile(options: {
             inner.type === 'ArrowFunctionExpression' ||
             inner.type === 'FunctionExpression'
           ) {
-            const extracted = compileFunction(inner, slotCtx, false, localJsxVars).body
+            const extracted = compileFunction(
+              inner,
+              slotCtx,
+              false,
+              localJsxVars,
+              localBindings,
+            ).body
 
             if (extracted.length > 0) {
               jsxProps.push([propName, extracted])
@@ -3533,7 +3697,7 @@ function compileFile(options: {
       }
     }
 
-    for (const key of Object.keys(node)) {
+    for (const key in node) {
       if (
         key === 'start' ||
         key === 'end' ||
@@ -3568,6 +3732,7 @@ function compileFile(options: {
       defs,
       exports,
       localImports: imports.localImports,
+      localNamespaces: imports.localNamespaces,
       dsNamed: imports.dsNamed,
       dsNamespaces: imports.dsNamespaces,
       starReexports,
@@ -3587,6 +3752,7 @@ type EvalSlotContext = {
   consumed: Set<string>
   propDefaults?: ReadonlyMap<string, IrNode[]>
   destructuredProps?: ReadonlySet<string>
+  resolvingDefaults?: Set<string>
 }
 
 export function extractCompositionFromFiles(
@@ -3640,7 +3806,7 @@ export function extractCompositionFromFiles(
   const directives: IgnoreDirective[] = []
   const roots: CompositionNode[] = []
   const fileIndices = new Map<string, FileIndex>()
-  const lazyBarrelCache = new Map<string, boolean>()
+  const scanCache = new Map<string, { specifiers: readonly string[]; isBarrel: boolean } | null>()
 
   function readModuleSource(relPosix: string): string | undefined {
     if (files) {
@@ -3661,24 +3827,32 @@ export function extractCompositionFromFiles(
   function getImportScan(
     filePath: string,
   ): { specifiers: readonly string[]; isBarrel: boolean } | undefined {
+    const cached = scanCache.get(filePath)
+
+    if (cached !== undefined) {
+      return cached ?? undefined
+    }
+
+    let scan: { specifiers: readonly string[]; isBarrel: boolean } | undefined
+
     if (getFileImportScan) {
-      return getFileImportScan(filePath)
+      scan = getFileImportScan(filePath)
+    } else {
+      const code = readModuleSource(filePath)
+
+      if (code !== undefined) {
+        const isNonJsx = isLazyNonJsxModule(filePath)
+        const isBarrel = isNonJsx ? isBarrelModuleSource(code) : false
+        scan =
+          isNonJsx && !isBarrel
+            ? { specifiers: [], isBarrel: false }
+            : { specifiers: scanStaticImportSpecifiers(code), isBarrel }
+      }
     }
 
-    const code = readModuleSource(filePath)
+    scanCache.set(filePath, scan ?? null)
 
-    if (code === undefined) {
-      return undefined
-    }
-
-    const isNonJsx = isLazyNonJsxModule(filePath)
-    const isBarrel = isNonJsx ? isBarrelModuleSource(code) : false
-
-    if (isNonJsx && !isBarrel) {
-      return { specifiers: [], isBarrel: false }
-    }
-
-    return { specifiers: scanStaticImportSpecifiers(code), isBarrel }
+    return scan
   }
 
   function checkIsLazyBarrel(relPosix: string): boolean {
@@ -3686,24 +3860,7 @@ export function extractCompositionFromFiles(
       return false
     }
 
-    const cached = lazyBarrelCache.get(relPosix)
-
-    if (cached !== undefined) {
-      return cached
-    }
-
-    let isBarrel: boolean
-
-    if (getFileImportScan) {
-      isBarrel = getFileImportScan(relPosix)?.isBarrel ?? false
-    } else {
-      const code = readModuleSource(relPosix)
-      isBarrel = code !== undefined && isBarrelModuleSource(code)
-    }
-
-    lazyBarrelCache.set(relPosix, isBarrel)
-
-    return isBarrel
+    return getImportScan(relPosix)?.isBarrel ?? false
   }
 
   // 0. When `affectedSeeds` is set, compute the candidate reverse+forward import closure via a
@@ -3734,7 +3891,11 @@ export function extractCompositionFromFiles(
     }
 
     for (const filePath of orderedPaths) {
-      if (filePath.endsWith('.css') || filePath.endsWith('.css.ts')) {
+      if (
+        /\.css$/i.test(filePath) ||
+        /\.css\.ts$/i.test(filePath) ||
+        /\.d\.[cm]?ts$/i.test(filePath)
+      ) {
         continue
       }
 
@@ -3762,7 +3923,11 @@ export function extractCompositionFromFiles(
 
         if (res.kind === 'local') {
           target = res.file
-        } else if (res.kind === 'local-non-jsx' && res.file && enqueueCandidateBarrel(res.file)) {
+        } else if (
+          res.kind === 'local-non-jsx' &&
+          res.file &&
+          (enqueueCandidateBarrel(res.file) || affectedSeeds.has(res.file))
+        ) {
           target = res.file
         }
 
@@ -3801,13 +3966,17 @@ export function extractCompositionFromFiles(
   }
 
   for (const filePath of pathsToCompile) {
+    if (/\.d\.[cm]?ts$/i.test(filePath)) {
+      continue
+    }
+
     const code = readModuleSource(filePath)
 
     if (code === undefined) {
       continue
     }
 
-    if (filePath.endsWith('.css')) {
+    if (/\.css$/i.test(filePath)) {
       diagnostics.filesParsed += 1
       directives.push(
         ...parseIgnoreDirectivesFromComments(filePath, code, extractCssComments(code)),
@@ -3816,7 +3985,7 @@ export function extractCompositionFromFiles(
       continue
     }
 
-    if (filePath.endsWith('.css.ts')) {
+    if (/\.css\.ts$/i.test(filePath)) {
       const parsed = parseSync(filePath, code, { lang: 'ts', sourceType: 'module' })
 
       if (parsed.errors.length > 0) {
@@ -3973,6 +4142,16 @@ export function extractCompositionFromFiles(
           return resolveExportTarget(imp.file, imp.exportName, subPath, seen)
         }
 
+        const localNsFile = fileIndex.localNamespaces.get(exp.localName)
+
+        if (localNsFile && subPath) {
+          const dotIdx = subPath.indexOf('.')
+          const nextExport = dotIdx >= 0 ? subPath.slice(0, dotIdx) : subPath
+          const nextSub = dotIdx >= 0 ? subPath.slice(dotIdx + 1) : undefined
+
+          return resolveExportTarget(localNsFile, nextExport, nextSub, seen)
+        }
+
         return undefined
       }
 
@@ -4051,7 +4230,16 @@ export function extractCompositionFromFiles(
     const defaultIr = evalCtx.propDefaults?.get(propName)
 
     if (defaultIr && defaultIr.length > 0) {
-      return instantiateIrList(fileIndex, defaultIr, depth, activeStack, undefined)
+      if (evalCtx.resolvingDefaults?.has(propName)) {
+        return []
+      }
+
+      evalCtx.resolvingDefaults ??= new Set()
+      evalCtx.resolvingDefaults.add(propName)
+      const resolved = instantiateIrList(fileIndex, defaultIr, depth, activeStack, evalCtx)
+      evalCtx.resolvingDefaults.delete(propName)
+
+      return resolved
     }
 
     return []
@@ -4073,17 +4261,17 @@ export function extractCompositionFromFiles(
     }
 
     const explicitSet = explicitAttrNames ? new Set(explicitAttrNames) : undefined
-    const candidateKeys: string[] = []
+    const candidateKeys = new Set<string>()
 
     for (const source of spreadSources) {
       if (source === 'props') {
         for (const key of evalCtx.slots.keys()) {
-          candidateKeys.push(key)
+          candidateKeys.add(key)
         }
       } else {
         for (const key of evalCtx.slots.keys()) {
           if (!evalCtx.destructuredProps?.has(key)) {
-            candidateKeys.push(key)
+            candidateKeys.add(key)
           }
         }
       }
@@ -4646,7 +4834,117 @@ export function extractCompositionFromFiles(
       /\.(?:tsx|jsx)$/i.test(idx.filePath) &&
       (exactAffectedFiles === undefined || exactAffectedFiles.has(idx.filePath)),
   )
-  const rootFiles = jsxFiles.filter((idx) => !prodImportedFiles.has(idx.filePath))
+
+  // Detect top-level SCCs (mutually importing production JSX files with no external production
+  // importers) so they are treated as rootFiles rather than stamped with `unknownAncestor`.
+  const topLevelCycleRoots = new Set<string>()
+  const importedJsxCandidates = jsxFiles.filter(
+    (idx) => prodImportedFiles.has(idx.filePath) && !isTestOrStoryFile(idx.filePath),
+  )
+
+  if (importedJsxCandidates.length >= 2) {
+    const prodNodes = new Set<string>()
+
+    for (const [importer, targets] of importEdges) {
+      if (isTestOrStoryFile(importer)) {
+        continue
+      }
+
+      prodNodes.add(importer)
+
+      for (const t of targets) {
+        prodNodes.add(t)
+      }
+    }
+
+    // Tarjan's SCC on the production import graph
+    let nextIndex = 0
+    const indices = new Map<string, number>()
+    const lowlink = new Map<string, number>()
+    const onStack = new Set<string>()
+    const stack: string[] = []
+    const sccIdByNode = new Map<string, number>()
+    const sccs: string[][] = []
+
+    function strongConnect(v: string): void {
+      indices.set(v, nextIndex)
+      lowlink.set(v, nextIndex)
+      nextIndex += 1
+      stack.push(v)
+      onStack.add(v)
+
+      const edges = importEdges.get(v)
+
+      if (edges) {
+        for (const w of edges) {
+          if (!prodNodes.has(w)) {
+            continue
+          }
+
+          if (!indices.has(w)) {
+            strongConnect(w)
+            lowlink.set(v, Math.min(lowlink.get(v)!, lowlink.get(w)!))
+          } else if (onStack.has(w)) {
+            lowlink.set(v, Math.min(lowlink.get(v)!, indices.get(w)!))
+          }
+        }
+      }
+
+      if (lowlink.get(v) === indices.get(v)) {
+        const sccId = sccs.length
+        const comp: string[] = []
+
+        while (true) {
+          const w = stack.pop()!
+          onStack.delete(w)
+          sccIdByNode.set(w, sccId)
+          comp.push(w)
+
+          if (w === v) {
+            break
+          }
+        }
+
+        sccs.push(comp)
+      }
+    }
+
+    for (const node of prodNodes) {
+      if (!indices.has(node)) {
+        strongConnect(node)
+      }
+    }
+
+    const hasExternalImporter = new Uint8Array(sccs.length)
+
+    for (const [importer, targets] of importEdges) {
+      if (isTestOrStoryFile(importer)) {
+        continue
+      }
+
+      const srcScc = sccIdByNode.get(importer)
+
+      for (const t of targets) {
+        const dstScc = sccIdByNode.get(t)
+
+        if (dstScc !== undefined && dstScc !== srcScc) {
+          hasExternalImporter[dstScc] = 1
+        }
+      }
+    }
+
+    for (let id = 0; id < sccs.length; id++) {
+      if (hasExternalImporter[id] === 0 && sccs[id].length >= 2) {
+        for (const member of sccs[id]) {
+          topLevelCycleRoots.add(member)
+        }
+      }
+    }
+  }
+
+  const rootFiles = jsxFiles.filter(
+    (idx) => !prodImportedFiles.has(idx.filePath) || topLevelCycleRoots.has(idx.filePath),
+  )
   const evaluatedLooseJsx = new Set<string>()
 
   for (const fileIndex of rootFiles) {

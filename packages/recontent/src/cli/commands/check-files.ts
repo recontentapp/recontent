@@ -151,7 +151,14 @@ function parseIgnoreRule(rawLine: string, anchorDir: string): IgnoreRule | null 
     }
   }
 
-  const regex = compileGlob(line, { anchored })
+  let regex: RegExp
+
+  try {
+    regex = compileGlob(line, { anchored })
+  } catch {
+    return null
+  }
+
   const basenameRegexSource =
     !anchored &&
     !isLiteral &&
@@ -624,61 +631,6 @@ function collectAncestorChain(topDir: string, targetDir: string): string[] {
  * conformance checks (still overridable via `!` negation rules in `ignorePatterns`).
  * Files already covered by an excluded directory are omitted so snapshots stay compact.
  */
-export function collectDefaultDsExcludes(options: {
-  root: string
-  anchorRoot?: string
-  entries: readonly { entry: string }[]
-  components?: readonly { sourceFilePath?: string }[]
-  watch?: readonly string[]
-}): { dirs: string[]; files: string[] } {
-  const anchor = path.resolve(options.anchorRoot ?? options.root)
-  const dirSet = new Set<string>()
-  const fileSet = new Set<string>()
-
-  for (const entry of options.entries) {
-    const relEntry = toPosix(path.relative(anchor, path.resolve(options.root, entry.entry)))
-
-    if (relEntry && !relEntry.startsWith('..')) {
-      fileSet.add(relEntry)
-
-      if (/^index\.[^/]+$/i.test(path.posix.basename(relEntry))) {
-        const entryDir = path.posix.dirname(relEntry)
-
-        if (entryDir && entryDir !== '.' && !entryDir.startsWith('..')) {
-          dirSet.add(entryDir)
-        }
-      }
-    }
-  }
-
-  for (const comp of options.components ?? []) {
-    if (comp.sourceFilePath) {
-      const relSource = toPosix(
-        path.relative(anchor, path.resolve(options.root, comp.sourceFilePath)),
-      )
-
-      if (relSource && !relSource.startsWith('..')) {
-        fileSet.add(relSource)
-      }
-    }
-  }
-
-  for (const watched of options.watch ?? []) {
-    const relWatch = toPosix(path.relative(anchor, watched))
-
-    if (relWatch && !relWatch.startsWith('..')) {
-      fileSet.add(relWatch)
-    }
-  }
-
-  const dirs = [...dirSet].toSorted((a, b) => a.localeCompare(b))
-  const files = [...fileSet]
-    .filter((f) => !isInsideDefaultExcludedDir(f, dirSet))
-    .toSorted((a, b) => a.localeCompare(b))
-
-  return { dirs, files }
-}
-
 export function collectCheckFiles(options: {
   targetPaths: readonly string[]
   cwd: string
@@ -814,6 +766,39 @@ export function collectCheckFiles(options: {
   const hasNegatedConfigOrCli = configAndCliRules.some((r) => r.negated)
   const dirPruneExcludedDirs = hasNegatedConfigOrCli ? undefined : defaultExcludedDirs
   const fullConfigAndCliMatcher = compileIgnoreMatcher(configAndCliRules)
+  const visitedDirs = new Set<string>()
+
+  function canNegatedRuleMatchInsideDir(rules: readonly IgnoreRule[], dirAbsPath: string): boolean {
+    for (let i = 0; i < rules.length; i++) {
+      const rule = rules[i]
+
+      if (!rule.negated) {
+        continue
+      }
+
+      if (dirAbsPath !== rule.anchorDir && !dirAbsPath.startsWith(rule.anchorDirWithSep)) {
+        continue
+      }
+
+      if (!rule.anchored || rule.literalPrefix === '') {
+        return true
+      }
+
+      const dirRel =
+        dirAbsPath === rule.anchorDir ? '' : toPosix(dirAbsPath.slice(rule.anchorDirWithSep.length))
+
+      if (
+        dirRel === '' ||
+        rule.literalPrefix === dirRel ||
+        rule.literalPrefix.startsWith(`${dirRel}/`) ||
+        dirRel.startsWith(`${rule.literalPrefix}/`)
+      ) {
+        return true
+      }
+    }
+
+    return false
+  }
 
   function addFile(relPosix: string): void {
     if (!filePathSet.has(relPosix)) {
@@ -829,7 +814,22 @@ export function collectCheckFiles(options: {
     configAndCliMatcher: CompiledIgnoreMatcher,
     preloadedDirs: ReadonlySet<string>,
   ): void {
-    const entries = fs.readdirSync(dir, { withFileTypes: true })
+    const realDir = safeRealpath(dir)
+
+    if (visitedDirs.has(realDir)) {
+      return
+    }
+
+    visitedDirs.add(realDir)
+
+    let entries: fs.Dirent[]
+
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+
     entries.sort(compareNameCodepoint)
 
     let activeGitignoreMatcher = gitignoreMatcher
@@ -875,15 +875,28 @@ export function collectCheckFiles(options: {
             ? name
             : `${dirRelPosix}/${name}`
 
+      let isDir = entry.isDirectory()
+      let isFile = entry.isFile()
+
+      if (entry.isSymbolicLink()) {
+        try {
+          const targetStat = fs.statSync(full, { throwIfNoEntry: false })
+          isDir = Boolean(targetStat?.isDirectory())
+          isFile = Boolean(targetStat?.isFile())
+        } catch {
+          continue
+        }
+      }
+
       if (name.charCodeAt(0) === 46 /* '.' */) {
-        if (entry.isDirectory()) {
+        if (isDir) {
           skippedDotDirs.push(relPosix)
         }
 
         continue
       }
 
-      if (entry.isDirectory()) {
+      if (isDir) {
         if (
           hasDirRules &&
           isIgnoredByMatchers(
@@ -896,7 +909,9 @@ export function collectCheckFiles(options: {
             anchorRoot,
             name,
             true,
-          )
+          ) &&
+          !canNegatedRuleMatchInsideDir(activeGitignoreMatcher.rules, full) &&
+          !canNegatedRuleMatchInsideDir(configAndCliMatcher.rules, full)
         ) {
           ignoredDirCount += 1
           continue
@@ -911,7 +926,7 @@ export function collectCheckFiles(options: {
                 ? null
                 : relPosix
         walk(full, nextDirRel, activeGitignoreMatcher, configAndCliMatcher, preloadedDirs)
-      } else if (entry.isFile()) {
+      } else if (isFile) {
         if (!CHECKABLE_FILE_RE.test(name)) {
           existingLocalFiles.add(relPosix)
           continue
@@ -993,21 +1008,84 @@ export function collectCheckFiles(options: {
         const { rules: fileGitignore } = loadAncestorGitignoreRules(path.dirname(resolved))
         const fileGitignoreMatcher = compileIgnoreMatcher(fileGitignore)
 
+        let ancestorIgnored = false
+
+        if (!fileGitignoreMatcher.isEmpty || !fullConfigAndCliMatcher.isEmpty) {
+          const parentDir = path.dirname(resolved)
+
+          if (isSameOrDescendant(parentDir, anchorRoot) && parentDir !== anchorRoot) {
+            for (const ancDir of collectAncestorChain(anchorRoot, parentDir)) {
+              if (ancDir === anchorRoot) {
+                continue
+              }
+
+              const ancRel = toPosix(path.relative(anchorRoot, ancDir))
+
+              if (
+                isIgnoredByMatchers(
+                  fileGitignoreMatcher,
+                  undefined,
+                  undefined,
+                  fullConfigAndCliMatcher,
+                  ancDir,
+                  ancRel,
+                  anchorRoot,
+                  path.basename(ancDir),
+                  true,
+                )
+              ) {
+                ancestorIgnored = true
+                break
+              }
+            }
+          }
+        }
+
+        const fileExplicitlyReincluded =
+          ancestorIgnored &&
+          ((hasNegatedConfigOrCli &&
+            !isIgnoredByMatchers(
+              compileIgnoreMatcher([]),
+              undefined,
+              undefined,
+              fullConfigAndCliMatcher,
+              resolved,
+              relFromAnchor,
+              anchorRoot,
+              path.basename(resolved),
+              false,
+            ) &&
+            canNegatedRuleMatchInsideDir(configAndCliRules, path.dirname(resolved))) ||
+            (fileGitignore.some((r) => r.negated) &&
+              !isIgnoredByMatchers(
+                fileGitignoreMatcher,
+                undefined,
+                undefined,
+                compileIgnoreMatcher([]),
+                resolved,
+                relFromAnchor,
+                anchorRoot,
+                path.basename(resolved),
+                false,
+              ) &&
+              canNegatedRuleMatchInsideDir(fileGitignore, path.dirname(resolved))))
+
         if (
-          (!fileGitignoreMatcher.isEmpty ||
+          (ancestorIgnored && !fileExplicitlyReincluded) ||
+          ((!fileGitignoreMatcher.isEmpty ||
             hasDefaultExcluded ||
             !fullConfigAndCliMatcher.isEmpty) &&
-          isIgnoredByMatchers(
-            fileGitignoreMatcher,
-            defaultExcludedFiles,
-            defaultExcludedDirs,
-            fullConfigAndCliMatcher,
-            resolved,
-            relFromAnchor,
-            anchorRoot,
-            path.basename(resolved),
-            false,
-          )
+            isIgnoredByMatchers(
+              fileGitignoreMatcher,
+              defaultExcludedFiles,
+              defaultExcludedDirs,
+              fullConfigAndCliMatcher,
+              resolved,
+              relFromAnchor,
+              anchorRoot,
+              path.basename(resolved),
+              false,
+            ))
         ) {
           ignoredCount += 1
           continue
@@ -1081,6 +1159,8 @@ export function resolveAffectedSeeds(options: {
   anchorRoot?: string
   gitRef?: string
   explicitFiles?: readonly string[]
+  /** Optional pre-resolved git repository root to avoid redundant `git rev-parse` calls. */
+  gitRoot?: string
 }): Set<string> {
   const { cwd, gitRef, explicitFiles } = options
   const anchorRoot = path.resolve(options.anchorRoot ?? cwd)
@@ -1096,53 +1176,66 @@ export function resolveAffectedSeeds(options: {
   } else if (gitRef !== undefined) {
     const ref = gitRef || 'HEAD'
 
+    if (ref.startsWith('-')) {
+      throw new CheckUsageError(
+        `--affected: invalid git revision "${ref}" (revisions cannot start with "-").`,
+      )
+    }
+
     let gitRoot: string
 
-    try {
-      gitRoot = safeRealpath(
-        execFileSync('git', ['rev-parse', '--show-toplevel'], {
-          cwd: resolvedCwd,
-          encoding: 'utf8',
-          stdio: ['ignore', 'pipe', 'pipe'],
-        }).trim(),
-      )
-    } catch (error) {
-      throw new CheckUsageError(`--affected: ${firstGitErrorLine(error)}`, { cause: error })
+    if (options.gitRoot) {
+      gitRoot = safeRealpath(options.gitRoot)
+    } else {
+      try {
+        gitRoot = safeRealpath(
+          execFileSync('git', ['rev-parse', '--show-toplevel'], {
+            cwd: resolvedCwd,
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'pipe'],
+          }).trim(),
+        )
+      } catch (error) {
+        throw new CheckUsageError(`--affected: ${firstGitErrorLine(error)}`, { cause: error })
+      }
     }
 
     const realAnchorRoot = safeRealpath(anchorRoot)
-    const realCwd = safeRealpath(resolvedCwd)
+    const maxBuffer = 64 * 1024 * 1024
 
     try {
-      const diffOut = execFileSync('git', ['diff', '--name-only', ref, '--'], {
-        cwd: resolvedCwd,
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-      })
+      const diffOut = execFileSync(
+        'git',
+        ['diff', '--name-only', '-z', '--end-of-options', ref, '--'],
+        {
+          cwd: resolvedCwd,
+          encoding: 'utf8',
+          maxBuffer,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        },
+      )
 
-      for (const line of diffOut.split(/\r?\n/)) {
-        const trimmed = line.trim()
-
-        if (trimmed) {
-          const abs = path.resolve(gitRoot, trimmed)
+      for (const entry of diffOut.split('\0')) {
+        if (entry) {
+          const abs = path.resolve(gitRoot, entry)
           seeds.add(toPosix(path.relative(realAnchorRoot, abs)))
         }
       }
 
-      // Run `ls-files` in whichever of cwd / anchorRoot is higher in the tree so untracked files are covered
-      const cwdContainsAnchor = !toPosix(path.relative(realCwd, realAnchorRoot)).startsWith('..')
-      const lsDir = cwdContainsAnchor ? realCwd : realAnchorRoot
-      const untrackedOut = execFileSync('git', ['ls-files', '--others', '--exclude-standard'], {
-        cwd: lsDir,
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-      })
+      const untrackedOut = execFileSync(
+        'git',
+        ['ls-files', '--others', '--exclude-standard', '-z'],
+        {
+          cwd: gitRoot,
+          encoding: 'utf8',
+          maxBuffer,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        },
+      )
 
-      for (const line of untrackedOut.split(/\r?\n/)) {
-        const trimmed = line.trim()
-
-        if (trimmed) {
-          const abs = path.resolve(lsDir, trimmed)
+      for (const entry of untrackedOut.split('\0')) {
+        if (entry) {
+          const abs = path.resolve(gitRoot, entry)
           seeds.add(toPosix(path.relative(realAnchorRoot, abs)))
         }
       }

@@ -1,4 +1,4 @@
-import { Button, Dialog } from '../../components'
+import { Button, Dialog } from '../../src/components'
 
 /**
  * Private helper rendered ONLY inside Dialog in ValidWithHelper below.

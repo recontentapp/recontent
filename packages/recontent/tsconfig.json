@@ -4,5 +4,5 @@
     "types": ["node"]
   },
   "include": ["src", "test"],
-  "exclude": ["test/fixtures/introspection"]
+  "exclude": ["test/fixtures/introspection", "test/fixtures/conformance"]
 }

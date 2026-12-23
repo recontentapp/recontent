@@ -23,6 +23,7 @@ import {
   DsImportRoot,
   ExtractionDiagnostics,
   applyBaseline,
+  baselineKeyFile,
   extractCompositionFromFiles,
   findingBaselineKey,
   isBarrelModuleSource,
@@ -31,19 +32,20 @@ import {
   loadImportEdgeCache,
   loadIntrospection,
   loadProject,
-  loadProjectPatterns,
+  resolveProjectPatterns,
   pruneBaseline,
   readBaseline,
   readSnapshot,
   writeBaseline,
 } from '@recontentapp/core/node'
 
+import { collectLocalImports } from '../config-graph.js'
+import { collectDefaultDsExcludes } from '../utils/ds-excludes.js'
 import { plural } from '../utils/format.js'
 import { displayPath } from '../utils/fs.js'
 import {
   CheckUsageError,
   collectCheckFiles,
-  collectDefaultDsExcludes,
   expandAffectedFiles,
   findGitRoot,
   isCheckableFile,
@@ -270,22 +272,34 @@ function formatDuration(elapsedMs: number): string {
   return elapsedMs < 1000 ? `${elapsedMs}ms` : `${(elapsedMs / 1000).toFixed(2)}s`
 }
 
-function parseSourceLoc(sourceLoc?: string): { file?: string; line?: number; col?: number } {
+export function parseSourceLoc(sourceLoc?: string): { file?: string; line?: number; col?: number } {
   if (!sourceLoc) {
     return {}
   }
 
-  const parts = sourceLoc.split(':')
+  const lineColMatch = /:(\d+):(\d+)$/.exec(sourceLoc)
 
-  if (parts.length >= 3) {
-    const col = Number(parts.pop())
-    const line = Number(parts.pop())
-    const file = parts.join(':')
+  if (lineColMatch) {
+    const file = sourceLoc.slice(0, lineColMatch.index)
+    const line = Number(lineColMatch[1])
+    const col = Number(lineColMatch[2])
 
     return {
       file,
       ...(Number.isFinite(line) ? { line } : {}),
       ...(Number.isFinite(col) ? { col } : {}),
+    }
+  }
+
+  const lineMatch = /:(\d+)$/.exec(sourceLoc)
+
+  if (lineMatch) {
+    const file = sourceLoc.slice(0, lineMatch.index)
+    const line = Number(lineMatch[1])
+
+    return {
+      file,
+      ...(Number.isFinite(line) ? { line } : {}),
     }
   }
 
@@ -610,7 +624,7 @@ function formatStatsLines(options: {
   return lines
 }
 
-function formatSummaryReport(options: {
+export function formatSummaryReport(options: {
   report: ConformanceReport
   elapsedMs: number
   fileCount: number
@@ -774,11 +788,12 @@ function formatSummaryReport(options: {
   return lines.join('\n')
 }
 
-function formatSarifReport(
+export function formatSarifReport(
   report: ConformanceReport,
   patterns: readonly PatternSpec[],
-  version: string,
+  version: string | undefined,
   stats?: CheckStatsPayload,
+  validationErrors?: readonly string[],
 ): string {
   const canonicalRules = new Map<
     string,
@@ -841,10 +856,23 @@ function formatSarifReport(
         tool: {
           driver: {
             name: 'recontent',
-            version,
+            ...(version ? { version } : {}),
             rules: [...usedRules.values()],
           },
         },
+        ...(validationErrors && validationErrors.length > 0
+          ? {
+              invocations: [
+                {
+                  executionSuccessful: false,
+                  toolConfigurationNotifications: validationErrors.map((msg) => ({
+                    level: 'error',
+                    message: { text: msg },
+                  })),
+                },
+              ],
+            }
+          : {}),
         results: report.findings.map((f) => {
           const qualifiedId = f.patternId ? `${f.patternId}/${f.ruleId}` : f.ruleId
           const loc = parseSourceLoc(f.sourceLoc)
@@ -893,12 +921,12 @@ function formatSarifReport(
               'recontent/structural/v1': f.id,
               ...(f.baselineKey ? { 'recontent/baseline/v1': f.baselineKey } : {}),
             },
-            ...(loc.file
+            ...((loc.file ?? f.file)
               ? {
                   locations: [
                     {
                       physicalLocation: {
-                        artifactLocation: { uri: loc.file },
+                        artifactLocation: { uri: loc.file ?? f.file },
                         ...(loc.line !== undefined
                           ? {
                               region: {
@@ -1048,7 +1076,7 @@ function rebaseCallChain(chain: string, fromRoot: string, toRoot: string): strin
     .join(' -> ')
 }
 
-function rebaseFindingPaths(
+export function rebaseFindingPaths(
   finding: ConformanceFinding,
   fromRoot: string,
   toRoot: string,
@@ -1062,7 +1090,7 @@ function rebaseFindingPaths(
     : undefined
   const file = finding.file ? rebaseFilePath(finding.file, fromRoot, toRoot) : undefined
   const callSiteLoc = finding.callSiteLoc
-    ? rebaseSourceLoc(finding.callSiteLoc, fromRoot, toRoot)
+    ? rebaseCallChain(finding.callSiteLoc, fromRoot, toRoot)
     : undefined
   const callSiteLocs = finding.callSiteLocs?.map((c) => rebaseCallChain(c, fromRoot, toRoot))
 
@@ -1237,11 +1265,17 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
     }
   }
 
+  const resolvedGitRoot =
+    hasAffectedFlag || options.format === 'sarif'
+      ? findGitRoot(path.resolve(options.cwd))
+      : undefined
+
   if ('from' in options) {
     let snapshot
+    let snapshotFile: string
 
     try {
-      ;({ snapshot } = readSnapshot(options.from, options.cwd))
+      ;({ snapshot, file: snapshotFile } = readSnapshot(options.from, options.cwd))
     } catch (error) {
       emitCheckError(options.format, error instanceof Error ? error.message : String(error), 2)
 
@@ -1266,6 +1300,7 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
           anchorRoot,
           gitRef: options.affected,
           explicitFiles: options.affectedFiles,
+          ...(resolvedGitRoot ? { gitRoot: resolvedGitRoot } : {}),
         })
       } catch (error) {
         if (error instanceof CheckUsageError) {
@@ -1279,11 +1314,14 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
     }
 
     const isLocalSnapshotFile = isSnapshotFilePath(options.from)
+    const isSameRootLocalSnapshot =
+      isLocalSnapshotFile &&
+      !toPosix(path.relative(safeRealpath(anchorRoot), safeRealpath(snapshotFile))).startsWith('..')
 
     if (affectedSeeds !== undefined && isLocalSnapshotFile) {
       const changedSnapshots = findChangedTriggerFiles({
         affectedSeeds,
-        triggerAbsPaths: [path.resolve(options.cwd, options.from)],
+        triggerAbsPaths: [snapshotFile],
         anchorRoot,
         cwd: options.cwd,
       })
@@ -1296,7 +1334,7 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
       }
     }
 
-    if (isLocalSnapshotFile) {
+    if (isSameRootLocalSnapshot) {
       for (const dir of snapshot.patternConfig?.dsExcludedDirs ?? []) {
         if (dir && !dir.startsWith('..')) {
           defaultExcludedDirSet.add(dir)
@@ -1315,11 +1353,11 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
         knownDsComponentsSet.add(comp.name)
         dsComponentImports.push(parseComponentImport(comp))
 
-        if (comp.sourceFilePath) {
+        if (comp.sourceFilePath && isSameRootLocalSnapshot) {
           const relSource = toPosix(comp.sourceFilePath)
           dsEntryFiles.add(relSource)
 
-          if (isLocalSnapshotFile && !relSource.startsWith('..')) {
+          if (!relSource.startsWith('..')) {
             defaultExcludedFileSet.add(relSource)
           }
         }
@@ -1358,23 +1396,18 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
     }
 
     configIgnorePatterns = project.config.patterns.ignorePatterns ?? []
-    let loaded
+    let resolved
 
     try {
-      loaded = await loadProjectPatterns(project)
+      resolved = resolveProjectPatterns(project)
     } catch (error) {
       emitCheckError(options.format, error instanceof Error ? error.message : String(error), 2)
 
       return
     }
 
-    patterns = loaded.patterns
-    patternConfig = loaded.patternConfig
-
-    for (const warning of loaded.warnings) {
-      validationWarnings.push(warning.message)
-      process.stderr.write(`warning: ${warning.message}\n`)
-    }
+    patterns = resolved.patterns
+    patternConfig = resolved.patternConfig
 
     if (patterns.length === 0) {
       emitCheckError(options.format, 'no patterns found to check.', 2)
@@ -1390,6 +1423,7 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
           anchorRoot,
           gitRef: options.affected,
           explicitFiles: options.affectedFiles,
+          ...(resolvedGitRoot ? { gitRoot: resolvedGitRoot } : {}),
         })
       } catch (error) {
         if (error instanceof CheckUsageError) {
@@ -1405,7 +1439,7 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
     if (affectedSeeds !== undefined) {
       const changedConfigOrPatterns = findChangedTriggerFiles({
         affectedSeeds,
-        triggerAbsPaths: [options.configPath, ...loaded.watch],
+        triggerAbsPaths: [...collectLocalImports(options.configPath)],
         anchorRoot,
         cwd: options.cwd,
       })
@@ -1559,9 +1593,45 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
     filesSkipped: 0,
   }
 
+  const seedRelevanceCache = new Map<string, boolean>()
+
+  function isSeedRelevantCached(seed: string): boolean {
+    const cached = seedRelevanceCache.get(seed)
+
+    if (cached !== undefined) {
+      return cached
+    }
+
+    const relevant = isAffectedSeedRelevant(anchorRoot, seed)
+    seedRelevanceCache.set(seed, relevant)
+
+    return relevant
+  }
+
+  let preloadedBaselineFiles: Set<string> | undefined
+
+  if (preloadedBaselineKeys !== undefined) {
+    preloadedBaselineFiles = new Set<string>()
+
+    for (const key of preloadedBaselineKeys) {
+      const f = baselineKeyFile(key)
+
+      if (f) {
+        preloadedBaselineFiles.add(f)
+      }
+    }
+  }
+
+  const anySeedInBaseline =
+    affectedSeeds !== undefined &&
+    preloadedBaselineFiles !== undefined &&
+    [...affectedSeeds].some((seed) => preloadedBaselineFiles.has(seed))
+
   let filePaths: string[] = []
   let filePathSet = new Set<string>()
   let existingLocalFiles = new Set<string>()
+  let extractionFilePaths: string[] = []
+  let extractionExistingLocalFiles = new Set<string>()
   let ignoredCount = 0
   let ignoredDirCount = 0
   let skippedDotDirs: string[] = []
@@ -1570,13 +1640,13 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
   let skipExtraction = false
 
   // Fast-path: when --affected / --affected-files has no checkable or barrel changed files (e.g.
-  // clean tree or docs/backend-only diff) and no baseline to check for stale entries, skip walking
-  // and parsing altogether (explicit target paths were validated up front, and pattern/config
-  // changes already fell back to a full check above).
+  // clean tree or docs/backend-only diff) and no affected seed matches a baselined file, skip
+  // walking and parsing altogether (explicit target paths were validated up front, and
+  // pattern/config changes already fell back to a full check above).
   const skipBeforeWalk =
     affectedSeeds !== undefined &&
-    options.baseline === undefined &&
-    ![...affectedSeeds].some((seed) => isAffectedSeedRelevant(anchorRoot, seed))
+    !anySeedInBaseline &&
+    ![...affectedSeeds].some((seed) => isSeedRelevantCached(seed))
 
   if (skipBeforeWalk) {
     skipExtraction = true
@@ -1614,6 +1684,8 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
       coversAllAnchorRoot,
       isInScope,
     } = collected)
+    extractionFilePaths = filePaths
+    extractionExistingLocalFiles = existingLocalFiles
 
     if (filePaths.length === 0) {
       const targetDesc =
@@ -1642,15 +1714,41 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
       }
     }
 
-    // Fast-path: if none of the changed files are checkable or barrel files in scope (e.g. only
-    // docs/config changed) and no baseline needs stale-entry evaluation, skip parsing the codebase.
+    // When positional paths narrow the scan with --affected and a changed seed lives outside
+    // those paths (e.g. a shared helper), collect anchorRoot files for reverse-dependency
+    // expansion so dependents inside the positional target paths are still checked.
     if (
       affectedSeeds !== undefined &&
-      options.baseline === undefined &&
+      !coversAllAnchorRoot &&
+      filePaths.length > 0 &&
+      [...affectedSeeds].some((seed) => !filePathSet.has(seed) && isSeedRelevantCached(seed))
+    ) {
+      const fullCollected = collectCheckFiles({
+        targetPaths: [],
+        cwd: anchorRoot,
+        anchorRoot,
+        defaultToAnchorRoot: true,
+        configIgnorePatterns,
+        cliIgnorePatterns: options.ignorePatterns,
+        defaultExcludedFiles,
+        defaultExcludedDirs,
+      })
+      extractionFilePaths = fullCollected.filePaths
+      extractionExistingLocalFiles = fullCollected.existingLocalFiles
+    }
+
+    const extractionFilePathSet =
+      extractionFilePaths === filePaths ? filePathSet : new Set(extractionFilePaths)
+
+    // Fast-path: if none of the changed files are checkable or barrel files in scope (e.g. only
+    // docs/config changed) and no affected seed matches a baselined file, skip parsing.
+    if (
+      affectedSeeds !== undefined &&
+      !anySeedInBaseline &&
       ![...affectedSeeds].some(
         (seed) =>
-          filePathSet.has(seed) ||
-          (existingLocalFiles.has(seed) && isAffectedSeedRelevant(anchorRoot, seed)),
+          extractionFilePathSet.has(seed) ||
+          (extractionExistingLocalFiles.has(seed) && isSeedRelevantCached(seed)),
       )
     ) {
       skipExtraction = true
@@ -1676,10 +1774,10 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
         diagnostics: emptyDiagnostics,
       }
     : extractCompositionFromFiles({
-        filePaths,
+        filePaths: extractionFilePaths,
         readFile: (relPosix) => fs.readFileSync(path.resolve(anchorRoot, relPosix), 'utf8'),
         cwd: anchorRoot,
-        existingLocalFiles,
+        existingLocalFiles: extractionExistingLocalFiles,
         dsSpecifiers: effectiveDsSpecifiers,
         dsEntryFiles: dsEntryFiles.size > 0 ? [...dsEntryFiles] : undefined,
         dsComponentImports: dsComponentImports.length > 0 ? dsComponentImports : undefined,
@@ -1691,7 +1789,14 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
       })
 
   importEdgeCache?.save(
-    coversAllAnchorRoot ? { pruneTo: [filePathSet, existingLocalFiles] } : undefined,
+    coversAllAnchorRoot || extractionFilePaths !== filePaths
+      ? {
+          pruneTo: [
+            extractionFilePaths === filePaths ? filePathSet : new Set(extractionFilePaths),
+            extractionExistingLocalFiles,
+          ],
+        }
+      : undefined,
   )
 
   for (const parseErr of extraction.diagnostics.parseErrors) {
@@ -1704,17 +1809,22 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
     process.stderr.write(`warning: ${msg}\n`)
   }
 
-  const affectedSet =
+  const rawAffectedSet =
     affectedSeeds !== undefined
       ? skipExtraction
         ? new Set<string>()
         : (extraction.affectedFiles ??
           expandAffectedFiles({
             seeds: affectedSeeds,
-            allFiles: filePathSet,
+            allFiles:
+              extractionFilePaths === filePaths ? filePathSet : new Set(extractionFilePaths),
             importEdges: extraction.importEdges,
           }))
       : undefined
+  const affectedSet =
+    rawAffectedSet !== undefined && extractionFilePaths !== filePaths
+      ? new Set([...rawAffectedSet].filter((f) => filePathSet.has(f)))
+      : rawAffectedSet
   const affectedCount = affectedSet?.size
 
   const callerContextFiles =
@@ -1796,6 +1906,16 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
 
   // Baseline write / prune mode flags
   if (options.writeBaseline !== undefined) {
+    if (patternValidationErrors > 0) {
+      emitCheckError(
+        options.format,
+        `Cannot write baseline while ${plural(patternValidationErrors, 'pattern validation error')} exist.`,
+        1,
+      )
+
+      return
+    }
+
     if (
       options.paths.length > 0 &&
       options.paths.some((p) => path.resolve(options.cwd, p) !== anchorRoot)
@@ -1807,28 +1927,50 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
 
     const baselinePath = path.resolve(options.cwd, options.writeBaseline)
     const keys = activeFindings.map(findingBaselineKey)
-    const written = writeBaseline(baselinePath, keys)
 
-    if (options.format === 'json') {
-      process.stdout.write(
-        `${JSON.stringify({ kind: 'baseline-written', baseline: options.writeBaseline, count: written }, null, 2)}\n`,
-      )
-    } else {
-      process.stdout.write(
-        `Wrote ${plural(written, 'violation')} to baseline ${options.writeBaseline}.\n`,
-      )
+    try {
+      const written = writeBaseline(baselinePath, keys)
+
+      if (options.format === 'json') {
+        process.stdout.write(
+          `${JSON.stringify({ kind: 'baseline-written', baseline: options.writeBaseline, count: written }, null, 2)}\n`,
+        )
+      } else {
+        process.stdout.write(
+          `Wrote ${plural(written, 'violation')} to baseline ${options.writeBaseline}.\n`,
+        )
+      }
+    } catch (error) {
+      if (error instanceof BaselineError) {
+        emitCheckError(options.format, error.message, 2)
+
+        return
+      }
+
+      throw error
     }
 
     return
   }
 
   if (options.pruneBaseline !== undefined) {
+    if (patternValidationErrors > 0) {
+      emitCheckError(
+        options.format,
+        `Cannot prune baseline while ${plural(patternValidationErrors, 'pattern validation error')} exist.`,
+        1,
+      )
+
+      return
+    }
+
     const baselinePath = path.resolve(options.cwd, options.pruneBaseline)
     const currentKeys = new Set(activeFindings.map(findingBaselineKey))
 
     try {
       const { removedCount, remainingCount } = pruneBaseline(baselinePath, currentKeys, {
         isInScope,
+        ...(preloadedBaselineKeys ? { existingKeys: preloadedBaselineKeys } : {}),
       })
 
       if (options.format === 'json') {
@@ -1868,7 +2010,12 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
 
   if (preloadedBaselineKeys !== undefined) {
     const baselineScope = affectedSet
-      ? (file: string | undefined) => Boolean(file && affectedSet.has(file))
+      ? (file: string | undefined) =>
+          Boolean(
+            file &&
+            (affectedSet.has(file) ||
+              (affectedSeeds?.has(file) && (skipBeforeWalk || isInScope(file)))),
+          )
       : isInScope
     const applied = applyBaseline(activeFindings, preloadedBaselineKeys, {
       isInScope: baselineScope,
@@ -1904,12 +2051,15 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
   const visibleFindings = options.quiet
     ? activeFindings.filter((f) => f.severity === 'error')
     : activeFindings
-  const displayFindings = sortFindings(
-    visibleFindings.map((f) => rebaseFindingPaths(f, anchorRoot, resolvedCwd)),
-  )
   const displayCounts = options.quiet
     ? { error: report.counts.error, warning: 0, info: 0, dismissed: report.counts.dismissed }
     : report.counts
+  const needsDisplayRebase = options.format === 'text' || options.format === 'json'
+  const displayFindings = !needsDisplayRebase
+    ? visibleFindings
+    : anchorRoot === resolvedCwd
+      ? visibleFindings
+      : sortFindings(visibleFindings.map((f) => rebaseFindingPaths(f, anchorRoot, resolvedCwd)))
   const displayReport: ConformanceReport = {
     ...report,
     counts: displayCounts,
@@ -1944,16 +2094,25 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
     }
     output = JSON.stringify(jsonPayload, null, 2)
   } else if (options.format === 'sarif') {
-    const gitRoot = findGitRoot(anchorRoot)
+    const gitRoot = resolvedGitRoot ?? findGitRoot(anchorRoot)
     const sarifFromRoot = gitRoot ? safeRealpath(anchorRoot) : anchorRoot
     const sarifToRoot = gitRoot ?? resolvedCwd
     const sarifReport: ConformanceReport = {
       ...report,
-      findings: sortFindings(
-        visibleFindings.map((f) => rebaseFindingPaths(f, sarifFromRoot, sarifToRoot)),
-      ),
+      findings:
+        sarifFromRoot === sarifToRoot
+          ? visibleFindings
+          : sortFindings(
+              visibleFindings.map((f) => rebaseFindingPaths(f, sarifFromRoot, sarifToRoot)),
+            ),
     }
-    output = formatSarifReport(sarifReport, patterns, options.version ?? '0.7.0', statsPayload)
+    output = formatSarifReport(
+      sarifReport,
+      patterns,
+      options.version,
+      statsPayload,
+      validationErrors,
+    )
   } else if (options.format === 'summary') {
     output = formatSummaryReport({
       report: displayReport,

@@ -4,6 +4,8 @@ import path from 'node:path'
 
 import ts from 'typescript'
 
+import { compareCodepoints } from './model.js'
+
 export type DsComponentImport = {
   /** Component name (e.g. "Button", "Modal"). */
   component: string
@@ -23,7 +25,7 @@ export type DsImportRoot = {
 }
 
 export type ImportResolution =
-  | { kind: 'ds'; componentName?: string; isNamespace?: boolean }
+  | { kind: 'ds' }
   | { kind: 'local'; file: string }
   | { kind: 'local-non-jsx'; file?: string }
   | { kind: 'external' }
@@ -74,7 +76,13 @@ const EXISTING_LOCAL_EXTENSIONS = [
 ]
 
 function toPosix(filePath: string): string {
-  return filePath.split(path.sep).join('/')
+  return filePath.replaceAll('\\', '/')
+}
+
+function stripQueryAndHash(specifier: string): string {
+  const idx = specifier.search(/[?#]/)
+
+  return idx === -1 ? specifier : specifier.slice(0, idx)
 }
 
 function stripModuleExt(filePath: string): string {
@@ -260,7 +268,7 @@ function loadNearestTsconfig(
 }
 
 function probeFileInSet(basePosix: string, allFiles: ReadonlySet<string>): string | undefined {
-  const normalized = basePosix.replace(/^\.\//, '')
+  const normalized = stripQueryAndHash(basePosix).replace(/^\.\//, '')
 
   // ESM `.js` / `.jsx` -> `.ts` / `.tsx` remapping
   if (/\.(?:js|jsx|mjs)$/.test(normalized)) {
@@ -291,16 +299,21 @@ function probeFileInSet(basePosix: string, allFiles: ReadonlySet<string>): strin
 }
 
 function resolveRelativePosix(fromFile: string, specifier: string): string {
+  const cleanSpec = stripQueryAndHash(specifier)
   const fromParts = fromFile.replaceAll('\\', '/').split('/')
   fromParts.pop()
 
-  for (const seg of specifier.split('/')) {
+  for (const seg of cleanSpec.split('/')) {
     if (seg === '.' || seg === '') {
       continue
     }
 
     if (seg === '..') {
-      fromParts.pop()
+      if (fromParts.length > 0 && fromParts.at(-1) !== '..') {
+        fromParts.pop()
+      } else {
+        fromParts.push('..')
+      }
     } else {
       fromParts.push(seg)
     }
@@ -318,11 +331,17 @@ function matchTsconfigPaths(
   let bestWildcardMatch = ''
 
   for (const pattern of Object.keys(paths)) {
+    const targets = paths[pattern]
+
+    if (!Array.isArray(targets)) {
+      continue
+    }
+
     const starIdx = pattern.indexOf('*')
 
     if (starIdx === -1) {
       if (specifier === pattern) {
-        return paths[pattern]
+        return targets.filter((t): t is string => typeof t === 'string')
       }
     } else {
       const prefix = pattern.slice(0, starIdx)
@@ -345,7 +364,15 @@ function matchTsconfigPaths(
     return undefined
   }
 
-  return paths[bestPattern].map((target) => target.replace('*', bestWildcardMatch))
+  const bestTargets = paths[bestPattern]
+
+  if (!Array.isArray(bestTargets)) {
+    return undefined
+  }
+
+  return bestTargets
+    .filter((t): t is string => typeof t === 'string')
+    .map((target) => target.replace('*', () => bestWildcardMatch))
 }
 
 function inferCanonicalNameFromSpecifier(
@@ -493,7 +520,7 @@ export function createImportResolver(options: {
   const dsSourceBasenameToDefaultComponent = new Map<string, string>()
 
   for (const [base, comps] of dsSourceBasenameToComponents) {
-    const sorted = comps.toSorted((a, b) => a.length - b.length || a.localeCompare(b))
+    const sorted = comps.toSorted((a, b) => a.length - b.length || compareCodepoints(a, b))
     dsSourceBasenameToComponents.set(base, sorted)
     const firstRoot = sorted[0].split('.')[0]
     const allDottedSameRoot = sorted.every((c) => c.includes('.') && c.split('.')[0] === firstRoot)
@@ -510,6 +537,13 @@ export function createImportResolver(options: {
   const tsconfigCache = new Map<string, CachedTsconfig | null>()
   const dirEntriesCache = new Map<string, { all: Set<string>; files: Set<string> } | null>()
   const specifierCacheByDir = new Map<string, Map<string, ImportResolution>>()
+  type TsconfigResolveResult = {
+    resolvedFile?: string
+    candidatePosix?: string
+    candidatePosixList?: string[]
+    matchedAlias: boolean
+  }
+  const tsconfigResolveCacheByDir = new Map<string, Map<string, TsconfigResolveResult>>()
 
   function readDirEntriesCached(dirPath: string): { all: Set<string>; files: Set<string> } | null {
     let cached = dirEntriesCache.get(dirPath)
@@ -523,8 +557,16 @@ export function createImportResolver(options: {
         for (const d of dirents) {
           all.add(d.name)
 
-          if (d.isFile() || d.isSymbolicLink()) {
+          if (d.isFile()) {
             files.add(d.name)
+          } else if (d.isSymbolicLink()) {
+            try {
+              if (fs.statSync(path.join(dirPath, d.name), { throwIfNoEntry: false })?.isFile()) {
+                files.add(d.name)
+              }
+            } catch {
+              // Broken or inaccessible symlink
+            }
           }
         }
 
@@ -614,7 +656,7 @@ export function createImportResolver(options: {
   }
 
   function probeExistingLocalFile(basePosix: string): string | undefined {
-    const normalized = basePosix.replace(/^\.\//, '')
+    const normalized = stripQueryAndHash(basePosix).replace(/^\.\//, '')
 
     if (/\.(?:js|jsx|mjs|cjs)$/.test(normalized)) {
       if (hasExistingLocalCandidate(normalized)) {
@@ -643,19 +685,37 @@ export function createImportResolver(options: {
     return undefined
   }
 
-  function resolveViaTsconfig(
-    fromFile: string,
-    specifier: string,
-  ): {
-    resolvedFile?: string
-    candidatePosix?: string
-    candidatePosixList?: string[]
-    matchedAlias: boolean
-  } {
+  function resolveViaTsconfig(fromFile: string, specifier: string): TsconfigResolveResult {
     if (!cwd) {
       return { matchedAlias: false }
     }
 
+    const fromDir = path.posix.dirname(toPosix(fromFile))
+    let dirCache = tsconfigResolveCacheByDir.get(fromDir)
+
+    if (!dirCache) {
+      dirCache = new Map()
+      tsconfigResolveCacheByDir.set(fromDir, dirCache)
+    }
+
+    const cached = dirCache.get(specifier)
+
+    if (cached) {
+      return cached
+    }
+
+    const result = resolveViaTsconfigUncached(fromFile, specifier)
+    dirCache.set(specifier, result)
+
+    return result
+  }
+
+  function resolveViaTsconfigUncached(fromFile: string, specifier: string): TsconfigResolveResult {
+    if (!cwd) {
+      return { matchedAlias: false }
+    }
+
+    const cleanSpec = stripQueryAndHash(specifier)
     const absFrom = path.resolve(cwd, fromFile)
     const tsconfig = loadNearestTsconfig(path.dirname(absFrom), tsconfigCache)
 
@@ -667,7 +727,7 @@ export function createImportResolver(options: {
 
     // 1. `paths`
     if (tsconfig.paths) {
-      const targets = matchTsconfigPaths(specifier, tsconfig.paths)
+      const targets = matchTsconfigPaths(cleanSpec, tsconfig.paths)
 
       if (targets) {
         const candidates: string[] = []
@@ -697,8 +757,8 @@ export function createImportResolver(options: {
     }
 
     // 2. `baseUrl`
-    if (tsconfig.baseUrl && !specifier.startsWith('.')) {
-      const absTarget = path.resolve(tsconfig.baseUrl, specifier)
+    if (tsconfig.baseUrl && !cleanSpec.startsWith('.')) {
+      const absTarget = path.resolve(tsconfig.baseUrl, cleanSpec)
       const relPosix = toPosix(path.relative(cwd, absTarget))
       const found = probeFileInSet(relPosix, allFiles)
 
@@ -743,7 +803,10 @@ export function createImportResolver(options: {
     return inferred !== undefined && (knownDsSet.has(inferred) || knownDsRoots.has(inferred))
   }
 
-  function matchesDsImportRoots(specifier: string, candidatePosix?: string): boolean {
+  function matchesDsImportRoots(
+    specifier: string,
+    candidatePosixList?: readonly string[],
+  ): boolean {
     if (normalizedRoots.length === 0) {
       return false
     }
@@ -771,17 +834,19 @@ export function createImportResolver(options: {
             return true
           }
         }
-      } else if (candidatePosix !== undefined) {
-        const clean = stripModuleExt(candidatePosix)
+      } else if (candidatePosixList && candidatePosixList.length > 0) {
+        for (const candidatePosix of candidatePosixList) {
+          const clean = stripModuleExt(candidatePosix)
 
-        if (isPathUnderRoot(clean, root)) {
-          // Only treat as DS if it matches a known DS entry/source file or a known DS component name
-          if (dsEntryBasenames.has(clean) || dsComponentDirToDefault.has(clean)) {
-            return true
-          }
+          if (isPathUnderRoot(clean, root)) {
+            // Only treat as DS if it matches a known DS entry/source file or a known DS component name
+            if (dsEntryBasenames.has(clean) || dsComponentDirToDefault.has(clean)) {
+              return true
+            }
 
-          if (dsSourceBasenameToComponents.size === 0 && matchesDsSubpathByName(clean)) {
-            return true
+            if (dsSourceBasenameToComponents.size === 0 && matchesDsSubpathByName(clean)) {
+              return true
+            }
           }
         }
       } else if (!specifier.startsWith('.')) {
@@ -853,10 +918,6 @@ export function createImportResolver(options: {
       return { kind: 'ds' }
     }
 
-    if (resolvedFile !== undefined && dsEntryBasenames.has(stripModuleExt(resolvedFile))) {
-      return { kind: 'ds' }
-    }
-
     // Subpath import under `dsSpecifiers` (e.g. `ui/Button` or `@acme/ds/Modal`) when introspection
     // or snapshot components are known: only classify as DS if it resolves to a known component
     // directory barrel or (for external/unmapped packages) matches a known DS component name.
@@ -873,7 +934,11 @@ export function createImportResolver(options: {
     }
 
     // Rule 4: `dsImportRoots` (`importPath: { root, prefix? }`)
-    if (matchesDsImportRoots(specifier, resolvedFile ?? candidatePosix)) {
+    const rootCandidates = resolvedFile
+      ? [resolvedFile, ...(candidatePosixList ?? [])]
+      : candidatePosixList
+
+    if (matchesDsImportRoots(specifier, rootCandidates)) {
       return { kind: 'ds' }
     }
 

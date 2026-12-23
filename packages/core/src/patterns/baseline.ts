@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { ConformanceFinding } from './model.js'
+import { ConformanceFinding, compareCodepoints } from './model.js'
 
 export type BaselineFile = {
   version: 1
@@ -92,19 +92,35 @@ export function readBaseline(filePath: string): Set<string> {
   return new Set((parsed as BaselineFile).violations)
 }
 
+function serializeBaseline(keys: Iterable<string>): { content: string; count: number } {
+  const sorted = [...new Set(keys)].toSorted(compareCodepoints)
+  const payload: BaselineFile = {
+    version: 1,
+    violations: sorted,
+  }
+
+  return {
+    content: `${JSON.stringify(payload, null, 2)}\n`,
+    count: sorted.length,
+  }
+}
+
 /**
  * Writes a sorted, deduplicated baseline file with a trailing newline.
  */
 export function writeBaseline(filePath: string, keys: Iterable<string>): number {
-  const sorted = [...new Set(keys)].toSorted((a, b) => a.localeCompare(b))
-  const content: BaselineFile = {
-    version: 1,
-    violations: sorted,
-  }
-  fs.mkdirSync(path.dirname(filePath), { recursive: true })
-  fs.writeFileSync(filePath, `${JSON.stringify(content, null, 2)}\n`, 'utf8')
+  const { content, count } = serializeBaseline(keys)
 
-  return sorted.length
+  try {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true })
+    fs.writeFileSync(filePath, content, 'utf8')
+  } catch (error) {
+    throw new BaselineError(
+      `Could not write baseline file "${filePath}": ${error instanceof Error ? error.message : String(error)}`,
+    )
+  }
+
+  return count
 }
 
 /**
@@ -144,7 +160,7 @@ export function applyBaseline(
   const isInScope = options?.isInScope
   const staleKeys = [...baselineKeys]
     .filter((key) => !matchedKeys.has(key) && (!isInScope || isInScope(baselineKeyFile(key))))
-    .toSorted((a, b) => a.localeCompare(b))
+    .toSorted(compareCodepoints)
 
   return {
     activeFindings,
@@ -156,15 +172,18 @@ export function applyBaseline(
 /**
  * Removes stale entries from an existing baseline file without adding new ones.
  * When `options.isInScope` is provided, entries outside the scanned scope are preserved.
+ * Skips rewriting the file when no entries are removed and the file is already canonical.
  */
 export function pruneBaseline(
   filePath: string,
   currentKeys: ReadonlySet<string>,
   options?: {
     isInScope?: (file: string | undefined) => boolean
+    /** Optional preloaded baseline keys to avoid re-reading `filePath` when nothing is pruned. */
+    existingKeys?: ReadonlySet<string>
   },
 ): { removedCount: number; remainingCount: number } {
-  const existing = readBaseline(filePath)
+  const existing = options?.existingKeys ?? readBaseline(filePath)
   const isInScope = options?.isInScope
   const kept: string[] = []
   let removedCount = 0
@@ -174,6 +193,13 @@ export function pruneBaseline(
       kept.push(key)
     } else {
       removedCount += 1
+    }
+  }
+
+  if (removedCount === 0) {
+    return {
+      removedCount: 0,
+      remainingCount: kept.length,
     }
   }
 

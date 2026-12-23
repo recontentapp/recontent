@@ -249,7 +249,7 @@ function collect(analysis: Analysis, symbol: ts.Symbol, declaration: TypeDeclara
       values = constants
     }
   } else if (ts.isTypeAliasDeclaration(declaration)) {
-    const literals = literalValues(checker, declared)
+    const literals = literalValues(checker, declared, analysis.literalValuesCache)
     values = literals && inSourceOrder(literals, definition)
   }
 

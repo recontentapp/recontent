@@ -22,19 +22,20 @@ export {
 export {
   extractCompositionFromFiles,
   extractCompositionTreeFromTsx,
-  isBarrelModuleSource,
-  isLazyNonJsxModule,
-  scanStaticImportSpecifiers,
   type ExtractCompositionTreeOptions,
   type ExtractionDiagnostics,
   type ExtractionResult,
 } from './patterns/extract-tsx.js'
 export {
+  isBarrelModuleSource,
+  isLazyNonJsxModule,
+  scanStaticImportSpecifiers,
+} from './patterns/scan-imports.js'
+export {
   loadImportEdgeCache,
   type FileImportScan,
   type ImportEdgeCache,
 } from './patterns/import-edge-cache.js'
-export { PatternLoadError, loadPatterns, type LoadedPatterns } from './patterns/load.js'
 export { type DsComponentImport, type DsImportRoot } from './patterns/resolve-imports.js'
 export { type IntrospectionWarning } from './introspection/analysis.js'
 export { introspect, watchableFiles, type IntrospectionResult } from './introspection/index.js'
@@ -44,7 +45,7 @@ export {
   loadIntrospection,
   loadProject,
   loadProjectGuides,
-  loadProjectPatterns,
+  resolveProjectPatterns,
   type Components,
   type Project,
 } from './project.js'

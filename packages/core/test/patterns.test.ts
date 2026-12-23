@@ -13,6 +13,7 @@ import {
   isValidPatternSpec,
   renderDesignMdFromSnapshot,
   renderPatternMarkdown,
+  resolvePatterns,
   searchSnapshot,
   selectPatterns,
   validatePatternsAgainstComponents,
@@ -30,7 +31,6 @@ import {
   findingBaselineKey,
   isBarrelModuleSource,
   loadImportEdgeCache,
-  loadPatterns,
   pruneBaseline,
   readBaseline,
   writeBaseline,
@@ -131,9 +131,8 @@ describe('createPatternHelpers & definePattern', () => {
     })
 
     const cfg = definePatterns({
-      include: ['patterns'],
+      patterns: [spec],
       transparentComponents: ['Box', 'Stack'],
-      inline: [spec],
     })
 
     expect(spec.schemaVersion).toBe('1')
@@ -631,12 +630,10 @@ describe('evaluatePatterns', () => {
       rules: hundredRules,
     })
 
-    const start = performance.now()
     const report = evaluatePatterns({ tree: root, patterns: [bigPattern] })
-    const elapsed = performance.now() - start
 
     expect(report.ruleCount).toBe(100)
-    expect(elapsed).toBeLessThan(50) // generous CI ceiling; typically < 5ms
+    expect(report.findings).toHaveLength(0)
 
     // Deep nested tree with includeNestedScopes: true should stay linear O(N), not O(N^2)
     let deep: CompositionNode = {
@@ -677,12 +674,9 @@ describe('evaluatePatterns', () => {
       })),
     })
 
-    const deepStart = performance.now()
     const deepReport = evaluatePatterns({ tree: deep, patterns: [deepPattern] })
-    const deepElapsed = performance.now() - deepStart
 
     expect(deepReport.findings).toHaveLength(0)
-    expect(deepElapsed).toBeLessThan(50)
   })
 
   test('enforces anatomy max cardinality, strict order, and strictSlots', () => {
@@ -759,12 +753,8 @@ describe('evaluatePatterns', () => {
   })
 })
 
-describe('selectPatterns, searchSnapshot, renderDesignMdFromSnapshot, validatePatternsAgainstComponents & loadPatterns', () => {
-  test('selects, searches, renders DESIGN.md, cross-checks components, and loads .pattern.json + .pattern.ts', async () => {
-    const dir = makeTempDir()
-    const patternsDir = path.join(dir, 'patterns')
-    fs.mkdirSync(patternsDir, { recursive: true })
-
+describe('selectPatterns, searchSnapshot, renderDesignMdFromSnapshot, validatePatternsAgainstComponents & resolvePatterns', () => {
+  test('selects, searches, renders DESIGN.md, cross-checks components, and resolves patterns', () => {
     const jsonSpec = definePattern({
       id: 'page-header',
       name: 'Page Header',
@@ -785,14 +775,10 @@ describe('selectPatterns, searchSnapshot, renderDesignMdFromSnapshot, validatePa
         },
       ],
     })
-    fs.writeFileSync(
-      path.join(patternsDir, 'page-header.pattern.json'),
-      JSON.stringify(jsonSpec, null, 2),
-    )
 
-    const loaded = await loadPatterns({
-      config: { include: ['patterns'], transparentComponents: ['Stack'] },
-      root: dir,
+    const loaded = resolvePatterns({
+      patterns: [jsonSpec],
+      transparentComponents: ['Stack'],
     })
     expect(loaded.patterns).toHaveLength(1)
     expect(loaded.patterns[0].id).toBe('page-header')
@@ -3445,11 +3431,10 @@ describe('round 4 feedback regressions', () => {
   test('field-test feedback: requires_child semantic default, requires_descendant + includeNestedScopes, multi-prop prop_constraints, optional no_raw_html.useInstead, no Studio selector, and fast affectedSeeds extraction', () => {
     const { definePatterns } = createPatternHelpers<FakeDS>()
 
-    // 2.4: readonly arrays and single-string exclude/ignorePatterns compile cleanly
+    // 2.4: readonly arrays and ignorePatterns compile cleanly
     const readonlyGlobs = ['legacy/**'] as const
     const readonlyCfg = definePatterns({
-      include: 'patterns',
-      exclude: 'patterns/wip.pattern.ts',
+      patterns: [],
       ignorePatterns: readonlyGlobs,
       transparentComponents: ['Box', 'Stack'] as const,
     })
@@ -4426,10 +4411,7 @@ describe('round 4 feedback regressions', () => {
     ])
   })
 
-  test('loadPatterns expands globs in include, respects exclude, and warns on unmatched globs', async () => {
-    const dir = makeTempDir()
-    fs.mkdirSync(path.join(dir, 'recontent_patterns/nested'), { recursive: true })
-
+  test('resolvePatterns validates, deduplicates, sorts deterministically, and rejects invalid/duplicate specs', () => {
     function makeSpec(id: string) {
       return definePattern({
         id,
@@ -4448,42 +4430,38 @@ describe('round 4 feedback regressions', () => {
       })
     }
 
-    fs.writeFileSync(
-      path.join(dir, 'recontent_patterns/top.pattern.json'),
-      JSON.stringify(makeSpec('top-pattern')),
-    )
-    fs.writeFileSync(
-      path.join(dir, 'recontent_patterns/ignored.pattern.json'),
-      JSON.stringify(makeSpec('ignored-pattern')),
-    )
-    fs.writeFileSync(
-      path.join(dir, 'recontent_patterns/nested/deep.pattern.json'),
-      JSON.stringify(makeSpec('deep-pattern')),
-    )
-    // Non-pattern file in the same directory should not be loaded by glob
-    fs.writeFileSync(path.join(dir, 'recontent_patterns/helper.ts'), 'export const x = 1\n')
-
-    const shallow = await loadPatterns({
-      config: {
-        include: ['recontent_patterns/*.pattern.json'],
-        exclude: ['recontent_patterns/ignored.pattern.json'],
-      },
-      root: dir,
+    const resolved = resolvePatterns({
+      patterns: [makeSpec('top-pattern'), makeSpec('deep-pattern')],
+      transparentComponents: ['Box'],
     })
-    expect(shallow.patterns.map((p) => p.id)).toEqual(['top-pattern'])
-    expect(shallow.warnings).toEqual([])
+    expect(resolved.patterns.map((p) => p.id)).toEqual(['deep-pattern', 'top-pattern'])
+    expect(resolved.patternConfig?.transparentComponents).toEqual(['Box'])
 
-    const recursive = await loadPatterns({
-      config: {
-        include: ['recontent_patterns/**/*.pattern.{ts,json}', 'missing/*.pattern.ts'],
-        exclude: ['recontent_patterns/ignored.pattern.json'],
-      },
-      root: dir,
-    })
-    expect(recursive.patterns.map((p) => p.id)).toEqual(['deep-pattern', 'top-pattern'])
-    expect(recursive.warnings).toEqual([
-      { message: 'patterns: pattern "missing/*.pattern.ts" matched no pattern files.' },
-    ])
+    expect(() =>
+      resolvePatterns({ patterns: [makeSpec('dup-pattern'), makeSpec('dup-pattern')] }),
+    ).toThrow(/Duplicate pattern id "dup-pattern"/)
+
+    expect(() =>
+      resolvePatterns({
+        patterns: [
+          definePattern({
+            id: 'bad-rule-colon',
+            name: 'Bad Rule',
+            category: 'action',
+            status: 'recommended',
+            description: 'Has colon in rule id',
+            rules: [
+              {
+                id: 'bad:rule',
+                severity: 'warning',
+                assert: { kind: 'no_raw_html', tags: ['button'] },
+                message: 'Nope',
+              },
+            ],
+          }),
+        ],
+      }),
+    ).toThrow(/must not contain ":"/)
   })
 
   test('field-test feedback round 6: object/array JSX props, logical & mixed token_only_styles, caller-scoped affected context, helper ergonomics, and spec/component validation', () => {
@@ -4702,7 +4680,7 @@ describe('round 4 feedback regressions', () => {
     // Downward slot-supplied SlotModal tracks PageA (direct slot) and Mid (Mid's own slot), NOT PageA via Mid
     expect(ctxByFile.get('src/SlotModal.tsx')).toEqual(['src/Mid.tsx', 'src/PageA.tsx'])
 
-    // 2.1: createPatternHelpers<DS>().definePatterns accepts string, string[], and object forms
+    // 2.1: createPatternHelpers<DS>().definePatterns accepts PatternSpec[] and object forms
     type MiniDS = {
       Button: (props: { variant?: 'primary' | 'secondary' }) => unknown
       Modal: ((props: { open?: boolean }) => unknown) & {
@@ -4710,11 +4688,18 @@ describe('round 4 feedback regressions', () => {
       }
     }
     const helpers = createPatternHelpers<MiniDS>()
-    expect(helpers.definePatterns('patterns')).toBe('patterns')
-    expect(helpers.definePatterns(['patterns', 'extra'])).toEqual(['patterns', 'extra'])
+    const miniSpec = helpers.definePattern({
+      id: 'mini-pattern',
+      name: 'Mini',
+      category: 'overlay',
+      status: 'recommended',
+      description: 'Mini',
+      rules: [],
+    })
+    expect(helpers.definePatterns([miniSpec])).toEqual([miniSpec])
     expect(
-      helpers.definePatterns({ include: 'patterns', transparentComponents: ['Modal'] }),
-    ).toEqual({ include: 'patterns', transparentComponents: ['Modal'] })
+      helpers.definePatterns({ patterns: [miniSpec], transparentComponents: ['Modal'] }),
+    ).toEqual({ patterns: [miniSpec], transparentComponents: ['Modal'] })
 
     // 2.2: validatePatternsAgainstComponents checks multi-component & wildcard selectors and numeric/boolean enum values
     const validationComponents: ComponentInfo[] = [

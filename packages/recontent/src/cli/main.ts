@@ -430,7 +430,7 @@ program
 
 const inspect = program
   .command('inspect')
-  .description('Show what the config defines: tokens, components, types and guides')
+  .description('Show what the config defines: tokens, components, types, guides and patterns')
   .addHelpText(
     'after',
     `
@@ -441,7 +441,8 @@ Start with \`recontent inspect\` for an overview, then drill down:
                                            other components summarized. --props <name...> shows those props in full
   recontent inspect types [name...]        one line per project type; a name shows its members or values
   recontent inspect guides [id...]         one line per guide; an id shows the full guide markdown
-  recontent inspect search <query...>      tokens, components, types and guides whose names, descriptions,
+  recontent inspect patterns [id...]       one line per composition pattern; an id shows its anatomy and rules
+  recontent inspect search <query...>      tokens, components, types, guides and patterns whose names, descriptions,
                                            usage notes, content or values contain any query (a color, a CSS variable, "toast")
 
 Output is markdown by default. --format json returns full detail for the whole selection
@@ -669,7 +670,7 @@ inspect
 inspect
   .command('search <query...>')
   .description(
-    'Find tokens, components, types and guides whose names, descriptions, usage notes, content or values contain any of the queries',
+    'Find tokens, components, types, guides and patterns whose names, descriptions, usage notes, content or values contain any of the queries',
   )
   .action(async (queries: string[], _options: object, command: Command) => {
     await runInspectTarget({ target: { kind: 'search', queries } }, inspectOptions(command))
@@ -745,7 +746,7 @@ Examples:
 Introspected design system source directories are excluded automatically. On existing apps, add
 starter exclusions in \`recontent.config.ts\` so test fixtures and stories don't dominate findings:
   patterns: definePatterns({
-    include: ['patterns'],
+    patterns: [cardLayout, confirmDialog],
     ignorePatterns: ['**/*.spec.*', '**/*.test.*', '**/*.stories.*'],
   })
 
@@ -937,6 +938,20 @@ function reportFatalError(error: unknown): void {
 }
 
 process.on('unhandledRejection', (error: unknown) => {
+  if (isCheckSubcommand(argv)) {
+    const message = error instanceof Error ? error.message : String(error)
+
+    if (isCheckJsonFormat(argv)) {
+      process.stdout.write(`${formatCheckErrorJson(message)}\n`)
+    } else {
+      reportFatalError(error)
+    }
+
+    process.exitCode = 2
+
+    return
+  }
+
   reportFatalError(error)
   process.exitCode = 1
 })
@@ -1006,6 +1021,20 @@ program.parseAsync(argv).catch((error: unknown) => {
     }
 
     process.exitCode = error.exitCode
+
+    return
+  }
+
+  if (isCheckSubcommand(argv)) {
+    const message = error instanceof Error ? error.message : String(error)
+
+    if (isCheckJsonFormat(argv)) {
+      process.stdout.write(`${formatCheckErrorJson(message)}\n`)
+    } else {
+      reportFatalError(error)
+    }
+
+    process.exitCode = 2
 
     return
   }

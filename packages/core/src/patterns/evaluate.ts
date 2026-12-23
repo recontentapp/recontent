@@ -16,6 +16,7 @@ import {
   PatternSpec,
   PropConstraint,
   RuleCondition,
+  compareCodepoints,
 } from './model.js'
 
 // Pure-JS synchronous SHA-256 (edge/browser-safe, zero node:crypto dependency).
@@ -187,6 +188,10 @@ function matchesPropConstraint(
     )
   }
 
+  if ('forbidden' in constraint) {
+    return value === undefined || !constraint.forbidden.includes(value)
+  }
+
   if (value === undefined) {
     return false
   }
@@ -197,10 +202,6 @@ function matchesPropConstraint(
 
   if ('oneOf' in constraint) {
     return constraint.oneOf.includes(value)
-  }
-
-  if ('forbidden' in constraint) {
-    return !constraint.forbidden.includes(value)
   }
 
   return false
@@ -368,6 +369,7 @@ function countScopedDescendantsUpTo(options: {
   stopAt?: CompiledSelector
   boundarySelector?: CompiledSelector
   includeNestedScopes?: boolean
+  includeRoot?: boolean
   memoCache?: WeakMap<CompositionNode, number>
 }): number {
   const {
@@ -378,6 +380,7 @@ function countScopedDescendantsUpTo(options: {
     stopAt,
     boundarySelector,
     includeNestedScopes,
+    includeRoot = false,
     memoCache,
   } = options
 
@@ -385,150 +388,94 @@ function countScopedDescendantsUpTo(options: {
     return 0
   }
 
-  if (memoCache) {
-    const hasStop = stopAt !== undefined || boundarySelector !== undefined
+  const cache = memoCache ?? new WeakMap<CompositionNode, number>()
+  const hasStop = stopAt !== undefined || boundarySelector !== undefined
 
-    function evalChild(child: CompositionNode): number {
-      const cached = memoCache!.get(child)
+  function evalChild(child: CompositionNode): number {
+    const cached = cache.get(child)
 
-      if (cached !== undefined) {
-        return cached
-      }
-
-      let result = 0
-
-      if (child.kind === 'branch') {
-        let maxBranch = 0
-
-        for (const branch of child.branches) {
-          const branchCount = evalList(branch, limit)
-
-          if (branchCount > maxBranch) {
-            maxBranch = branchCount
-          }
-
-          if (maxBranch >= limit) {
-            maxBranch = limit
-            break
-          }
-        }
-
-        result = maxBranch
-      } else if (hasStop && isStopped(child, stopAt, boundarySelector)) {
-        result = 0
-      } else if (
-        !includeNestedScopes &&
-        whenSelector &&
-        matchesCompiledSelector(child, whenSelector)
-      ) {
-        // Still check if the nested scope itself matches (e.g. forbids_descendant Dialog inside Dialog),
-        // then stop descending into it.
-        result = matchesCompiledSelector(child, match) ? 1 : 0
-      } else {
-        if (matchesCompiledSelector(child, match)) {
-          result = 1
-        }
-
-        if (result < limit && child.children.length > 0) {
-          result += evalList(child.children, limit - result)
-
-          if (result > limit) {
-            result = limit
-          }
-        }
-      }
-
-      memoCache!.set(child, result)
-
-      return result
+    if (cached !== undefined) {
+      return cached
     }
 
-    function evalList(children: readonly CompositionNode[], remaining: number): number {
-      let count = 0
+    let result = 0
 
-      for (let i = 0; i < children.length; i++) {
-        const child = children[i]
+    if (child.kind === 'branch') {
+      let maxBranch = 0
 
-        if (child.kind !== 'branch' && child.children.length === 0) {
-          if (
-            (!hasStop || !isStopped(child, stopAt, boundarySelector)) &&
-            matchesCompiledSelector(child, match)
-          ) {
-            count += 1
-          }
-        } else {
-          count += evalChild(child)
+      for (const branch of child.branches) {
+        const branchCount = evalList(branch, limit)
+
+        if (branchCount > maxBranch) {
+          maxBranch = branchCount
         }
 
-        if (count >= remaining) {
-          return remaining
+        if (maxBranch >= limit) {
+          maxBranch = limit
+          break
         }
       }
 
-      return count
+      result = maxBranch
+    } else if (hasStop && isStopped(child, stopAt, boundarySelector)) {
+      result = 0
+    } else if (
+      !includeNestedScopes &&
+      whenSelector &&
+      matchesCompiledSelector(child, whenSelector)
+    ) {
+      // Still check if the nested scope itself matches (e.g. forbids_descendant Dialog inside Dialog),
+      // then stop descending into it.
+      result = matchesCompiledSelector(child, match) ? 1 : 0
+    } else {
+      if (matchesCompiledSelector(child, match)) {
+        result = 1
+      }
+
+      if (result < limit && child.children.length > 0) {
+        result += evalList(child.children, limit - result)
+
+        if (result > limit) {
+          result = limit
+        }
+      }
     }
 
-    return evalList(root.children, limit)
+    cache.set(child, result)
+
+    return result
   }
 
-  function walkList(children: readonly CompositionNode[], remaining: number): number {
+  function evalList(children: readonly CompositionNode[], remaining: number): number {
     let count = 0
 
     for (let i = 0; i < children.length; i++) {
-      if (count >= remaining) {
-        return count
-      }
-
       const child = children[i]
 
-      if (child.kind === 'branch') {
-        let maxBranch = 0
-
-        for (const branch of child.branches) {
-          const branchCount = walkList(branch, remaining - count)
-
-          if (branchCount > maxBranch) {
-            maxBranch = branchCount
-          }
-
-          if (count + maxBranch >= remaining) {
-            return remaining
-          }
-        }
-
-        count += maxBranch
-        continue
-      }
-
-      if (isStopped(child, stopAt, boundarySelector)) {
-        continue
-      }
-
-      if (!includeNestedScopes && whenSelector && matchesCompiledSelector(child, whenSelector)) {
-        if (matchesCompiledSelector(child, match)) {
+      if (child.kind !== 'branch' && child.children.length === 0) {
+        if (
+          (!hasStop || !isStopped(child, stopAt, boundarySelector)) &&
+          matchesCompiledSelector(child, match)
+        ) {
           count += 1
         }
-
-        continue
+      } else {
+        count += evalChild(child)
       }
 
-      if (matchesCompiledSelector(child, match)) {
-        count += 1
-
-        if (count >= remaining) {
-          return count
-        }
-      }
-
-      if (child.children.length > 0) {
-        count += walkList(child.children, remaining - count)
+      if (count >= remaining) {
+        return remaining
       }
     }
 
     return count
   }
 
-  return walkList(root.children, limit)
+  if (includeRoot) {
+    return evalList([root], limit)
+  }
+
+  return evalList(root.children, limit)
 }
 
 /**
@@ -823,7 +770,6 @@ function hasRequiredChild(options: {
     boundarySelector,
     transparentComponents,
     transparentHtmlTags,
-    semanticCache,
   } = options
 
   function checkImmediate(list: readonly CompositionNode[]): boolean {
@@ -862,30 +808,25 @@ function hasRequiredChild(options: {
         continue
       }
 
+      if (isStopped(child, stopAt, boundarySelector)) {
+        continue
+      }
+
+      if (matchesCompiledSelector(child, match)) {
+        return true
+      }
+
       if (isTransparentNode(child, transparentComponents, transparentHtmlTags)) {
         if (checkSemanticList(child.children)) {
           return true
         }
-
-        continue
-      }
-
-      if (!isStopped(child, stopAt, boundarySelector) && matchesCompiledSelector(child, match)) {
-        return true
       }
     }
 
     return false
   }
 
-  const projected = getProjectedSemanticChildren(
-    root,
-    transparentComponents,
-    transparentHtmlTags,
-    semanticCache,
-  )
-
-  return checkSemanticList(projected)
+  return checkSemanticList(root.children)
 }
 
 function countSemanticMatchesInList(
@@ -893,7 +834,12 @@ function countSemanticMatchesInList(
   match: CompiledSelector,
   transparentComponents: ReadonlySet<string>,
   transparentHtmlTags: ReadonlySet<string>,
+  limit = Number.POSITIVE_INFINITY,
 ): number {
+  if (limit <= 0) {
+    return 0
+  }
+
   let count = 0
 
   for (let i = 0; i < list.length; i++) {
@@ -908,10 +854,15 @@ function countSemanticMatchesInList(
           match,
           transparentComponents,
           transparentHtmlTags,
+          limit - count,
         )
 
         if (c > maxBranch) {
           maxBranch = c
+        }
+
+        if (count + maxBranch >= limit) {
+          return limit
         }
       }
 
@@ -925,12 +876,22 @@ function countSemanticMatchesInList(
         match,
         transparentComponents,
         transparentHtmlTags,
+        limit - count,
       )
+
+      if (count >= limit) {
+        return limit
+      }
+
       continue
     }
 
     if (matchesCompiledSelector(child, match)) {
       count += 1
+
+      if (count >= limit) {
+        return limit
+      }
     }
   }
 
@@ -971,7 +932,6 @@ type CompiledAnatomyNode = {
   order: 'strict' | 'any'
   strictSlots: boolean
   enforceSeverity?: 'info' | 'warning' | 'error'
-  unknownSubtreeCache?: WeakMap<CompositionNode, boolean>
   children?: CompiledAnatomyNode[]
 }
 
@@ -994,7 +954,7 @@ function compileAnatomyNode(node: PatternNode): CompiledAnatomyNode {
     max,
     order: node.order ?? 'any',
     strictSlots: node.strictSlots ?? false,
-    ...(enforceSeverity ? { enforceSeverity, unknownSubtreeCache: new WeakMap() } : {}),
+    ...(enforceSeverity ? { enforceSeverity } : {}),
     ...(node.children && node.children.length > 0
       ? { children: node.children.map(compileAnatomyNode) }
       : {}),
@@ -1006,7 +966,14 @@ function flattenSemanticForAnatomy(
   transparentComponents: ReadonlySet<string>,
   transparentHtmlTags: ReadonlySet<string>,
   semanticCache: WeakMap<CompositionNode, CompositionNode[]>,
+  anatomyFlatCache: WeakMap<CompositionNode, CompositionNode[]>,
 ): CompositionNode[] {
+  const cached = anatomyFlatCache.get(node)
+
+  if (cached) {
+    return cached
+  }
+
   const projected = getProjectedSemanticChildren(
     node,
     transparentComponents,
@@ -1015,24 +982,37 @@ function flattenSemanticForAnatomy(
   )
   const flat: CompositionNode[] = []
 
-  function expand(list: readonly CompositionNode[]): void {
+  function expand(list: readonly CompositionNode[], out: CompositionNode[]): void {
     for (const item of list) {
       if (item.kind === 'branch') {
-        // Use the first non-empty branch for structural order/slot checks
-        const nonEmpty = item.branches.find((b) => b.length > 0)
+        // Pick the first branch with semantically non-empty content (or evaluate all branches
+        // when distinct slots appear across branches).
+        let picked = false
 
-        if (nonEmpty) {
-          expand(nonEmpty)
+        for (const branch of item.branches) {
+          const branchFlat: CompositionNode[] = []
+          expand(branch, branchFlat)
+
+          if (branchFlat.length > 0) {
+            out.push(...branchFlat)
+            picked = true
+            break
+          }
+        }
+
+        if (!picked && item.branches.length > 0) {
+          expand(item.branches[0], out)
         }
       } else if (isTransparentNode(item, transparentComponents, transparentHtmlTags)) {
-        expand(item.children)
+        expand(item.children, out)
       } else {
-        flat.push(item)
+        out.push(item)
       }
     }
   }
 
-  expand(projected)
+  expand(projected, flat)
+  anatomyFlatCache.set(node, flat)
 
   return flat
 }
@@ -1043,6 +1023,7 @@ function matchesCompiledAnatomy(
   transparentComponents: ReadonlySet<string>,
   transparentHtmlTags: ReadonlySet<string>,
   semanticCache: WeakMap<CompositionNode, CompositionNode[]>,
+  anatomyFlatCache: WeakMap<CompositionNode, CompositionNode[]>,
 ): boolean {
   if (!matchesCompiledSelector(node, anatomy.selector)) {
     return false
@@ -1057,6 +1038,7 @@ function matchesCompiledAnatomy(
     transparentComponents,
     transparentHtmlTags,
     semanticCache,
+    anatomyFlatCache,
   )
 
   const matchedChildIndices = anatomy.strictSlots ? new Set<number>() : undefined
@@ -1067,17 +1049,10 @@ function matchesCompiledAnatomy(
     let matchedCount = 0
     let firstMatchIdx = -1
     let lastMatchIdx = -1
+    const matchedNodes: CompositionNode[] = []
 
     for (let i = 0; i < projected.length; i++) {
-      if (
-        matchesCompiledAnatomy(
-          projected[i],
-          childSpec,
-          transparentComponents,
-          transparentHtmlTags,
-          semanticCache,
-        )
-      ) {
+      if (matchesCompiledSelector(projected[i], childSpec.selector)) {
         matchedCount += 1
 
         if (firstMatchIdx === -1) {
@@ -1086,6 +1061,10 @@ function matchesCompiledAnatomy(
 
         lastMatchIdx = i
         matchedChildIndices?.add(i)
+
+        if (childSpec.children && childSpec.children.length > 0) {
+          matchedNodes.push(projected[i])
+        }
       }
     }
 
@@ -1099,6 +1078,21 @@ function matchesCompiledAnatomy(
       }
 
       lastOrderPos = lastMatchIdx
+    }
+
+    for (let m = 0; m < matchedNodes.length; m++) {
+      if (
+        !matchesCompiledAnatomy(
+          matchedNodes[m],
+          childSpec,
+          transparentComponents,
+          transparentHtmlTags,
+          semanticCache,
+          anatomyFlatCache,
+        )
+      ) {
+        return false
+      }
     }
   }
 
@@ -1115,83 +1109,6 @@ function formatSlotLabel(spec: CompiledAnatomyNode): string {
   return spec.raw.slot ? `"${spec.raw.slot}" (${comp})` : comp
 }
 
-function hasUnknownAnatomyCandidate(
-  node: CompositionNode,
-  anatomy: CompiledAnatomyNode,
-  boundarySelector: CompiledSelector | undefined,
-  transparentComponents: ReadonlySet<string>,
-  transparentHtmlTags: ReadonlySet<string>,
-  semanticCache: WeakMap<CompositionNode, CompositionNode[]>,
-): boolean {
-  if (!anatomy.children || anatomy.children.length === 0) {
-    return false
-  }
-
-  if (
-    hasUnknownSubtree({
-      root: node,
-      depth: 'semantic_child',
-      whenSelector: anatomy.selector,
-      boundarySelector,
-      includeNestedScopes: false,
-      transparentComponents,
-      transparentHtmlTags,
-    })
-  ) {
-    return true
-  }
-
-  const projected = flattenSemanticForAnatomy(
-    node,
-    transparentComponents,
-    transparentHtmlTags,
-    semanticCache,
-  )
-
-  for (const childSpec of anatomy.children) {
-    if (!childSpec.children || childSpec.children.length === 0) {
-      continue
-    }
-
-    let matchedCount = 0
-    let hasUnknownCandidate = false
-
-    for (let i = 0; i < projected.length; i++) {
-      const item = projected[i]
-
-      if (
-        matchesCompiledAnatomy(
-          item,
-          childSpec,
-          transparentComponents,
-          transparentHtmlTags,
-          semanticCache,
-        )
-      ) {
-        matchedCount += 1
-      } else if (
-        matchesCompiledSelector(item, childSpec.selector) &&
-        hasUnknownAnatomyCandidate(
-          item,
-          childSpec,
-          boundarySelector,
-          transparentComponents,
-          transparentHtmlTags,
-          semanticCache,
-        )
-      ) {
-        hasUnknownCandidate = true
-      }
-    }
-
-    if (matchedCount < childSpec.min && hasUnknownCandidate) {
-      return true
-    }
-  }
-
-  return false
-}
-
 function collectAnatomyViolations(options: {
   node: CompositionNode
   anatomy: CompiledAnatomyNode
@@ -1199,7 +1116,7 @@ function collectAnatomyViolations(options: {
   transparentComponents: ReadonlySet<string>
   transparentHtmlTags: ReadonlySet<string>
   semanticCache: WeakMap<CompositionNode, CompositionNode[]>
-  unknownSubtree: boolean
+  anatomyFlatCache: WeakMap<CompositionNode, CompositionNode[]>
 }): { violations: string[]; skippedMissing: number } {
   const {
     node,
@@ -1208,7 +1125,7 @@ function collectAnatomyViolations(options: {
     transparentComponents,
     transparentHtmlTags,
     semanticCache,
-    unknownSubtree,
+    anatomyFlatCache,
   } = options
   const violations: string[] = []
   let skippedMissing = 0
@@ -1223,26 +1140,36 @@ function collectAnatomyViolations(options: {
     transparentComponents,
     transparentHtmlTags,
     semanticCache,
+    anatomyFlatCache,
   )
   const matchedChildIndices = anatomy.strictSlots ? new Set<number>() : undefined
   let lastOrderPos = -1
+  let unknownSubtreeChecked: boolean | undefined
+
+  function isUnknownSubtree(): boolean {
+    if (unknownSubtreeChecked === undefined) {
+      unknownSubtreeChecked = hasUnknownSubtree({
+        root: node,
+        depth: 'semantic_child',
+        whenSelector: anatomy.selector,
+        boundarySelector,
+        includeNestedScopes: false,
+        transparentComponents,
+        transparentHtmlTags,
+      })
+    }
+
+    return unknownSubtreeChecked
+  }
 
   for (const childSpec of anatomy.children) {
     let matchedCount = 0
     let firstMatchIdx = -1
     let lastMatchIdx = -1
-    let hasUnknownNestedCandidate = false
+    const matchedNodes: CompositionNode[] = []
 
     for (let i = 0; i < projected.length; i++) {
-      if (
-        matchesCompiledAnatomy(
-          projected[i],
-          childSpec,
-          transparentComponents,
-          transparentHtmlTags,
-          semanticCache,
-        )
-      ) {
+      if (matchesCompiledSelector(projected[i], childSpec.selector)) {
         matchedCount += 1
 
         if (firstMatchIdx === -1) {
@@ -1251,27 +1178,15 @@ function collectAnatomyViolations(options: {
 
         lastMatchIdx = i
         matchedChildIndices?.add(i)
-      } else if (
-        !unknownSubtree &&
-        !hasUnknownNestedCandidate &&
-        childSpec.children &&
-        childSpec.children.length > 0 &&
-        matchesCompiledSelector(projected[i], childSpec.selector) &&
-        hasUnknownAnatomyCandidate(
-          projected[i],
-          childSpec,
-          boundarySelector,
-          transparentComponents,
-          transparentHtmlTags,
-          semanticCache,
-        )
-      ) {
-        hasUnknownNestedCandidate = true
+
+        if (childSpec.children && childSpec.children.length > 0) {
+          matchedNodes.push(projected[i])
+        }
       }
     }
 
     if (matchedCount < childSpec.min) {
-      if (unknownSubtree || hasUnknownNestedCandidate) {
+      if (isUnknownSubtree()) {
         skippedMissing += 1
       } else {
         violations.push(
@@ -1290,6 +1205,21 @@ function collectAnatomyViolations(options: {
       }
 
       lastOrderPos = lastMatchIdx
+    }
+
+    // Recursively enforce nested anatomy on matched child nodes
+    for (let m = 0; m < matchedNodes.length; m++) {
+      const nested = collectAnatomyViolations({
+        node: matchedNodes[m],
+        anatomy: childSpec,
+        boundarySelector,
+        transparentComponents,
+        transparentHtmlTags,
+        semanticCache,
+        anatomyFlatCache,
+      })
+      violations.push(...nested.violations)
+      skippedMissing += nested.skippedMissing
     }
   }
 
@@ -1384,9 +1314,14 @@ function compileRulesIndex(patterns: readonly PatternSpec[]): {
   rulesByHtmlTag: Map<string, CompiledRule[]>
   globalDsRules: CompiledRule[]
   globalHtmlRules: CompiledRule[]
+  globalStyleRules: CompiledRule[]
   rootOnlyRules: CompiledRule[]
   ancestorSelectors: CompiledSelector[]
+  ancestorByComponent: Map<string, number[]>
+  ancestorByHtmlTag: Map<string, number[]>
+  ancestorFallbackIndices: number[]
   parentSelectors: CompiledSelector[]
+  hasSiblingConditions: boolean
 } {
   let totalRules = 0
   const rulesByComponent = new Map<string, CompiledRule[]>()
@@ -1394,13 +1329,41 @@ function compileRulesIndex(patterns: readonly PatternSpec[]): {
   const rulesByHtmlTag = new Map<string, CompiledRule[]>()
   const globalDsRules: CompiledRule[] = []
   const globalHtmlRules: CompiledRule[] = []
+  const globalStyleRules: CompiledRule[] = []
   const rootOnlyRules: CompiledRule[] = []
   const ancestorSelectors: CompiledSelector[] = []
+  const ancestorByComponent = new Map<string, number[]>()
+  const ancestorByHtmlTag = new Map<string, number[]>()
+  const ancestorFallbackIndices: number[] = []
   const parentSelectors: CompiledSelector[] = []
+  let hasSiblingConditions = false
+
+  function addIndexToBucket(map: Map<string, number[]>, key: string, idx: number): void {
+    let bucket = map.get(key)
+
+    if (!bucket) {
+      bucket = []
+      map.set(key, bucket)
+    }
+
+    bucket.push(idx)
+  }
 
   function registerAncestorSelector(sel: CompiledSelector): number {
     const idx = ancestorSelectors.length
     ancestorSelectors.push(sel)
+
+    if (sel.hasComponentFilter && !sel.wildcardPrefixes && sel.exactComponents) {
+      for (const comp of sel.exactComponents) {
+        addIndexToBucket(ancestorByComponent, comp, idx)
+      }
+    } else if (!sel.hasComponentFilter && sel.hasHtmlFilter && sel.htmlTags) {
+      for (const tag of sel.htmlTags) {
+        addIndexToBucket(ancestorByHtmlTag, tag, idx)
+      }
+    } else {
+      ancestorFallbackIndices.push(idx)
+    }
 
     return idx
   }
@@ -1418,14 +1381,12 @@ function compileRulesIndex(patterns: readonly PatternSpec[]): {
 
   function indexBySelector(sel: CompiledSelector, compiled: CompiledRule): void {
     if (sel.hasComponentFilter) {
-      if (sel.exactComponents) {
+      if (sel.wildcardPrefixes) {
+        wildcardComponentRules.push(compiled)
+      } else if (sel.exactComponents) {
         for (const comp of sel.exactComponents) {
           addToBucket(rulesByComponent, comp, compiled)
         }
-      }
-
-      if (sel.wildcardPrefixes) {
-        wildcardComponentRules.push(compiled)
       }
     } else if (sel.hasHtmlFilter && sel.htmlTags) {
       for (const tag of sel.htmlTags) {
@@ -1442,6 +1403,11 @@ function compileRulesIndex(patterns: readonly PatternSpec[]): {
       totalRules += 1
       const when = rule.when ? compileSelector(rule.when) : undefined
       const condition = compileCondition(rule.condition, registerAncestorSelector)
+
+      if (condition?.siblings) {
+        hasSiblingConditions = true
+      }
+
       const assertion = rule.assert
 
       let match: CompiledSelector | undefined
@@ -1540,8 +1506,7 @@ function compileRulesIndex(patterns: readonly PatternSpec[]): {
       ) {
         rootOnlyRules.push(compiled)
       } else if (assertion.kind === 'token_only_styles') {
-        globalDsRules.push(compiled)
-        globalHtmlRules.push(compiled)
+        globalStyleRules.push(compiled)
       }
     }
   }
@@ -1553,9 +1518,14 @@ function compileRulesIndex(patterns: readonly PatternSpec[]): {
     rulesByHtmlTag,
     globalDsRules,
     globalHtmlRules,
+    globalStyleRules,
     rootOnlyRules,
     ancestorSelectors,
+    ancestorByComponent,
+    ancestorByHtmlTag,
+    ancestorFallbackIndices,
     parentSelectors,
+    hasSiblingConditions,
   }
 }
 
@@ -1580,9 +1550,9 @@ function extractFileFromSourceLoc(sourceLoc: string | undefined): string | undef
     return undefined
   }
 
-  const colonIdx = sourceLoc.indexOf(':')
+  const m = /:\d+(?::\d+)?$/.exec(sourceLoc)
 
-  return colonIdx > 0 ? sourceLoc.slice(0, colonIdx) : sourceLoc
+  return m ? sourceLoc.slice(0, m.index) : sourceLoc
 }
 
 type PlaceholderValues = {
@@ -1825,37 +1795,43 @@ function parseLocForSort(sourceLoc?: string): { file?: string; line: number; col
   return { file: sourceLoc, line: Number.POSITIVE_INFINITY, col: Number.POSITIVE_INFINITY }
 }
 
-function compareCodepoint(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0
-}
-
 /**
  * Sorts conformance findings deterministically in ascending `(file, line, col, ruleId)` order.
  */
 export function sortFindings(findings: readonly ConformanceFinding[]): ConformanceFinding[] {
-  return findings.toSorted((a, b) => {
-    const locA = parseLocForSort(a.sourceLoc)
-    const locB = parseLocForSort(b.sourceLoc)
-    const fileA = a.file ?? locA.file ?? ''
-    const fileB = b.file ?? locB.file ?? ''
+  if (findings.length <= 1) {
+    return [...findings]
+  }
 
-    if (fileA !== fileB) {
-      return compareCodepoint(fileA, fileB)
+  const keyed = findings.map((finding) => {
+    const loc = parseLocForSort(finding.sourceLoc)
+
+    return {
+      finding,
+      file: finding.file ?? loc.file ?? '',
+      line: loc.line,
+      col: loc.col,
+      rule: finding.patternId ? `${finding.patternId}/${finding.ruleId}` : finding.ruleId,
     }
-
-    if (locA.line !== locB.line) {
-      return locA.line - locB.line
-    }
-
-    if (locA.col !== locB.col) {
-      return locA.col - locB.col
-    }
-
-    const ruleA = a.patternId ? `${a.patternId}/${a.ruleId}` : a.ruleId
-    const ruleB = b.patternId ? `${b.patternId}/${b.ruleId}` : b.ruleId
-
-    return compareCodepoint(ruleA, ruleB)
   })
+
+  keyed.sort((a, b) => {
+    if (a.file !== b.file) {
+      return compareCodepoints(a.file, b.file)
+    }
+
+    if (a.line !== b.line) {
+      return a.line - b.line
+    }
+
+    if (a.col !== b.col) {
+      return a.col - b.col
+    }
+
+    return compareCodepoints(a.rule, b.rule)
+  })
+
+  return keyed.map((k) => k.finding)
 }
 
 function collectSlotSuppliedCallerFiles(
@@ -1949,6 +1925,8 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
       : undefined
 
   const semanticCache = new WeakMap<CompositionNode, CompositionNode[]>()
+  const anatomyFlatCache = new WeakMap<CompositionNode, CompositionNode[]>()
+  const siblingCountCache = new WeakMap<readonly CompositionNode[], Map<CompiledSelector, number>>()
   const countedNodes = new WeakSet<CompositionNode>()
   const inlinedChildrenMemo = new WeakMap<readonly CompositionNode[], MemoBucket>()
   const breakdown: CoverageBreakdown = {
@@ -1970,7 +1948,13 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
   const contextualBaselineOrdinals = new Map<string, number>()
 
   const ruleIndex = compileRulesIndex(patterns)
-  const { ancestorSelectors, parentSelectors } = ruleIndex
+  const {
+    ancestorSelectors,
+    ancestorByComponent,
+    ancestorByHtmlTag,
+    ancestorFallbackIndices,
+    parentSelectors,
+  } = ruleIndex
   const ancestorMatchCounts = new Int32Array(ancestorSelectors.length)
 
   // Pre-index patterns with anatomy by root component for O(1) lookup.
@@ -1988,7 +1972,9 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
     const compiled = compileAnatomyNode(pattern.anatomy)
     const entry = { pattern, compiled }
 
-    if (compiled.selector.exactComponents) {
+    if (compiled.selector.wildcardPrefixes) {
+      wildcardAnatomy.push(entry)
+    } else if (compiled.selector.exactComponents) {
       for (const comp of compiled.selector.exactComponents) {
         let bucket = anatomyByComponent.get(comp)
 
@@ -1999,10 +1985,6 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
 
         bucket.push(entry)
       }
-    }
-
-    if (compiled.selector.wildcardPrefixes) {
-      wildcardAnatomy.push(entry)
     }
   }
 
@@ -2321,12 +2303,24 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
         }
       }
 
-      const count = countSemanticMatchesInList(
-        parentChildren,
-        match,
-        transparentComponents,
-        transparentHtmlTags,
-      )
+      let bySelector = siblingCountCache.get(parentChildren)
+
+      if (!bySelector) {
+        bySelector = new Map()
+        siblingCountCache.set(parentChildren, bySelector)
+      }
+
+      let count = bySelector.get(match)
+
+      if (count === undefined) {
+        count = countSemanticMatchesInList(
+          parentChildren,
+          match,
+          transparentComponents,
+          transparentHtmlTags,
+        )
+        bySelector.set(match, count)
+      }
 
       if (min !== undefined && count < min) {
         return false
@@ -2523,7 +2517,11 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
       elementBaselineOrdinals.set(ordinalKey, ordinal + 1)
       baselineKey = `${ordinalKey}#${ordinal}`
     } else {
-      const pathKey = contentHash ? `${localPath}[${contentHash}]` : localPath
+      const basePathKey = contentHash ? `${localPath}[${contentHash}]` : localPath
+      const pathKey =
+        ruleId === 'anatomy'
+          ? `${basePathKey}[${sha256Hex(params.message).slice(0, 8)}]`
+          : basePathKey
       const ordinalKey = `${pattern.id}/${ruleId}:${file ?? ''}:${pathKey}`
       const ordinal = contextualBaselineOrdinals.get(ordinalKey) ?? 0
       contextualBaselineOrdinals.set(ordinalKey, ordinal + 1)
@@ -2667,6 +2665,8 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
       assertion.kind === 'forbids_descendant' ||
       rule.condition?.descendants !== undefined
 
+    const includeRoot = when === undefined
+
     switch (assertion.kind) {
       case 'max_descendants': {
         const count = countScopedDescendantsUpTo({
@@ -2677,6 +2677,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
           stopAt: compiled.stopAt,
           boundarySelector,
           includeNestedScopes: assertion.includeNestedScopes,
+          includeRoot,
           memoCache: compiled.descendantCountCache,
         })
 
@@ -2707,6 +2708,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
           stopAt: compiled.stopAt,
           boundarySelector,
           includeNestedScopes: assertion.includeNestedScopes,
+          includeRoot,
           memoCache: compiled.descendantCountCache,
         })
 
@@ -2803,6 +2805,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
           stopAt: compiled.stopAt,
           boundarySelector,
           includeNestedScopes: assertion.includeNestedScopes,
+          includeRoot,
           memoCache: compiled.descendantCountCache,
         })
 
@@ -2851,6 +2854,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
           stopAt: compiled.stopAt,
           boundarySelector,
           includeNestedScopes: assertion.includeNestedScopes,
+          includeRoot,
           memoCache: compiled.descendantCountCache,
         })
 
@@ -3120,19 +3124,46 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
         continue
       }
 
-      if (!compiled.enforceSeverity && inMetricsScope) {
-        encounteredUnenforcedAnatomies.add(pattern.id)
+      if (!compiled.enforceSeverity) {
+        if (inMetricsScope) {
+          encounteredUnenforcedAnatomies.add(pattern.id)
+        }
+
+        if (
+          matchesCompiledAnatomy(
+            node,
+            compiled,
+            transparentComponents,
+            transparentHtmlTags,
+            semanticCache,
+            anatomyFlatCache,
+          ) &&
+          isFirstVisit &&
+          inMetricsScope
+        ) {
+          const current = matchedPatternCounts.get(pattern.id)
+
+          if (current) {
+            current.instances += 1
+          } else {
+            matchedPatternCounts.set(pattern.id, { name: pattern.name, instances: 1 })
+          }
+        }
+
+        continue
       }
 
-      if (
-        matchesCompiledAnatomy(
-          node,
-          compiled,
-          transparentComponents,
-          transparentHtmlTags,
-          semanticCache,
-        )
-      ) {
+      const { violations, skippedMissing } = collectAnatomyViolations({
+        node,
+        anatomy: compiled,
+        boundarySelector,
+        transparentComponents,
+        transparentHtmlTags,
+        semanticCache,
+        anatomyFlatCache,
+      })
+
+      if (violations.length === 0 && skippedMissing === 0) {
         if (isFirstVisit && inMetricsScope) {
           const current = matchedPatternCounts.get(pattern.id)
 
@@ -3142,27 +3173,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
             matchedPatternCounts.set(pattern.id, { name: pattern.name, instances: 1 })
           }
         }
-      } else if (compiled.enforceSeverity) {
-        const unknownSubtree = hasUnknownSubtree({
-          root: node,
-          depth: 'semantic_child',
-          whenSelector: compiled.selector,
-          boundarySelector,
-          includeNestedScopes: false,
-          transparentComponents,
-          transparentHtmlTags,
-          memoCache: compiled.unknownSubtreeCache,
-        })
-        const { violations, skippedMissing } = collectAnatomyViolations({
-          node,
-          anatomy: compiled,
-          boundarySelector,
-          transparentComponents,
-          transparentHtmlTags,
-          semanticCache,
-          unknownSubtree,
-        })
-
+      } else {
         if (inMetricsScope) {
           skippedUnknownChecks.unknownSubtree += skippedMissing
         }
@@ -3297,6 +3308,15 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
       for (let i = 0; i < ruleIndex.globalDsRules.length; i++) {
         evaluateRuleOnNode(ruleIndex.globalDsRules[i], node, siblingOrdinal)
       }
+
+      if (
+        ruleIndex.globalStyleRules.length > 0 &&
+        (node.inlineStyleOccurrences?.length || node.inlineStyleProperties?.length)
+      ) {
+        for (let i = 0; i < ruleIndex.globalStyleRules.length; i++) {
+          evaluateRuleOnNode(ruleIndex.globalStyleRules[i], node, siblingOrdinal)
+        }
+      }
     } else if (node.kind === 'html') {
       const tagRules = ruleIndex.rulesByHtmlTag.get(node.tag)
 
@@ -3308,6 +3328,15 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
 
       for (let i = 0; i < ruleIndex.globalHtmlRules.length; i++) {
         evaluateRuleOnNode(ruleIndex.globalHtmlRules[i], node, siblingOrdinal)
+      }
+
+      if (
+        ruleIndex.globalStyleRules.length > 0 &&
+        (node.inlineStyleOccurrences?.length || node.inlineStyleProperties?.length)
+      ) {
+        for (let i = 0; i < ruleIndex.globalStyleRules.length; i++) {
+          evaluateRuleOnNode(ruleIndex.globalStyleRules[i], node, siblingOrdinal)
+        }
       }
     }
 
@@ -3324,16 +3353,35 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
       let matchedAncIndices: number[] | undefined
 
       if (ancestorSelectors.length > 0 && node.kind !== 'custom') {
-        for (let i = 0; i < ancestorSelectors.length; i++) {
-          if (matchesCompiledSelector(node, ancestorSelectors[i])) {
-            ancestorMatchCounts[i] += 1
+        const candidateBuckets =
+          node.kind === 'ds'
+            ? ancestorByComponent.get(node.component)
+            : ancestorByHtmlTag.get(node.tag)
+
+        if (candidateBuckets) {
+          for (let j = 0; j < candidateBuckets.length; j++) {
+            const idx = candidateBuckets[j]
+
+            if (matchesCompiledSelector(node, ancestorSelectors[idx])) {
+              ancestorMatchCounts[idx] += 1
+              matchedAncIndices ??= []
+              matchedAncIndices.push(idx)
+            }
+          }
+        }
+
+        for (let j = 0; j < ancestorFallbackIndices.length; j++) {
+          const idx = ancestorFallbackIndices[j]
+
+          if (matchesCompiledSelector(node, ancestorSelectors[idx])) {
+            ancestorMatchCounts[idx] += 1
             matchedAncIndices ??= []
-            matchedAncIndices.push(i)
+            matchedAncIndices.push(idx)
           }
         }
       }
 
-      if (node.kind === 'custom' && node.shared === true) {
+      if (node.kind === 'custom' && node.shared === true && !ruleIndex.hasSiblingConditions) {
         const ctxKey = computeCtxKey()
         const cachedRefs = getMemoRefs(node.children, ctxKey)
 
@@ -3516,7 +3564,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
     counts,
     matchedPatterns: [...matchedPatternCounts.entries()]
       .map(([patternId, info]) => ({ patternId, name: info.name, instances: info.instances }))
-      .toSorted((a, b) => b.instances - a.instances || a.patternId.localeCompare(b.patternId)),
+      .toSorted((a, b) => b.instances - a.instances || compareCodepoints(a.patternId, b.patternId)),
     findings: sortFindings(findings),
     ...(hasSkippedUnknown ? { skippedUnknownChecks } : {}),
     ...(encounteredUnenforcedAnatomies.size > 0

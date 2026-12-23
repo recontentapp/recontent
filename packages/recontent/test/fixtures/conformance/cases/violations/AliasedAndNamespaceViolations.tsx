@@ -1,10 +1,10 @@
 import './hardcoded-styles.css'
-import * as DS from '../../components'
-import { Button as Btn, Dialog as Modal } from '../../components'
+import * as DS from '../../src/components'
+import { Button as Btn, Dialog as Modal } from '../../src/components'
 
-export function AliasedAndNamespaceViolations() {
+export default function AliasedAndNamespaceViolationsPage() {
   return (
-    <div>
+    <main>
       {/* Violation 1: nested Dialog inside Dialog (via alias) */}
       {/* Violation 2: Dialog.Header missing required `title` prop */}
       {/* Violation 3: 2 primary/destructive buttons in Dialog.Footer (via namespace + alias) */}
@@ -32,6 +32,6 @@ export function AliasedAndNamespaceViolations() {
 
       {/* Violation 7: orphan empty Dialog.Footer outside Dialog -> triggers both requires_ancestor and min_descendants */}
       <Modal.Footer />
-    </div>
+    </main>
   )
 }

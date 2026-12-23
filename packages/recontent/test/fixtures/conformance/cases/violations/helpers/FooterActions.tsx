@@ -1,7 +1,7 @@
-import { Button, Stack } from '../../../components'
+import { Button, Stack } from '../../../src/components'
 import { DeepPrimaryButton } from './DeepAction'
 
-// Parameter type annotation containing nested `(...) => ...` tests `indexLocalComponents` parameter parsing!
+// Parameter type annotation containing nested `(...) => ...` tests parameter parsing.
 export function FooterActions({ onSave }: { onSave?: (id: string) => void }) {
   return (
     <Stack direction="row">

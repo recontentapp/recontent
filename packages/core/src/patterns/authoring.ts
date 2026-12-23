@@ -1,12 +1,12 @@
 /* oxlint-disable typescript/no-explicit-any, typescript/no-generated-empty-object-type */
 import {
-  ChildMatchDepth,
   InlineStyleProperty,
   NodeSelector,
   PatternCategory,
   PatternNode,
   PatternRule,
   PatternRuleAssertion,
+  PatternRuleAssertionBase,
   PatternSpec,
   PatternStatus,
   PatternsConfigInput,
@@ -176,229 +176,11 @@ type PropsForSelector<DS, Sel> = [Sel] extends [ExactComponentName<DS>]
     }
   : Record<string, PropConstraintInput>
 
-export type TypedNodeSelector<DS> =
-  | {
-      [K in ExactComponentName<DS>]: {
-        component: K
-        htmlTag?: string | readonly string[]
-        props?: PropsForSelector<DS, K>
-      }
-    }[ExactComponentName<DS>]
-  | {
-      component: WildcardComponentName<DS> | readonly DSComponentName<DS>[]
-      htmlTag?: string | readonly string[]
-      props?: Record<string, PropConstraintInput>
-    }
-  | {
-      component?: undefined
-      htmlTag: string | readonly string[]
-      props?: Record<string, PropConstraintInput>
-    }
-
-export type TypedPatternNode<DS> =
-  | {
-      [K in ExactComponentName<DS>]: {
-        slot?: string
-        component: K
-        props?: PropsForSelector<DS, K>
-        cardinality?: '1' | '0..1' | '1..*' | '0..*' | { min?: number; max?: number }
-        order?: 'strict' | 'any'
-        strictSlots?: boolean
-        enforce?: boolean | 'info' | 'warning' | 'error'
-        description?: string
-        children?: readonly TypedPatternNode<DS>[]
-      }
-    }[ExactComponentName<DS>]
-  | {
-      slot?: string
-      component: WildcardComponentName<DS> | readonly DSComponentName<DS>[]
-      props?: Record<string, PropConstraintInput>
-      cardinality?: '1' | '0..1' | '1..*' | '0..*' | { min?: number; max?: number }
-      order?: 'strict' | 'any'
-      strictSlots?: boolean
-      enforce?: boolean | 'info' | 'warning' | 'error'
-      description?: string
-      children?: readonly TypedPatternNode<DS>[]
-    }
-
-export type TypedRuleCondition<DS> = {
-  siblings?: { match: TypedNodeSelector<DS>; min?: number; max?: number }
-  descendants?: {
-    match: TypedNodeSelector<DS>
-    min?: number
-    max?: number
-    stopAt?: TypedNodeSelector<DS>
-  }
-  ancestor?: TypedNodeSelector<DS>
-  notAncestor?: TypedNodeSelector<DS>
-}
-
-export type TypedPatternRuleAssertion<DS, WhenComp = undefined> =
-  | {
-      /**
-       * Limits how many matching descendants may appear within the matched node's scope
-       * (stopping at nested instances of the same `when` selector, `stopAt`, and
-       * `boundaryComponents`).
-       *
-       * Static analysis note: ternary expressions (`cond ? <A /> : <B />`) are modeled as
-       * mutually exclusive branches (taking the maximum across branches), whereas sequential
-       * `&&` guards (`{step === 1 && <Button />}{step === 2 && <Button />}`) are counted
-       * additively because mutual exclusion is not proven without dataflow. Prefer ternaries
-       * for mutually exclusive variants or suppress intentional cases with `recontent-ignore-next-line`.
-       */
-      kind: 'max_descendants'
-      match: TypedNodeSelector<DS>
-      max: number
-      stopAt?: TypedNodeSelector<DS>
-      includeNestedScopes?: boolean
-    }
-  | {
-      kind: 'min_descendants'
-      match: TypedNodeSelector<DS>
-      min: number
-      stopAt?: TypedNodeSelector<DS>
-      includeNestedScopes?: boolean
-    }
-  | {
-      /**
-       * Requires a matching child directly under the matched node (or through transparent
-       * wrappers when `depth` is `'semantic_child'`, the default). Does NOT descend through
-       * non-transparent DS components (e.g. `Modal.Header` or `DropdownMenu.Trigger`).
-       *
-       * Use `'requires_descendant'` instead when the target may live inside a nested compound
-       * subcomponent or trigger composition (e.g. `Modal > Modal.Header > Modal.Title`).
-       * Modeling nested compound structure in `anatomy` enables automatic warnings when a
-       * `requires_child` target only appears under a non-transparent intermediate component.
-       */
-      kind: 'requires_child'
-      match: TypedNodeSelector<DS>
-      depth?: ChildMatchDepth
-      stopAt?: TypedNodeSelector<DS>
-    }
-  | {
-      /**
-       * Requires at least one matching descendant anywhere within the matched node's scope
-       * (stopping at nested instances of the same `when` selector, `stopAt`, and
-       * `boundaryComponents`).
-       *
-       * Prefer this over `'requires_child'` for compound components whose required slots may be
-       * nested inside another non-transparent component (e.g. `Modal > Modal.Header > Modal.Title`
-       * or composed triggers).
-       */
-      kind: 'requires_descendant'
-      match: TypedNodeSelector<DS>
-      stopAt?: TypedNodeSelector<DS>
-      includeNestedScopes?: boolean
-    }
-  | {
-      kind: 'forbids_descendant'
-      match: TypedNodeSelector<DS>
-      stopAt?: TypedNodeSelector<DS>
-      includeNestedScopes?: boolean
-    }
-  | { kind: 'requires_ancestor'; match: TypedNodeSelector<DS> }
-  | {
-      kind: 'requires_parent'
-      match: TypedNodeSelector<DS>
-      depth?: ChildMatchDepth
-    }
-  | {
-      kind: 'forbidden_component'
-      component?: DSComponentName<DS> | readonly DSComponentName<DS>[]
-      match?: TypedNodeSelector<DS>
-      useInstead?: string
-    }
-  | {
-      kind: 'prop_constraints'
-      props: WhenComp extends ExactComponentName<DS>
-        ? PropsForSelector<DS, WhenComp>
-        : Record<string, PropConstraintInput>
-    }
-  | { kind: 'no_raw_html'; tags: readonly string[]; useInstead?: string }
-  | { kind: 'token_only_styles'; properties: readonly InlineStyleProperty[] }
-
-type NonPropConstraintsAssertion<DS> = Exclude<
-  TypedPatternRuleAssertion<DS>,
-  { kind: 'prop_constraints' }
->
-
-export type TypedPatternRule<DS> =
-  | {
-      id: string
-      severity: 'info' | 'warning' | 'error'
-      message: string
-      suggestion?: string
-      /** Optional glob filter(s) for checked app source files: rule only evaluates on files matching at least one pattern. */
-      include?: string | readonly string[]
-      /** Optional glob filter(s) for checked app source files: rule skips files matching any pattern. */
-      exclude?: string | readonly string[]
-      when?: TypedNodeSelector<DS>
-      condition?: TypedRuleCondition<DS>
-      assert: NonPropConstraintsAssertion<DS>
-    }
-  | {
-      [K in ExactComponentName<DS>]: {
-        id: string
-        severity: 'info' | 'warning' | 'error'
-        message: string
-        suggestion?: string
-        include?: string | readonly string[]
-        exclude?: string | readonly string[]
-        when: {
-          component: K
-          htmlTag?: string | readonly string[]
-          props?: PropsForSelector<DS, K>
-        }
-        condition?: TypedRuleCondition<DS>
-        assert: {
-          kind: 'prop_constraints'
-          props: PropsForSelector<DS, K>
-        }
-      }
-    }[ExactComponentName<DS>]
-  | {
-      id: string
-      severity: 'info' | 'warning' | 'error'
-      message: string
-      suggestion?: string
-      include?: string | readonly string[]
-      exclude?: string | readonly string[]
-      when?: {
-        component?: WildcardComponentName<DS> | readonly DSComponentName<DS>[]
-        htmlTag?: string | readonly string[]
-        props?: Record<string, PropConstraintInput>
-      }
-      condition?: TypedRuleCondition<DS>
-      assert: {
-        kind: 'prop_constraints'
-        props: Record<string, PropConstraintInput>
-      }
-    }
-
-export type TypedPatternInput<DS> = {
-  id: string
-  name: string
-  category: PatternCategory
-  status: PatternStatus
-  description: string
-  whenToUse?: readonly string[]
-  whenNotToUse?: readonly string[]
-  tags?: readonly string[]
-  relatedComponents?: readonly ExactComponentName<DS>[]
-  anatomy?: TypedPatternNode<DS>
-  rules: readonly TypedPatternRule<DS>[]
-  exampleTsx?: string
-  sourceFilePath?: string
-}
-
 export type TypedPatternConfigInput<DS> =
-  | string
-  | readonly string[]
+  | readonly PatternSpec[]
   | {
-      /** Directory, file, or glob(s) of pattern definition files (`*.pattern.ts|json`) to load. */
-      include?: string | readonly string[]
-      /** Pattern definition files (`*.pattern.ts|json`) to exclude when discovering `include`. */
-      exclude?: string | readonly string[]
+      /** Pattern specifications imported directly into `recontent.config.ts`. */
+      patterns: readonly PatternSpec[]
       /**
        * Glob(s) of checked app source files (`.tsx`/`.jsx`/`.css`/`.css.ts`) to ignore during
        * `recontent check` (supports `!` negation).
@@ -414,7 +196,6 @@ export type TypedPatternConfigInput<DS> =
       nonVisualComponents?: readonly string[]
       maxInlineDepth?: number
       maxInlinedNodes?: number
-      inline?: readonly PatternSpec[]
     }
 
 type ValidateComponentField<DS, C> = C extends readonly unknown[]
@@ -557,84 +338,13 @@ export type UntypedRuleConditionInput = {
   notAncestor?: UntypedNodeSelectorInput
 }
 
-export type UntypedPatternRuleAssertionInput =
-  | {
-      /**
-       * Limits how many matching descendants may appear within the matched node's scope
-       * (stopping at nested instances of the same `when` selector, `stopAt`, and
-       * `boundaryComponents`).
-       *
-       * Static analysis note: ternary expressions (`cond ? <A /> : <B />`) are modeled as
-       * mutually exclusive branches (taking the maximum across branches), whereas sequential
-       * `&&` guards (`{step === 1 && <Button />}{step === 2 && <Button />}`) are counted
-       * additively because mutual exclusion is not proven without dataflow. Prefer ternaries
-       * for mutually exclusive variants or suppress intentional cases with `recontent-ignore-next-line`.
-       */
-      kind: 'max_descendants'
-      match: UntypedNodeSelectorInput
-      max: number
-      stopAt?: UntypedNodeSelectorInput
-      includeNestedScopes?: boolean
-    }
-  | {
-      kind: 'min_descendants'
-      match: UntypedNodeSelectorInput
-      min: number
-      stopAt?: UntypedNodeSelectorInput
-      includeNestedScopes?: boolean
-    }
-  | {
-      /**
-       * Requires a matching child directly under the matched node (or through transparent
-       * wrappers when `depth` is `'semantic_child'`, the default). Does NOT descend through
-       * non-transparent DS components (e.g. `Modal.Header` or `DropdownMenu.Trigger`).
-       *
-       * Use `'requires_descendant'` instead when the target may live inside a nested compound
-       * subcomponent or trigger composition (e.g. `Modal > Modal.Header > Modal.Title`).
-       * Modeling nested compound structure in `anatomy` enables automatic warnings when a
-       * `requires_child` target only appears under a non-transparent intermediate component.
-       */
-      kind: 'requires_child'
-      match: UntypedNodeSelectorInput
-      depth?: ChildMatchDepth
-      stopAt?: UntypedNodeSelectorInput
-    }
-  | {
-      /**
-       * Requires at least one matching descendant anywhere within the matched node's scope
-       * (stopping at nested instances of the same `when` selector, `stopAt`, and
-       * `boundaryComponents`).
-       *
-       * Prefer this over `'requires_child'` for compound components whose required slots may be
-       * nested inside another non-transparent component (e.g. `Modal > Modal.Header > Modal.Title`
-       * or composed triggers).
-       */
-      kind: 'requires_descendant'
-      match: UntypedNodeSelectorInput
-      stopAt?: UntypedNodeSelectorInput
-      includeNestedScopes?: boolean
-    }
-  | {
-      kind: 'forbids_descendant'
-      match: UntypedNodeSelectorInput
-      stopAt?: UntypedNodeSelectorInput
-      includeNestedScopes?: boolean
-    }
-  | { kind: 'requires_ancestor'; match: UntypedNodeSelectorInput }
-  | {
-      kind: 'requires_parent'
-      match: UntypedNodeSelectorInput
-      depth?: ChildMatchDepth
-    }
-  | {
-      kind: 'forbidden_component'
-      component?: string | readonly string[]
-      match?: UntypedNodeSelectorInput
-      useInstead?: string
-    }
-  | { kind: 'prop_constraints'; props: Record<string, PropConstraintInput> }
-  | { kind: 'no_raw_html'; tags: readonly string[]; useInstead?: string }
-  | { kind: 'token_only_styles'; properties: readonly InlineStyleProperty[] }
+export type UntypedPatternRuleAssertionInput = PatternRuleAssertionBase<
+  UntypedNodeSelectorInput,
+  PropConstraintInput,
+  string | readonly string[],
+  readonly string[],
+  readonly InlineStyleProperty[]
+>
 
 export type UntypedPatternRuleInput = {
   id: string

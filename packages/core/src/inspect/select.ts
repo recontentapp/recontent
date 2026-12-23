@@ -266,8 +266,16 @@ export function selectComponents(
   let selected = components
 
   if (query.names.length > 0) {
-    const names = components.map((component) => component.name)
-    const selectors = new Set(names.flatMap((name) => [name, name.split('.')[0]]))
+    const selectors = new Set<string>()
+
+    for (const component of components) {
+      selectors.add(component.name)
+      const parts = component.name.split('.')
+
+      for (let i = 1; i < parts.length; i++) {
+        selectors.add(parts.slice(0, i).join('.'))
+      }
+    }
 
     for (const name of query.names) {
       if (!selectors.has(name)) {
@@ -428,6 +436,7 @@ export function selectPatterns(
 
   if (query.ids && query.ids.length > 0) {
     const allIds = new Set(patterns.map((p) => p.id))
+    const queryIds = new Set(query.ids)
 
     for (const id of query.ids) {
       if (!allIds.has(id)) {
@@ -435,7 +444,7 @@ export function selectPatterns(
       }
     }
 
-    selected = selected.filter((p) => query.ids!.includes(p.id))
+    selected = selected.filter((p) => queryIds.has(p.id))
   }
 
   if (query.category !== undefined) {

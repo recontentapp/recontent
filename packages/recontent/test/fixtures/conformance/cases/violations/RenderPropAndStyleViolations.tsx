@@ -1,4 +1,4 @@
-import { Box, Button, Card, CardBody, Sticker } from '../../components'
+import { Box, Button, Card, CardBody, Sticker } from '../../src/components'
 
 export function RenderPropAndStyleViolations() {
   return (

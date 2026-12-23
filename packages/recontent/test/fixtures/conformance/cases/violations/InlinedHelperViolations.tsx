@@ -1,4 +1,4 @@
-import { Dialog } from '../../components'
+import { Dialog } from '../../src/components'
 import { FooterActions } from './helpers/FooterActions'
 import { RecursiveA } from './helpers/RecursiveHelper'
 

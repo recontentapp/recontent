@@ -545,24 +545,6 @@ function normalizePatterns(
     return dense
   }
 
-  if (typeof patterns === 'string') {
-    if (patterns.trim() === '') {
-      throw new Error("defineConfig's `patterns` must be a non-empty string, array, or object.")
-    }
-
-    return { include: [patterns] }
-  }
-
-  if (Array.isArray(patterns)) {
-    return { include: validateStringArray(patterns, 'patterns')! }
-  }
-
-  if (typeof patterns !== 'object' || patterns === null) {
-    throw new Error("defineConfig's `patterns` must be a path, array of paths, or config object.")
-  }
-
-  const config = patterns as Exclude<PatternsConfigInput, string | readonly string[]>
-
   function validateStringOrArray(value: unknown, label: string): string[] | undefined {
     if (value === undefined) {
       return undefined
@@ -581,8 +563,24 @@ function normalizePatterns(
     return validateStringArray(value, label)
   }
 
-  const include = validateStringOrArray(config.include, 'patterns.include')
-  const exclude = validateStringOrArray(config.exclude, 'patterns.exclude')
+  if (Array.isArray(patterns)) {
+    return { patterns: Array.from(patterns) }
+  }
+
+  if (typeof patterns !== 'object' || patterns === null) {
+    throw new TypeError(
+      "defineConfig's `patterns` must be an array of PatternSpec objects or `{ patterns: PatternSpec[], ... }`.",
+    )
+  }
+
+  const config = patterns as Exclude<PatternsConfigInput, readonly unknown[]>
+
+  if (!Array.isArray(config.patterns)) {
+    throw new TypeError(
+      "defineConfig's `patterns.patterns` must be an array of PatternSpec objects.",
+    )
+  }
+
   const ignorePatterns = validateStringOrArray(config.ignorePatterns, 'patterns.ignorePatterns')
   const transparentComponents = validateStringArray(
     config.transparentComponents,
@@ -620,8 +618,7 @@ function normalizePatterns(
   }
 
   return {
-    ...(include !== undefined ? { include } : {}),
-    ...(exclude !== undefined ? { exclude } : {}),
+    patterns: Array.from(config.patterns),
     ...(ignorePatterns !== undefined ? { ignorePatterns } : {}),
     ...(transparentComponents !== undefined ? { transparentComponents } : {}),
     ...(boundaryComponents !== undefined ? { boundaryComponents } : {}),
@@ -630,7 +627,6 @@ function normalizePatterns(
     ...(nonVisualComponents !== undefined ? { nonVisualComponents } : {}),
     ...(config.maxInlineDepth !== undefined ? { maxInlineDepth: config.maxInlineDepth } : {}),
     ...(config.maxInlinedNodes !== undefined ? { maxInlinedNodes: config.maxInlinedNodes } : {}),
-    ...(config.inline !== undefined ? { inline: [...config.inline] } : {}),
   }
 }
 

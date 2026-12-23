@@ -38,17 +38,11 @@ function globSegmentToRegex(pattern: string): string {
     }
 
     if (ch === '/') {
-      if (
-        pattern[i + 1] === '*' &&
-        pattern[i + 2] === '*' &&
-        (i + 3 === len || pattern[i + 3] === '/')
-      ) {
-        if (i + 3 === len) {
-          // Trailing `/**` matches optional nested paths
-          out += '(?:/.*)?'
-          i += 3
-          continue
-        }
+      if (pattern[i + 1] === '*' && pattern[i + 2] === '*' && i + 3 === len) {
+        // Trailing `/**` matches optional nested paths
+        out += '(?:/.*)?'
+        i += 3
+        continue
       }
 
       out += '/'
@@ -66,15 +60,25 @@ function globSegmentToRegex(pattern: string): string {
       const close = pattern.indexOf(']', i + 1)
 
       if (close !== -1) {
-        let inner = pattern.slice(i + 1, close)
+        const rawInner = pattern.slice(i + 1, close)
 
-        if (inner.startsWith('!') || inner.startsWith('^')) {
-          inner = `^${inner.slice(1)}`
+        if (rawInner.length > 0 && !rawInner.includes('/')) {
+          let inner = rawInner
+
+          if (inner.startsWith('!') || inner.startsWith('^')) {
+            inner = `^/${inner.slice(1)}`
+          }
+
+          try {
+            // Validate character class (e.g., reject reversed ranges like [z-a]).
+            const _re = new RegExp(`[${inner}]`)
+            out += _re.source
+            i = close + 1
+            continue
+          } catch {
+            // Fall through to treat `[` as a literal character.
+          }
         }
-
-        out += `[${inner}]`
-        i = close + 1
-        continue
       }
 
       out += '\\['

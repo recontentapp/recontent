@@ -1,6 +1,6 @@
 import { closestMatches } from '../closest-matches.js'
 import { ComponentInfo } from '../introspection/model.js'
-import { code, escapeText, inlineCode } from '../markdown.js'
+export { formatAnatomySummary, renderPatternMarkdown } from './render.js'
 
 export const DEFAULT_TRANSPARENT_HTML_TAGS = [
   'div',
@@ -264,7 +264,13 @@ export type RuleCondition = {
   notAncestor?: NodeSelector
 }
 
-export type PatternRuleAssertion =
+export type PatternRuleAssertionBase<
+  TSelector,
+  TProp,
+  TComponent = string | string[],
+  TTags = string[],
+  TProperties = InlineStyleProperty[],
+> =
   | {
       /**
        * Limits how many matching descendants may appear within the matched node's scope
@@ -278,16 +284,16 @@ export type PatternRuleAssertion =
        * for mutually exclusive variants or suppress intentional cases with `recontent-ignore-next-line`.
        */
       kind: 'max_descendants'
-      match: NodeSelector
+      match: TSelector
       max: number
-      stopAt?: NodeSelector
+      stopAt?: TSelector
       includeNestedScopes?: boolean
     }
   | {
       kind: 'min_descendants'
-      match: NodeSelector
+      match: TSelector
       min: number
-      stopAt?: NodeSelector
+      stopAt?: TSelector
       includeNestedScopes?: boolean
     }
   | {
@@ -302,9 +308,9 @@ export type PatternRuleAssertion =
        * `requires_child` target only appears under a non-transparent intermediate component.
        */
       kind: 'requires_child'
-      match: NodeSelector
+      match: TSelector
       depth?: ChildMatchDepth
-      stopAt?: NodeSelector
+      stopAt?: TSelector
     }
   | {
       /**
@@ -317,27 +323,29 @@ export type PatternRuleAssertion =
        * or composed triggers).
        */
       kind: 'requires_descendant'
-      match: NodeSelector
-      stopAt?: NodeSelector
+      match: TSelector
+      stopAt?: TSelector
       includeNestedScopes?: boolean
     }
   | {
       kind: 'forbids_descendant'
-      match: NodeSelector
-      stopAt?: NodeSelector
+      match: TSelector
+      stopAt?: TSelector
       includeNestedScopes?: boolean
     }
-  | { kind: 'requires_ancestor'; match: NodeSelector }
-  | { kind: 'requires_parent'; match: NodeSelector; depth?: ChildMatchDepth }
+  | { kind: 'requires_ancestor'; match: TSelector }
+  | { kind: 'requires_parent'; match: TSelector; depth?: ChildMatchDepth }
   | {
       kind: 'forbidden_component'
-      component?: string | string[]
-      match?: NodeSelector
+      component?: TComponent
+      match?: TSelector
       useInstead?: string
     }
-  | { kind: 'prop_constraints'; props: Record<string, PropConstraint> }
-  | { kind: 'no_raw_html'; tags: string[]; useInstead?: string }
-  | { kind: 'token_only_styles'; properties: InlineStyleProperty[] }
+  | { kind: 'prop_constraints'; props: Record<string, TProp> }
+  | { kind: 'no_raw_html'; tags: TTags; useInstead?: string }
+  | { kind: 'token_only_styles'; properties: TProperties }
+
+export type PatternRuleAssertion = PatternRuleAssertionBase<NodeSelector, PropConstraint>
 
 /** Every valid `PatternRuleAssertion['kind']`; checked against the union in both directions. */
 export const PATTERN_ASSERTION_KINDS = Object.keys({
@@ -492,13 +500,10 @@ export type PatternWarning = {
 }
 
 export type PatternsConfigInput =
-  | string
-  | readonly string[]
+  | readonly PatternSpec[]
   | {
-      /** Directory, file, or glob(s) of pattern definition files (`*.pattern.ts|json`) to load. */
-      include?: string | readonly string[]
-      /** Pattern definition files (`*.pattern.ts|json`) to exclude when discovering `include`. */
-      exclude?: string | readonly string[]
+      /** Pattern specifications imported directly into `recontent.config.ts`. */
+      patterns: readonly PatternSpec[]
       /**
        * Glob(s) of checked app source files (`.tsx`/`.jsx`/`.css`/`.css.ts`) to ignore during
        * `recontent check` (supports `!` negation).
@@ -514,12 +519,10 @@ export type PatternsConfigInput =
       nonVisualComponents?: readonly string[]
       maxInlineDepth?: number
       maxInlinedNodes?: number
-      inline?: readonly PatternSpec[]
     }
 
 export type NormalizedPatternsConfig = {
-  include?: string[]
-  exclude?: string[]
+  patterns: PatternSpec[]
   ignorePatterns?: string[]
   transparentComponents?: string[]
   boundaryComponents?: string[]
@@ -528,7 +531,11 @@ export type NormalizedPatternsConfig = {
   nonVisualComponents?: string[]
   maxInlineDepth?: number
   maxInlinedNodes?: number
-  inline?: PatternSpec[]
+}
+
+export type ResolvedPatterns = {
+  patterns: PatternSpec[]
+  patternConfig?: PatternConfig
 }
 
 const PATTERN_ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
@@ -630,8 +637,96 @@ export function deriveRelatedComponents(input: {
   return [...names]
 }
 
+export function compareCodepoints(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
 export function sortPatterns(patterns: readonly PatternSpec[]): PatternSpec[] {
-  return [...patterns].toSorted((a, b) => a.id.localeCompare(b.id))
+  return [...patterns].toSorted((a, b) => compareCodepoints(a.id, b.id))
+}
+
+/**
+ * Validates, deduplicates, derives `relatedComponents`, and sorts patterns
+ * from a normalized `patterns` config. Pure, synchronous, and browser-safe.
+ */
+export function resolvePatterns(config: NormalizedPatternsConfig): ResolvedPatterns {
+  const patterns: PatternSpec[] = []
+  const byId = new Set<string>()
+
+  for (let i = 0; i < config.patterns.length; i++) {
+    const raw = config.patterns[i]
+    const err = validatePatternSpec(raw)
+
+    if (err !== undefined) {
+      throw new Error(`Invalid PatternSpec at patterns[${i}]: ${err}`)
+    }
+
+    const valid = raw
+
+    if (byId.has(valid.id)) {
+      throw new Error(`Duplicate pattern id "${valid.id}".`)
+    }
+
+    const seenRules = new Set<string>()
+
+    for (const rule of valid.rules) {
+      if (seenRules.has(rule.id)) {
+        throw new Error(`Duplicate rule id "${rule.id}" in pattern "${valid.id}".`)
+      }
+
+      seenRules.add(rule.id)
+    }
+
+    byId.add(valid.id)
+    patterns.push({
+      ...valid,
+      relatedComponents: deriveRelatedComponents({
+        anatomy: valid.anatomy,
+        rules: valid.rules,
+        relatedComponents: valid.relatedComponents,
+      }),
+    })
+  }
+
+  const patternConfig: PatternConfig | undefined =
+    (config.ignorePatterns && config.ignorePatterns.length > 0) ||
+    config.transparentComponents ||
+    config.boundaryComponents ||
+    config.transparentHtmlTags ||
+    config.interactiveHtmlTags ||
+    config.nonVisualComponents ||
+    config.maxInlineDepth !== undefined ||
+    config.maxInlinedNodes !== undefined
+      ? {
+          ...(config.ignorePatterns && config.ignorePatterns.length > 0
+            ? { ignorePatterns: [...config.ignorePatterns] }
+            : {}),
+          ...(config.transparentComponents
+            ? { transparentComponents: [...config.transparentComponents] }
+            : {}),
+          ...(config.boundaryComponents
+            ? { boundaryComponents: [...config.boundaryComponents] }
+            : {}),
+          ...(config.transparentHtmlTags
+            ? { transparentHtmlTags: [...config.transparentHtmlTags] }
+            : {}),
+          ...(config.interactiveHtmlTags
+            ? { interactiveHtmlTags: [...config.interactiveHtmlTags] }
+            : {}),
+          ...(config.nonVisualComponents
+            ? { nonVisualComponents: [...config.nonVisualComponents] }
+            : {}),
+          ...(config.maxInlineDepth !== undefined ? { maxInlineDepth: config.maxInlineDepth } : {}),
+          ...(config.maxInlinedNodes !== undefined
+            ? { maxInlinedNodes: config.maxInlinedNodes }
+            : {}),
+        }
+      : undefined
+
+  return {
+    patterns: sortPatterns(patterns),
+    ...(patternConfig ? { patternConfig } : {}),
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -682,6 +777,12 @@ function isNonNegativeNumber(value: unknown): value is number {
 function validatePropConstraint(value: unknown, fieldPath: string): string | undefined {
   if (!isRecord(value)) {
     return `${fieldPath}: expected prop constraint object ({ eq }, { oneOf }, { forbidden }, or { required: true }), got ${formatValueForDiagnostic(value)}.`
+  }
+
+  const keys = Object.keys(value)
+
+  if (keys.length !== 1) {
+    return `${fieldPath}: prop constraint must specify exactly one operator ({ eq }, { oneOf }, { forbidden }, or { required: true }), got keys [${keys.map((k) => JSON.stringify(k)).join(', ')}].`
   }
 
   if ('eq' in value) {
@@ -786,6 +887,15 @@ function validateRuleCondition(value: unknown, fieldPath: string): string | unde
     return `${fieldPath}: expected an object, got ${formatValueForDiagnostic(value)}.`
   }
 
+  if (
+    value.siblings === undefined &&
+    value.descendants === undefined &&
+    value.ancestor === undefined &&
+    value.notAncestor === undefined
+  ) {
+    return `${fieldPath}: condition must specify at least one of "siblings", "descendants", "ancestor", or "notAncestor".`
+  }
+
   if (value.siblings !== undefined) {
     if (!isRecord(value.siblings)) {
       return `${fieldPath}.siblings: expected an object, got ${formatValueForDiagnostic(value.siblings)}.`
@@ -803,6 +913,14 @@ function validateRuleCondition(value: unknown, fieldPath: string): string | unde
 
     if (value.siblings.max !== undefined && !isNonNegativeNumber(value.siblings.max)) {
       return `${fieldPath}.siblings.max: expected non-negative number, got ${formatValueForDiagnostic(value.siblings.max)}.`
+    }
+
+    if (
+      value.siblings.min !== undefined &&
+      value.siblings.max !== undefined &&
+      value.siblings.min > value.siblings.max
+    ) {
+      return `${fieldPath}.siblings: min (${value.siblings.min}) must be <= max (${value.siblings.max}).`
     }
   }
 
@@ -823,6 +941,14 @@ function validateRuleCondition(value: unknown, fieldPath: string): string | unde
 
     if (value.descendants.max !== undefined && !isNonNegativeNumber(value.descendants.max)) {
       return `${fieldPath}.descendants.max: expected non-negative number, got ${formatValueForDiagnostic(value.descendants.max)}.`
+    }
+
+    if (
+      value.descendants.min !== undefined &&
+      value.descendants.max !== undefined &&
+      value.descendants.min > value.descendants.max
+    ) {
+      return `${fieldPath}.descendants: min (${value.descendants.min}) must be <= max (${value.descendants.max}).`
     }
 
     if (value.descendants.stopAt !== undefined) {
@@ -1070,12 +1196,16 @@ function validateCardinality(value: unknown, fieldPath: string): string | undefi
   }
 
   if (isRecord(value)) {
-    if (value.min !== undefined && (typeof value.min !== 'number' || value.min < 0)) {
+    if (value.min !== undefined && !isNonNegativeNumber(value.min)) {
       return `${fieldPath}.min: expected non-negative number, got ${formatValueForDiagnostic(value.min)}.`
     }
 
-    if (value.max !== undefined && (typeof value.max !== 'number' || value.max < 0)) {
+    if (value.max !== undefined && !isNonNegativeNumber(value.max)) {
       return `${fieldPath}.max: expected non-negative number, got ${formatValueForDiagnostic(value.max)}.`
+    }
+
+    if (value.min !== undefined && value.max !== undefined && value.min > value.max) {
+      return `${fieldPath}: min (${value.min}) must be <= max (${value.max}).`
     }
 
     return undefined
@@ -1097,6 +1227,18 @@ function validatePatternNode(value: unknown, fieldPath: string): string | undefi
 
   if (!validComponent) {
     return `${fieldPath}.component: expected non-empty string or string[], got ${formatValueForDiagnostic(value.component)}.`
+  }
+
+  if (value.slot !== undefined && (typeof value.slot !== 'string' || value.slot.trim() === '')) {
+    return `${fieldPath}.slot: expected non-empty string, got ${formatValueForDiagnostic(value.slot)}.`
+  }
+
+  if (value.description !== undefined && typeof value.description !== 'string') {
+    return `${fieldPath}.description: expected string, got ${formatValueForDiagnostic(value.description)}.`
+  }
+
+  if (value.strictSlots !== undefined && typeof value.strictSlots !== 'boolean') {
+    return `${fieldPath}.strictSlots: expected boolean, got ${formatValueForDiagnostic(value.strictSlots)}.`
   }
 
   if (value.props !== undefined) {
@@ -1208,6 +1350,10 @@ export function validatePatternSpec(value: unknown): string | undefined {
       return `${prefix}.id: expected non-empty string, got ${formatValueForDiagnostic(rule.id)}.`
     }
 
+    if (rule.id.includes(':')) {
+      return `${prefix}.id: rule id ${formatValueForDiagnostic(rule.id)} must not contain ":" (reserved as patternId:ruleId separator).`
+    }
+
     if (rule.severity !== 'info' && rule.severity !== 'warning' && rule.severity !== 'error') {
       return `${prefix}.severity: expected "info", "warning", or "error", got ${formatValueForDiagnostic(rule.severity)}.`
     }
@@ -1255,6 +1401,7 @@ export function validatePatternSpec(value: unknown): string | undefined {
     if (
       rule.include !== undefined &&
       (!Array.isArray(rule.include) ||
+        rule.include.length === 0 ||
         !rule.include.every((p) => typeof p === 'string' && p.trim() !== ''))
     ) {
       return `${prefix}.include: expected non-empty string[], got ${formatValueForDiagnostic(rule.include)}.`
@@ -1263,6 +1410,7 @@ export function validatePatternSpec(value: unknown): string | undefined {
     if (
       rule.exclude !== undefined &&
       (!Array.isArray(rule.exclude) ||
+        rule.exclude.length === 0 ||
         !rule.exclude.every((p) => typeof p === 'string' && p.trim() !== ''))
     ) {
       return `${prefix}.exclude: expected non-empty string[], got ${formatValueForDiagnostic(rule.exclude)}.`
@@ -1274,95 +1422,6 @@ export function validatePatternSpec(value: unknown): string | undefined {
 
 export function isValidPatternSpec(value: unknown): value is PatternSpec {
   return validatePatternSpec(value) === undefined
-}
-
-function formatConstraintCompact(constraint: PropConstraint): string {
-  if ('eq' in constraint) {
-    return String(constraint.eq)
-  }
-
-  if ('oneOf' in constraint) {
-    return constraint.oneOf.map(String).join('|')
-  }
-
-  if ('forbidden' in constraint) {
-    return `!${constraint.forbidden.map(String).join('|')}`
-  }
-
-  return 'required'
-}
-
-/** Compact one-liner representation of a pattern's anatomy for DESIGN.md and CLI lists. */
-export function formatAnatomySummary(node: PatternNode): string {
-  const comp = Array.isArray(node.component) ? node.component.join('|') : node.component
-  const propParts = node.props
-    ? Object.entries(node.props).map(([k, v]) =>
-        'eq' in v || 'oneOf' in v
-          ? formatConstraintCompact(v)
-          : `${k}:${formatConstraintCompact(v)}`,
-      )
-    : []
-  const label = propParts.length > 0 ? `${comp}[${propParts.join(', ')}]` : comp
-
-  if (!node.children || node.children.length === 0) {
-    return label
-  }
-
-  const childrenSummary = node.children.map((child) => formatAnatomySummary(child)).join(' + ')
-
-  return `${label} > ${childrenSummary}`
-}
-
-export function renderPatternMarkdown(pattern: PatternSpec): string {
-  const lines: string[] = [
-    `## ${escapeText(pattern.name)} (${code(pattern.id)})`,
-    '',
-    `- **Category:** ${pattern.category}`,
-    `- **Status:** ${pattern.status}`,
-  ]
-
-  if (pattern.relatedComponents.length > 0) {
-    lines.push(`- **Components:** ${pattern.relatedComponents.map(code).join(', ')}`)
-  }
-
-  if (pattern.description) {
-    lines.push('', pattern.description)
-  }
-
-  if (pattern.whenToUse && pattern.whenToUse.length > 0) {
-    lines.push('', '### When to use', '', ...pattern.whenToUse.map((item) => `- ${item}`))
-  }
-
-  if (pattern.whenNotToUse && pattern.whenNotToUse.length > 0) {
-    lines.push('', '### When not to use', '', ...pattern.whenNotToUse.map((item) => `- ${item}`))
-  }
-
-  if (pattern.anatomy) {
-    const enforceNote = pattern.anatomy.enforce
-      ? ` _(enforced as ${pattern.anatomy.enforce === true ? 'warning' : pattern.anatomy.enforce})_`
-      : ' _(not enforced)_'
-    lines.push(
-      '',
-      '### Anatomy',
-      '',
-      `${inlineCode(formatAnatomySummary(pattern.anatomy))}${enforceNote}`,
-    )
-  }
-
-  if (pattern.rules.length > 0) {
-    lines.push('', '### Rules', '')
-
-    for (const rule of pattern.rules) {
-      const suggestion = rule.suggestion ? ` _Suggestion:_ ${rule.suggestion}` : ''
-      lines.push(`- **[${rule.severity}]** ${code(rule.id)}: ${rule.message}${suggestion}`)
-    }
-  }
-
-  if (pattern.exampleTsx) {
-    lines.push('', '### Example', '', '```tsx', pattern.exampleTsx.trim(), '```')
-  }
-
-  return lines.join('\n')
 }
 
 export type PatternValidationDiagnostic = {

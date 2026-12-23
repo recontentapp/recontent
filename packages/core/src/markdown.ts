@@ -23,6 +23,17 @@ function codeSpan(text: string, escapePipe: boolean): string {
   return needsPadding ? `${fence} ${escaped} ${fence}` : `${fence}${escaped}${fence}`
 }
 
+function formatCode(text: string, escapePipe: boolean): string {
+  if (text === '') {
+    return ''
+  }
+
+  return text
+    .split(/\r?\n/)
+    .map((line) => codeSpan(line, escapePipe))
+    .join('<br>')
+}
+
 /**
  * Wraps `text` in a code span that is safe inside a table cell (escapes `|`).
  * Backticks in the text are kept: the fence is one longer than the longest run inside it.
@@ -30,28 +41,14 @@ function codeSpan(text: string, escapePipe: boolean): string {
  * break rather than literal characters inside backticks.
  */
 export function code(text: string): string {
-  if (text === '') {
-    return ''
-  }
-
-  return text
-    .split(/\r?\n/)
-    .map((line) => codeSpan(line, true))
-    .join('<br>')
+  return formatCode(text, true)
 }
 
 /**
  * Wraps `text` in an inline code span outside of markdown tables (does NOT escape `|`).
  */
 export function inlineCode(text: string): string {
-  if (text === '') {
-    return ''
-  }
-
-  return text
-    .split(/\r?\n/)
-    .map((line) => codeSpan(line, false))
-    .join('<br>')
+  return formatCode(text, false)
 }
 
 function stripLeadingReplacement(text: string, replacement: string): string {

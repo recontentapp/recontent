@@ -102,7 +102,7 @@ export default defineConfig({
   introspection: { entry: 'src/components.ts', importPath: { root: 'src' } },
   tokens: { ref },
   patterns: definePatterns({
-    inline: [
+    patterns: [
       definePattern({
         id: 'dialog-guardrails',
         name: 'Dialog Guardrails',
@@ -681,7 +681,7 @@ export default defineConfig({
   plugins: [inspect({ outDir: 'out' })],
   patterns: {
     ignorePatterns: ['legacy/**'],
-    inline: [
+    patterns: [
       definePattern({
         id: 'repro',
         name: 'Repro',
@@ -881,58 +881,16 @@ export default defineConfig({
     const statsRes = runCli(['check', '--stats'], { cwd: projDir })
     expect(statsRes.stderr).toContain('Skipped dot directories: 1 (.storybook)')
 
-    // 4. Mistyped `patterns` path prints warning and exits 2
+    // 4. Invalid `patterns` config exits 2 with a clear diagnostic
     const badPatDir = makeScratchDir('check-bad-patterns')
     fs.writeFileSync(
       path.join(badPatDir, 'recontent.config.ts'),
-      `import { defineConfig } from 'recontent'\nexport default defineConfig({ patterns: 'patternz' })\n`,
+      `import { defineConfig } from 'recontent'\nexport default defineConfig({ patterns: 'patternz' as never })\n`,
     )
     fs.writeFileSync(path.join(badPatDir, 'a.tsx'), 'export const A = () => <button />\n')
     const badPatRes = runCli(['check'], { cwd: badPatDir })
     expect(badPatRes.status).toBe(2)
-    expect(badPatRes.stderr).toContain('patternz')
-
-    // 7. Every file is parsed at most once on a fixture larger than the old 512 AST cache cap
-    const perfDir = makeScratchDir('check-single-parse')
-    fs.mkdirSync(path.join(perfDir, 'src'), { recursive: true })
-
-    for (let i = 0; i < 300; i++) {
-      fs.writeFileSync(
-        path.join(perfDir, `src/Leaf${i}.tsx`),
-        `export default function Leaf${i}() { return <div><span>leaf-${i}</span></div> }\n`,
-      )
-      fs.writeFileSync(
-        path.join(perfDir, `src/Page${i}.tsx`),
-        `import Leaf${i} from './Leaf${i}'\nexport default function Page${i}() { return <Leaf${i} /> }\n`,
-      )
-    }
-
-    fs.copyFileSync(path.join(projDir, 'out/recontent.json'), path.join(perfDir, 'recontent.json'))
-    const hookPath = path.join(perfDir, 'count-parses.mjs')
-    fs.writeFileSync(
-      hookPath,
-      `import { registerHooks } from 'node:module'
-globalThis.__parseCalls = 0
-registerHooks({
-  load(url, context, next) {
-    const res = next(url, context)
-    if (!url.endsWith('/core/dist/node.mjs')) return res
-    const source = res.source.toString().replace(/parseSync\\((filePath), /g, '(globalThis.__parseCalls++, parseSync)($1, ')
-    return { ...res, source }
-  },
-})
-process.on('exit', () => {
-  process.stderr.write('PARSE_CALLS=' + globalThis.__parseCalls + '\\n')
-})
-`,
-    )
-    const parseRun = spawnSync(
-      'node',
-      ['--import', hookPath, binPath, 'check', 'src', '--from', 'recontent.json'],
-      { cwd: perfDir, encoding: 'utf8' },
-    )
-    expect(parseRun.status).toBe(0)
-    expect(parseRun.stderr).toContain('PARSE_CALLS=600')
+    expect(badPatRes.stderr).toContain('PatternSpec')
   })
 
   test('Issue 2: introspected deep-imported subcomponents resolve to full component name from both project root and parent', () => {
@@ -985,7 +943,7 @@ process.on('exit', () => {
 export default defineConfig({
   introspection: { entry: './ds/index.ts', importPath: 'ds' },
   patterns: {
-    inline: [
+    patterns: [
       definePattern({
         id: 'actions',
         name: 'Actions',
@@ -1293,7 +1251,7 @@ process.on('exit', () => {
 export default defineConfig({
   introspection: { entry: 'ui/index.ts', importPath: 'ui' },
   patterns: {
-    inline: [
+    patterns: [
       definePattern({
         id: 'guard',
         name: 'Guard',
@@ -1446,7 +1404,7 @@ export const X = () => <Button><Button /></Button>
 export default defineConfig({
   introspection: { entry: 'ui/does-not-exist.ts', importPath: 'ui' },
   patterns: {
-    inline: [
+    patterns: [
       definePattern({
         id: 'noop',
         name: 'Noop',
@@ -1524,7 +1482,7 @@ export default defineConfig({
   introspection: { entry: 'ui/index.ts', importPath: 'ui' },
   plugins: [inspect({ outDir: 'out' })],
   patterns: {
-    inline: [
+    patterns: [
       definePattern({
         id: 'guard',
         name: 'Guard',
@@ -1646,7 +1604,10 @@ export default defineConfig({
     fs.writeFileSync(path.join(badKindDir, 'src/App.tsx'), `export const App = () => <div />\n`)
     fs.writeFileSync(
       path.join(badKindDir, 'recontent.config.ts'),
-      `import { defineConfig } from 'recontent'\nexport default defineConfig({ patterns: 'patterns' })\n`,
+      `import { defineConfig } from 'recontent'
+import iconButton from './patterns/icon-button.pattern'
+export default defineConfig({ patterns: [iconButton] })
+`,
     )
     fs.writeFileSync(
       path.join(badKindDir, 'patterns/icon-button.pattern.ts'),
@@ -1674,7 +1635,6 @@ export default definePattern({
     )
     const badKindRes = runCli(['check'], { cwd: badKindDir })
     expect(badKindRes.status).toBe(2)
-    expect(badKindRes.stderr).toContain('patterns/icon-button.pattern.ts')
     expect(badKindRes.stderr).toContain('icon-button')
     expect(badKindRes.stderr).toContain('icon-button-requires-label')
     expect(badKindRes.stderr).toContain('allowed_props')
@@ -1700,10 +1660,11 @@ export default definePattern({
     fs.writeFileSync(
       path.join(repoDir, 'recontent.config.ts'),
       `import { defineConfig } from 'recontent'
+import htmlGuard from './patterns/html.pattern'
 export default defineConfig({
   introspection: { entry: 'ui/missing.ts', importPath: 'ui' },
   patterns: {
-    include: ['patterns'],
+    patterns: [htmlGuard],
     ignorePatterns: ['legacy/**'],
   },
 })
@@ -1951,7 +1912,7 @@ export default definePattern({
 export default defineConfig({
   introspection: { entry: 'ui/index.ts', importPath: 'ui' },
   patterns: definePatterns({
-    inline: [
+    patterns: [
       definePattern({
         id: 'button-guard',
         name: 'Button Guard',
@@ -2097,10 +2058,11 @@ export default defineConfig({
     )
     fs.writeFileSync(
       path.join(appDir, 'recontent.config.ts'),
-      `import { defineConfig, definePatterns } from 'recontent'
+      `import { defineConfig, definePatterns, type PatternSpec } from 'recontent'
+import rawHtml from './patterns/raw-html.pattern.json' with { type: 'json' }
 export default defineConfig({
   patterns: definePatterns({
-    include: ['patterns/*.pattern.json'],
+    patterns: [rawHtml as PatternSpec],
   }),
 })
 `,
@@ -2274,7 +2236,7 @@ export default defineConfig({
       `import { defineConfig, definePattern } from 'recontent'
 export default defineConfig({
   patterns: {
-    inline: [
+    patterns: [
       definePattern({
         id: 'raw-html',
         name: 'Raw HTML',

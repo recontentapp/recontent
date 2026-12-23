@@ -218,8 +218,42 @@ export function validateSnapshot(
     }
   }
 
-  if (snapshot.patternConfig !== undefined && !isRecord(snapshot.patternConfig)) {
-    throw new Error(`${sourceLabel} is not a recontent snapshot.`)
+  if (snapshot.patternConfig !== undefined) {
+    const cfg = snapshot.patternConfig
+
+    if (!isRecord(cfg)) {
+      throw new Error(`${sourceLabel} is not a recontent snapshot.`)
+    }
+
+    const stringArrayFields = [
+      'ignorePatterns',
+      'dsExcludedDirs',
+      'dsExcludedFiles',
+      'transparentComponents',
+      'boundaryComponents',
+      'transparentHtmlTags',
+      'interactiveHtmlTags',
+      'nonVisualComponents',
+    ] as const
+
+    for (const field of stringArrayFields) {
+      const val = cfg[field]
+
+      if (
+        val !== undefined &&
+        (!Array.isArray(val) || !val.every((item) => typeof item === 'string'))
+      ) {
+        throw new Error(`${sourceLabel} is not a recontent snapshot.`)
+      }
+    }
+
+    for (const numField of ['maxInlineDepth', 'maxInlinedNodes'] as const) {
+      const val = cfg[numField]
+
+      if (val !== undefined && (typeof val !== 'number' || !Number.isFinite(val) || val < 1)) {
+        throw new Error(`${sourceLabel} is not a recontent snapshot.`)
+      }
+    }
   }
 
   if (snapshot.components) {

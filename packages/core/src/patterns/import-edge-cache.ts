@@ -6,7 +6,7 @@ import {
   isBarrelModuleSource,
   isLazyNonJsxModule,
   scanStaticImportSpecifiers,
-} from './extract-tsx.js'
+} from './scan-imports.js'
 
 /** Bumped when the cache shape or specifier-scanning semantics change. */
 const FORMAT = 2
@@ -93,7 +93,13 @@ export function loadImportEdgeCache(anchorRoot: string): ImportEdgeCache {
     }
 
     const absPath = path.resolve(anchorRoot, filePath)
-    const stats = fs.statSync(absPath, { throwIfNoEntry: false })
+    let stats: fs.Stats | undefined
+
+    try {
+      stats = fs.statSync(absPath, { throwIfNoEntry: false })
+    } catch {
+      stats = undefined
+    }
 
     if (!stats?.isFile()) {
       if (entries.delete(filePath)) {

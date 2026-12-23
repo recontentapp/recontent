@@ -10,6 +10,9 @@ import {
 } from 'recontent'
 import { contrast, designMD, docs, inspect, vanillaExtract } from 'recontent/plugins'
 
+import cardLayout from './patterns/card-layout.pattern'
+import destructiveConfirmDialog from './patterns/destructive-confirm-dialog.pattern'
+import rawHtmlGuardrails from './patterns/raw-html-guardrails.pattern'
 import type * as DS from './src/components'
 
 const { definePattern, definePatterns } = createPatternHelpers<typeof DS>()
@@ -621,9 +624,8 @@ export default defineConfig({
   introspection: { entry: 'src/components.ts', importPath: { root: 'src' } },
   guides: 'guides',
   patterns: definePatterns({
-    include: ['patterns'],
+    patterns: [cardLayout, destructiveConfirmDialog, rawHtmlGuardrails, stickerPlacement],
     transparentComponents: ['Box', 'Stack'],
-    inline: [stickerPlacement],
   }),
   tokens: { ref, system, components },
   themes: {

@@ -21,6 +21,11 @@ function distance(a: string, b: string): number {
 /** Up to three candidates within a typo's reach of `input`, closest first. */
 export function closestMatches(input: string, candidates: Iterable<string>): string[] {
   const needle = input.toLowerCase()
+
+  if (needle.length === 0) {
+    return []
+  }
+
   const limit = Math.max(2, Math.floor(needle.length * 0.3))
   const scored: { candidate: string; score: number }[] = []
 

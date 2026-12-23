@@ -1,5 +1,5 @@
 import './clean-tokens.css'
-import type { ButtonProps } from '../../Button'
+import type { ButtonProps } from '../../src/components'
 import {
   Box,
   Button,
@@ -11,7 +11,7 @@ import {
   Popover,
   Stack,
   Sticker,
-} from '../../components'
+} from '../../src/components'
 
 // TypeScript generic arrow function — `<T extends object>` MUST NOT be misparsed as an open JSX tag!
 // oxlint-disable-next-line func-style

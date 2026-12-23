@@ -1,7 +1,7 @@
 import { groupGuidesByCategory, GuideInfo } from './guides/model.js'
 import { groupByCategory } from './introspection/markdown.js'
 import { ComponentInfo } from './introspection/model.js'
-import { code, escapeText } from './markdown.js'
+import { code, escapeText, inlineCode } from './markdown.js'
 import { formatAnatomySummary, PatternSpec } from './patterns/model.js'
 import { OutputFile } from './plugins/shared/context.js'
 import { PluginContext, ThemeUsage } from './plugins/types.js'
@@ -646,7 +646,7 @@ function patternLines(patterns: readonly PatternSpec[]): string[] {
     )
 
     if (pattern.anatomy) {
-      lines.push(`  - Anatomy: ${code(formatAnatomySummary(pattern.anatomy))}`)
+      lines.push(`  - Anatomy: ${inlineCode(formatAnatomySummary(pattern.anatomy))}`)
     }
 
     if (pattern.whenNotToUse && pattern.whenNotToUse.length > 0) {

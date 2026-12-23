@@ -10,8 +10,11 @@ import { readCache, writeCache } from './introspection/cache.js'
 import { introspect, watchableFiles } from './introspection/index.js'
 import { resolveInputs } from './introspection/program.js'
 import { Logger, LogLevel, createLogger } from './logger.js'
-import { LoadedPatterns, loadPatterns } from './patterns/load.js'
-import type { PatternPropRequirements } from './patterns/model.js'
+import {
+  type PatternPropRequirements,
+  type ResolvedPatterns,
+  resolvePatterns,
+} from './patterns/model.js'
 import { Introspected } from './snapshot/types.js'
 
 export type Project = {
@@ -91,6 +94,27 @@ export async function loadIntrospection(
     }
   }
 
+  function canonicalizeCheckProps(
+    props: PatternPropRequirements | undefined,
+  ): { exact: [string, string[]][]; prefixes: [string, string[]][] } | null {
+    if (!props) {
+      return null
+    }
+
+    const exact = Object.entries(props.exact)
+      .map(([k, v]): [string, string[]] => [k, [...v].toSorted()])
+      .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    const prefixes = Object.entries(props.prefixes)
+      .map(([k, v]): [string, string[]] => [k, [...v].toSorted()])
+      .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+
+    if (exact.length === 0 && prefixes.length === 0) {
+      return null
+    }
+
+    return { exact, prefixes }
+  }
+
   const checkKey =
     options.checkOnly && options.cache
       ? JSON.stringify({
@@ -99,7 +123,7 @@ export async function loadIntrospection(
           config: introspection,
           entries: entryPaths,
           tsconfigPath,
-          checkProps: options.checkOnly.props ?? null,
+          checkProps: canonicalizeCheckProps(options.checkOnly.props),
         })
       : undefined
 
@@ -166,11 +190,11 @@ export function loadProjectGuides(project: Project): LoadedGuides {
   return loadGuides({ config: project.config.guides, root: project.root })
 }
 
-/** Loads the composition patterns configured on a project whose config sets `patterns`. */
-export async function loadProjectPatterns(project: Project): Promise<LoadedPatterns> {
+/** Resolves and validates the composition patterns configured on a project whose config sets `patterns`. */
+export function resolveProjectPatterns(project: Project): ResolvedPatterns {
   if (!project.config.patterns) {
     throw new Error('Project has no `patterns` configured.')
   }
 
-  return loadPatterns({ config: project.config.patterns, root: project.root })
+  return resolvePatterns(project.config.patterns)
 }

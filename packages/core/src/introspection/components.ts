@@ -289,7 +289,8 @@ export function findComponents(
     const foundBeforeChildren = found.length
     const nextSeen = new Set(seenSymbols)
     nextSeen.add(symbol)
-    const parentDeclaration = symbol.valueDeclaration ?? symbol.declarations?.[0]
+    const parentDeclaration =
+      symbol.valueDeclaration ?? symbol.declarations?.[0] ?? fallbackDeclaration
 
     for (const member of checker.getPropertiesOfType(type)) {
       if (PASCAL_CASE.test(member.name)) {
