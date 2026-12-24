@@ -12,6 +12,26 @@ import { registerMcpCommand } from './commands/mcp/command.js'
 import { createCliContext } from './context.js'
 import { renderCliHeader } from './utils/banner.js'
 
+function isBrokenPipeError(error: unknown): boolean {
+  return Boolean(
+    error &&
+    typeof error === 'object' &&
+    'code' in error &&
+    (error as { code?: unknown }).code === 'EPIPE',
+  )
+}
+
+function handleStreamError(error: NodeJS.ErrnoException): void {
+  if (error.code === 'EPIPE') {
+    process.exit(0)
+  }
+
+  throw error
+}
+
+process.stdout.on('error', handleStreamError)
+process.stderr.on('error', handleStreamError)
+
 const require = createRequire(import.meta.url)
 const packageJson = require('../../package.json') as { version: string }
 
@@ -56,6 +76,10 @@ registerCheckCommand(program, cli)
 registerMcpCommand(program, cli)
 
 function handleFatalCliError(error: unknown): void {
+  if (isBrokenPipeError(error)) {
+    process.exit(0)
+  }
+
   if (isCheckSubcommand(argv)) {
     const message = error instanceof Error ? error.message : String(error)
     cli.reportFatalError(error)

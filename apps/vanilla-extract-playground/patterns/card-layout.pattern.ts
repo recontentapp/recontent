@@ -60,7 +60,7 @@ export default definePattern({
       when: 'Button',
       assert: {
         kind: 'propConstraints',
-        props: { variant: { forbidden: ['legacy'] } },
+        props: { variant: { not: ['legacy'] } },
       },
       message: 'Button variant="legacy" is deprecated.',
       suggestion: 'Replace variant="legacy" with "secondary" or "ghost".',

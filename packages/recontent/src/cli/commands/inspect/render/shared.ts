@@ -218,7 +218,7 @@ export function shorten(text: string, max = 100): string {
 
 export function patternLine(pattern: PatternSpec): string {
   const anatomy = pattern.anatomy
-    ? ` · ${inlineCode(formatAnatomySummary(pattern.anatomy))}${pattern.anatomy.enforce ? '' : ' (not enforced)'}`
+    ? ` · ${inlineCode(formatAnatomySummary(pattern.anatomy))}${pattern.anatomy.severity && pattern.anatomy.severity !== 'off' ? '' : ' (not enforced)'}`
     : ''
   const ruleCount = plural(pattern.rules.length, 'rule')
   const meta = [...(pattern.category ? [pattern.category] : []), pattern.status, ruleCount].join(

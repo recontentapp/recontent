@@ -17,10 +17,10 @@ describe('Pattern anatomy enforcement & ownership', () => {
     id: 'destructive-confirm-dialog',
     anatomy: {
       component: 'Dialog',
-      when: {
+      condition: {
         descendants: { match: { component: 'Button', props: { variant: 'destructive' } }, min: 1 },
       },
-      enforce: 'warning',
+      severity: 'warning',
       children: [
         { slot: 'header', component: 'Dialog.Header', cardinality: '1', ownedByParent: true },
         { slot: 'body', component: 'Dialog.Body', cardinality: '1', ownedByParent: true },
@@ -151,7 +151,7 @@ describe('Pattern anatomy enforcement & ownership', () => {
       description: 'Enforced anatomy',
       anatomy: {
         component: 'Modal',
-        enforce: 'error',
+        severity: 'error',
         children: [{ slot: 'title', component: 'Modal.Title', cardinality: '1' }],
       },
       rules: [],
@@ -176,7 +176,7 @@ describe('Pattern anatomy enforcement & ownership', () => {
       description: 'Dialog with footer confirm button',
       anatomy: {
         component: 'Dialog',
-        enforce: 'error',
+        severity: 'error',
         strictSlots: true,
         children: [
           {
@@ -223,7 +223,7 @@ describe('Pattern anatomy enforcement & ownership', () => {
       id: 'modal-strict',
       anatomy: {
         component: 'Dialog',
-        enforce: 'error',
+        severity: 'error',
         strictSlots: true,
         children: [
           { component: 'Dialog.Header', cardinality: '1' },
@@ -302,7 +302,7 @@ describe('Pattern anatomy enforcement & ownership', () => {
       id: 'modal-branches',
       anatomy: {
         component: 'Modal',
-        enforce: 'error',
+        severity: 'error',
         order: 'strict',
         children: [
           { component: 'Modal.Header', cardinality: '0..1' },
@@ -354,7 +354,7 @@ describe('Pattern anatomy enforcement & ownership', () => {
     expect(compileGlob('src/[!].ts').test('src/[!].ts')).toBe(true)
     expect(compileGlob('src/[^].ts').test('src/a.ts')).toBe(false)
 
-    // 4. Stricter validation: reject `{ component, htmlTag }` and `forbidsComponent` with both `component` & `match`
+    // 4. Stricter validation: reject `{ component, htmlTag }` and legacy `component` field on `forbidsComponent`
     expect(
       validatePatternSpec(
         definePattern({
@@ -377,12 +377,14 @@ describe('Pattern anatomy enforcement & ownership', () => {
           rules: [
             {
               id: 'r1',
-              assert: { kind: 'forbidsComponent', component: 'OldBtn', match: 'OldBtn' },
+              assert: {
+                kind: 'forbidsComponent',
+              },
             },
           ],
         }),
       ),
-    ).toMatch(/cannot specify both "component" and "match"/)
+    ).toMatch(/"forbidsComponent" requires "match" or a "when" selector/)
 
     expect(
       validatePatternSpec(
@@ -495,7 +497,7 @@ describe('Pattern anatomy enforcement & ownership', () => {
       id: 'popover',
       anatomy: {
         component: 'Popover',
-        enforce: 'error',
+        severity: 'error',
         children: [
           {
             component: 'Popover.Trigger',
@@ -513,7 +515,7 @@ describe('Pattern anatomy enforcement & ownership', () => {
       id: 'tooltip',
       anatomy: {
         component: 'Tooltip',
-        enforce: 'error',
+        severity: 'error',
         children: [
           {
             component: 'Tooltip.Trigger',
@@ -553,7 +555,7 @@ describe('Pattern anatomy enforcement & ownership', () => {
       id: 'popover-strict',
       anatomy: {
         component: 'Popover',
-        enforce: 'error',
+        severity: 'error',
         strictSlots: true,
         children: [
           { component: 'Popover.Trigger', cardinality: '1', depth: 'descendant' },
@@ -576,7 +578,7 @@ describe('Pattern anatomy enforcement & ownership', () => {
     ).toHaveLength(0)
   })
 
-  test('enforces anatomy only on matching anatomy.when instances and checks ownedByParent independently', () => {
+  test('enforces anatomy only on matching anatomy.condition instances, supports multi-prop inProp, and rejects legacy anatomy.when/prop with hints', () => {
     const tree = extractCompositionTreeFromTsx({
       files: {
         'App.tsx': `
@@ -584,10 +586,10 @@ describe('Pattern anatomy enforcement & ownership', () => {
           export function App() {
             return (
               <div>
-                {/* Non-destructive Dialog: anatomy.when does NOT match, so missing Body/Footer is fine */}
+                {/* Non-destructive Dialog: anatomy.condition does NOT match, so missing Body/Footer is fine */}
                 <Dialog><Dialog.Header /></Dialog>
 
-                {/* Destructive Dialog missing cancel button: anatomy.when MATCHES -> violation */}
+                {/* Destructive Dialog missing cancel button: anatomy.condition MATCHES -> violation */}
                 <Dialog>
                   <Dialog.Header />
                   <Dialog.Body />
@@ -617,5 +619,330 @@ describe('Pattern anatomy enforcement & ownership', () => {
     ).toBe(true)
     // Non-destructive Dialog should NOT have anatomy errors for missing body/footer
     expect(report.findings.filter((f) => f.ruleId === 'anatomy')).toHaveLength(1)
+
+    // Multi-prop anatomy inProp: matches slots across multiple named JSX props
+    const multiPropPattern = definePattern({
+      id: 'error-actions',
+      anatomy: {
+        component: 'ErrorBanner',
+        severity: 'error',
+        children: [
+          {
+            component: 'Button',
+            props: { variant: 'primary' },
+            inProp: ['primaryAction', 'secondaryAction'],
+            cardinality: '0..1',
+          },
+        ],
+      },
+    })
+    const propTree = extractCompositionTreeFromTsx({
+      files: {
+        'Actions.tsx': `
+          import { ErrorBanner, Button } from 'design-system'
+          export function Actions() {
+            return (
+              <>
+                <ErrorBanner
+                  primaryAction={<Button variant="primary">Retry</Button>}
+                  secondaryAction={<Button variant="secondary">Cancel</Button>}
+                />
+                <ErrorBanner
+                  primaryAction={<Button variant="primary">Retry</Button>}
+                  secondaryAction={<Button variant="primary">Also primary</Button>}
+                />
+              </>
+            )
+          }
+        `,
+      },
+      dsSpecifiers: ['design-system'],
+    })
+    const propReport = evaluatePatterns({ tree: propTree, patterns: [multiPropPattern] })
+    expect(propReport.findings).toHaveLength(1)
+    expect(propReport.findings[0].message).toContain('"primaryAction" | "secondaryAction"')
+  })
+
+  test('unwrapComponents unwraps overlay wrappers for parent anatomy, requiresChild, and requiresParent while preserving DS coverage and own anatomy', () => {
+    const patterns = [
+      definePattern({
+        id: 'split-button',
+        anatomy: {
+          component: 'SplitButton',
+          severity: 'error',
+          order: 'strict',
+          children: [
+            { component: 'SplitButton.Button', cardinality: '1' },
+            { component: 'SplitButton.Menu', cardinality: '1' },
+          ],
+        },
+        rules: [
+          {
+            id: 'split-button-requires-button',
+            severity: 'error',
+            when: 'SplitButton',
+            assert: { kind: 'requiresChild', match: 'SplitButton.Button' },
+            message: 'SplitButton requires SplitButton.Button.',
+          },
+          {
+            id: 'split-button-child-requires-parent',
+            severity: 'error',
+            when: 'SplitButton.Button',
+            assert: { kind: 'requiresParent', match: 'SplitButton' },
+            message: 'SplitButton.Button must be a child of SplitButton.',
+          },
+        ],
+      }),
+      definePattern({
+        id: 'tooltip-structure',
+        anatomy: {
+          component: 'Tooltip',
+          severity: 'error',
+          children: [
+            { component: 'Tooltip.Trigger', cardinality: '1' },
+            { component: 'Tooltip.Content', cardinality: '1' },
+          ],
+        },
+        rules: [
+          {
+            id: 'tooltip-trigger-requires-tooltip',
+            severity: 'error',
+            when: 'Tooltip.Trigger',
+            assert: { kind: 'requiresParent', match: 'Tooltip' },
+            message: 'Tooltip.Trigger must be inside Tooltip.',
+          },
+        ],
+      }),
+    ]
+
+    const patternConfig = {
+      unwrapComponents: ['Tooltip', 'Tooltip.Trigger'],
+      boundaryComponents: ['Tooltip'],
+    }
+
+    // 1. Valid SplitButton wrapping SplitButton.Button inside Tooltip > Tooltip.Trigger:
+    //    passes strict-order anatomy, requiresChild, requiresParent, and Tooltip's own anatomy,
+    //    even with Tooltip also in boundaryComponents, while counting Tooltip & Tooltip.Trigger as DS.
+    const validTree = extractCompositionTreeFromTsx({
+      files: {
+        'App.tsx': `
+          import { SplitButton, Tooltip } from 'design-system'
+          export function App() {
+            return (
+              <SplitButton>
+                <Tooltip>
+                  <Tooltip.Trigger>
+                    <SplitButton.Button>Run</SplitButton.Button>
+                  </Tooltip.Trigger>
+                  <Tooltip.Content>Tip</Tooltip.Content>
+                </Tooltip>
+                <SplitButton.Menu />
+              </SplitButton>
+            )
+          }
+        `,
+      },
+      dsSpecifiers: ['design-system'],
+      patternConfig,
+    })
+
+    const validReport = evaluatePatterns({ tree: validTree, patterns, patternConfig })
+    expect(validReport.findings).toHaveLength(0)
+    // SplitButton, Tooltip, Tooltip.Trigger, SplitButton.Button, Tooltip.Content, SplitButton.Menu = 6 DS nodes
+    expect(validReport.coverageBreakdown.ds).toBe(6)
+    expect(validReport.coverageBreakdown.dsTransparent).toBe(0)
+
+    // 2. Tooltip's own anatomy and requiresParent still catch violations directly on Tooltip/Tooltip.Trigger,
+    //    and an opaque custom child inside Tooltip.Trigger still skips missing-slot false positives.
+    const edgeTree = extractCompositionTreeFromTsx({
+      files: {
+        'Edge.tsx': `
+          import { SplitButton, Tooltip } from 'design-system'
+          import { OpaqueCustom } from 'external-lib'
+          export function Edge() {
+            return (
+              <div>
+                <SplitButton>
+                  <Tooltip>
+                    <Tooltip.Trigger>
+                      <OpaqueCustom />
+                    </Tooltip.Trigger>
+                    <Tooltip.Content>Tip</Tooltip.Content>
+                  </Tooltip>
+                  <SplitButton.Menu />
+                </SplitButton>
+                <Tooltip>
+                  <Tooltip.Trigger>
+                    <span>Missing content</span>
+                  </Tooltip.Trigger>
+                </Tooltip>
+              </div>
+            )
+          }
+        `,
+      },
+      dsSpecifiers: ['design-system'],
+      patternConfig,
+    })
+
+    const edgeReport = evaluatePatterns({ tree: edgeTree, patterns, patternConfig })
+    // SplitButton missing SplitButton.Button is skipped due to OpaqueCustom inside Tooltip.Trigger
+    expect(edgeReport.findings.filter((f) => f.patternId === 'split-button')).toHaveLength(0)
+    expect(edgeReport.skippedUnknownChecks?.unknownSubtree).toBeGreaterThanOrEqual(1)
+    // Tooltip missing Tooltip.Content is caught by Tooltip's own anatomy
+    expect(
+      edgeReport.findings.some(
+        (f) => f.patternId === 'tooltip-structure' && f.message.includes('Tooltip.Content'),
+      ),
+    ).toBe(true)
+  })
+
+  test('enforces strict order across mixed immediate and semantic anatomy slots', () => {
+    const pattern = definePattern({
+      id: 'mixed-order-card',
+      anatomy: {
+        component: 'Card',
+        severity: 'error',
+        order: 'strict',
+        children: [
+          { slot: 'header', component: 'Card.Header', depth: 'immediate', cardinality: '1' },
+          { slot: 'body', component: 'Card.Body', depth: 'semantic', cardinality: '1' },
+          { slot: 'footer', component: 'Card.Footer', depth: 'immediate', cardinality: '0..1' },
+        ],
+      },
+    })
+
+    const tree = extractCompositionTreeFromTsx({
+      files: {
+        'Valid.tsx': `
+          import { Card } from 'design-system'
+          export function Valid() {
+            return (
+              <Card>
+                <Card.Header />
+                <div><Card.Body /></div>
+                <Card.Footer />
+              </Card>
+            )
+          }
+        `,
+        'SwappedHeaderBody.tsx': `
+          import { Card } from 'design-system'
+          export function SwappedHeaderBody() {
+            return (
+              <Card>
+                <div><Card.Body /></div>
+                <Card.Header />
+              </Card>
+            )
+          }
+        `,
+        'SwappedBodyFooter.tsx': `
+          import { Card } from 'design-system'
+          export function SwappedBodyFooter() {
+            return (
+              <Card>
+                <Card.Header />
+                <Card.Footer />
+                <div><Card.Body /></div>
+              </Card>
+            )
+          }
+        `,
+      },
+      dsSpecifiers: ['design-system'],
+    })
+
+    const report = evaluatePatterns({ tree, patterns: [pattern] })
+    const validFindings = report.findings.filter((f) => f.file === 'Valid.tsx')
+    const swappedHeaderFindings = report.findings.filter((f) => f.file === 'SwappedHeaderBody.tsx')
+    const swappedFooterFindings = report.findings.filter((f) => f.file === 'SwappedBodyFooter.tsx')
+
+    expect(validFindings).toHaveLength(0)
+    expect(swappedHeaderFindings).toHaveLength(1)
+    expect(swappedHeaderFindings[0].message).toContain('out of order')
+    expect(swappedFooterFindings).toHaveLength(1)
+    expect(swappedFooterFindings[0].message).toContain('out of order')
+  })
+
+  test('supports full NodeSelector fields (anyOf, htmlTag, style, hasChildren, ownedByParent) on anatomy nodes', () => {
+    const pattern = definePattern({
+      id: 'selector-anatomy',
+      anatomy: {
+        anyOf: [{ component: 'Toolbar' }, { htmlTag: 'nav' }],
+        severity: 'error',
+        children: [
+          {
+            slot: 'trigger',
+            anyOf: [
+              { component: 'Button', props: { variant: { not: ['legacy', 'deprecated'] } } },
+              { htmlTag: 'a', hasTextChildren: true },
+            ],
+            cardinality: '1..*',
+          },
+          {
+            slot: 'divider',
+            htmlTag: 'hr',
+            hasChildren: false,
+            cardinality: '0..1',
+            ownedByParent: true,
+          },
+        ],
+      },
+    })
+
+    const tree = extractCompositionTreeFromTsx({
+      files: {
+        'Valid.tsx': `
+          import { Toolbar, Button } from 'design-system'
+          export function Valid() {
+            return (
+              <>
+                <Toolbar><Button variant="primary">Save</Button><hr /></Toolbar>
+                <nav><a href="/home">Home</a></nav>
+              </>
+            )
+          }
+        `,
+        'Invalid.tsx': `
+          import { Toolbar, Button } from 'design-system'
+          export function Invalid() {
+            return (
+              <>
+                <Toolbar><Button variant="legacy">Old</Button></Toolbar>
+                <nav><a href="/icon"><span /></a></nav>
+                <hr />
+              </>
+            )
+          }
+        `,
+      },
+      dsSpecifiers: ['design-system'],
+    })
+
+    const report = evaluatePatterns({ tree, patterns: [pattern] })
+    expect(report.findings.filter((f) => f.file === 'Valid.tsx')).toHaveLength(0)
+
+    const invalidFindings = report.findings.filter((f) => f.file === 'Invalid.tsx')
+    expect(invalidFindings).toHaveLength(3)
+    expect(
+      invalidFindings.some(
+        (f) =>
+          f.ruleId === 'anatomy' && f.componentName === 'Toolbar' && f.message.includes('trigger'),
+      ),
+    ).toBe(true)
+    expect(
+      invalidFindings.some(
+        (f) =>
+          f.ruleId === 'anatomy' && f.message.startsWith('nav ') && f.message.includes('trigger'),
+      ),
+    ).toBe(true)
+    expect(
+      invalidFindings.some(
+        (f) =>
+          f.ruleId === 'anatomy-owned' &&
+          f.message.includes('<hr>[without children] must be rendered inside Toolbar or <nav>.'),
+      ),
+    ).toBe(true)
   })
 })

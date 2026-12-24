@@ -22,7 +22,7 @@ describe('diffPatterns', () => {
     const base = [
       definePattern({
         id: 'dialog-rules',
-        anatomy: { component: 'Dialog', enforce: 'warning', children: [] },
+        anatomy: { component: 'Dialog', severity: 'warning', children: [] },
         rules: [
           {
             id: 'no-nested-dialog',
@@ -43,7 +43,7 @@ describe('diffPatterns', () => {
     const head = [
       definePattern({
         id: 'dialog-rules',
-        anatomy: { component: 'Dialog', enforce: 'error', children: [] },
+        anatomy: { component: 'Dialog', severity: 'error', children: [] },
         rules: [
           {
             id: 'no-nested-dialog',
@@ -80,7 +80,7 @@ describe('diffPatterns', () => {
     expect(md).toContain('## Breaking (3)')
     expect(md).toContain('`strict-new-pattern`')
     expect(md).toContain('severity `warning` -> `error`')
-    expect(md).toContain('anatomy enforcement')
+    expect(md).toContain('anatomy severity')
 
     const json = JSON.parse(
       formatDiff({ tokens: emptyTokenDiff, patterns: diff }, 'json', {
@@ -129,7 +129,7 @@ describe('diffPatterns', () => {
         id: 'dialog-rules',
         anatomy: {
           component: 'Dialog',
-          enforce: 'error',
+          severity: 'error',
           children: [{ component: 'Dialog.Header', cardinality: '1' }],
         },
         rules: [
@@ -147,7 +147,7 @@ describe('diffPatterns', () => {
         id: 'dialog-rules',
         anatomy: {
           component: 'Dialog',
-          enforce: 'error',
+          severity: 'error',
           children: [
             { component: 'Dialog.Header', cardinality: '1' },
             { component: 'Dialog.Footer', cardinality: '1' },
@@ -217,7 +217,7 @@ describe('diffPatterns', () => {
       headOverrides: { 'dialog-descriptive': 'error' },
     })
     const kinds = diff.changed[0].changes.map((c) => c.kind)
-    expect(kinds).not.toContain('anatomyEnforceChanged')
+    expect(kinds).not.toContain('anatomySeverityChanged')
     expect(kinds).toContain('anatomyOwnedChanged')
 
     const ownedChange = diff.changed[0].changes.find((c) => c.kind === 'anatomyOwnedChanged')

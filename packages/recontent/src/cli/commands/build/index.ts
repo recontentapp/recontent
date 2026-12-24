@@ -243,6 +243,7 @@ async function executeBuild(
         patterns,
         components,
         transparentComponents: patternConfig?.transparentComponents,
+        unwrapComponents: patternConfig?.unwrapComponents,
         boundaryComponents: patternConfig?.boundaryComponents,
       })
 

@@ -9,6 +9,7 @@ import { definePattern, evaluatePatterns } from '../../src/index.js'
 import {
   applyBaseline,
   baselineKeyFile,
+  baselineKeyOffenderFiles,
   baselineKeyRule,
   extractCompositionFromFiles,
   findingBaselineKey,
@@ -230,6 +231,106 @@ describe('Baselines, import scanning & import-edge cache', () => {
     expect(applied.staleKeys).toEqual([])
   })
 
+  test('cross-file slot violations emit per-caller findings and distinct baselineKeys so baselines never mask new callers', () => {
+    const pattern = definePattern({
+      id: 'button-stack',
+      rules: [
+        {
+          id: 'single-primary',
+          severity: 'error',
+          when: 'ButtonStack',
+          assert: {
+            kind: 'maxDescendants',
+            match: { component: 'Button', props: { variant: 'primary' } },
+            max: 1,
+          },
+          message: 'At most 1 primary Button.',
+        },
+      ],
+    })
+
+    const errorComp = [
+      "import { ButtonStack } from 'design-system'",
+      'export function ErrorBanner({ primaryAction, secondaryAction }: { primaryAction?: React.ReactNode; secondaryAction?: React.ReactNode }) {',
+      '  return <ButtonStack>{primaryAction}{secondaryAction}</ButtonStack>',
+      '}',
+    ].join('\n')
+
+    const callerA = [
+      "import { Button } from 'design-system'",
+      "import { ErrorBanner } from './ErrorBanner'",
+      'export const CallerA = () => (',
+      '  <ErrorBanner primaryAction={<Button variant="primary">A1</Button>} secondaryAction={<Button variant="primary">A2</Button>} />',
+      ')',
+    ].join('\n')
+
+    const callerB = [
+      "import { Button } from 'design-system'",
+      "import { ErrorBanner } from './ErrorBanner'",
+      'export const CallerB = () => (',
+      '  <ErrorBanner primaryAction={<Button variant="primary">B1</Button>} secondaryAction={<Button variant="primary">B2</Button>} />',
+      ')',
+    ].join('\n')
+
+    // 1. Baseline existing CallerA violation
+    const beforeReport = evaluatePatterns({
+      tree: extractCompositionFromFiles({
+        files: { 'src/ErrorBanner.tsx': errorComp, 'src/CallerA.tsx': callerA },
+        dsSpecifiers: ['design-system'],
+      }).tree,
+      patterns: [pattern],
+    })
+    expect(beforeReport.findings).toHaveLength(1)
+    const keyA = findingBaselineKey(beforeReport.findings[0])
+    expect(baselineKeyFile(keyA)).toBe('src/ErrorBanner.tsx')
+    expect(baselineKeyOffenderFiles(keyA)).toEqual(['src/CallerA.tsx'])
+    const baseline = new Set([keyA])
+
+    // 2. New CallerB introduces a brand-new violation (and CallerA lines shift): CallerB must NOT be masked!
+    const shiftedCallerA = `\n\n// shifted comment\n${callerA}`
+    const afterReport = evaluatePatterns({
+      tree: extractCompositionFromFiles({
+        files: {
+          'src/ErrorBanner.tsx': errorComp,
+          'src/CallerA.tsx': shiftedCallerA,
+          'src/CallerB.tsx': callerB,
+        },
+        dsSpecifiers: ['design-system'],
+      }).tree,
+      patterns: [pattern],
+    })
+    expect(afterReport.findings).toHaveLength(2)
+
+    // Each finding keeps only its own caller's relatedLocations (no cross-caller bleed)
+    for (const f of afterReport.findings) {
+      const files = new Set(f.relatedLocations?.map((r) => r.sourceLoc.split(':')[0]))
+      expect(files.size).toBe(1)
+    }
+
+    const applied = applyBaseline(afterReport.findings, baseline)
+    expect(applied.baselinedCount).toBe(1)
+    expect(applied.staleKeys).toEqual([])
+    expect(applied.activeFindings).toHaveLength(1)
+    expect(applied.activeFindings[0].relatedLocations?.[0].sourceLoc).toContain('src/CallerB.tsx')
+
+    // 3. Scoped baseline check on CallerB only must NOT mark CallerA's key stale,
+    //    while scoped check on CallerA after fixing CallerA DOES mark CallerA's key stale.
+    const scopedOnB = applyBaseline(
+      afterReport.findings.filter((f) =>
+        f.relatedLocations?.some((r) => r.sourceLoc.startsWith('src/CallerB.tsx')),
+      ),
+      baseline,
+      { isInScope: (file) => file === 'src/CallerB.tsx' },
+    )
+    expect(scopedOnB.staleKeys).toEqual([])
+    expect(scopedOnB.activeFindings).toHaveLength(1)
+
+    const scopedOnFixedA = applyBaseline([], baseline, {
+      isInScope: (file) => file === 'src/CallerA.tsx',
+    })
+    expect(scopedOnFixedA.staleKeys).toEqual([keyA])
+  })
+
   test('scanFileImports omits type-only edges and import-edge-cache v5 supports compact entries, warming, and git invalidation', () => {
     // 1. Type-only imports/re-exports are omitted while value imports and barrels are preserved
     const tsxScan = scanFileImports(
@@ -421,5 +522,219 @@ describe('Baselines, import scanning & import-edge cache', () => {
     } finally {
       fs.rmSync(monoDir, { recursive: true, force: true })
     }
+  })
+
+  test('scopes slot-caller attribution so unrelated caller props do not duplicate findings or pollute baselineKey', () => {
+    const popoverPattern = definePattern({
+      id: 'popover-structure',
+      anatomy: {
+        component: 'Popover',
+        severity: 'warning',
+        children: [
+          { component: 'Popover.Trigger', cardinality: '1' },
+          { component: 'Popover.Content', cardinality: '1' },
+        ],
+      },
+    })
+
+    // 1. Local conditional Popover.Content with caller-supplied trigger inside Popover.Trigger:
+    //    must produce 1 finding, no [from:...] suffix, and identical baselineKey as callers are added.
+    const baseFiles = {
+      'src/ChartLegend.tsx': `
+        import { Popover } from 'design-system'
+        export function ChartLegend({ trigger, show }: { trigger: React.ReactNode; show: boolean }) {
+          return (
+            <Popover>
+              <Popover.Trigger>{trigger}</Popover.Trigger>
+              {show && <Popover.Content>Details</Popover.Content>}
+            </Popover>
+          )
+        }
+      `,
+      'src/PageA.tsx': `
+        import { ChartLegend } from './ChartLegend'
+        export const PageA = () => <ChartLegend trigger={<span>A</span>} show />
+      `,
+      'src/PageB.tsx': `
+        import { ChartLegend } from './ChartLegend'
+        export const PageB = () => <ChartLegend trigger={<span>B</span>} show={false} />
+      `,
+    }
+
+    const reportTwoCallers = evaluatePatterns({
+      tree: extractCompositionFromFiles({ files: baseFiles, dsSpecifiers: ['design-system'] }).tree,
+      patterns: [popoverPattern],
+    })
+    expect(reportTwoCallers.findings).toHaveLength(1)
+    expect(reportTwoCallers.findings[0].baselineKey).not.toContain('[from:')
+
+    const reportThreeCallers = evaluatePatterns({
+      tree: extractCompositionFromFiles({
+        files: {
+          ...baseFiles,
+          'src/PageC.tsx': `
+            import { ChartLegend } from './ChartLegend'
+            export const PageC = () => <ChartLegend trigger={<span>C</span>} show />
+          `,
+        },
+        dsSpecifiers: ['design-system'],
+      }).tree,
+      patterns: [popoverPattern],
+    })
+    expect(reportThreeCallers.findings).toHaveLength(1)
+    expect(reportThreeCallers.findings[0].baselineKey).toBe(
+      reportTwoCallers.findings[0].baselineKey,
+    )
+
+    // 2. Local missing Popover.Content with caller-supplied trigger inside Popover.Trigger:
+    //    must produce 1 finding with no [from:...] suffix.
+    const localMissingReport = evaluatePatterns({
+      tree: extractCompositionFromFiles({
+        files: {
+          'src/TriggerOnly.tsx': `
+            import { Popover } from 'design-system'
+            export function TriggerOnly({ trigger }: { trigger: React.ReactNode }) {
+              return <Popover><Popover.Trigger>{trigger}</Popover.Trigger></Popover>
+            }
+          `,
+          'src/PageA.tsx': `
+            import { TriggerOnly } from './TriggerOnly'
+            export const PageA = () => <TriggerOnly trigger={<span>A</span>} />
+          `,
+          'src/PageB.tsx': `
+            import { TriggerOnly } from './TriggerOnly'
+            export const PageB = () => <TriggerOnly trigger={<span>B</span>} />
+          `,
+        },
+        dsSpecifiers: ['design-system'],
+      }).tree,
+      patterns: [popoverPattern],
+    })
+    expect(localMissingReport.findings).toHaveLength(1)
+    expect(localMissingReport.findings[0].baselineKey).not.toContain('[from:')
+
+    // 3. Caller-supplied Popover children missing Popover.Content from two callers:
+    //    must STILL produce per-caller [from:...] findings.
+    const callerMissingReport = evaluatePatterns({
+      tree: extractCompositionFromFiles({
+        files: {
+          'src/PopoverWrapper.tsx': `
+            import { Popover } from 'design-system'
+            export function PopoverWrapper({ children }: { children: React.ReactNode }) {
+              return <Popover>{children}</Popover>
+            }
+          `,
+          'src/CallerA.tsx': `
+            import { Popover } from 'design-system'
+            import { PopoverWrapper } from './PopoverWrapper'
+            export const CallerA = () => <PopoverWrapper><Popover.Trigger>A</Popover.Trigger></PopoverWrapper>
+          `,
+          'src/CallerB.tsx': `
+            import { Popover } from 'design-system'
+            import { PopoverWrapper } from './PopoverWrapper'
+            export const CallerB = () => <PopoverWrapper><Popover.Trigger>B</Popover.Trigger></PopoverWrapper>
+          `,
+        },
+        dsSpecifiers: ['design-system'],
+      }).tree,
+      patterns: [popoverPattern],
+    })
+    expect(callerMissingReport.findings).toHaveLength(2)
+    expect(callerMissingReport.findings.map((f) => f.baselineKey)).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('[from:src/CallerA.tsx]'),
+        expect.stringContaining('[from:src/CallerB.tsx]'),
+      ]),
+    )
+
+    // 4. Caller-supplied conditional Popover.Content must STILL attribute to the caller.
+    const callerConditionalReport = evaluatePatterns({
+      tree: extractCompositionFromFiles({
+        files: {
+          'src/FlexiblePopover.tsx': `
+            import { Popover } from 'design-system'
+            export function FlexiblePopover({ trigger, content }: { trigger: React.ReactNode; content: React.ReactNode }) {
+              return <Popover><Popover.Trigger>{trigger}</Popover.Trigger>{content}</Popover>
+            }
+          `,
+          'src/CallerA.tsx': `
+            import { Popover } from 'design-system'
+            import { FlexiblePopover } from './FlexiblePopover'
+            export const CallerA = ({ ok }: { ok: boolean }) => (
+              <FlexiblePopover trigger={<span>A</span>} content={ok && <Popover.Content>A</Popover.Content>} />
+            )
+          `,
+        },
+        dsSpecifiers: ['design-system'],
+      }).tree,
+      patterns: [popoverPattern],
+    })
+    expect(callerConditionalReport.findings).toHaveLength(1)
+    expect(callerConditionalReport.findings[0].baselineKey).toContain('[from:src/CallerA.tsx]')
+  })
+
+  test('contextual baseline keys survive layout wrapper migrations and unrelated sibling branch insertions', () => {
+    const splitButtonPattern = definePattern({
+      id: 'split-button',
+      anatomy: {
+        component: 'SplitButton',
+        severity: 'warning',
+        children: [{ component: 'SplitButton.Action', cardinality: '1' }],
+      },
+      rules: [],
+    })
+
+    const beforeTree = extractCompositionFromFiles({
+      files: {
+        'src/Toolbar.tsx': [
+          "import { SplitButton } from 'design-system'",
+          "import { FlexDiv } from 'legacy-layout'",
+          'export function Toolbar({ show }: { show: boolean }) {',
+          '  return <FlexDiv>{show && <SplitButton variant="primary" />}</FlexDiv>',
+          '}',
+        ].join('\n'),
+      },
+      dsSpecifiers: ['design-system'],
+    }).tree
+
+    const beforeReport = evaluatePatterns({ tree: beforeTree, patterns: [splitButtonPattern] })
+    expect(beforeReport.findings).toHaveLength(1)
+    const beforeFinding = beforeReport.findings[0]
+    expect(beforeFinding.baselineKey).not.toContain('FlexDiv')
+    expect(beforeFinding.baselineKey).not.toContain('branch')
+    expect(beforeFinding.structuralPath).toContain('~FlexDiv[0]>branch[0:0]>SplitButton[0]')
+
+    // Migrate <FlexDiv> -> <Box> and add an unrelated sibling branch and distinct sibling SplitButton above
+    const afterTree = extractCompositionFromFiles({
+      files: {
+        'src/Toolbar.tsx': [
+          "import { Box, Banner, SplitButton } from 'design-system'",
+          'export function Toolbar({ show, showBanner }: { show: boolean; showBanner: boolean }) {',
+          '  return (',
+          '    <Box>',
+          '      {showBanner && <Banner />}',
+          '      <SplitButton variant="secondary" />',
+          '      {show && <SplitButton variant="primary" />}',
+          '    </Box>',
+          '  )',
+          '}',
+        ].join('\n'),
+      },
+      dsSpecifiers: ['design-system'],
+    }).tree
+
+    const afterReport = evaluatePatterns({ tree: afterTree, patterns: [splitButtonPattern] })
+    expect(afterReport.findings).toHaveLength(2)
+
+    const applied = applyBaseline(
+      afterReport.findings,
+      new Set([findingBaselineKey(beforeFinding)]),
+    )
+    expect(applied.baselinedCount).toBe(1)
+    expect(applied.staleKeys).toEqual([])
+    expect(applied.activeFindings).toHaveLength(1)
+    expect(applied.activeFindings[0].line).toBe(6)
+    expect(afterReport.findings[1].id).toBe(beforeFinding.id)
+    expect(afterReport.findings[1].baselineKey).toBe(beforeFinding.baselineKey)
   })
 })

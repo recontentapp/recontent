@@ -1,13 +1,19 @@
 import {
   AstNode,
   DeferredAssignAlias,
+  PendingAssignSource,
   RawComponentDef,
   collectDeclarationDefs,
+  extractDottedPath,
+  getPropertyKeyName,
   isNullishLiteral,
+  isObjectAssignCallee,
   unwrapComponentInit,
   unwrapExpression,
 } from './ast-helpers.js'
 import {
+  CompoundMembers,
+  CompoundTargetRef,
   ExtractionDiagnostics,
   FileExportEntry,
   FileImportInfo,
@@ -21,6 +27,7 @@ export type IndexedModule = {
   imports: FileImportInfo
   rawDefs: Map<string, RawComponentDef>
   localDefAliases: Map<string, string>
+  compoundMembers: Map<string, CompoundMembers>
   exports: Map<string, FileExportEntry>
   starReexports: string[]
   dsStarReexports: string[]
@@ -55,6 +62,8 @@ export function indexModuleDeclarations(options: {
   }
   const rawDefs = new Map<string, RawComponentDef>()
   const deferredAssignAliases: DeferredAssignAlias[] = []
+  const pendingAssignSources: PendingAssignSource[] = []
+  const pendingPropAssigns: { targetName: string; propPath: string; valueNode: AstNode }[] = []
   const exports = new Map<string, FileExportEntry>()
   const starReexports: string[] = []
   const dsStarReexports: string[] = []
@@ -102,7 +111,14 @@ export function indexModuleDeclarations(options: {
       }
     }
 
-    return collectDeclarationDefs(decl, exported, rawDefs, topLevelBindings, deferredAssignAliases)
+    return collectDeclarationDefs(
+      decl,
+      exported,
+      rawDefs,
+      topLevelBindings,
+      deferredAssignAliases,
+      pendingAssignSources,
+    )
   }
 
   for (const stmt of program.body) {
@@ -302,8 +318,23 @@ export function indexModuleDeclarations(options: {
             ...(unwrapped.isClassRender ? { isClassRender: true } : {}),
             exported: true,
           })
+
+          if (unwrapped.assignSources) {
+            pendingAssignSources.push({
+              targetName: '__default__',
+              sources: unwrapped.assignSources,
+            })
+          }
+
           exports.set('default', { kind: 'local', localName: '__default__' })
         } else if (unwrapped?.kind === 'alias') {
+          if (unwrapped.assignSources) {
+            pendingAssignSources.push({
+              targetName: unwrapped.targetName,
+              sources: unwrapped.assignSources,
+            })
+          }
+
           exports.set('default', { kind: 'local', localName: unwrapped.targetName })
           const existingDef = rawDefs.get(unwrapped.targetName)
 
@@ -359,6 +390,37 @@ export function indexModuleDeclarations(options: {
       stmt.type === 'VariableDeclaration'
     ) {
       indexDeclaration(stmt, false)
+      continue
+    }
+
+    if (stmt.type === 'ExpressionStatement') {
+      const expr = unwrapExpression(stmt.expression)
+
+      if (
+        expr?.type === 'CallExpression' &&
+        isObjectAssignCallee(expr.callee) &&
+        Array.isArray(expr.arguments) &&
+        expr.arguments.length >= 2
+      ) {
+        const arg0 = unwrapExpression(expr.arguments[0])
+
+        if (arg0?.type === 'Identifier') {
+          pendingAssignSources.push({
+            targetName: arg0.name,
+            sources: expr.arguments.slice(1),
+          })
+        }
+      } else if (expr?.type === 'AssignmentExpression' && expr.operator === '=') {
+        const lhs = extractDottedPath(expr.left)
+
+        if (lhs?.subPath && expr.right) {
+          pendingPropAssigns.push({
+            targetName: lhs.root,
+            propPath: lhs.subPath,
+            valueNode: expr.right,
+          })
+        }
+      }
     }
   }
 
@@ -436,12 +498,166 @@ export function indexModuleDeclarations(options: {
     }
   }
 
+  // Build compound subcomponent attachment metadata from `Object.assign(Cmp, ...)` and `Cmp.Sub = ...`
+  const compoundMembers = new Map<string, CompoundMembers>()
+
+  if (pendingAssignSources.length > 0 || pendingPropAssigns.length > 0) {
+    const compoundTargetNames = new Set<string>()
+
+    for (const op of pendingAssignSources) {
+      compoundTargetNames.add(op.targetName)
+    }
+
+    for (const op of pendingPropAssigns) {
+      compoundTargetNames.add(op.targetName)
+    }
+
+    function getOrCreateMembers(targetName: string): CompoundMembers {
+      let entry = compoundMembers.get(targetName)
+
+      if (!entry) {
+        const baseDef = localDefAliases.get(targetName)
+        entry = {
+          props: new Map(),
+          spreads: [],
+          ...(baseDef ? { baseDef } : {}),
+        }
+        compoundMembers.set(targetName, entry)
+      }
+
+      return entry
+    }
+
+    function resolveExprToCompoundRef(node: AstNode): CompoundTargetRef | undefined {
+      const dotted = extractDottedPath(node)
+
+      if (!dotted) {
+        return undefined
+      }
+
+      const { root, subPath } = dotted
+
+      if (imports.dsNamespaces.has(root)) {
+        return subPath ? { kind: 'ds', component: subPath } : undefined
+      }
+
+      const dsCanonical = imports.dsNamed.get(root)
+
+      if (dsCanonical) {
+        return {
+          kind: 'ds',
+          component: subPath ? `${dsCanonical}.${subPath}` : dsCanonical,
+        }
+      }
+
+      const localImport = imports.localImports.get(root)
+
+      if (localImport) {
+        return {
+          kind: 'local-import',
+          file: localImport.file,
+          exportName: localImport.exportName,
+          ...(subPath ? { subPath } : {}),
+        }
+      }
+
+      const localNsFile = imports.localNamespaces.get(root)
+
+      if (localNsFile) {
+        return { kind: 'local-ns', file: localNsFile, exportName: subPath ?? '' }
+      }
+
+      const targetKey = compoundTargetNames.has(root) ? root : (localDefAliases.get(root) ?? root)
+
+      if (rawDefs.has(targetKey) || compoundTargetNames.has(targetKey)) {
+        return {
+          kind: 'local-def',
+          name: targetKey,
+          ...(subPath ? { subPath } : {}),
+        }
+      }
+
+      return undefined
+    }
+
+    for (const op of pendingAssignSources) {
+      const entry = getOrCreateMembers(op.targetName)
+
+      if (op.baseTargetName && op.baseTargetName !== op.targetName) {
+        const baseRef = resolveExprToCompoundRef({ type: 'Identifier', name: op.baseTargetName })
+
+        if (baseRef) {
+          entry.spreads.push(baseRef)
+        }
+      }
+
+      for (const rawSource of op.sources) {
+        const source = unwrapExpression(rawSource)
+
+        if (!source) {
+          continue
+        }
+
+        if (source.type === 'ObjectExpression') {
+          for (const prop of source.properties ?? []) {
+            if (prop.type === 'SpreadElement') {
+              const ref = resolveExprToCompoundRef(prop.argument)
+
+              if (ref) {
+                entry.spreads.push(ref)
+              }
+            } else if (prop.type === 'Property') {
+              const key = getPropertyKeyName(prop)
+
+              if (!key) {
+                continue
+              }
+
+              const ref = resolveExprToCompoundRef(prop.value)
+
+              if (ref) {
+                entry.props.set(key, ref)
+              }
+            }
+          }
+        } else {
+          const ref = resolveExprToCompoundRef(source)
+
+          if (ref) {
+            entry.spreads.push(ref)
+          }
+        }
+      }
+    }
+
+    for (const op of pendingPropAssigns) {
+      const ref = resolveExprToCompoundRef(op.valueNode)
+
+      if (!ref) {
+        continue
+      }
+
+      const entry = getOrCreateMembers(op.targetName)
+      entry.props.set(op.propPath, ref)
+    }
+
+    for (const [key, entry] of compoundMembers) {
+      if (entry.props.size === 0 && entry.spreads.length === 0) {
+        compoundMembers.delete(key)
+      }
+    }
+  }
+
   // Canonicalize exported local aliases and mark hoisted exported functions/classes as exported
   for (const exp of exports.values()) {
     if (exp.kind === 'local') {
       const canonical = localDefAliases.get(exp.localName)
 
       if (canonical) {
+        if (compoundMembers.has(exp.localName)) {
+          exp.aliasName = exp.localName
+        }
+
         exp.localName = canonical
       }
 
@@ -457,6 +673,7 @@ export function indexModuleDeclarations(options: {
     imports,
     rawDefs,
     localDefAliases,
+    compoundMembers,
     exports,
     starReexports,
     dsStarReexports,
@@ -469,6 +686,7 @@ export type TagIdentityContext = {
   imports: FileImportInfo
   rawDefs: Map<string, RawComponentDef>
   localDefAliases: Map<string, string>
+  compoundMembers?: Map<string, CompoundMembers>
   topLevelBindings: Set<string>
   knownDsSet: ReadonlySet<string>
   allowBareKnownComponents: boolean
@@ -487,6 +705,7 @@ export function resolveTagIdentity(
     imports,
     rawDefs,
     localDefAliases,
+    compoundMembers,
     topLevelBindings,
     knownDsSet,
     allowBareKnownComponents,
@@ -505,6 +724,22 @@ export function resolveTagIdentity(
   }
 
   const canonicalLocalDef = localDefAliases.get(rootIdent) ?? rootIdent
+
+  if (subPath && compoundMembers) {
+    if (compoundMembers.has(rootIdent)) {
+      return {
+        kind: 'local-call',
+        target: { kind: 'local-def', name: rootIdent, subPath },
+      }
+    }
+
+    if (canonicalLocalDef !== rootIdent && compoundMembers.has(canonicalLocalDef)) {
+      return {
+        kind: 'local-call',
+        target: { kind: 'local-def', name: canonicalLocalDef, subPath },
+      }
+    }
+  }
 
   if (rawDefs.has(canonicalLocalDef) && !subPath) {
     return { kind: 'local-call', target: { kind: 'local-def', name: canonicalLocalDef } }

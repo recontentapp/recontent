@@ -279,8 +279,8 @@ export function patternHtml(pattern: PatternSpec, knownComponents: ReadonlySet<s
     <h4>Anatomy</h4>
     <pre><code>${escapeHtml(formatAnatomySummary(pattern.anatomy))}</code></pre>
     <p class="lead">${
-      pattern.anatomy.enforce
-        ? `Enforced as <code>${escapeHtml(pattern.anatomy.enforce === true ? 'warning' : pattern.anatomy.enforce)}</code>.`
+      pattern.anatomy.severity && pattern.anatomy.severity !== 'off'
+        ? `Enforced as <code>${escapeHtml(pattern.anatomy.severity)}</code>.`
         : 'Descriptive only (not enforced).'
     }</p>
   </div>`

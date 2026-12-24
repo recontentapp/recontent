@@ -480,7 +480,10 @@ export async function loadCheckSource(params: {
       } catch (error) {
         const msg = `could not load introspection for component validation: ${error instanceof Error ? error.message : String(error)}`
         validationWarnings.push(msg)
-        process.stderr.write(`warning: ${msg}\n`)
+
+        if (options.format === 'text' || options.format === 'summary') {
+          process.stderr.write(`warning: ${msg}\n`)
+        }
       }
 
       addIntrospectionDsIdentity({
@@ -646,7 +649,10 @@ export function collectScopeFiles(params: {
       const hintTarget = options.paths.length === 1 ? options.paths[0] : '<path>'
       const msg = `all checkable files in ${targetDesc} were ignored (by .gitignore, auto-excluded DS sources, or ignorePatterns). Pass --ignore-pattern '!${hintTarget}' to check them explicitly.`
       validationWarnings.push(msg)
-      process.stderr.write(`warning: ${msg}\n`)
+
+      if (options.format === 'text' || options.format === 'summary') {
+        process.stderr.write(`warning: ${msg}\n`)
+      }
     } else {
       const msg = `no checkable files (.tsx, .jsx, .css, .css.ts) found in ${targetDesc}`
 
@@ -657,7 +663,10 @@ export function collectScopeFiles(params: {
       }
 
       validationWarnings.push(msg)
-      process.stderr.write(`warning: ${msg}\n`)
+
+      if (options.format === 'text' || options.format === 'summary') {
+        process.stderr.write(`warning: ${msg}\n`)
+      }
     }
   }
 

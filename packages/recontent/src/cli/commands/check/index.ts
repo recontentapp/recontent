@@ -14,6 +14,7 @@ import {
   ExtractionDiagnostics,
   applyBaseline,
   baselineKeyFile,
+  baselineKeyOffenderFiles,
   extractCompositionFromFiles,
   loadImportEdgeCache,
   readBaseline,
@@ -23,6 +24,7 @@ import { findGitRoot, isSameOrDescendant } from '../../utils/paths.js'
 import { CheckOptions, collectScopeFiles, loadCheckSource } from './affected-scope.js'
 import { expandAffectedFiles } from './affected.js'
 import { runBaselineMutation } from './baseline-ops.js'
+import { isCheckableFile } from './files.js'
 import {
   CHECK_FAIL_ON,
   CHECK_FORMATS,
@@ -30,6 +32,7 @@ import {
   CheckFormat,
   emitCheckError,
   formatCheckErrorJson,
+  parseSourceLoc,
 } from './format.js'
 import { countFindingsBySeverity } from './pipeline.js'
 import { renderCheckOutput } from './render-output.js'
@@ -43,6 +46,60 @@ import { finalizeDsIdentity } from './source.js'
 
 export { CHECK_FAIL_ON, CHECK_FORMATS, emitCheckError, formatCheckErrorJson }
 export type { CheckFailOn, CheckFormat, CheckOptions }
+
+function expandDirectSeedsForBarrels(
+  seeds: ReadonlySet<string>,
+  importEdges: ReadonlyMap<string, ReadonlySet<string>>,
+): Set<string> {
+  const direct = new Set<string>(seeds)
+  const barrelQueue: string[] = []
+
+  for (const seed of seeds) {
+    if (!isCheckableFile(seed)) {
+      barrelQueue.push(seed)
+    }
+  }
+
+  if (barrelQueue.length === 0) {
+    return direct
+  }
+
+  const reverseGraph = new Map<string, Set<string>>()
+
+  for (const [importer, targets] of importEdges) {
+    for (const target of targets) {
+      let deps = reverseGraph.get(target)
+
+      if (!deps) {
+        deps = new Set()
+        reverseGraph.set(target, deps)
+      }
+
+      deps.add(importer)
+    }
+  }
+
+  const visited = new Set<string>(barrelQueue)
+
+  for (let i = 0; i < barrelQueue.length; i++) {
+    const deps = reverseGraph.get(barrelQueue[i])
+
+    if (!deps) {
+      continue
+    }
+
+    for (const dep of deps) {
+      direct.add(dep)
+
+      if (!isCheckableFile(dep) && !visited.has(dep)) {
+        visited.add(dep)
+        barrelQueue.push(dep)
+      }
+    }
+  }
+
+  return direct
+}
 
 export async function runCheck(options: CheckOptions & { version?: string }): Promise<void> {
   const flagError = validateCheckFlags(options)
@@ -96,6 +153,10 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
       if (f) {
         preloadedBaselineFiles.add(f)
       }
+
+      for (const off of baselineKeyOffenderFiles(key)) {
+        preloadedBaselineFiles.add(off)
+      }
     }
   }
 
@@ -119,6 +180,7 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
   const startedAt = Date.now()
   const validationWarnings: string[] = []
   const validationErrors: string[] = []
+  const emitWarningsToStderr = options.format === 'text' || options.format === 'summary'
   let patternValidationErrors = 0
   let patternValidationWarnings = 0
   const hasAffectedFlag = options.affected !== undefined || (options.affectedFiles?.length ?? 0) > 0
@@ -135,11 +197,17 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
       if (!stat) {
         const msg = `--affected-files: path "${raw}" not found (resolved to "${resolved}").`
         validationWarnings.push(msg)
-        process.stderr.write(`warning: ${msg}\n`)
+
+        if (emitWarningsToStderr) {
+          process.stderr.write(`warning: ${msg}\n`)
+        }
       } else if (!stat.isFile()) {
         const msg = `--affected-files: path "${raw}" is not a file (resolved to "${resolved}").`
         validationWarnings.push(msg)
-        process.stderr.write(`warning: ${msg}\n`)
+
+        if (emitWarningsToStderr) {
+          process.stderr.write(`warning: ${msg}\n`)
+        }
       } else {
         existingAffectedFiles.push(raw)
       }
@@ -188,12 +256,19 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
   // Build known rule IDs from ALL loaded patterns BEFORE --pattern/--rule filtering
   // so `--report-unused-ignore-directives` distinguishes unknown rules from inactive rules.
   const postConfigStart = Date.now()
-  const knownRuleIds = collectRuleIdsFromPatterns(allLoadedPatterns)
+  const knownRuleIds = collectRuleIdsFromPatterns(allLoadedPatterns, patternConfig?.overrides)
   const hasPatternOrRuleFilter = Boolean(options.patterns?.length || options.rules?.length)
   let patterns = allLoadedPatterns
+  let effectivePatternConfig = patternConfig
 
   if (hasPatternOrRuleFilter) {
-    const filtered = filterPatternsBySelection(allLoadedPatterns, options.patterns, options.rules)
+    const filtered = filterPatternsBySelection(
+      allLoadedPatterns,
+      options.patterns,
+      options.rules,
+      undefined,
+      patternConfig?.overrides,
+    )
 
     if (filtered.error) {
       emitCheckError(options.format, filtered.error, 2)
@@ -202,10 +277,18 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
     }
 
     patterns = filtered.patterns
+
+    if (filtered.overrides && patternConfig) {
+      effectivePatternConfig = { ...patternConfig, overrides: filtered.overrides }
+    }
   }
 
-  const activeRuleIds = hasPatternOrRuleFilter ? collectRuleIdsFromPatterns(patterns) : undefined
-  const isRuleInScope = hasPatternOrRuleFilter ? buildRuleScopePredicate(patterns) : undefined
+  const activeRuleIds = hasPatternOrRuleFilter
+    ? collectRuleIdsFromPatterns(patterns, effectivePatternConfig?.overrides)
+    : undefined
+  const isRuleInScope = hasPatternOrRuleFilter
+    ? buildRuleScopePredicate(patterns, effectivePatternConfig?.overrides)
+    : undefined
 
   // Validate pattern structure (duplicate IDs) and component/prop references
   if (patterns.length > 0) {
@@ -213,6 +296,7 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
       patterns,
       components,
       transparentComponents: patternConfig?.transparentComponents,
+      unwrapComponents: patternConfig?.unwrapComponents,
       boundaryComponents: patternConfig?.boundaryComponents,
     })
 
@@ -225,7 +309,7 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
         patternValidationWarnings += 1
         validationWarnings.push(diag.message)
 
-        if (!options.quiet) {
+        if (emitWarningsToStderr && !options.quiet) {
           process.stderr.write(`warning: ${diag.message}\n`)
         }
       }
@@ -364,7 +448,10 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
         : ''
     const msg = `component inlining budget reached (${used}${budget} nodes); remaining local components were checked standalone without ancestor context. Increase \`patterns.maxInlinedNodes\` in your config to raise this limit.`
     validationWarnings.push(msg)
-    process.stderr.write(`warning: ${msg}\n`)
+
+    if (emitWarningsToStderr) {
+      process.stderr.write(`warning: ${msg}\n`)
+    }
   }
 
   let rawAffectedSet: Set<string> | undefined
@@ -397,7 +484,7 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
   const rawReport = evaluatePatterns({
     tree: extraction.tree,
     patterns,
-    patternConfig,
+    patternConfig: effectivePatternConfig,
     ...(tokens && tokens.length > 0 ? { tokens } : {}),
     partialScope: !coversAllAnchorRoot,
     ...(affectedSet !== undefined ? { metricsScope: affectedSet } : {}),
@@ -407,22 +494,39 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
 
   const hasPositionalPaths = options.paths.length > 0 && !coversAllAnchorRoot
 
+  const directSeeds =
+    affectedSeeds !== undefined
+      ? skipExtraction
+        ? affectedSeeds
+        : expandDirectSeedsForBarrels(affectedSeeds, extraction.importEdges)
+      : undefined
+
   const isFindingAffected =
-    affectedSeeds !== undefined && affectedSet !== undefined && !skipExtraction
+    directSeeds !== undefined && affectedSet !== undefined && !skipExtraction
       ? (f: ConformanceFinding): boolean => {
           if (hasPositionalPaths && (!f.file || !filePathSet.has(f.file))) {
             return false
           }
 
-          if (f.file && affectedSet.has(f.file)) {
+          if (f.file && directSeeds.has(f.file)) {
             return true
+          }
+
+          if (f.relatedLocations) {
+            for (const rel of f.relatedLocations) {
+              const relFile = parseSourceLoc(rel.sourceLoc).file
+
+              if (relFile && directSeeds.has(relFile)) {
+                return true
+              }
+            }
           }
 
           const ctxFiles = callerContextFiles?.get(f.id)
 
           if (ctxFiles) {
             for (const ctxFile of ctxFiles) {
-              if (affectedSeeds.has(ctxFile)) {
+              if (directSeeds.has(ctxFile)) {
                 return true
               }
             }
@@ -463,18 +567,18 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
   ])
   const suppressedCount = ignoreResult.suppressedCount
 
-  if (
-    runBaselineMutation({
-      options,
-      activeFindings,
-      patternValidationErrors,
-      coversAllAnchorRoot,
-      hasPatternOrRuleFilter,
-      isInScope,
-      isRuleInScope,
-      preloadedPruneBaselineKeys,
-    })
-  ) {
+  const baselineMutation = runBaselineMutation({
+    options,
+    activeFindings,
+    patternValidationErrors,
+    coversAllAnchorRoot,
+    hasPatternOrRuleFilter,
+    isInScope,
+    isRuleInScope,
+    preloadedPruneBaselineKeys,
+  })
+
+  if (baselineMutation.done) {
     return
   }
 
@@ -482,13 +586,9 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
   let baselinedCount = 0
   let staleKeys: string[] = []
 
-  if (preloadedBaselineKeys !== undefined) {
-    const baselineScope = displayedAffectedSet
-      ? (file: string | undefined) =>
-          Boolean(
-            file &&
-            (displayedAffectedSet.has(file) || (affectedSeeds?.has(file) && isInScope(file))),
-          )
+  if (preloadedBaselineKeys !== undefined && baselineMutation.summaryNote === undefined) {
+    const baselineScope = affectedSet
+      ? (file: string | undefined) => Boolean(file && directSeeds?.has(file) && isInScope(file))
       : isInScope
     const applied = applyBaseline(activeFindings, preloadedBaselineKeys, {
       isInScope: baselineScope,
@@ -530,6 +630,9 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
     baselinedCount,
     suppressedCount,
     staleKeys,
+    ...(baselineMutation.summaryNote !== undefined
+      ? { baselineMutationNote: baselineMutation.summaryNote }
+      : {}),
     partialScopeNote: options.paths.length > 0 && !coversAllAnchorRoot && !hasAffectedFlag,
     timings: {
       configMs,

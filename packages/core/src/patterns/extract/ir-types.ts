@@ -6,6 +6,7 @@ import {
   InlineStyleOccurrence,
   InlineStyleProperty,
 } from '../spec/model.js'
+import { NameMatcher } from '../spec/selector.js'
 import {
   AstNode,
   getPropertyKeyName,
@@ -25,9 +26,22 @@ export type ExtractionDiagnostics = {
 }
 
 export type IrLocalTarget =
-  | { kind: 'local-def'; name: string }
+  | { kind: 'local-def'; name: string; subPath?: string }
   | { kind: 'local-import'; file: string; exportName: string; subPath?: string }
   | { kind: 'local-ns'; file: string; exportName: string }
+
+export type CompoundTargetRef =
+  | { kind: 'ds'; component: string }
+  | { kind: 'local-def'; name: string; subPath?: string }
+  | { kind: 'local-import'; file: string; exportName: string; subPath?: string }
+  | { kind: 'local-ns'; file: string; exportName: string }
+
+export type CompoundMembers = {
+  props: Map<string, CompoundTargetRef>
+  spreads: CompoundTargetRef[]
+  /** Canonical local def name when this entry is keyed by an alias name. */
+  baseDef?: string
+}
 
 /** `[propName, irNodes, afterLastSpread]` */
 export type IrJsxProp = [string, IrNode[], boolean]
@@ -114,7 +128,7 @@ export type FileImportInfo = {
 }
 
 export type FileExportEntry =
-  | { kind: 'local'; localName: string }
+  | { kind: 'local'; localName: string; aliasName?: string }
   | { kind: 'reexport'; file: string; exportName: string }
   | { kind: 'reexport-ns'; file: string }
   | { kind: 'ds'; component: string }
@@ -130,6 +144,7 @@ export type FileIndex = {
   dsNamespaces: Set<string>
   starReexports: string[]
   dsStarReexports: string[]
+  compoundMembers?: Map<string, CompoundMembers>
 
   looseJsx: IrNode[]
 }
@@ -171,7 +186,7 @@ export function buildCompositionElement(options: {
   meta: IrElementCommon
   hasDynamicChildren: boolean
   children: CompositionNode[]
-  transparentComponents: ReadonlySet<string>
+  transparentComponents: NameMatcher
   transparentHtmlTags: ReadonlySet<string>
 }): CompositionNode {
   const {
@@ -211,7 +226,7 @@ export function buildCompositionElement(options: {
     return {
       kind: 'ds',
       component: tagOrComponent,
-      ...(transparentComponents.has(tagOrComponent) ? { transparent: true } : {}),
+      ...(transparentComponents(tagOrComponent) ? { transparent: true } : {}),
       ...(meta.props ? { props: meta.props } : {}),
       ...(meta.presentProps ? { presentProps: meta.presentProps } : {}),
       ...(meta.structuredProps ? { structuredProps: meta.structuredProps } : {}),

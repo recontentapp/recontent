@@ -5,6 +5,7 @@ import {
   type IgnoreDirective,
 } from '../evaluate/ignore-directives.js'
 import { buildLineStarts } from '../evaluate/line-index.js'
+import { NameMatcher } from '../spec/selector.js'
 import {
   AstNode,
   collectFunctionLocalBindings,
@@ -61,7 +62,7 @@ export function compileFile(options: {
   shouldRecordNonJsxEdge?: (file: string) => boolean
   importEdges: Map<string, Set<string>>
   diagnostics: ExtractionDiagnostics
-  transparentComponents: ReadonlySet<string>
+  transparentComponents: NameMatcher
   transparentHtmlTags: ReadonlySet<string>
   knownDsSet: ReadonlySet<string>
   allowBareKnownComponents: boolean
@@ -124,6 +125,7 @@ export function compileFile(options: {
     imports,
     rawDefs,
     localDefAliases,
+    compoundMembers,
     exports,
     starReexports,
     dsStarReexports,
@@ -152,6 +154,7 @@ export function compileFile(options: {
         dsNamespaces: imports.dsNamespaces,
         starReexports,
         dsStarReexports,
+        ...(compoundMembers.size > 0 ? { compoundMembers } : {}),
         looseJsx: [],
       },
       directives,
@@ -168,6 +171,7 @@ export function compileFile(options: {
     imports,
     rawDefs,
     localDefAliases,
+    ...(compoundMembers.size > 0 ? { compoundMembers } : {}),
     topLevelBindings,
     topLevelConstExprs,
     transparentComponents,
@@ -337,6 +341,7 @@ export function compileFile(options: {
       dsNamespaces: imports.dsNamespaces,
       starReexports,
       dsStarReexports,
+      ...(compoundMembers.size > 0 ? { compoundMembers } : {}),
       looseJsx,
     },
     directives,

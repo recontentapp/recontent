@@ -1,5 +1,11 @@
 import { escapeText, inlineCode } from '../../markdown.js'
-import type { PatternNode, PatternSpec, PropConstraint } from './model.js'
+import {
+  type NodeSelector,
+  type PatternNode,
+  type PatternSpec,
+  type PropConstraint,
+  patternNodeSelector,
+} from './model.js'
 
 function formatConstraintCompact(constraint: PropConstraint): string {
   if ('eq' in constraint) {
@@ -10,12 +16,10 @@ function formatConstraintCompact(constraint: PropConstraint): string {
     return constraint.oneOf.map(String).join('|')
   }
 
-  if ('forbidden' in constraint) {
-    return `!${constraint.forbidden.map(String).join('|')}`
-  }
-
   if ('not' in constraint) {
-    return `!${String(constraint.not)}`
+    return Array.isArray(constraint.not)
+      ? `!${constraint.not.map(String).join('|')}`
+      : `!${String(constraint.not)}`
   }
 
   if ('absent' in constraint) {
@@ -76,17 +80,66 @@ function formatCardinalitySuffix(cardinality: PatternNode['cardinality']): strin
   return `{0..${max}}`
 }
 
-function formatAnatomyNode(node: PatternNode, isRoot: boolean): string {
-  const comp = Array.isArray(node.component) ? node.component.join('|') : node.component
-  const propParts = node.props
-    ? Object.entries(node.props).map(([k, v]) =>
+function formatSelectorCompact(selector: NodeSelector): string {
+  const base = selector.component
+    ? Array.isArray(selector.component)
+      ? selector.component.join('|')
+      : selector.component
+    : selector.htmlTag
+      ? Array.isArray(selector.htmlTag)
+        ? selector.htmlTag.map((t) => `<${t}>`).join('|')
+        : `<${selector.htmlTag}>`
+      : undefined
+
+  const parts: string[] = []
+
+  if (selector.props) {
+    for (const [k, v] of Object.entries(selector.props)) {
+      parts.push(
         'eq' in v || 'oneOf' in v
           ? formatConstraintCompact(v)
           : `${k}:${formatConstraintCompact(v)}`,
       )
-    : []
-  const propPrefix = node.prop ? `${node.prop}:` : ''
-  const label = `${propPrefix}${propParts.length > 0 ? `${comp}[${propParts.join(', ')}]` : comp}`
+    }
+  }
+
+  if (selector.style) {
+    for (const [k, v] of Object.entries(selector.style)) {
+      parts.push(`style.${k}:${formatConstraintCompact(v)}`)
+    }
+  }
+
+  if (selector.hasChildren !== undefined) {
+    parts.push(selector.hasChildren ? 'hasChildren' : '!hasChildren')
+  }
+
+  if (selector.hasTextChildren !== undefined) {
+    parts.push(selector.hasTextChildren ? 'hasText' : '!hasText')
+  }
+
+  const anyOfStr =
+    selector.anyOf && selector.anyOf.length > 0
+      ? selector.anyOf.map(formatSelectorCompact).join('|')
+      : undefined
+
+  if (anyOfStr) {
+    if (!base && parts.length === 0) {
+      return anyOfStr
+    }
+
+    parts.push(anyOfStr)
+  }
+
+  const head = base ?? '*'
+
+  return parts.length > 0 ? `${head}[${parts.join(', ')}]` : head
+}
+
+function formatAnatomyNode(node: PatternNode, isRoot: boolean): string {
+  const propPrefix = node.inProp
+    ? `${Array.isArray(node.inProp) ? node.inProp.join('|') : node.inProp}:`
+    : ''
+  const label = `${propPrefix}${formatSelectorCompact(patternNodeSelector(node))}`
   const suffix = isRoot ? '' : formatCardinalitySuffix(node.cardinality)
 
   if (!node.children || node.children.length === 0) {
@@ -140,9 +193,10 @@ export function renderPatternMarkdown(pattern: PatternSpec): string {
   }
 
   if (pattern.anatomy) {
-    const enforceNote = pattern.anatomy.enforce
-      ? ` _(enforced as ${pattern.anatomy.enforce === true ? 'warning' : pattern.anatomy.enforce})_`
-      : ' _(not enforced)_'
+    const enforceNote =
+      pattern.anatomy.severity && pattern.anatomy.severity !== 'off'
+        ? ` _(enforced as ${pattern.anatomy.severity})_`
+        : ' _(not enforced)_'
     lines.push(
       '',
       '### Anatomy',

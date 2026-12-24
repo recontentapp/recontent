@@ -94,7 +94,7 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
           id: 'allowed-btn-variant',
           severity: 'info',
           when: { component: 'Button' },
-          assert: { kind: 'propConstraints', props: { variant: { forbidden: ['danger'] } } },
+          assert: { kind: 'propConstraints', props: { variant: { not: ['danger'] } } },
           message: 'Use destructive instead of danger',
         },
         {
@@ -382,7 +382,7 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
         {
           id: 'no-old-button',
           severity: 'error',
-          assert: { kind: 'forbidsComponent', component: 'OldButton', useInstead: 'Button' },
+          assert: { kind: 'forbidsComponent', match: 'OldButton', useInstead: 'Button' },
           message: '{component} is deprecated; use {useInstead}.',
         },
         {
@@ -490,7 +490,7 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
       description: 'No nested Dialog.',
       anatomy: {
         component: 'Modal',
-        enforce: 'error',
+        severity: 'error',
         children: [
           { slot: 'header', component: 'Modal.Header', cardinality: '1' },
           { slot: 'footer', component: 'Modal.Footer', cardinality: '1' },
@@ -508,8 +508,10 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
     })
 
     const files: Record<string, string> = {
-      'src/Dialog.tsx': `import { Dialog } from 'design-system'\nexport function MyDialog() {\n  return <Dialog><Dialog /></Dialog>\n}\n`,
-      'src/A.tsx': `import { MyDialog } from './Dialog'\nexport const A = () => <MyDialog />\n`,
+      'src/InnerDialog.tsx': `import { Dialog } from 'design-system'\nexport const InnerDialog = () => <Dialog />\n`,
+      'src/Dialog.tsx': `import { Dialog } from 'design-system'\nimport { InnerDialog } from './InnerDialog'\nexport function MyDialog() {\n  return <Dialog><InnerDialog /></Dialog>\n}\n`,
+      'src/SelfContainedDialog.tsx': `import { Dialog } from 'design-system'\nexport function SelfContainedDialog() {\n  return <Dialog><Dialog /></Dialog>\n}\n`,
+      'src/A.tsx': `import { MyDialog } from './Dialog'\nimport { SelfContainedDialog } from './SelfContainedDialog'\nexport const A = () => <><MyDialog /><SelfContainedDialog /></>\n`,
       'src/B.tsx': `import { MyDialog } from './Dialog'\nexport const B = () => <MyDialog />\n`,
       'src/Page.tsx': `import { A } from './A'\nexport const Page = () => <A />\n`,
       'src/BrokenModal.tsx': `import { Modal } from 'design-system'\nexport const BrokenModal = () => <Modal><div /></Modal>\n`,
@@ -518,12 +520,23 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
     const { tree } = extractCompositionFromFiles({ files, dsSpecifiers: ['design-system'] })
     const report = evaluatePatterns({ tree, patterns: [pattern] })
 
-    const nested = report.findings.filter((f) => f.ruleId === 'no-nested-dialog')
-    expect(nested).toHaveLength(1)
-    expect(nested[0].sourceLoc).toBe('src/Dialog.tsx:3:10')
-    expect(nested[0].callSiteLocs).toEqual(
-      expect.arrayContaining(['src/B.tsx:2:24', 'src/Page.tsx:2:27 -> src/A.tsx:2:24']),
+    const nestedCrossFile = report.findings.filter(
+      (f) => f.ruleId === 'no-nested-dialog' && f.file === 'src/Dialog.tsx',
     )
+    expect(nestedCrossFile).toHaveLength(1)
+    expect(nestedCrossFile[0].sourceLoc).toBe('src/Dialog.tsx:4:10')
+    expect(nestedCrossFile[0].callSiteLocs).toEqual(
+      expect.arrayContaining(['src/B.tsx:2:24', 'src/Page.tsx:2:27 -> src/A.tsx:3:26']),
+    )
+
+    // Self-contained violation (finding + all relatedLocations in same file) omits noisy call chains
+    const nestedSelfContained = report.findings.filter(
+      (f) => f.ruleId === 'no-nested-dialog' && f.file === 'src/SelfContainedDialog.tsx',
+    )
+    expect(nestedSelfContained).toHaveLength(1)
+    expect(nestedSelfContained[0].relatedLocations).toHaveLength(1)
+    expect(nestedSelfContained[0].callSiteLoc).toBeUndefined()
+    expect(nestedSelfContained[0].callSiteLocs).toBeUndefined()
 
     // Distinct anatomy violations on the same Modal remain separate
     const anatomyFindings = report.findings.filter((f) => f.ruleId === 'anatomy')
@@ -769,7 +782,7 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
       description: 'Modal requires header and title.',
       anatomy: {
         component: 'Modal.Modal',
-        enforce: 'error',
+        severity: 'error',
         children: [
           {
             component: 'Modal.Header',
@@ -980,7 +993,7 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
             kind: 'propConstraints',
             props: {
               'aria-label': { required: true },
-              variant: { forbidden: ['legacy'] },
+              variant: { not: ['legacy'] },
             },
           },
           message: 'Invalid Button props.',
@@ -1394,7 +1407,7 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
     ).toHaveLength(1)
     expect(bug1Report.findings.filter((f) => f.ruleId === 'badge-tone-oneof')).toHaveLength(1)
 
-    // 2. Bug #2: dynamic props do not match `not` or `forbidden` in selectors
+    // 2. Bug #2: dynamic and spread props do not match `not` or `absent` in selectors
     const popoverPattern = definePattern({
       id: 'popover-trigger',
       rules: [
@@ -1408,22 +1421,32 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
         {
           id: 'forbidden-click',
           severity: 'warning',
-          when: { component: 'Popover', props: { triggerMode: { forbidden: ['click'] } } },
+          when: { component: 'Popover', props: { triggerMode: { not: ['click'] } } },
           assert: { kind: 'forbidsDescendant', match: 'Link' },
           message: 'No Link inside non-click Popover.',
+        },
+        {
+          id: 'pill-needs-click',
+          severity: 'warning',
+          when: { component: 'InteractivePill', props: { onClick: { absent: true } } },
+          assert: { kind: 'propConstraints', props: { 'aria-label': { required: true } } },
+          message: 'Static InteractivePill needs aria-label.',
         },
       ],
     })
     const bug2Tree = extractCompositionTreeFromTsx({
       files: {
         'src/PopoverCases.tsx': [
-          "import { Popover, Button, Link } from 'design-system'",
-          'export function PopoverCases({ interactive }: { interactive: boolean }) {',
+          "import { Popover, Button, Link, InteractivePill } from 'design-system'",
+          'export function PopoverCases({ interactive, popoverProps, pillProps }: { interactive: boolean; popoverProps: Record<string, unknown>; pillProps: Record<string, unknown> }) {',
           '  return (',
           '    <>',
           "      <Popover triggerMode={interactive ? 'click' : 'hover'}><Button /><Link /></Popover>",
+          '      <Popover {...popoverProps}><Button /><Link /></Popover>',
           '      <Popover triggerMode="hover"><Button /><Link /></Popover>',
           '      <Popover><Button /><Link /></Popover>',
+          '      <InteractivePill {...pillProps} />',
+          '      <InteractivePill />',
           '    </>',
           '  )',
           '}',
@@ -1432,9 +1455,11 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
       dsSpecifiers: ['design-system'],
     })
     const bug2Report = evaluatePatterns({ tree: bug2Tree, patterns: [popoverPattern] })
-    // Dynamic Popover produces 0 findings; static "hover" and omitted Popover each fire both rules (2 + 2 = 4)
+    // Dynamic and spread Popovers produce 0 findings; static "hover" and omitted Popover each fire both rules (2 + 2)
     expect(bug2Report.findings.filter((f) => f.ruleId === 'not-click')).toHaveLength(2)
     expect(bug2Report.findings.filter((f) => f.ruleId === 'forbidden-click')).toHaveLength(2)
+    // Spread InteractivePill produces 0 findings; bare <InteractivePill /> fires once
+    expect(bug2Report.findings.filter((f) => f.ruleId === 'pill-needs-click')).toHaveLength(1)
 
     // 3. Edge Case #1: JSX inside object literals (e.g. react-i18next <Trans components={...} />)
     const listPattern = definePattern({
@@ -1687,14 +1712,16 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
     expect(symAffected.affectedFiles?.has('src/ConsumerStar.tsx')).toBe(true)
 
     // 8. Performance: static shared subtree memoization preserves callSiteLocs across call sites
+    //    (cross-file violation keeps call chains; self-contained violation omits them)
     const layoutExtraction = extractCompositionFromFiles({
       files: {
         'src/Layout.tsx': [
-          "import { Dialog, Button } from 'design-system'",
+          "import { Dialog, Box, DataGrid } from 'design-system'",
           'export function Layout({ children }: { children: React.ReactNode }) {',
           '  return (',
           '    <div>',
-          '      <Dialog><Button variant="primary" /><Button variant="primary" /></Dialog>',
+          '      <Dialog.Footer />',
+          '      <Box overflow="auto"><DataGrid /></Box>',
           '      {children}',
           '    </div>',
           '  )',
@@ -1715,29 +1742,37 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
       tree: layoutExtraction.tree,
       patterns: [
         definePattern({
-          id: 'single-primary-dialog',
+          id: 'layout-rules',
           rules: [
             {
-              id: 'max-1',
+              id: 'footer-in-dialog',
               severity: 'error',
-              when: 'Dialog',
+              when: 'Dialog.Footer',
+              assert: { kind: 'requiresAncestor', match: 'Dialog' },
+            },
+            {
+              id: 'grid-no-scroll',
+              severity: 'warning',
+              when: 'DataGrid',
               assert: {
-                kind: 'maxDescendants',
-                match: { component: 'Button', props: { variant: 'primary' } },
-                max: 1,
+                kind: 'forbidsAncestor',
+                match: { component: 'Box', props: { overflow: 'auto' } },
               },
             },
           ],
         }),
       ],
     })
-    expect(layoutReport.findings).toHaveLength(1)
-    expect(layoutReport.findings[0].callSiteLocs?.some((c) => c.includes('src/Page1.tsx'))).toBe(
-      true,
-    )
-    expect(layoutReport.findings[0].callSiteLocs?.some((c) => c.includes('src/Page2.tsx'))).toBe(
-      true,
-    )
+    const footerFinding = layoutReport.findings.find((f) => f.ruleId === 'footer-in-dialog')
+    expect(footerFinding?.callSiteLocs?.some((c) => c.includes('src/Page1.tsx'))).toBe(true)
+    expect(footerFinding?.callSiteLocs?.some((c) => c.includes('src/Page2.tsx'))).toBe(true)
+
+    const selfContainedGrid = layoutReport.findings.find((f) => f.ruleId === 'grid-no-scroll')
+    expect(selfContainedGrid?.relatedLocations).toEqual([
+      { message: 'offending ancestor <Box>', sourceLoc: 'src/Layout.tsx:6:7' },
+    ])
+    expect(selfContainedGrid?.callSiteLoc).toBeUndefined()
+    expect(selfContainedGrid?.callSiteLocs).toBeUndefined()
   })
 
   test('hasRequiredChild respects stopAt on transparent components and rootOnlyRules inspect the root itself', () => {
@@ -1911,12 +1946,68 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
       callerContextFilesOut: callerContextFiles,
     })
 
-    expect(report.findings).toHaveLength(1)
-    expect(report.findings[0].ruleId).toBe('single-primary')
-    expect(report.findings[0].callSiteLoc).toBeDefined()
-    const ctxFiles = [...(callerContextFiles.get(report.findings[0].id) ?? [])].toSorted()
-    expect(ctxFiles).toEqual(['src/Mid.tsx', 'src/PageA.tsx'])
-    expect(ctxFiles).not.toContain('src/PageC.tsx')
+    // Distinct slot callers (PageA and Mid) emit separate findings so baselines never collide,
+    // while PageC (calling Mid without supplying slots) is excluded from Mid's callerContextFiles.
+    expect(report.findings).toHaveLength(2)
+    expect(report.findings.every((f) => f.ruleId === 'single-primary')).toBe(true)
+    expect(report.findings.every((f) => f.callSiteLoc !== undefined)).toBe(true)
+    const perFindingCtx = report.findings
+      .map((f) => [...(callerContextFiles.get(f.id) ?? [])].toSorted())
+      .toSorted((a, b) => (a[0] ?? '').localeCompare(b[0] ?? ''))
+    expect(perFindingCtx).toEqual([['src/Mid.tsx'], ['src/PageA.tsx']])
+    expect(perFindingCtx.flat()).not.toContain('src/PageC.tsx')
+
+    // Upward ancestor-dependent rules record wrapper ancestor files in callerContextFilesOut
+    // (including across slot-passed children and shared memo replay).
+    const wrapperExtracted = extractCompositionFromFiles({
+      files: {
+        'src/Wrapper.tsx': [
+          "import { Box } from 'design-system'",
+          'export function Wrapper({ children }: { children?: React.ReactNode }) {',
+          '  return <Box overflow="hidden">{children}</Box>',
+          '}',
+        ].join('\n'),
+        'src/ChildTable.tsx': [
+          "import { DataGrid } from 'design-system'",
+          'export function ChildTable() { return <DataGrid /> }',
+        ].join('\n'),
+        'src/Page1.tsx': [
+          "import { Wrapper } from './Wrapper'",
+          "import { ChildTable } from './ChildTable'",
+          'export function Page1() { return <Wrapper><ChildTable /></Wrapper> }',
+        ].join('\n'),
+        'src/Page2.tsx': [
+          "import { Wrapper } from './Wrapper'",
+          "import { ChildTable } from './ChildTable'",
+          'export function Page2() { return <Wrapper><ChildTable /></Wrapper> }',
+        ].join('\n'),
+      },
+      dsSpecifiers: ['design-system'],
+    })
+
+    const wrapperCallerCtx = new Map<string, Set<string>>()
+    const wrapperReport = evaluatePatterns({
+      tree: wrapperExtracted.tree,
+      patterns: [
+        definePattern({
+          id: 'no-overflow-grid',
+          when: 'DataGrid',
+          assert: {
+            kind: 'forbidsAncestor',
+            match: { component: 'Box', props: { overflow: 'hidden' } },
+          },
+          message: 'DataGrid cannot be inside overflow=hidden Box.',
+        }),
+      ],
+      callerContextFilesOut: wrapperCallerCtx,
+    })
+
+    expect(wrapperReport.findings).toHaveLength(1)
+    expect([...(wrapperCallerCtx.get(wrapperReport.findings[0].id) ?? [])].toSorted()).toEqual([
+      'src/Page1.tsx',
+      'src/Page2.tsx',
+      'src/Wrapper.tsx',
+    ])
   })
 
   test('scoped ancestor rules (stopAt & boundaryComponents), shared-node memoization, customInlined coverage, and anatomy allowConditional', () => {
@@ -2158,7 +2249,7 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
       id: 'tooltip-strict',
       anatomy: {
         component: 'Tooltip',
-        enforce: 'error',
+        severity: 'error',
         children: [
           { component: 'Tooltip.Trigger', cardinality: '1' },
           { component: 'Tooltip.Content', cardinality: '1' },
@@ -2170,7 +2261,7 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
       id: 'tooltip-cond',
       anatomy: {
         component: 'Tooltip',
-        enforce: 'error',
+        severity: 'error',
         children: [
           { component: 'Tooltip.Trigger', cardinality: '1' },
           { component: 'Tooltip.Content', cardinality: '1', allowConditional: true },
@@ -2193,10 +2284,15 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
       id: 'tooltip-prop-slot',
       anatomy: {
         component: 'Tooltip',
-        enforce: 'error',
+        severity: 'error',
         children: [
           { component: 'Tooltip.Trigger', cardinality: '1' },
-          { component: 'Tooltip.Footer', prop: 'footer', cardinality: '1', allowConditional: true },
+          {
+            component: 'Tooltip.Footer',
+            inProp: 'footer',
+            cardinality: '1',
+            allowConditional: true,
+          },
         ],
       },
       rules: [],
@@ -2250,7 +2346,7 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
       id: 'modal-immediate',
       anatomy: {
         component: 'Modal.Modal',
-        enforce: 'error',
+        severity: 'error',
         children: [
           { component: 'Modal.Header', cardinality: '1', depth: 'immediate' },
           { component: 'Modal.Body', cardinality: '1', depth: 'immediate' },
@@ -2471,10 +2567,11 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
       return report.findings.filter((f) => f.ruleId === ruleId)
     }
 
-    // forbidsAncestor on memoized SharedGrid captures BOTH callers' offending <Box> locations
+    // forbidsAncestor on memoized SharedGrid emits one finding per distinct cross-file offending <Box>
+    // with distinct baselineKeys so baselining PageA never masks a new violation in PageB.
     const ancFindings = byRule('no-overflow-hidden-ancestor')
-    expect(ancFindings).toHaveLength(1)
-    expect(ancFindings[0].relatedLocations).toEqual(
+    expect(ancFindings).toHaveLength(2)
+    expect(ancFindings.flatMap((f) => f.relatedLocations ?? [])).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           message: 'offending ancestor <Box>',
@@ -2486,6 +2583,11 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
         }),
       ]),
     )
+    expect(new Set(ancFindings.map((f) => f.baselineKey)).size).toBe(2)
+    expect(ancFindings.map((f) => f.baselineKey ?? '').toSorted()).toEqual([
+      expect.stringContaining('[from:src/PageA.tsx]'),
+      expect.stringContaining('[from:src/PageB.tsx]'),
+    ])
 
     // forbidsParent
     expect(byRule('no-direct-list-parent')[0].relatedLocations).toEqual([
@@ -2742,5 +2844,369 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
     expect(
       overridden.findings.find((f) => f.patternId === 'icon-only-button-label')?.severity,
     ).toBe('error')
+  })
+
+  test('boundaryComponents match boundary nodes themselves for descendant/child rules while stopping descent into their children', () => {
+    const patterns = [
+      definePattern({
+        id: 'overlay-boundaries',
+        rules: [
+          {
+            id: 'no-nested-modal',
+            severity: 'error',
+            when: 'Modal.Modal',
+            assert: { kind: 'forbidsDescendant', match: 'Modal.Modal' },
+            message: 'Do not nest Modal.Modal inside Modal.Modal.',
+          },
+          {
+            id: 'tooltip-no-dropdown',
+            severity: 'error',
+            when: 'Tooltip.Trigger',
+            assert: { kind: 'forbidsDescendant', match: ['DropdownButton', 'DropdownMenu'] },
+            message: 'Tooltip.Trigger must not wrap dropdown triggers.',
+          },
+          {
+            id: 'tooltip-no-direct-dropdown',
+            severity: 'error',
+            when: 'Tooltip.Trigger',
+            assert: { kind: 'forbidsChild', match: 'DropdownMenu' },
+            message: 'Tooltip.Trigger must not have direct child DropdownMenu.',
+          },
+          {
+            id: 'no-button-in-popover-outside-modal',
+            severity: 'error',
+            when: 'Popover',
+            assert: { kind: 'forbidsDescendant', match: 'Button' },
+            message:
+              'Popover cannot directly contain Button (but Modal boundary isolates its children).',
+          },
+          {
+            id: 'unique-modal-id',
+            severity: 'error',
+            when: 'Stack',
+            assert: { kind: 'uniqueProp', match: 'Modal.Modal', prop: 'id' },
+            message: 'Duplicate Modal id.',
+          },
+        ],
+      }),
+    ]
+
+    const tree = extractCompositionTreeFromTsx({
+      files: {
+        'src/App.tsx': [
+          "import { Modal, Tooltip, DropdownMenu, Popover, Button, Stack } from 'design-system'",
+          'export function App() {',
+          '  return (',
+          '    <div>',
+          '      {/* 1. Nested Modal.Modal (both non-leaf and leaf) must fire even though Modal.Modal is a boundary */}',
+          '      <Modal.Modal id="outer"><Modal.Modal id="inner"><Button /></Modal.Modal></Modal.Modal>',
+          '      <Modal.Modal id="outer-leaf"><Modal.Modal id="inner-leaf" /></Modal.Modal>',
+          '      {/* 2. Tooltip.Trigger wrapping DropdownMenu (boundary) must fire both forbidsDescendant and forbidsChild */}',
+          '      <Tooltip.Trigger><DropdownMenu><Button /></DropdownMenu></Tooltip.Trigger>',
+          '      {/* 3. Button inside Modal inside Popover must NOT fire because Modal boundary stops descent */}',
+          '      <Popover><Modal.Modal id="iso"><Button /></Modal.Modal></Popover>',
+          '      {/* 4. uniqueProp still checks boundary nodes themselves without descending into them */}',
+          '      <Stack>',
+          '        <Modal.Modal id="dup"><Modal.Modal id="dup" /></Modal.Modal>',
+          '        <Modal.Modal id="dup" />',
+          '      </Stack>',
+          '    </div>',
+          '  )',
+          '}',
+        ].join('\n'),
+      },
+      dsSpecifiers: ['design-system'],
+    })
+
+    const report = evaluatePatterns({
+      tree,
+      patterns,
+      patternConfig: { boundaryComponents: ['Modal', 'Modal.Modal', 'Popover', 'DropdownMenu'] },
+    })
+
+    const nestedModalFindings = report.findings.filter((f) => f.ruleId === 'no-nested-modal')
+    expect(nestedModalFindings.map((f) => f.line)).toEqual([6, 7, 14])
+    expect(nestedModalFindings[0].relatedLocations).toEqual([
+      expect.objectContaining({ sourceLoc: expect.stringContaining('src/App.tsx:6:') }),
+    ])
+
+    expect(report.findings.filter((f) => f.ruleId === 'tooltip-no-dropdown')).toHaveLength(1)
+    expect(report.findings.filter((f) => f.ruleId === 'tooltip-no-direct-dropdown')).toHaveLength(1)
+    // Popover does not see Button inside Modal.Modal boundary
+    expect(
+      report.findings.filter((f) => f.ruleId === 'no-button-in-popover-outside-modal'),
+    ).toHaveLength(0)
+    // uniqueProp flags duplicate top-level sibling Modal.Modal id="dup" (line 15), not the inner nested one (stopped at boundary)
+    const uniqueFindings = report.findings.filter((f) => f.ruleId === 'unique-modal-id')
+    expect(uniqueFindings.map((f) => f.line)).toEqual([15])
+  })
+
+  test('transparentComponents and boundaryComponents support custom non-DS wrappers and wildcard patterns', () => {
+    const patterns = [
+      definePattern({
+        id: 'card-layout',
+        anatomy: {
+          component: 'Card',
+          severity: 'error',
+          children: [
+            { component: 'Card.Header', cardinality: '1' },
+            { component: 'Card.Body', cardinality: '1' },
+          ],
+        },
+        rules: [
+          {
+            id: 'card-requires-header',
+            severity: 'error',
+            when: 'Card',
+            assert: { kind: 'requiresChild', match: 'Card.Header' },
+            message: 'Card requires Card.Header.',
+          },
+          {
+            id: 'card-header-requires-card',
+            severity: 'error',
+            when: 'Card.Header',
+            assert: { kind: 'requiresParent', match: 'Card' },
+            message: 'Card.Header requires Card parent.',
+          },
+          {
+            id: 'card-requires-title-desc',
+            severity: 'error',
+            when: 'Card.Body',
+            assert: { kind: 'requiresDescendant', match: 'Card.Title' },
+            message: 'Card.Body requires Card.Title descendant.',
+          },
+          {
+            id: 'no-button-in-panel',
+            severity: 'error',
+            when: 'Panel',
+            assert: { kind: 'forbidsDescendant', match: 'Button' },
+            message: 'Panel must not contain Button.',
+          },
+          {
+            id: 'item-requires-panel',
+            severity: 'error',
+            when: 'Panel.Item',
+            assert: { kind: 'requiresAncestor', match: 'Panel' },
+            message: 'Panel.Item must be inside Panel.',
+          },
+        ],
+      }),
+    ]
+
+    const patternConfig = {
+      transparentComponents: ['Layout.*', 'FlexDiv'],
+      boundaryComponents: ['Modal.*', '*Portal'],
+    }
+
+    const tree = extractCompositionTreeFromTsx({
+      files: {
+        'src/App.tsx': `
+          import { Card, Layout, Panel, Modal, Button, Text } from 'design-system'
+          import { FlexDiv, CustomPortal, OpaqueCustom } from 'external-lib'
+          export function App() {
+            return (
+              <div>
+                {/* 1. Custom FlexDiv and wildcard Layout.Row act as transparent wrappers */}
+                <Card>
+                  <FlexDiv>
+                    <Card.Header />
+                  </FlexDiv>
+                  <Layout.Row>
+                    <Card.Body>
+                      <FlexDiv><Text>No title here</Text></FlexDiv>
+                    </Card.Body>
+                  </Layout.Row>
+                </Card>
+
+                {/* 2. Opaque custom still skips descendant absence check */}
+                <Card>
+                  <Card.Header />
+                  <Card.Body>
+                    <OpaqueCustom><Text>Unknown</Text></OpaqueCustom>
+                  </Card.Body>
+                </Card>
+
+                {/* 3. Wildcard Modal.* and custom *Portal act as boundaries */}
+                <Panel>
+                  <Modal.Modal><Button>Inside modal</Button></Modal.Modal>
+                  <CustomPortal><Button>Inside portal</Button></CustomPortal>
+                  <CustomPortal><Panel.Item /></CustomPortal>
+                </Panel>
+              </div>
+            )
+          }
+        `,
+      },
+      dsSpecifiers: ['design-system'],
+      patternConfig,
+    })
+
+    const report = evaluatePatterns({ tree, patterns, patternConfig })
+
+    // Anatomy, requiresChild, and requiresParent all pass through FlexDiv and Layout.Row
+    expect(report.findings.filter((f) => f.ruleId === 'anatomy')).toHaveLength(0)
+    expect(report.findings.filter((f) => f.ruleId === 'card-requires-header')).toHaveLength(0)
+    expect(report.findings.filter((f) => f.ruleId === 'card-header-requires-card')).toHaveLength(0)
+
+    // Card.Body with <FlexDiv><Text /></FlexDiv> does NOT bail out as unknownSubtree -> 1 violation
+    // while Card.Body with <OpaqueCustom> skips cleanly
+    expect(report.findings.filter((f) => f.ruleId === 'card-requires-title-desc')).toHaveLength(1)
+
+    // Modal.Modal (Modal.*) and CustomPortal (*Portal) stop forbidsDescendant and requiresAncestor
+    expect(report.findings.filter((f) => f.ruleId === 'no-button-in-panel')).toHaveLength(0)
+    expect(report.findings.filter((f) => f.ruleId === 'item-requires-panel')).toHaveLength(1)
+
+    // Coverage: Layout.Row is dsTransparent; FlexDiv stays in custom (not nonVisual)
+    expect(report.coverageBreakdown.dsTransparent).toBe(1)
+    expect(report.coverageBreakdown.custom).toBeGreaterThanOrEqual(2)
+  })
+
+  test('ruleCount includes active synthetic anatomy rules, matchedPatterns includes rule-only patterns, and callerContextFiles tracks scoped inlined descendants', () => {
+    const anatomyOnlyEnforced = definePattern({
+      id: 'split-button',
+      name: 'Split Button',
+      anatomy: {
+        component: 'SplitButton',
+        severity: 'warning',
+        children: [{ component: 'SplitButton.Action', cardinality: '1', ownedByParent: true }],
+      },
+      rules: [],
+    })
+    const anatomyDescriptive = definePattern({
+      id: 'card-descriptive',
+      name: 'Card Descriptive',
+      anatomy: {
+        component: 'Card',
+        children: [{ component: 'Card.Body', cardinality: '1' }],
+      },
+      rules: [],
+    })
+    const ruleOnlyMatched = definePattern({
+      id: 'popover-rules',
+      name: 'Popover Rules',
+      rules: [
+        {
+          id: 'no-button',
+          severity: 'error',
+          when: 'Popover',
+          assert: { kind: 'forbidsDescendant', match: 'Button' },
+          message: 'No Button inside Popover.',
+        },
+        {
+          id: 'no-modal',
+          severity: 'error',
+          when: 'Popover',
+          assert: { kind: 'forbidsDescendant', match: 'Modal' },
+          message: 'No Modal inside Popover.',
+        },
+      ],
+    })
+    const ruleOnlyUnmatched = definePattern({
+      id: 'ghost-component',
+      name: 'Ghost Component',
+      when: 'DoesNotExist',
+      assert: { kind: 'propConstraints', props: { label: { required: true } } },
+    })
+
+    const tree = extractCompositionTreeFromTsx({
+      files: {
+        'src/App.tsx': [
+          "import { Popover, Button, SplitButton } from 'design-system'",
+          'export function App() {',
+          '  return (',
+          '    <div>',
+          '      <Popover><span>Clean 1</span></Popover>',
+          '      <Popover><span>Clean 2</span></Popover>',
+          '      <Popover><Button>Bad</Button></Popover>',
+          '      <SplitButton><SplitButton.Action /></SplitButton>',
+          '    </div>',
+          '  )',
+          '}',
+        ].join('\n'),
+      },
+      dsSpecifiers: ['design-system'],
+    })
+
+    const report = evaluatePatterns({
+      tree,
+      patterns: [anatomyOnlyEnforced, anatomyDescriptive, ruleOnlyMatched, ruleOnlyUnmatched],
+    })
+
+    // ruleCount: split-button/anatomy (1) + split-button/anatomy-owned (1) + popover-rules (2) + ghost-component (1) = 5
+    // (card-descriptive has unenforced anatomy and no ownedByParent -> 0)
+    expect(report.ruleCount).toBe(5)
+    expect(report.anatomyRuleCount).toBe(2)
+
+    // Overrides turning anatomy / anatomy-owned off reduce ruleCount & anatomyRuleCount accordingly
+    const overridden = evaluatePatterns({
+      tree,
+      patterns: [anatomyOnlyEnforced],
+      patternConfig: { overrides: { 'split-button/anatomy-owned': 'off' } },
+    })
+    expect(overridden.ruleCount).toBe(1)
+    expect(overridden.anatomyRuleCount).toBe(1)
+
+    const rulesOnlyReport = evaluatePatterns({
+      tree,
+      patterns: [ruleOnlyMatched],
+    })
+    expect(rulesOnlyReport.ruleCount).toBe(2)
+    expect(rulesOnlyReport.anatomyRuleCount).toBeUndefined()
+
+    // matchedPatterns includes rule-only popover-rules (2 clean instances, deduplicated across its 2 rules; failing 3rd excluded)
+    // and omits unmatched ghost-component
+    expect(report.matchedPatterns).toEqual([
+      { patternId: 'popover-rules', name: 'Popover Rules', instances: 2 },
+      { patternId: 'split-button', name: 'Split Button', instances: 1 },
+    ])
+
+    // Scoped inlined descendant attribution for absence rules (anatomy missing slot)
+    const modalPattern = definePattern({
+      id: 'modal-anatomy',
+      anatomy: {
+        component: 'Modal',
+        severity: 'error',
+        children: [{ component: 'Modal.Title', cardinality: '1' }],
+      },
+      rules: [],
+    })
+    const scopedTree = extractCompositionTreeFromTsx({
+      files: {
+        'src/ModalHeader.tsx': [
+          "import { Modal } from 'design-system'",
+          'export const ModalHeader = () => <Modal.Header />',
+        ].join('\n'),
+        'src/ErrorBanner.tsx': [
+          "import { Text } from 'design-system'",
+          'export const ErrorBanner = () => <Text>Oops</Text>',
+        ].join('\n'),
+        'src/Host.tsx': [
+          "import { Modal } from 'design-system'",
+          "import { ModalHeader } from './ModalHeader'",
+          "import { ErrorBanner } from './ErrorBanner'",
+          'export function Host() {',
+          '  return (',
+          '    <div>',
+          '      <Modal><ModalHeader /></Modal>',
+          '      <Modal><Modal.Body><ErrorBanner /></Modal.Body></Modal>',
+          '    </div>',
+          '  )',
+          '}',
+        ].join('\n'),
+      },
+      dsSpecifiers: ['design-system'],
+    })
+
+    const callerCtx = new Map<string, Set<string>>()
+    const scopedReport = evaluatePatterns({
+      tree: scopedTree,
+      patterns: [modalPattern],
+      callerContextFilesOut: callerCtx,
+    })
+    expect(scopedReport.findings).toHaveLength(2)
+    // First Modal directly inlines ModalHeader -> attributes src/ModalHeader.tsx
+    expect([...(callerCtx.get(scopedReport.findings[0].id) ?? [])]).toEqual(['src/ModalHeader.tsx'])
+    // Second Modal only has ErrorBanner nested inside non-transparent Modal.Body -> NOT attributed
+    expect([...(callerCtx.get(scopedReport.findings[1].id) ?? [])]).toEqual([])
   })
 })

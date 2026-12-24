@@ -122,6 +122,7 @@ export function mergeExtendedPatterns(
     baseCfg?.transparentComponents,
     localCfg?.transparentComponents,
   )
+  const unwrapComponents = unionStringArrays(baseCfg?.unwrapComponents, localCfg?.unwrapComponents)
   const boundaryComponents = unionStringArrays(
     baseCfg?.boundaryComponents,
     localCfg?.boundaryComponents,
@@ -150,6 +151,7 @@ export function mergeExtendedPatterns(
   const hasConfig =
     ignorePatterns ||
     transparentComponents ||
+    unwrapComponents ||
     boundaryComponents ||
     transparentHtmlTags !== undefined ||
     interactiveHtmlTags !== undefined ||
@@ -166,6 +168,7 @@ export function mergeExtendedPatterns(
         ...(dsExcludedDirs ? { dsExcludedDirs } : {}),
         ...(dsExcludedFiles ? { dsExcludedFiles } : {}),
         ...(transparentComponents ? { transparentComponents } : {}),
+        ...(unwrapComponents ? { unwrapComponents } : {}),
         ...(boundaryComponents ? { boundaryComponents } : {}),
         ...(transparentHtmlTags !== undefined ? { transparentHtmlTags } : {}),
         ...(interactiveHtmlTags !== undefined ? { interactiveHtmlTags } : {}),

@@ -3,6 +3,7 @@ export {
   CHECK_FORMATS,
   emitCheckError,
   formatCheckErrorJson,
+  formatRuleCountLabel,
   parseSourceLoc,
   rebaseFindingPaths,
   type CheckFailOn,

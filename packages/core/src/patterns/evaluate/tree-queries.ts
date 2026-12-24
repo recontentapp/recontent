@@ -1,4 +1,5 @@
 import {
+  AnatomyMatchDepth,
   ChildMatchDepth,
   CompositionNode,
   ExtractedArrayProp,
@@ -6,16 +7,18 @@ import {
 } from '../spec/model.js'
 import {
   CompiledSelector,
+  NameMatcher,
   isAlwaysTransparentNode,
   isStopped,
   isTransparentNode,
   matchesCompiledSelector,
+  matchesComponentNameMatcher,
 } from '../spec/selector.js'
 import { extractFileFromSourceLoc } from './findings.js'
 
 export function projectSemanticListFlat(
   list: readonly CompositionNode[],
-  transparentComponents: ReadonlySet<string>,
+  transparentComponents: NameMatcher,
   transparentHtmlTags: ReadonlySet<string>,
   excludePropSlots = false,
 ): CompositionNode[] {
@@ -68,7 +71,7 @@ export function countScopedDescendantsUpTo(options: {
   limit: number
   whenSelector?: CompiledSelector
   stopAt?: CompiledSelector
-  boundarySelector?: CompiledSelector
+  boundaryMatcher?: NameMatcher
   includeNestedScopes?: boolean
   includeRoot?: boolean
   inProp?: ReadonlySet<string>
@@ -80,7 +83,7 @@ export function countScopedDescendantsUpTo(options: {
     limit,
     whenSelector,
     stopAt,
-    boundarySelector,
+    boundaryMatcher,
     includeNestedScopes,
     includeRoot = false,
     inProp,
@@ -92,7 +95,6 @@ export function countScopedDescendantsUpTo(options: {
   }
 
   const cache = memoCache ?? new WeakMap<CompositionNode, number>()
-  const hasStop = stopAt !== undefined || boundarySelector !== undefined
 
   function evalChild(child: CompositionNode): number {
     const cached = cache.get(child)
@@ -120,8 +122,10 @@ export function countScopedDescendantsUpTo(options: {
       }
 
       result = maxBranch
-    } else if (hasStop && isStopped(child, stopAt, boundarySelector)) {
+    } else if (stopAt && matchesCompiledSelector(child, stopAt)) {
       result = 0
+    } else if (matchesComponentNameMatcher(child, boundaryMatcher)) {
+      result = matchesCompiledSelector(child, match) ? 1 : 0
     } else if (
       !includeNestedScopes &&
       whenSelector &&
@@ -155,7 +159,7 @@ export function countScopedDescendantsUpTo(options: {
 
       if (child.kind !== 'branch' && child.children.length === 0) {
         if (
-          (!hasStop || !isStopped(child, stopAt, boundarySelector)) &&
+          !(stopAt && matchesCompiledSelector(child, stopAt)) &&
           matchesCompiledSelector(child, match)
         ) {
           count += 1
@@ -208,7 +212,7 @@ export function collectMatchingScopedDescendants(options: {
   limit: number
   whenSelector?: CompiledSelector
   stopAt?: CompiledSelector
-  boundarySelector?: CompiledSelector
+  boundaryMatcher?: NameMatcher
   includeNestedScopes?: boolean
   includeRoot?: boolean
   inProp?: ReadonlySet<string>
@@ -219,7 +223,7 @@ export function collectMatchingScopedDescendants(options: {
     limit,
     whenSelector,
     stopAt,
-    boundarySelector,
+    boundaryMatcher,
     includeNestedScopes,
     includeRoot = false,
     inProp,
@@ -228,8 +232,6 @@ export function collectMatchingScopedDescendants(options: {
   if (limit <= 0) {
     return []
   }
-
-  const hasStop = stopAt !== undefined || boundarySelector !== undefined
 
   function collectChild(child: CompositionNode, remaining: number): CompositionNode[] {
     if (remaining <= 0) {
@@ -254,8 +256,12 @@ export function collectMatchingScopedDescendants(options: {
       return best
     }
 
-    if (hasStop && isStopped(child, stopAt, boundarySelector)) {
+    if (stopAt && matchesCompiledSelector(child, stopAt)) {
       return []
+    }
+
+    if (matchesComponentNameMatcher(child, boundaryMatcher)) {
+      return matchesCompiledSelector(child, match) ? [child] : []
     }
 
     if (!includeNestedScopes && whenSelector && matchesCompiledSelector(child, whenSelector)) {
@@ -364,12 +370,14 @@ export function hasUnknownSubtree(options: {
   depth: ChildMatchDepth | 'descendant'
   whenSelector?: CompiledSelector
   stopAt?: CompiledSelector
-  boundarySelector?: CompiledSelector
+  boundaryMatcher?: NameMatcher
   includeNestedScopes?: boolean
   includeRoot?: boolean
   inProp?: ReadonlySet<string>
-  transparentComponents: ReadonlySet<string>
+  transparentComponents: NameMatcher
   transparentHtmlTags: ReadonlySet<string>
+  unwrapMatcher?: NameMatcher
+  stopUnwrap?: (node: CompositionNode) => boolean
   descendIntoDs?: CompiledSelector
   descendIntoAllDs?: boolean
   memoCache?: WeakMap<CompositionNode, boolean>
@@ -379,18 +387,25 @@ export function hasUnknownSubtree(options: {
     depth,
     whenSelector,
     stopAt,
-    boundarySelector,
+    boundaryMatcher,
     includeNestedScopes,
     includeRoot = false,
     inProp,
     transparentComponents,
     transparentHtmlTags,
+    unwrapMatcher,
+    stopUnwrap,
     descendIntoDs,
     descendIntoAllDs = false,
     memoCache,
   } = options
 
-  if (includeRoot && root.kind === 'custom' && root.opaque === true) {
+  if (
+    includeRoot &&
+    root.kind === 'custom' &&
+    root.opaque === true &&
+    !transparentComponents(root.name)
+  ) {
     return true
   }
 
@@ -431,7 +446,7 @@ export function hasUnknownSubtree(options: {
           continue
         }
 
-        if (isStopped(child, stopAt, boundarySelector)) {
+        if (isStopped(child, stopAt, boundaryMatcher)) {
           continue
         }
 
@@ -443,7 +458,11 @@ export function hasUnknownSubtree(options: {
           continue
         }
 
-        if (child.kind === 'custom' && child.opaque === true) {
+        if (
+          child.kind === 'custom' &&
+          child.opaque === true &&
+          !transparentComponents(child.name)
+        ) {
           return true
         }
       }
@@ -472,7 +491,11 @@ export function hasUnknownSubtree(options: {
 
         if (child.kind === 'branch') {
           res = child.branches.some((branch) => walkSemantic(branch))
-        } else if (!isStopped(child, stopAt, boundarySelector)) {
+        } else if (stopAt && matchesCompiledSelector(child, stopAt)) {
+          res = false
+        } else if (matchesComponentNameMatcher(child, unwrapMatcher) && !stopUnwrap?.(child)) {
+          res = child.hasDynamicChildren === true || walkSemantic(child.children)
+        } else if (!matchesComponentNameMatcher(child, boundaryMatcher)) {
           if (isTransparentNode(child, transparentComponents, transparentHtmlTags)) {
             res = child.hasDynamicChildren === true || walkSemantic(child.children)
           } else if (child.kind === 'custom' && child.opaque === true) {
@@ -509,11 +532,15 @@ export function hasUnknownSubtree(options: {
           break
         }
       }
-    } else if (!isStopped(child, stopAt, boundarySelector)) {
+    } else if (!isStopped(child, stopAt, boundaryMatcher)) {
       if (isAlwaysTransparentNode(child)) {
         result =
           child.hasDynamicChildren === true || (child.children.length > 0 && walk(child.children))
-      } else if (child.kind === 'custom' && child.opaque === true) {
+      } else if (
+        child.kind === 'custom' &&
+        child.opaque === true &&
+        !transparentComponents(child.name)
+      ) {
         result = true
       } else {
         const isNestedScope =
@@ -562,20 +589,22 @@ export function findFirstMatchingChild(options: {
   match: CompiledSelector
   depth: ChildMatchDepth
   stopAt?: CompiledSelector
-  boundarySelector?: CompiledSelector
+  boundaryMatcher?: NameMatcher
   inProp?: ReadonlySet<string>
-  transparentComponents: ReadonlySet<string>
+  transparentComponents: NameMatcher
   transparentHtmlTags: ReadonlySet<string>
+  unwrapMatcher?: NameMatcher
 }): CompositionNode | undefined {
   const {
     root,
     match,
     depth,
     stopAt,
-    boundarySelector,
+    boundaryMatcher,
     inProp,
     transparentComponents,
     transparentHtmlTags,
+    unwrapMatcher,
   } = options
 
   const startChildren =
@@ -597,12 +626,16 @@ export function findFirstMatchingChild(options: {
         continue
       }
 
-      if (isStopped(child, stopAt, boundarySelector)) {
+      if (stopAt && matchesCompiledSelector(child, stopAt)) {
         continue
       }
 
       if (matchesCompiledSelector(child, match)) {
         return child
+      }
+
+      if (matchesComponentNameMatcher(child, boundaryMatcher)) {
+        continue
       }
 
       if (isAlwaysTransparentNode(child)) {
@@ -637,12 +670,26 @@ export function findFirstMatchingChild(options: {
         continue
       }
 
-      if (isStopped(child, stopAt, boundarySelector)) {
+      if (stopAt && matchesCompiledSelector(child, stopAt)) {
         continue
       }
 
       if (matchesCompiledSelector(child, match)) {
         return child
+      }
+
+      if (matchesComponentNameMatcher(child, unwrapMatcher)) {
+        const found = checkSemanticList(child.children)
+
+        if (found) {
+          return found
+        }
+
+        continue
+      }
+
+      if (matchesComponentNameMatcher(child, boundaryMatcher)) {
+        continue
       }
 
       if (isTransparentNode(child, transparentComponents, transparentHtmlTags)) {
@@ -663,7 +710,7 @@ export function findFirstMatchingChild(options: {
 export function countSemanticMatchesInList(
   list: readonly CompositionNode[],
   match: CompiledSelector,
-  transparentComponents: ReadonlySet<string>,
+  transparentComponents: NameMatcher,
   transparentHtmlTags: ReadonlySet<string>,
   limit = Number.POSITIVE_INFINITY,
   memoCache = new WeakMap<CompositionNode, number>(),
@@ -760,7 +807,7 @@ export function findSemanticSiblingsContext(options: {
   roots: readonly CompositionNode[]
   rootsByFile?: ReadonlyMap<string, readonly CompositionNode[]>
   activeBranches?: ReadonlyMap<CompositionNode, number>
-  transparentComponents: ReadonlySet<string>
+  transparentComponents: NameMatcher
   transparentHtmlTags: ReadonlySet<string>
 }): {
   siblings: CompositionNode[]
@@ -948,18 +995,406 @@ export function findSemanticSiblingsContext(options: {
   }
 }
 
+export type SlotCallerScope = {
+  root?: CompositionNode
+  depth: AnatomyMatchDepth
+  inProp?: ReadonlySet<string>
+  excludePropSlots?: boolean
+  stopAt?: CompiledSelector
+  boundaryMatcher?: NameMatcher
+  whenSelector?: CompiledSelector
+  includeNestedScopes?: boolean
+  transparentComponents: NameMatcher
+  transparentHtmlTags: ReadonlySet<string>
+  unwrapMatcher?: NameMatcher
+  stopUnwrap?: (node: CompositionNode) => boolean
+  /** Matched sibling slot nodes whose children should not be descended into. */
+  skipChildrenOf?: ReadonlySet<CompositionNode>
+  /**
+   * For conditional-slot violations (`maxMatched >= min`): only record caller files
+   * if at least one of these matching slot nodes is reached inside a caller-supplied
+   * subtree (`inCallerSlot === true`).
+   */
+  onlyMatchingNodes?: ReadonlySet<CompositionNode>
+}
+
+function shouldDescendInScope(child: CompositionNode, scope: SlotCallerScope): boolean {
+  if (child.kind === 'branch' || child.children.length === 0) {
+    return false
+  }
+
+  if (scope.stopAt && matchesCompiledSelector(child, scope.stopAt)) {
+    return false
+  }
+
+  if (scope.depth === 'immediate') {
+    if (matchesComponentNameMatcher(child, scope.boundaryMatcher)) {
+      return false
+    }
+
+    return isAlwaysTransparentNode(child)
+  }
+
+  if (scope.depth === 'semantic') {
+    const canUnwrap =
+      matchesComponentNameMatcher(child, scope.unwrapMatcher) && !scope.stopUnwrap?.(child)
+
+    if (canUnwrap) {
+      return true
+    }
+
+    if (matchesComponentNameMatcher(child, scope.boundaryMatcher)) {
+      return false
+    }
+
+    return isTransparentNode(child, scope.transparentComponents, scope.transparentHtmlTags)
+  }
+
+  if (matchesComponentNameMatcher(child, scope.boundaryMatcher)) {
+    return false
+  }
+
+  if (
+    !scope.includeNestedScopes &&
+    scope.whenSelector &&
+    matchesCompiledSelector(child, scope.whenSelector)
+  ) {
+    return false
+  }
+
+  if (scope.skipChildrenOf?.has(child)) {
+    return false
+  }
+
+  return true
+}
+
+function findNodeSlotContext(
+  root: CompositionNode,
+  target: CompositionNode,
+): { skipDepth: number; inCallerSlot: boolean; maxDepth: number; files: string[] } | undefined {
+  const visited = new WeakSet<CompositionNode>()
+
+  function dfs(
+    nodes: readonly CompositionNode[],
+    skipDepth: number,
+    inCallerSlot: boolean,
+    maxDepth: number,
+  ): { skipDepth: number; inCallerSlot: boolean; maxDepth: number; files: string[] } | undefined {
+    for (let i = 0; i < nodes.length; i++) {
+      const child = nodes[i]
+
+      if (visited.has(child)) {
+        continue
+      }
+
+      visited.add(child)
+      const nextDepth = skipDepth + (child.slotSkipCallSites ?? 0)
+      const childInCallerSlot = inCallerSlot || nextDepth > 0
+      const nextMaxDepth = nextDepth > maxDepth ? nextDepth : maxDepth
+      const childFile = childInCallerSlot ? extractFileFromSourceLoc(child.sourceLoc) : undefined
+
+      if (child === target) {
+        const innerDepth =
+          child.kind === 'custom' && child.inlined === true ? nextDepth - 1 : nextDepth
+
+        return {
+          skipDepth: innerDepth,
+          inCallerSlot: childInCallerSlot,
+          maxDepth: nextMaxDepth,
+          files: childFile ? [childFile] : [],
+        }
+      }
+
+      if (child.kind === 'branch') {
+        for (let b = 0; b < child.branches.length; b++) {
+          const found = dfs(child.branches[b], nextDepth, childInCallerSlot, nextMaxDepth)
+
+          if (found) {
+            if (childFile) {
+              found.files.push(childFile)
+            }
+
+            return found
+          }
+        }
+      } else if (child.children.length > 0) {
+        const innerDepth =
+          child.kind === 'custom' && child.inlined === true ? nextDepth - 1 : nextDepth
+        const found = dfs(child.children, innerDepth, childInCallerSlot, nextMaxDepth)
+
+        if (found) {
+          if (childFile) {
+            found.files.push(childFile)
+          }
+
+          return found
+        }
+      }
+    }
+
+    return undefined
+  }
+
+  return dfs(root.children, 0, false, 0)
+}
+
+export function collectScopedDescendantFiles(
+  root: CompositionNode,
+  findingFile: string | undefined,
+  out: Set<string>,
+  scope?: SlotCallerScope,
+): void {
+  const startRoot = scope?.root ?? root
+  const startChildren =
+    startRoot.kind === 'branch'
+      ? scope?.inProp
+        ? []
+        : [startRoot]
+      : scope?.inProp
+        ? filterChildrenByInProp(startRoot.children, scope.inProp)
+        : scope?.excludePropSlots
+          ? startRoot.children.filter((c) => c.propSlot === undefined)
+          : startRoot.children
+
+  const visited = new WeakSet<CompositionNode>()
+
+  function walk(children: readonly CompositionNode[]): void {
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i]
+
+      if (visited.has(child)) {
+        continue
+      }
+
+      visited.add(child)
+
+      if (child.kind === 'custom' && child.inlinedFile && child.inlinedFile !== findingFile) {
+        out.add(child.inlinedFile)
+      }
+
+      const childFile = extractFileFromSourceLoc(child.sourceLoc)
+
+      if (childFile && childFile !== findingFile) {
+        out.add(childFile)
+      }
+
+      if (child.kind === 'branch') {
+        for (let b = 0; b < child.branches.length; b++) {
+          walk(child.branches[b])
+        }
+      } else if (scope ? shouldDescendInScope(child, scope) : child.children.length > 0) {
+        walk(child.children)
+      }
+    }
+  }
+
+  walk(startChildren)
+}
+
 export function collectSlotSuppliedCallerFiles(
   root: CompositionNode,
   callSiteStack: readonly string[],
   out: Set<string>,
-): void {
+  scope?: SlotCallerScope,
+): number {
   const maxHops = callSiteStack.length
 
   if (maxHops === 0) {
-    return
+    return 0
   }
 
   let maxCallerHops = 0
+
+  if (scope) {
+    const startRoot = scope.root ?? root
+    const nestedInit =
+      scope.root !== undefined && scope.root !== root
+        ? findNodeSlotContext(root, scope.root)
+        : undefined
+    const initSkipDepth = nestedInit?.skipDepth ?? 0
+    const initInCallerSlot = nestedInit?.inCallerSlot ?? false
+
+    const startChildren =
+      startRoot.kind === 'branch'
+        ? scope.inProp
+          ? []
+          : [startRoot]
+        : scope.inProp
+          ? filterChildrenByInProp(startRoot.children, scope.inProp)
+          : scope.excludePropSlots
+            ? startRoot.children.filter((c) => c.propSlot === undefined)
+            : startRoot.children
+
+    const onlyMatchingNodes = scope.onlyMatchingNodes
+
+    if (onlyMatchingNodes !== undefined) {
+      const matchMemo = new Map<string, WeakMap<CompositionNode, boolean>>()
+
+      function walkOnlyMatching(
+        children: readonly CompositionNode[],
+        skipDepth: number,
+        inCallerSlot: boolean,
+      ): boolean {
+        const stateKey = `${skipDepth}:${inCallerSlot ? 1 : 0}`
+        let visited = matchMemo.get(stateKey)
+
+        if (!visited) {
+          visited = new WeakMap()
+          matchMemo.set(stateKey, visited)
+        }
+
+        let anyMatched = false
+
+        for (let i = 0; i < children.length; i++) {
+          const child = children[i]
+          const cached = visited.get(child)
+
+          if (cached !== undefined) {
+            if (cached) {
+              anyMatched = true
+            }
+
+            continue
+          }
+
+          visited.set(child, false)
+          const nextDepth = skipDepth + (child.slotSkipCallSites ?? 0)
+          const childInCallerSlot = inCallerSlot || nextDepth > 0
+          let childMatched = false
+
+          if (child.kind === 'branch') {
+            for (let b = 0; b < child.branches.length; b++) {
+              if (walkOnlyMatching(child.branches[b], nextDepth, childInCallerSlot)) {
+                childMatched = true
+              }
+            }
+          } else {
+            if (childInCallerSlot && onlyMatchingNodes!.has(child)) {
+              childMatched = true
+            }
+
+            if (shouldDescendInScope(child, scope!)) {
+              const innerDepth =
+                child.kind === 'custom' && child.inlined === true ? nextDepth - 1 : nextDepth
+
+              if (walkOnlyMatching(child.children, innerDepth, childInCallerSlot)) {
+                childMatched = true
+              }
+            }
+          }
+
+          if (childMatched) {
+            visited.set(child, true)
+            anyMatched = true
+
+            if (nextDepth > maxCallerHops) {
+              maxCallerHops = nextDepth > maxHops ? maxHops : nextDepth
+            }
+
+            if (childInCallerSlot) {
+              const childFile = extractFileFromSourceLoc(child.sourceLoc)
+
+              if (childFile) {
+                out.add(childFile)
+              }
+            }
+          }
+        }
+
+        return anyMatched
+      }
+
+      const matched = walkOnlyMatching(startChildren, initSkipDepth, initInCallerSlot)
+
+      if (matched && nestedInit?.inCallerSlot) {
+        if (nestedInit.maxDepth > maxCallerHops) {
+          maxCallerHops = nestedInit.maxDepth > maxHops ? maxHops : nestedInit.maxDepth
+        }
+
+        for (const f of nestedInit.files) {
+          out.add(f)
+        }
+      }
+    } else {
+      if (nestedInit?.inCallerSlot) {
+        if (nestedInit.maxDepth > maxCallerHops) {
+          maxCallerHops = nestedInit.maxDepth > maxHops ? maxHops : nestedInit.maxDepth
+        }
+
+        for (const f of nestedInit.files) {
+          out.add(f)
+        }
+      }
+
+      const visitedByDepth = new Map<string, WeakSet<CompositionNode>>()
+
+      function walkScoped(
+        children: readonly CompositionNode[],
+        skipDepth: number,
+        inCallerSlot: boolean,
+      ): void {
+        const stateKey = `${skipDepth}:${inCallerSlot ? 1 : 0}`
+        let visited = visitedByDepth.get(stateKey)
+
+        if (!visited) {
+          visited = new WeakSet()
+          visitedByDepth.set(stateKey, visited)
+        }
+
+        for (let i = 0; i < children.length; i++) {
+          const child = children[i]
+
+          if (visited.has(child)) {
+            continue
+          }
+
+          visited.add(child)
+          const nextDepth = skipDepth + (child.slotSkipCallSites ?? 0)
+          const childInCallerSlot = inCallerSlot || nextDepth > 0
+
+          if (nextDepth > maxCallerHops) {
+            maxCallerHops = nextDepth > maxHops ? maxHops : nextDepth
+          }
+
+          if (childInCallerSlot) {
+            const childFile = extractFileFromSourceLoc(child.sourceLoc)
+
+            if (childFile) {
+              out.add(childFile)
+            }
+          }
+
+          if (child.kind === 'branch') {
+            for (let b = 0; b < child.branches.length; b++) {
+              walkScoped(child.branches[b], nextDepth, childInCallerSlot)
+            }
+          } else if (shouldDescendInScope(child, scope!)) {
+            const innerDepth =
+              child.kind === 'custom' && child.inlined === true ? nextDepth - 1 : nextDepth
+            walkScoped(child.children, innerDepth, childInCallerSlot)
+          }
+        }
+      }
+
+      walkScoped(startChildren, initSkipDepth, initInCallerSlot)
+    }
+
+    if (maxCallerHops > 0) {
+      const start = Math.max(0, maxHops - maxCallerHops)
+
+      for (let i = start; i < maxHops; i++) {
+        const hopFile = extractFileFromSourceLoc(callSiteStack[i])
+
+        if (hopFile) {
+          out.add(hopFile)
+        }
+      }
+    }
+
+    return maxCallerHops
+  }
+
   // Memoize visited (node, skipDepth, inCallerSlot) states to prevent O(2^d) DAG blowups.
   const visitedByDepth = new Map<string, WeakSet<CompositionNode>>()
 
@@ -1024,4 +1459,6 @@ export function collectSlotSuppliedCallerFiles(
       }
     }
   }
+
+  return maxCallerHops
 }

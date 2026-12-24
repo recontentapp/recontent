@@ -73,7 +73,10 @@ export function evaluateExtractedConformance(options: {
     reportUnused,
   })
 
-  const sortedFindings = sortFindings(ignoreResult.activeFindings)
+  const sortedFindings = sortFindings([
+    ...ignoreResult.activeFindings,
+    ...ignoreResult.unusedDirectiveFindings,
+  ])
   const activeFindings = rebase
     ? sortedFindings.map((f) => rebaseFindingPaths(f, rebase.anchorRoot, rebase.cwd))
     : sortedFindings
@@ -82,5 +85,6 @@ export function evaluateExtractedConformance(options: {
     ...rawReport,
     counts: countFindingsBySeverity(activeFindings),
     findings: activeFindings,
+    ...(ignoreResult.suppressedCount > 0 ? { suppressedCount: ignoreResult.suppressedCount } : {}),
   }
 }

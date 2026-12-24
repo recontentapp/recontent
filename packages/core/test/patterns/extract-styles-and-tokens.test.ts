@@ -420,18 +420,39 @@ describe('Style extraction, Tailwind arbitrary values & token matching', () => {
       callerContextFilesOut: callerContextFiles,
     })
 
-    const ctxByFile = new Map(
-      callerReport.findings.map((f) => [
-        f.file,
-        [...(callerContextFiles.get(f.id) ?? [])].toSorted(),
-      ]),
-    )
+    const ctxByFile = new Map<string, Set<string>>()
+
+    for (const f of callerReport.findings) {
+      if (!f.file) {
+        continue
+      }
+
+      let bucket = ctxByFile.get(f.file)
+
+      if (!bucket) {
+        bucket = new Set()
+        ctxByFile.set(f.file, bucket)
+      }
+
+      for (const cf of callerContextFiles.get(f.id) ?? []) {
+        bucket.add(cf)
+      }
+    }
+
     // Self-contained ChildModal bug has NO caller context files
-    expect(ctxByFile.get('src/ChildModal.tsx')).toEqual([])
+    expect([...(ctxByFile.get('src/ChildModal.tsx') ?? [])].toSorted()).toEqual([])
     // Upward requiresAncestor on shared OrphanTitle tracks BOTH PageA and PageB (including memo replay)
-    expect(ctxByFile.get('src/OrphanTitle.tsx')).toEqual(['src/PageA.tsx', 'src/PageB.tsx'])
-    // Downward slot-supplied SlotModal tracks PageA (direct slot) and Mid (Mid's own slot), NOT PageA via Mid
-    expect(ctxByFile.get('src/SlotModal.tsx')).toEqual(['src/Mid.tsx', 'src/PageA.tsx'])
+    expect([...(ctxByFile.get('src/OrphanTitle.tsx') ?? [])].toSorted()).toEqual([
+      'src/PageA.tsx',
+      'src/PageB.tsx',
+    ])
+    // Downward slot-supplied SlotModal emits separate findings for PageA and Mid, tracking each caller independently
+    const slotModalFindings = callerReport.findings.filter((f) => f.file === 'src/SlotModal.tsx')
+    expect(slotModalFindings).toHaveLength(2)
+    expect([...(ctxByFile.get('src/SlotModal.tsx') ?? [])].toSorted()).toEqual([
+      'src/Mid.tsx',
+      'src/PageA.tsx',
+    ])
 
     // 2.1: createPatternHelpers<DS>().definePatterns accepts PatternSpec[] and object forms
     type MiniDS = {
@@ -633,7 +654,17 @@ describe('Style extraction, Tailwind arbitrary values & token matching', () => {
           message: 'm',
           assert: { kind: 'forbidsComponent' },
         },
-        '"forbidsComponent" requires "component", "match", or a "when" selector',
+        '"forbidsComponent" requires "match" or a "when" selector',
+      ],
+      [
+        {
+          id: 'r',
+          severity: 'error',
+          message: 'm',
+          when: { component: 'Button', props: { variant: 'primary' as unknown } },
+          assert: { kind: 'forbidsComponent' },
+        },
+        '{ object }, { every }, or { some }',
       ],
     ]
 

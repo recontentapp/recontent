@@ -1,3 +1,4 @@
+import { formatSelectorBrief } from '../spec/authoring.js'
 import { compileGlob } from '../spec/glob.js'
 import {
   CompositionNode,
@@ -6,6 +7,7 @@ import {
   PatternSeverityOverride,
   PatternSpec,
   PropConstraint,
+  patternNodeSelector,
 } from '../spec/model.js'
 import {
   CompiledAncestorQuery,
@@ -41,6 +43,7 @@ export type CompiledRule = {
 
 export type RuleIndex = {
   totalRules: number
+  anatomyRuleCount: number
   rulesByComponent: Map<string, CompiledRule[]>
   wildcardRulesByRoot: Map<string, CompiledRule[]>
   wildcardComponentRules: CompiledRule[]
@@ -55,6 +58,9 @@ export type RuleIndex = {
   anatomyByComponent: Map<string, { pattern: PatternSpec; compiled: CompiledAnatomyNode }[]>
   wildcardAnatomyByRoot: Map<string, { pattern: PatternSpec; compiled: CompiledAnatomyNode }[]>
   wildcardAnatomy: { pattern: PatternSpec; compiled: CompiledAnatomyNode }[]
+  anatomyByHtmlTag: Map<string, { pattern: PatternSpec; compiled: CompiledAnatomyNode }[]>
+  globalDsAnatomy: { pattern: PatternSpec; compiled: CompiledAnatomyNode }[]
+  globalHtmlAnatomy: { pattern: PatternSpec; compiled: CompiledAnatomyNode }[]
   ancestorSelectors: CompiledSelector[]
   ancestorQueries: CompiledAncestorQuery[]
   ancestorByComponent: Map<string, number[]>
@@ -116,19 +122,17 @@ export function resolveEffectiveAnatomySeverity(
     return overrides[ruleKey]
   }
 
-  const enforce = pattern.anatomy.enforce
+  const severity = pattern.anatomy.severity
 
-  if (!enforce) {
+  if (!severity || severity === 'off') {
     return 'off'
   }
-
-  const base: 'info' | 'warning' | 'error' = enforce === true ? 'warning' : enforce
 
   if (overrides && Object.hasOwn(overrides, pattern.id)) {
     return overrides[pattern.id]
   }
 
-  return base
+  return severity
 }
 
 export function resolveEffectiveAnatomyOwnedSeverity(
@@ -265,6 +269,7 @@ export function compileRulesIndex(
   overrides?: Readonly<Record<string, PatternSeverityOverride>>,
 ): RuleIndex {
   let totalRules = 0
+  let anatomyRuleCount = 0
   const rulesByComponent = new Map<string, CompiledRule[]>()
   const wildcardRulesByRoot = new Map<string, CompiledRule[]>()
   const wildcardComponentRules: CompiledRule[] = []
@@ -285,6 +290,12 @@ export function compileRulesIndex(
     { pattern: PatternSpec; compiled: CompiledAnatomyNode }[]
   >()
   const wildcardAnatomy: { pattern: PatternSpec; compiled: CompiledAnatomyNode }[] = []
+  const anatomyByHtmlTag = new Map<
+    string,
+    { pattern: PatternSpec; compiled: CompiledAnatomyNode }[]
+  >()
+  const globalDsAnatomy: { pattern: PatternSpec; compiled: CompiledAnatomyNode }[] = []
+  const globalHtmlAnatomy: { pattern: PatternSpec; compiled: CompiledAnatomyNode }[] = []
   const ancestorSelectors: CompiledSelector[] = []
   const ancestorQueries: CompiledAncestorQuery[] = []
   const ancestorByComponent = new Map<string, number[]>()
@@ -405,6 +416,21 @@ export function compileRulesIndex(
     }
   }
 
+  function addAnatomyToBucket(
+    map: Map<string, { pattern: PatternSpec; compiled: CompiledAnatomyNode }[]>,
+    key: string,
+    item: { pattern: PatternSpec; compiled: CompiledAnatomyNode },
+  ): void {
+    let bucket = map.get(key)
+
+    if (!bucket) {
+      bucket = []
+      map.set(key, bucket)
+    }
+
+    bucket.push(item)
+  }
+
   function toInPropSet(inProp: string | string[] | undefined): Set<string> | undefined {
     if (inProp === undefined) {
       return undefined
@@ -426,58 +452,61 @@ export function compileRulesIndex(
         patternOverride === 'off' && effectiveAnatomySeverity === 'off' && ownedSeverity === 'off'
 
       if (!skipWholeAnatomy) {
+        if (effectiveAnatomySeverity !== 'off') {
+          totalRules += 1
+          anatomyRuleCount += 1
+        }
+
         const compiled = compileAnatomyNode(pattern.anatomy, registerAncestorQuery, true)
         compiled.enforceSeverity =
           effectiveAnatomySeverity === 'off' ? undefined : effectiveAnatomySeverity
 
-        if (compiled.when?.siblings) {
+        if (compiled.condition?.siblings) {
           hasSiblingConditions = true
         }
 
         const entry = { pattern, compiled }
+        const cls = classifySelectorForIndexing(compiled.selector)
 
-        if (compiled.selector.wildcardPrefixes) {
-          const roots = new Set<string>()
-
-          for (const wp of compiled.selector.wildcardPrefixes) {
-            roots.add(rootComponentSegment(wp))
+        if (cls.kind === 'exact-components') {
+          for (const comp of cls.components) {
+            addAnatomyToBucket(anatomyByComponent, comp, entry)
           }
-
-          if (compiled.selector.exactComponents) {
-            for (const comp of compiled.selector.exactComponents) {
-              roots.add(rootComponentSegment(comp))
-            }
-          }
-
-          if (roots.size > 0) {
-            for (const root of roots) {
-              let bucket = wildcardAnatomyByRoot.get(root)
-
-              if (!bucket) {
-                bucket = []
-                wildcardAnatomyByRoot.set(root, bucket)
-              }
-
-              bucket.push(entry)
+        } else if (cls.kind === 'wildcard-components') {
+          if (cls.wildcardRoots.size > 0) {
+            for (const root of cls.wildcardRoots) {
+              addAnatomyToBucket(wildcardAnatomyByRoot, root, entry)
             }
           } else {
             wildcardAnatomy.push(entry)
           }
-        } else if (compiled.selector.exactComponents) {
-          for (const comp of compiled.selector.exactComponents) {
-            let bucket = anatomyByComponent.get(comp)
-
-            if (!bucket) {
-              bucket = []
-              anatomyByComponent.set(comp, bucket)
-            }
-
-            bucket.push(entry)
+        } else if (cls.kind === 'html-tags') {
+          for (const tag of cls.tags) {
+            addAnatomyToBucket(anatomyByHtmlTag, tag, entry)
           }
+        } else if (cls.kind === 'mixed') {
+          if (cls.wildcardRoots && cls.wildcardRoots.size > 0) {
+            for (const root of cls.wildcardRoots) {
+              addAnatomyToBucket(wildcardAnatomyByRoot, root, entry)
+            }
+          } else {
+            for (const comp of cls.components) {
+              addAnatomyToBucket(anatomyByComponent, comp, entry)
+            }
+          }
+
+          for (const tag of cls.tags) {
+            addAnatomyToBucket(anatomyByHtmlTag, tag, entry)
+          }
+        } else {
+          globalDsAnatomy.push(entry)
+          globalHtmlAnatomy.push(entry)
         }
 
         // Register synthetic upward containment checks for any anatomy child with `ownedByParent: true`
         if (ownedSeverity !== 'off') {
+          totalRules += 1
+          anatomyRuleCount += 1
           const effectiveOwnedSeverity = ownedSeverity
 
           function registerOwned(parentNode: PatternNode): void {
@@ -485,20 +514,15 @@ export function compileRulesIndex(
               return
             }
 
-            const parentLabel = Array.isArray(parentNode.component)
-              ? parentNode.component.join(' | ')
-              : parentNode.component
+            const parentSel = patternNodeSelector(parentNode)
+            const parentLabel = formatSelectorBrief(parentSel)
 
             for (const childNode of parentNode.children) {
               if (childNode.ownedByParent) {
-                const childLabel = Array.isArray(childNode.component)
-                  ? childNode.component.join(' | ')
-                  : childNode.component
-                const childWhen = compileSelector({
-                  component: childNode.component,
-                  ...(childNode.props ? { props: childNode.props } : {}),
-                })
-                const parentMatch = compileSelector({ component: parentNode.component })
+                const childSel = patternNodeSelector(childNode)
+                const childLabel = formatSelectorBrief(childSel)
+                const childWhen = compileSelector(childSel)
+                const parentMatch = compileSelector(parentSel)
                 const childStopAt = childNode.stopAt ? compileSelector(childNode.stopAt) : undefined
                 const matchAncestorQueryIdx = registerAncestorQuery(parentMatch, childStopAt)
                 const syntheticRule: PatternRule = {
@@ -509,13 +533,10 @@ export function compileRulesIndex(
                   ...(childNode.suggestion !== undefined
                     ? { suggestion: childNode.suggestion }
                     : {}),
-                  when: {
-                    component: childNode.component,
-                    ...(childNode.props ? { props: childNode.props } : {}),
-                  },
+                  when: childSel,
                   assert: {
                     kind: 'requiresAncestor',
-                    match: { component: parentNode.component },
+                    match: parentSel,
                     ...(childNode.stopAt ? { stopAt: childNode.stopAt } : {}),
                   },
                 }
@@ -622,8 +643,6 @@ export function compileRulesIndex(
         case 'forbidsComponent': {
           if (assertion.match) {
             match = compileSelector(assertion.match)
-          } else if (assertion.component) {
-            match = compileSelector({ component: assertion.component })
           }
 
           break
@@ -707,6 +726,7 @@ export function compileRulesIndex(
 
   return {
     totalRules,
+    anatomyRuleCount,
     rulesByComponent,
     wildcardRulesByRoot,
     wildcardComponentRules,
@@ -721,6 +741,9 @@ export function compileRulesIndex(
     anatomyByComponent,
     wildcardAnatomyByRoot,
     wildcardAnatomy,
+    anatomyByHtmlTag,
+    globalDsAnatomy,
+    globalHtmlAnatomy,
     ancestorSelectors,
     ancestorQueries,
     ancestorByComponent,

@@ -143,8 +143,12 @@ export function createDsIdentityCatalog(options: {
     knownDsRoots.add(name.split('.')[0])
   }
 
-  // Map: `${specifier}|${exportName}` -> canonical component name (preserves dotted subcomponents like `Modal.Header`)
+  // Map: `${specifier}|${exportName}` -> canonical component or namespace root name
   const exactComponentImportMap = new Map<string, string>()
+  const exactImportCandidates = new Map<
+    string,
+    { specifier: string; exportName: string; comps: string[] }
+  >()
   const componentSpecifiers = new Set<string>()
   // Map: stripped sourceFilePath -> all canonical component names defined in that file
   const dsSourceBasenameToComponents = new Map<string, string[]>()
@@ -160,9 +164,15 @@ export function createDsIdentityCatalog(options: {
 
       if (item.exportName) {
         const key = `${item.specifier}|${item.exportName}`
+        let entry = exactImportCandidates.get(key)
 
-        if (!exactComponentImportMap.has(key)) {
-          exactComponentImportMap.set(key, item.component)
+        if (!entry) {
+          entry = { specifier: item.specifier, exportName: item.exportName, comps: [] }
+          exactImportCandidates.set(key, entry)
+        }
+
+        if (!entry.comps.includes(item.component)) {
+          entry.comps.push(item.component)
         }
       }
     }
@@ -200,6 +210,37 @@ export function createDsIdentityCatalog(options: {
     }
   }
 
+  for (const [key, { specifier, exportName, comps }] of exactImportCandidates) {
+    const sorted = comps.toSorted((a, b) => a.length - b.length || compareCodepoints(a, b))
+
+    if (exportName !== 'default') {
+      if (sorted.includes(exportName) || sorted.every((c) => c.startsWith(`${exportName}.`))) {
+        exactComponentImportMap.set(key, exportName)
+      } else {
+        exactComponentImportMap.set(key, sorted[0])
+      }
+    } else {
+      const specBase = path.posix.basename(stripModuleExt(specifier))
+      const hasBare = sorted.some((c) => !c.includes('.'))
+
+      if (sorted.includes(specBase)) {
+        exactComponentImportMap.set(key, specBase)
+      } else if (!hasBare) {
+        const firstRoot = sorted[0].split('.')[0]
+
+        if (sorted.length > 1 && sorted.every((c) => c.split('.')[0] === firstRoot)) {
+          exactComponentImportMap.set(key, firstRoot)
+        } else if (sorted.some((c) => c.split('.')[0] === specBase)) {
+          exactComponentImportMap.set(key, specBase)
+        } else {
+          exactComponentImportMap.set(key, sorted[0])
+        }
+      } else {
+        exactComponentImportMap.set(key, sorted[0])
+      }
+    }
+  }
+
   const hasKnownComponentCatalog =
     knownDsSet.size > 0 || dsSourceBasenameToComponents.size > 0 || dsComponentImports.length > 0
 
@@ -208,10 +249,13 @@ export function createDsIdentityCatalog(options: {
   for (const [base, comps] of dsSourceBasenameToComponents) {
     const sorted = comps.toSorted((a, b) => a.length - b.length || compareCodepoints(a, b))
     dsSourceBasenameToComponents.set(base, sorted)
-    const firstRoot = sorted[0].split('.')[0]
-    const allDottedSameRoot = sorted.every((c) => c.includes('.') && c.split('.')[0] === firstRoot)
-    const defaultComp =
-      allDottedSameRoot && path.posix.basename(base) === firstRoot ? firstRoot : sorted[0]
+    const baseName = path.posix.basename(base)
+    const hasBare = sorted.some((c) => !c.includes('.'))
+    const defaultComp = sorted.includes(baseName)
+      ? baseName
+      : !hasBare && sorted.some((c) => c.split('.')[0] === baseName)
+        ? baseName
+        : sorted[0]
     dsSourceBasenameToDefaultComponent.set(base, defaultComp)
   }
 

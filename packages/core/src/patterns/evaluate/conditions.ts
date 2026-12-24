@@ -9,10 +9,12 @@ import {
   CompiledAncestorQuery,
   CompiledCondition,
   CompiledSelector,
+  NameMatcher,
   isAlwaysTransparentNode,
   isStopped,
   isTransparentNode,
   matchesCompiledSelector,
+  matchesComponentNameMatcher,
   matchesPropConstraint,
 } from '../spec/selector.js'
 import { EvalContext } from './eval-context.js'
@@ -77,9 +79,9 @@ export function isStackPartialRootAncestor(ctx: EvalContext): boolean {
     return false
   }
 
-  if (ctx.boundarySelector) {
+  if (ctx.boundaryMatcher) {
     for (let i = 0; i < ctx.ancestors.length; i++) {
-      if (matchesCompiledSelector(ctx.ancestors[i], ctx.boundarySelector)) {
+      if (matchesComponentNameMatcher(ctx.ancestors[i], ctx.boundaryMatcher)) {
         return false
       }
     }
@@ -103,12 +105,15 @@ export function isPartialRootAncestor(ctx: EvalContext, node: CompositionNode): 
 export function findParentNodeWithIndex(
   ctx: EvalContext,
   depth: ChildMatchDepth,
+  match?: CompiledSelector,
 ): { node: CompositionNode; index: number } | undefined {
   for (let i = ctx.ancestors.length - 1; i >= 0; i--) {
     const anc = ctx.ancestors[i]
     const transparent =
       depth === 'semantic'
-        ? isTransparentNode(anc, ctx.transparentComponents, ctx.transparentHtmlTags)
+        ? isTransparentNode(anc, ctx.transparentComponents, ctx.transparentHtmlTags) ||
+          (matchesComponentNameMatcher(anc, ctx.unwrapMatcher) &&
+            (!match || !matchesCompiledSelector(anc, match)))
         : isAlwaysTransparentNode(anc)
 
     if (!transparent) {
@@ -122,14 +127,16 @@ export function findParentNodeWithIndex(
 export function findParentNode(
   ctx: EvalContext,
   depth: ChildMatchDepth,
+  match?: CompiledSelector,
 ): CompositionNode | undefined {
-  return findParentNodeWithIndex(ctx, depth)?.node
+  return findParentNodeWithIndex(ctx, depth, match)?.node
 }
 
 export function hasUnknownParentBoundary(
   ctx: EvalContext,
   node: CompositionNode,
   depth: ChildMatchDepth,
+  match?: CompiledSelector,
 ): boolean {
   if (node.unknownAncestor === true) {
     return true
@@ -139,7 +146,9 @@ export function hasUnknownParentBoundary(
     const anc = ctx.ancestors[i]
     const transparent =
       depth === 'semantic'
-        ? isTransparentNode(anc, ctx.transparentComponents, ctx.transparentHtmlTags)
+        ? isTransparentNode(anc, ctx.transparentComponents, ctx.transparentHtmlTags) ||
+          (matchesComponentNameMatcher(anc, ctx.unwrapMatcher) &&
+            (!match || !matchesCompiledSelector(anc, match)))
         : isAlwaysTransparentNode(anc)
 
     if (!transparent) {
@@ -162,11 +171,11 @@ export function countIndependentOptionalMatchingBranches(options: {
   match: CompiledSelector
   whenSelector?: CompiledSelector
   stopAt?: CompiledSelector
-  boundarySelector?: CompiledSelector
+  boundaryMatcher?: NameMatcher
   includeNestedScopes?: boolean
   inProp?: ReadonlySet<string>
 }): number {
-  const { root, match, whenSelector, stopAt, boundarySelector, includeNestedScopes, inProp } =
+  const { root, match, whenSelector, stopAt, boundaryMatcher, includeNestedScopes, inProp } =
     options
   let optionalBranchCount = 0
 
@@ -182,12 +191,16 @@ export function countIndependentOptionalMatchingBranches(options: {
         continue
       }
 
-      if (isStopped(child, stopAt, boundarySelector)) {
+      if (stopAt && matchesCompiledSelector(child, stopAt)) {
         continue
       }
 
       if (matchesCompiledSelector(child, match)) {
         return true
+      }
+
+      if (matchesComponentNameMatcher(child, boundaryMatcher)) {
+        continue
       }
 
       if (!includeNestedScopes && whenSelector && matchesCompiledSelector(child, whenSelector)) {
@@ -232,7 +245,7 @@ export function countIndependentOptionalMatchingBranches(options: {
         continue
       }
 
-      if (isStopped(child, stopAt, boundarySelector)) {
+      if (isStopped(child, stopAt, boundaryMatcher)) {
         continue
       }
 
@@ -283,7 +296,7 @@ export function evalScopedAncestor(
       return { found: true, stopped: false }
     }
 
-    if (ctx.boundarySelector && matchesCompiledSelector(anc, ctx.boundarySelector)) {
+    if (matchesComponentNameMatcher(anc, ctx.boundaryMatcher)) {
       return { found: false, stopped: !sawUnknown }
     }
 
@@ -310,7 +323,7 @@ export function findMatchingScopedAncestor(
       return { node: anc, index: i }
     }
 
-    if (ctx.boundarySelector && matchesCompiledSelector(anc, ctx.boundarySelector)) {
+    if (matchesComponentNameMatcher(anc, ctx.boundaryMatcher)) {
       return undefined
     }
   }
@@ -351,7 +364,7 @@ export function matchesCondition(
       limit,
       whenSelector,
       stopAt,
-      boundarySelector: ctx.boundarySelector,
+      boundaryMatcher: ctx.boundaryMatcher,
       includeRoot: whenSelector === undefined && node.kind === 'branch',
       memoCache: descendantCountCache,
     })

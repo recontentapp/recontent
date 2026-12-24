@@ -7,6 +7,7 @@ import {
   InlineStyleOccurrence,
   InlineStyleProperty,
 } from '../spec/model.js'
+import { NameMatcher } from '../spec/selector.js'
 import {
   AstNode,
   RawComponentDef,
@@ -41,6 +42,7 @@ import {
 } from './guard-analysis.js'
 import {
   CompileSlotContext,
+  CompoundMembers,
   FileImportInfo,
   IrElementCommon,
   IrJsxProp,
@@ -64,9 +66,10 @@ export type CompileExprContext = {
   imports: FileImportInfo
   rawDefs: Map<string, RawComponentDef>
   localDefAliases: Map<string, string>
+  compoundMembers?: Map<string, CompoundMembers>
   topLevelBindings: Set<string>
   topLevelConstExprs: Map<string, AstNode>
-  transparentComponents: ReadonlySet<string>
+  transparentComponents: NameMatcher
   transparentHtmlTags: ReadonlySet<string>
   knownDsSet: ReadonlySet<string>
   allowBareKnownComponents: boolean
@@ -736,6 +739,139 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
     return []
   }
 
+  const BOOLEAN_BINARY_OPERATORS = new Set([
+    '==',
+    '!=',
+    '===',
+    '!==',
+    '<',
+    '<=',
+    '>',
+    '>=',
+    'in',
+    'instanceof',
+  ])
+
+  function extractNonJsxText(
+    rawNode: AstNode | null | undefined,
+    textChunks: string[],
+  ): { provablyNonJsx: boolean; hasText: boolean } {
+    const expr = unwrapExpression(rawNode)
+
+    if (!expr) {
+      return { provablyNonJsx: true, hasText: false }
+    }
+
+    const staticLit = getStaticLiteral(expr)
+
+    if (typeof staticLit === 'string') {
+      const cleaned = staticLit.replaceAll(/\s+/g, ' ').trim()
+
+      if (cleaned) {
+        textChunks.push(cleaned)
+
+        return { provablyNonJsx: true, hasText: true }
+      }
+
+      return { provablyNonJsx: true, hasText: false }
+    }
+
+    if (typeof staticLit === 'number') {
+      textChunks.push(String(staticLit))
+
+      return { provablyNonJsx: true, hasText: true }
+    }
+
+    if (typeof staticLit === 'boolean') {
+      return { provablyNonJsx: true, hasText: false }
+    }
+
+    if (expr.type === 'TemplateLiteral') {
+      let hasQuasiText = false
+
+      for (const q of expr.quasis ?? []) {
+        const raw = q?.value?.cooked ?? q?.value?.raw
+
+        if (typeof raw === 'string') {
+          const cleaned = raw.replaceAll(/\s+/g, ' ').trim()
+
+          if (cleaned) {
+            textChunks.push(cleaned)
+            hasQuasiText = true
+          }
+        }
+      }
+
+      const hasExprs = Array.isArray(expr.expressions) && expr.expressions.length > 0
+
+      return { provablyNonJsx: true, hasText: hasExprs || hasQuasiText }
+    }
+
+    if (isStaticNonJsxValue(expr)) {
+      return { provablyNonJsx: true, hasText: false }
+    }
+
+    if (expr.type === 'UnaryExpression') {
+      const producesText =
+        expr.operator === '+' ||
+        expr.operator === '-' ||
+        expr.operator === '~' ||
+        expr.operator === 'typeof'
+
+      return { provablyNonJsx: true, hasText: producesText }
+    }
+
+    if (expr.type === 'BinaryExpression') {
+      return { provablyNonJsx: true, hasText: !BOOLEAN_BINARY_OPERATORS.has(expr.operator) }
+    }
+
+    if (expr.type === 'LogicalExpression') {
+      if (expr.operator === '&&') {
+        return extractNonJsxText(expr.right, textChunks)
+      }
+
+      if (expr.operator === '||' || expr.operator === '??') {
+        const localChunks: string[] = []
+        const left = extractNonJsxText(expr.left, localChunks)
+
+        if (!left.provablyNonJsx) {
+          return { provablyNonJsx: false, hasText: false }
+        }
+
+        const right = extractNonJsxText(expr.right, localChunks)
+
+        if (!right.provablyNonJsx) {
+          return { provablyNonJsx: false, hasText: false }
+        }
+
+        textChunks.push(...localChunks)
+
+        return { provablyNonJsx: true, hasText: left.hasText || right.hasText }
+      }
+    }
+
+    if (expr.type === 'ConditionalExpression') {
+      const localChunks: string[] = []
+      const cons = extractNonJsxText(expr.consequent, localChunks)
+
+      if (!cons.provablyNonJsx) {
+        return { provablyNonJsx: false, hasText: false }
+      }
+
+      const alt = extractNonJsxText(expr.alternate, localChunks)
+
+      if (!alt.provablyNonJsx) {
+        return { provablyNonJsx: false, hasText: false }
+      }
+
+      textChunks.push(...localChunks)
+
+      return { provablyNonJsx: true, hasText: cons.hasText || alt.hasText }
+    }
+
+    return { provablyNonJsx: false, hasText: false }
+  }
+
   function compileJsxChildren(
     rawChildren: AstNode[],
     localBindings: ReadonlySet<string>,
@@ -792,14 +928,13 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
           continue
         }
 
-        // Template literal with expressions: `<Button>{`Save ${count}`}</Button>` produces text + dynamic content
+        // Template literal with expressions: `<Button>{`Save ${count}`}</Button>` always produces text, never JSX
         if (
           inner.type === 'TemplateLiteral' &&
           Array.isArray(inner.expressions) &&
           inner.expressions.length > 0
         ) {
           hasDynamicText = true
-          hasDynamicChildren = true
 
           for (const q of inner.quasis ?? []) {
             const raw = q?.value?.cooked ?? q?.value?.raw
@@ -835,20 +970,11 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
               sourceLoc: formatLoc(filePath, lineStarts, inner.start ?? 0),
             })
           } else {
-            const rightLit = getStaticLiteral(inner.right)
+            const nonJsx = extractNonJsxText(inner.right, textChunks)
 
-            if (
-              (typeof rightLit === 'string' && rightLit.trim() !== '') ||
-              typeof rightLit === 'number'
-            ) {
+            if (nonJsx.hasText) {
               hasDynamicText = true
-              hasDynamicChildren = true
-              const cleaned = String(rightLit).replaceAll(/\s+/g, ' ').trim()
-
-              if (cleaned) {
-                textChunks.push(cleaned)
-              }
-            } else if (!isStaticNonJsxValue(inner.right)) {
+            } else if (!nonJsx.provablyNonJsx) {
               hasDynamicChildren = true
             }
           }
@@ -861,7 +987,13 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
         if (extracted.length > 0) {
           items.push({ nodes: markIrDynamicIfEmpty(extracted) })
         } else {
-          hasDynamicChildren = true
+          const nonJsx = extractNonJsxText(inner, textChunks)
+
+          if (nonJsx.hasText) {
+            hasDynamicText = true
+          } else if (!nonJsx.provablyNonJsx) {
+            hasDynamicChildren = true
+          }
         }
       } else if (child.type === 'JSXSpreadChild') {
         hasDynamicChildren = true

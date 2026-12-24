@@ -7687,7 +7687,7 @@
             "kind": "propConstraints",
             "props": {
               "variant": {
-                "forbidden": [
+                "not": [
                   "legacy"
                 ]
               }
@@ -7726,7 +7726,7 @@
       "anatomy": {
         "slot": "root",
         "component": "Dialog",
-        "when": {
+        "condition": {
           "descendants": {
             "match": {
               "component": "Button",
@@ -7739,7 +7739,7 @@
             "min": 1
           }
         },
-        "enforce": "warning",
+        "severity": "warning",
         "children": [
           {
             "slot": "header",

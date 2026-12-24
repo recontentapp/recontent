@@ -182,6 +182,8 @@ export type CompositionNode =
       opaque?: boolean
       /** True when this wrapper represents an inlined local helper component. */
       inlined?: boolean
+      /** Defining file path of the inlined local helper component when `inlined: true`. */
+      inlinedFile?: string
       /** True when children come from a pure cache with zero external slots (shared DAG node). */
       shared?: boolean
       /** True when the element has dynamic non-JSX children. */
@@ -221,7 +223,7 @@ export type PatternConfig = {
    * Glob patterns for source files excluded from conformance checking (supports `!` negation).
    * Stored in snapshots so `--from` runs match local config runs.
    *
-   * Recommended starter exclusions for existing apps:
+   * Recommended starter exclusions for existing apps (patterns without `/` match at any depth):
    * `['*.spec.*', '*.test.*', '*.stories.*']`
    */
   ignorePatterns?: string[]
@@ -236,13 +238,23 @@ export type PatternConfig = {
    */
   dsExcludedFiles?: string[]
   /**
-   * DS layout primitives treated as pass-through wrappers during semantic child/anatomy matching
-   * (e.g. ["Box", "Stack", "Grid", "Flex"]). NEVER auto-inferred from component `category`.
+   * Layout primitives (DS or custom components, supporting exact names, `Prefix.*`, and `*Suffix`)
+   * treated as pass-through wrappers during semantic child/anatomy matching
+   * (e.g. `["Box", "Stack", "Layout.*", "FlexDiv"]`). NEVER auto-inferred from component `category`.
    */
   transparentComponents?: string[]
   /**
-   * DS components that act as global scope boundaries (implicit `stopAt`) for descendant, child,
-   * and ancestor checks (e.g. ["Modal", "Drawer", "Popover", "DropdownMenu"]).
+   * Renderless or `asChild` overlay wrappers (DS or custom components, supporting exact names,
+   * `Prefix.*`, and `*Suffix`, e.g. `["Tooltip", "Tooltip.Trigger"]`) unwrapped during semantic
+   * anatomy, `requiresChild`/`forbidsChild`, and `requiresParent`/`forbidsParent` checks unless
+   * directly matched by the current anatomy or rule. Unlike `transparentComponents`, DS components
+   * listed here remain counted as real DS components in `dsCoveragePct`.
+   */
+  unwrapComponents?: string[]
+  /**
+   * Components (DS or custom, supporting exact names, `Prefix.*`, and `*Suffix`) that act as
+   * global scope boundaries (implicit `stopAt`) for descendant, child, and ancestor checks
+   * (e.g. `["Modal.*", "Drawer", "Popover", "CustomPortal"]`).
    */
   boundaryComponents?: string[]
   /** Override built-in neutral HTML containers treated as pass-through wrappers. */
@@ -286,11 +298,34 @@ export type PatternStatus = (typeof PATTERN_STATUSES)[number]
 export type PropConstraint =
   | { eq: string | number | boolean }
   | { oneOf: (string | number | boolean)[] }
-  | { forbidden: (string | number | boolean)[] }
-  | { required: true }
-  | { present: true }
-  | { absent: true }
-  | { not: string | number | boolean }
+  | {
+      /** Requires the prop to be provided with a non-empty value (rejects missing props and empty/whitespace-only string literals like `""` or `"  "`). */
+      required: true
+    }
+  | {
+      /** Matches when the prop is present with any defined value, including an empty string `""` or a dynamic expression. */
+      present: true
+    }
+  | {
+      /** Requires the prop to be omitted (in `when` selectors, does not match elements with `{...spread}` props). */
+      absent: true
+    }
+  | {
+      /**
+       * Matches when the prop's literal value is not equal to (or not in) the given value(s).
+       *
+       * In `when` selectors (and nested `some`/`every`/`object` matchers):
+       * - Returns `true` when the prop is **omitted** (`undefined`) and no `{...spread}` is present
+       *   (useful for default-prop rules, e.g. `Popover` defaulting to `triggerMode="hover"` matched
+       *   by `{ triggerMode: { not: 'click' } }`).
+       * - Returns `false` when the prop is a dynamic expression or when the prop is omitted on an
+       *   element with `{...spread}` props.
+       *
+       * In `assert: { kind: 'propConstraints' }`, only flags explicit literal values matching the
+       * excluded value(s) (omitted, dynamic, and spread props pass).
+       */
+      not: string | number | boolean | (string | number | boolean)[]
+    }
   | { object: Record<string, PropConstraint> }
   | { every: PropConstraint }
   | { some: PropConstraint }
@@ -340,10 +375,8 @@ export type RuleCondition = {
   notAncestor?: AncestorCondition
 }
 
-export type PatternNode = {
+export type PatternNode = NodeSelector & {
   slot?: string
-  component: string | string[]
-  props?: Record<string, PropConstraint>
   cardinality?: '1' | '0..1' | '1..*' | '0..*' | { min?: number; max?: number }
   /**
    * When true, a required slot (`min > 0`) passes as long as at least one conditional branch
@@ -354,17 +387,17 @@ export type PatternNode = {
   order?: 'strict' | 'any'
   strictSlots?: boolean
   /**
-   * Optional root discriminator: only enforce/match this anatomy on root instances
+   * Optional root-only discriminator: only enforce/match this anatomy on root instances
    * satisfying this condition (e.g. Dialogs containing a destructive Button).
    */
-  when?: RuleCondition
+  condition?: RuleCondition
   /**
    * When true on a child anatomy node, automatically enforces that this child component
-   * must appear under its anatomy parent component anywhere in the codebase (independent of `anatomy.when`).
+   * must appear under its anatomy parent component anywhere in the codebase (independent of `anatomy.condition`).
    */
   ownedByParent?: boolean
-  /** Scopes this anatomy child slot to JSX passed via a specific prop (e.g. "rightButtons") instead of `children`. */
-  prop?: string
+  /** Scopes this anatomy child slot to JSX passed via specific prop(s) (e.g. `"rightButtons"` or `["primaryAction", "secondaryAction"]`) instead of `children`. */
+  inProp?: string | string[]
   /**
    * Match depth for this anatomy child slot (`'semantic'` default, `'immediate'`, or `'descendant'`).
    * `'immediate'` unwraps fragments (`<>...</>`, `<Fragment>`, `<React.Fragment>`) and inlined local helpers,
@@ -378,19 +411,51 @@ export type PatternNode = {
   /** Custom remediation suggestion when this anatomy slot is violated. */
   suggestion?: string
   /**
-   * Opt-in anatomy enforcement on the root anatomy node.
-   * When omitted or false, anatomy is descriptive only (DESIGN.md, inspect, matchedPatterns).
-   * Setting `true` enforces with `'warning'` severity, or pass an explicit severity.
+   * Root-only anatomy enforcement severity (`'off' | 'info' | 'warning' | 'error'`).
+   * When omitted or `'off'`, anatomy is descriptive only (DESIGN.md, inspect, matchedPatterns).
    */
-  enforce?: boolean | 'info' | 'warning' | 'error'
+  severity?: PatternSeverityOverride
   description?: string
   children?: PatternNode[]
+}
+
+export function patternNodeSelector(node: PatternNode): NodeSelector {
+  const selector: NodeSelector = {}
+
+  if (node.component !== undefined) {
+    selector.component = node.component
+  }
+
+  if (node.htmlTag !== undefined) {
+    selector.htmlTag = node.htmlTag
+  }
+
+  if (node.props !== undefined) {
+    selector.props = node.props
+  }
+
+  if (node.style !== undefined) {
+    selector.style = node.style
+  }
+
+  if (node.anyOf !== undefined) {
+    selector.anyOf = node.anyOf
+  }
+
+  if (node.hasChildren !== undefined) {
+    selector.hasChildren = node.hasChildren
+  }
+
+  if (node.hasTextChildren !== undefined) {
+    selector.hasTextChildren = node.hasTextChildren
+  }
+
+  return selector
 }
 
 export type PatternRuleAssertionBase<
   TSelector,
   TProp,
-  TComponent = string | string[],
   TTags = string[] | Record<string, string>,
   TProperties = InlineStyleProperty[],
   TInProp = string | string[],
@@ -482,7 +547,6 @@ export type PatternRuleAssertionBase<
     }
   | {
       kind: 'forbidsComponent'
-      component?: TComponent
       match?: TSelector
       useInstead?: string
     }
@@ -626,6 +690,8 @@ export type ConformanceReport = {
   evaluatedAt: string
   patternCount: number
   ruleCount: number
+  /** Number of active synthetic anatomy rules (`anatomy` and `anatomy-owned`) included in `ruleCount`. */
+  anatomyRuleCount?: number
   /**
    * Percentage of non-layout UI nodes using DS components:
    * `Math.round((ds / (ds + rawInteractiveHtml + custom)) * 100)`, or `null` when the denominator
@@ -653,11 +719,12 @@ export type PatternsConfigInput =
        * Glob(s) of checked app source files (`.tsx`/`.jsx`/`.css`/`.css.ts`) to ignore during
        * `recontent check` (supports `!` negation).
        *
-       * Recommended starter exclusions for existing apps:
+       * Recommended starter exclusions for existing apps (patterns without `/` match at any depth):
        * `['*.spec.*', '*.test.*', '*.stories.*']`
        */
       ignorePatterns?: string | readonly string[]
       transparentComponents?: readonly string[]
+      unwrapComponents?: readonly string[]
       boundaryComponents?: readonly string[]
       transparentHtmlTags?: readonly string[]
       interactiveHtmlTags?: readonly string[]
@@ -672,6 +739,7 @@ export type NormalizedPatternsConfig = {
   patterns: PatternSpec[]
   ignorePatterns?: string[]
   transparentComponents?: string[]
+  unwrapComponents?: string[]
   boundaryComponents?: string[]
   transparentHtmlTags?: string[]
   interactiveHtmlTags?: string[]
@@ -749,18 +817,6 @@ export function visitPatternRuleAssertions(
       break
     }
     case 'forbidsComponent': {
-      if (rule.assert.component !== undefined && visitor.onComponentName) {
-        const list = Array.isArray(rule.assert.component)
-          ? rule.assert.component
-          : [rule.assert.component]
-
-        for (const name of list) {
-          if (typeof name === 'string') {
-            visitor.onComponentName(name)
-          }
-        }
-      }
-
       visitor.onSelector?.(rule.assert.match)
       break
     }
@@ -862,8 +918,8 @@ function collectFromAnatomy(target: Set<string>, node: PatternNode | undefined):
     return
   }
 
-  addComponentNames(target, node.component)
-  collectFromCondition(target, node.when)
+  collectFromSelector(target, patternNodeSelector(node))
+  collectFromCondition(target, node.condition)
   collectFromSelector(target, node.stopAt)
 
   if (node.children) {

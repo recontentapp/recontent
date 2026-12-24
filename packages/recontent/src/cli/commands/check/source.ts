@@ -276,11 +276,21 @@ export function finalizeDsIdentity(
   }
 
   for (const comp of patternConfig?.transparentComponents ?? []) {
-    state.knownDsComponents.add(comp)
+    if (!comp.includes('*')) {
+      state.knownDsComponents.add(comp)
+    }
+  }
+
+  for (const comp of patternConfig?.unwrapComponents ?? []) {
+    if (!comp.includes('*')) {
+      state.knownDsComponents.add(comp)
+    }
   }
 
   for (const comp of patternConfig?.boundaryComponents ?? []) {
-    state.knownDsComponents.add(comp)
+    if (!comp.includes('*')) {
+      state.knownDsComponents.add(comp)
+    }
   }
 
   const hasExplicitDsIdentity =

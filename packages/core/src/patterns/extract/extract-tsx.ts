@@ -6,6 +6,7 @@ import {
   type IgnoreDirective,
 } from '../evaluate/ignore-directives.js'
 import { CompositionNode, DEFAULT_TRANSPARENT_HTML_TAGS, PatternConfig } from '../spec/model.js'
+import { EMPTY_NAME_MATCHER, compileNameMatcher } from '../spec/selector.js'
 import { isTestOrStoryFile } from './ast-helpers.js'
 import { compileFile } from './compile-file.js'
 import { extractCssNodes, extractVanillaExtractNodes } from './extract-styles.js'
@@ -162,7 +163,10 @@ export function extractCompositionFromFiles(
     }
   }
 
-  const transparentComponents = new Set(patternConfig?.transparentComponents ?? [])
+  const transparentComponents =
+    patternConfig?.transparentComponents && patternConfig.transparentComponents.length > 0
+      ? compileNameMatcher(patternConfig.transparentComponents)
+      : EMPTY_NAME_MATCHER
   const transparentHtmlTags = new Set(
     patternConfig?.transparentHtmlTags ?? DEFAULT_TRANSPARENT_HTML_TAGS,
   )

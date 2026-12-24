@@ -6,21 +6,24 @@ import {
   InlineStyleOccurrence,
   PatternSpec,
   RelatedLocation,
+  compareCodepoints,
 } from '../spec/model.js'
-import { encodeBaselineFile } from './baseline-key.js'
-import { EvalContext, OffendingLookup } from './eval-context.js'
+import { encodeBaselineFile, encodeBaselineOffenderFile } from './baseline-key.js'
+import { CrossFileReplaySeed, EvalContext, OffendingLookup } from './eval-context.js'
 import {
   PlaceholderValues,
   attachCallSiteChain,
   attachRelatedLocation,
   computeFindingFingerprint,
   computeNodeContentHash,
+  extractFileFromSourceLoc,
   interpolateTemplate,
   nodeLabel,
   parseSourceLoc,
   sha256Hex,
 } from './findings.js'
 import { recordCallerContext, recordFrameRef } from './memo.js'
+import { SlotCallerScope, collectSlotSuppliedCallerFiles } from './tree-queries.js'
 
 export function pushFinding(
   ctx: EvalContext,
@@ -34,6 +37,7 @@ export function pushFinding(
     node: CompositionNode
     siblingOrdinal: number
     elementLevel: boolean
+    hasExternalCondition?: boolean
     upwardCallerDependent?: boolean
     downwardCallerDependent?: boolean
     placeholders?: PlaceholderValues
@@ -48,6 +52,8 @@ export function pushFinding(
     extraPathSegments?: readonly string[]
     relatedLocations?: readonly RelatedLocation[]
     offendingLookup?: OffendingLookup
+    slotCallerScope?: SlotCallerScope
+    extraContextFiles?: readonly string[]
   },
 ): void {
   const {
@@ -55,8 +61,8 @@ export function pushFinding(
     ruleId,
     severity,
     node,
-    siblingOrdinal,
     elementLevel,
+    hasExternalCondition = false,
     upwardCallerDependent = false,
     downwardCallerDependent = false,
     placeholders = {},
@@ -66,6 +72,8 @@ export function pushFinding(
     extraPathSegments,
     relatedLocations,
     offendingLookup,
+    slotCallerScope,
+    extraContextFiles,
   } = params
 
   const effectivePathSegments =
@@ -109,25 +117,121 @@ export function pushFinding(
         node,
         upwardCallerDependent,
         downwardCallerDependent,
+        slotCallerScope,
+        extraContextFiles,
       )
 
       return
     }
   }
 
-  let contextualGroupKey: string | undefined
+  const crossFileRelatedLocs: string[] = []
+  const crossFileOffenderFileSet = new Set<string>()
+  let allRelatedInSameFile = false
 
-  if (!elementLevel && sourceLoc) {
-    contextualGroupKey =
-      ruleId === 'anatomy'
+  if (!elementLevel && file && relatedLocations && relatedLocations.length > 0) {
+    allRelatedInSameFile = true
+
+    for (let i = 0; i < relatedLocations.length; i++) {
+      const relLoc = relatedLocations[i].sourceLoc
+      const relFile = extractFileFromSourceLoc(relLoc)
+
+      if (relFile !== file) {
+        allRelatedInSameFile = false
+      }
+
+      if (relFile && relFile !== file) {
+        crossFileRelatedLocs.push(relLoc)
+        crossFileOffenderFileSet.add(relFile)
+      }
+    }
+  }
+
+  const selfContained = !elementLevel && !hasExternalCondition && allRelatedInSameFile
+
+  let slotCallerLocKey: string | undefined
+
+  if (
+    !elementLevel &&
+    file &&
+    downwardCallerDependent &&
+    (!relatedLocations || relatedLocations.length === 0) &&
+    ctx.callSiteStack.length > 0
+  ) {
+    const slotFiles = new Set<string>()
+    const maxCallerHops = collectSlotSuppliedCallerFiles(
+      node,
+      ctx.callSiteStack,
+      slotFiles,
+      slotCallerScope,
+    )
+    slotFiles.delete(file)
+
+    if (slotFiles.size > 0 && maxCallerHops > 0) {
+      for (const sf of slotFiles) {
+        crossFileOffenderFileSet.add(sf)
+      }
+
+      slotCallerLocKey = ctx.callSiteStack
+        .slice(Math.max(0, ctx.callSiteStack.length - maxCallerHops))
+        .join('->')
+    }
+  }
+
+  const crossFileOffenderFiles =
+    crossFileOffenderFileSet.size > 0
+      ? [...crossFileOffenderFileSet].toSorted(compareCodepoints)
+      : []
+  const offenderGroupSuffix =
+    crossFileRelatedLocs.length > 0
+      ? `|offenders:${[...new Set(crossFileRelatedLocs)].toSorted(compareCodepoints).join(',')}`
+      : slotCallerLocKey !== undefined
+        ? `|slotCaller:${slotCallerLocKey}`
+        : ''
+  const offenderBaselineSuffix =
+    crossFileOffenderFiles.length > 0
+      ? `[from:${crossFileOffenderFiles.map(encodeBaselineOffenderFile).join(',')}]`
+      : ''
+
+  const baseFingerprintRuleId =
+    ruleId === 'anatomy' ? `${ruleId}|${params.message}` : subKey ? `${ruleId}|${subKey}` : ruleId
+  const label = nodeLabel(node)
+  const contentHash = computeNodeContentHash(node)
+  const baseNodeKey = contentHash ? `${label}[${contentHash}]` : label
+  const isCssStyleNode = node.kind === 'html' && node.tag === 'style'
+  const tagKey = !isCssStyleNode && subKey ? `${baseNodeKey}[${subKey}]` : baseNodeKey
+  const pathKey =
+    ruleId === 'anatomy'
+      ? `${baseNodeKey}[${sha256Hex(params.message).slice(0, 8)}]`
+      : subKey
+        ? `${baseNodeKey}[${subKey}]`
+        : baseNodeKey
+
+  const baseContextualGroupKey =
+    !elementLevel && sourceLoc
+      ? ruleId === 'anatomy'
         ? `${pattern.id}|${ruleId}|${sourceLoc}|${params.message}`
         : subKey
           ? `${pattern.id}|${ruleId}|${sourceLoc}|${subKey}`
           : `${pattern.id}|${ruleId}|${sourceLoc}`
+      : undefined
+  const contextualGroupKey = baseContextualGroupKey
+    ? `${baseContextualGroupKey}${offenderGroupSuffix}`
+    : undefined
+
+  const replaySeed: CrossFileReplaySeed | undefined = offendingLookup
+    ? {
+        ...(baseContextualGroupKey ? { baseGroupKey: baseContextualGroupKey } : {}),
+        baseFingerprintRuleId,
+        basePathKey: pathKey,
+      }
+    : undefined
+
+  if (contextualGroupKey) {
     const existing = ctx.contextualFindingsByKey.get(contextualGroupKey)
 
     if (existing) {
-      if (callChain) {
+      if (callChain && !selfContained) {
         attachCallSiteChain(existing, callChain, callSiteLoc, structuralPath)
       }
 
@@ -137,7 +241,15 @@ export function pushFinding(
         }
       }
 
-      recordCallerContext(ctx, existing.id, node, upwardCallerDependent, downwardCallerDependent)
+      recordCallerContext(
+        ctx,
+        existing.id,
+        node,
+        upwardCallerDependent,
+        downwardCallerDependent,
+        slotCallerScope,
+        extraContextFiles,
+      )
 
       const topFrame = ctx.frameStack.at(-1)
 
@@ -149,6 +261,8 @@ export function pushFinding(
           effectivePathSegments.slice(topFrame.pathBaseDepth),
           upwardCallerDependent,
           offendingLookup,
+          replaySeed,
+          selfContained,
         )
       }
 
@@ -156,28 +270,15 @@ export function pushFinding(
     }
   }
 
-  let startIdx = 0
-
-  if (file) {
-    while (
-      startIdx < effectivePathSegments.length - 1 &&
-      ctx.pathSegmentFiles[startIdx] !== undefined &&
-      ctx.pathSegmentFiles[startIdx] !== file
-    ) {
-      startIdx += 1
-    }
-  }
-
-  const localPath = effectivePathSegments.slice(startIdx).join('>')
-  const fingerprintRuleId =
-    ruleId === 'anatomy' ? `${ruleId}|${params.message}` : subKey ? `${ruleId}|${subKey}` : ruleId
+  const fingerprintRuleId = `${baseFingerprintRuleId}${offenderBaselineSuffix}`
+  const fingerprintKey = elementLevel ? tagKey : pathKey
 
   let id = computeFindingFingerprint({
     patternId: pattern.id,
     ruleId: fingerprintRuleId,
     file,
-    structuralPath: localPath,
-    siblingOrdinal,
+    structuralPath: fingerprintKey,
+    siblingOrdinal: 0,
   })
 
   if (ctx.seenFingerprints.has(id)) {
@@ -192,8 +293,8 @@ export function pushFinding(
         patternId: pattern.id,
         ruleId: `${fingerprintRuleId}#${collision}`,
         file,
-        structuralPath: localPath,
-        siblingOrdinal,
+        structuralPath: fingerprintKey,
+        siblingOrdinal: 0,
       })
       collision += 1
     }
@@ -201,29 +302,17 @@ export function pushFinding(
 
   ctx.seenFingerprints.add(id)
   const dismissed = ctx.suppressedFingerprints?.has(id) ?? false
-  const contentHash = computeNodeContentHash(node)
 
   const encodedFile = file ? encodeBaselineFile(file) : ''
   let baselineKey: string
 
   if (elementLevel) {
-    const label = nodeLabel(node)
-    const isCssStyleNode = node.kind === 'html' && node.tag === 'style'
-    const baseTagKey = contentHash ? `${label}[${contentHash}]` : label
-    const tagKey = !isCssStyleNode && subKey ? `${baseTagKey}[${subKey}]` : baseTagKey
     const ordinalKey = `${pattern.id}/${ruleId}:${encodedFile}:${tagKey}`
     const ordinal = ctx.elementBaselineOrdinals.get(ordinalKey) ?? 0
     ctx.elementBaselineOrdinals.set(ordinalKey, ordinal + 1)
     baselineKey = `${ordinalKey}#${ordinal}`
   } else {
-    const basePathKey = contentHash ? `${localPath}[${contentHash}]` : localPath
-    const pathKey =
-      ruleId === 'anatomy'
-        ? `${basePathKey}[${sha256Hex(params.message).slice(0, 8)}]`
-        : subKey
-          ? `${basePathKey}[${subKey}]`
-          : basePathKey
-    const ordinalKey = `${pattern.id}/${ruleId}:${encodedFile}:${pathKey}`
+    const ordinalKey = `${pattern.id}/${ruleId}:${encodedFile}:${pathKey}${offenderBaselineSuffix}`
     const ordinal = ctx.contextualBaselineOrdinals.get(ordinalKey) ?? 0
     ctx.contextualBaselineOrdinals.set(ordinalKey, ordinal + 1)
     baselineKey = ordinal === 0 ? ordinalKey : `${ordinalKey}#${ordinal}`
@@ -288,8 +377,8 @@ export function pushFinding(
     ...(sourceLoc !== undefined ? { sourceLoc } : {}),
     ...(parsedLoc.line !== undefined ? { line: parsedLoc.line } : {}),
     ...(parsedLoc.column !== undefined ? { column: parsedLoc.column } : {}),
-    ...(!elementLevel && callSiteLoc ? { callSiteLoc } : {}),
-    ...(!elementLevel && callChain ? { callSiteLocs: [callChain] } : {}),
+    ...(!elementLevel && !selfContained && callSiteLoc ? { callSiteLoc } : {}),
+    ...(!elementLevel && !selfContained && callChain ? { callSiteLocs: [callChain] } : {}),
     ...(file !== undefined ? { file } : {}),
     ...(dismissed ? { dismissed: true } : {}),
   }
@@ -301,7 +390,15 @@ export function pushFinding(
   }
 
   ctx.findings.push(finding)
-  recordCallerContext(ctx, finding.id, node, upwardCallerDependent, downwardCallerDependent)
+  recordCallerContext(
+    ctx,
+    finding.id,
+    node,
+    upwardCallerDependent,
+    downwardCallerDependent,
+    slotCallerScope,
+    extraContextFiles,
+  )
 
   if (elementLocKey) {
     ctx.seenElementFindings.set(elementLocKey, finding)
@@ -322,6 +419,8 @@ export function pushFinding(
         effectivePathSegments.slice(topFrame.pathBaseDepth),
         upwardCallerDependent,
         offendingLookup,
+        replaySeed,
+        selfContained,
       )
     }
   }

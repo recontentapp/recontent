@@ -6,7 +6,11 @@ import {
   PatternSpec,
   RelatedLocation,
 } from '../spec/model.js'
-import { CompiledSelector, isStopped, matchesCompiledSelector } from '../spec/selector.js'
+import {
+  CompiledSelector,
+  matchesCompiledSelector,
+  matchesComponentNameMatcher,
+} from '../spec/selector.js'
 import { CompiledAnatomyNode, evaluateAnatomy, expandListBranches } from './anatomy.js'
 import {
   MUTUALLY_EXCLUSIVE_BRANCH_HINT,
@@ -27,6 +31,7 @@ import {
   isNodeInMetricsScope,
   matchesRuleFileFilter,
   recordMatchedPattern,
+  recordRulePatternNodeOutcome,
 } from './eval-context.js'
 import {
   COMPONENT_NAME_RE,
@@ -36,9 +41,11 @@ import {
   formatUseInsteadSuggestion,
   isElementLevelRule,
   nodeLabel,
+  pathSegmentLabel,
 } from './findings.js'
 import { CompiledRule } from './rule-index.js'
 import {
+  SlotCallerScope,
   collectMatchingScopedDescendants,
   countScopedDescendantsUpTo,
   findFirstMatchingChild,
@@ -92,6 +99,50 @@ function findMatchingSiblingEntry(
   return undefined
 }
 
+function collectSiblingContextFiles(
+  siblings: readonly CompositionNode[],
+  targetIndex: number,
+): string[] {
+  const files: string[] = []
+  const seen = new Set<string>()
+
+  function walk(node: CompositionNode): void {
+    if (node.kind === 'branch') {
+      for (let b = 0; b < node.branches.length; b++) {
+        const branch = node.branches[b]
+
+        for (let i = 0; i < branch.length; i++) {
+          walk(branch[i])
+        }
+      }
+
+      return
+    }
+
+    if (node.kind === 'custom' && node.inlinedFile && !seen.has(node.inlinedFile)) {
+      seen.add(node.inlinedFile)
+      files.push(node.inlinedFile)
+    }
+
+    const f = extractFileFromSourceLoc(node.sourceLoc)
+
+    if (f && !seen.has(f)) {
+      seen.add(f)
+      files.push(f)
+    }
+  }
+
+  for (let i = 0; i < siblings.length; i++) {
+    if (i === targetIndex) {
+      continue
+    }
+
+    walk(siblings[i])
+  }
+
+  return files
+}
+
 export function checkSiblingOrderList(
   ctx: EvalContext,
   list: readonly CompositionNode[],
@@ -100,7 +151,7 @@ export function checkSiblingOrderList(
   siblingOrdinal: number,
   upwardCallerDependent: boolean,
   downwardCallerDependent: boolean,
-): void {
+): boolean {
   const order = compiled.orderSelectors!
   const branchExpansions = expandListBranches(
     list,
@@ -112,6 +163,7 @@ export function checkSiblingOrderList(
 
   for (const projected of branchExpansions) {
     let maxSeenIdx = -1
+    let maxSeenNode: CompositionNode | undefined
 
     for (let i = 0; i < projected.length; i++) {
       const child = projected[i]
@@ -129,6 +181,11 @@ export function checkSiblingOrderList(
       }
 
       if (matchedOrderIdx < maxSeenIdx) {
+        const targetNode = reportNode ?? child
+        const targetFile = extractFileFromSourceLoc(targetNode.sourceLoc)
+        const maxSeenFile = extractFileFromSourceLoc(maxSeenNode?.sourceLoc)
+        const hasExternalOrder =
+          targetFile !== undefined && maxSeenFile !== undefined && maxSeenFile !== targetFile
         const relatedLocations =
           reportNode && child !== reportNode && child.sourceLoc
             ? [
@@ -138,6 +195,15 @@ export function checkSiblingOrderList(
                 },
               ]
             : undefined
+        const slotCallerScope: SlotCallerScope | undefined =
+          reportNode && ctx.callerContextFilesOut
+            ? {
+                depth: 'semantic',
+                excludePropSlots: true,
+                transparentComponents: ctx.transparentComponents,
+                transparentHtmlTags: ctx.transparentHtmlTags,
+              }
+            : undefined
 
         pushFinding(ctx, {
           pattern: compiled.pattern,
@@ -145,20 +211,27 @@ export function checkSiblingOrderList(
           severity: compiled.severity,
           message: compiled.rule.message,
           suggestion: compiled.rule.suggestion,
-          node: reportNode ?? child,
+          node: targetNode,
           siblingOrdinal,
           elementLevel: false,
+          hasExternalCondition: Boolean(compiled.condition) || hasExternalOrder,
           upwardCallerDependent,
           downwardCallerDependent,
           ...(relatedLocations ? { relatedLocations } : {}),
+          ...(slotCallerScope ? { slotCallerScope } : {}),
         })
 
-        return
+        return true
       }
 
-      maxSeenIdx = matchedOrderIdx
+      if (matchedOrderIdx >= maxSeenIdx) {
+        maxSeenIdx = matchedOrderIdx
+        maxSeenNode = child
+      }
     }
   }
+
+  return false
 }
 
 export function checkUniquePropInList(
@@ -168,17 +241,17 @@ export function checkUniquePropInList(
   propName: string,
   upwardCallerDependent: boolean,
   downwardCallerDependent: boolean,
-): void {
+): boolean {
   const match = compiled.match!
   const stopAt = compiled.stopAt
   const whenSelector = compiled.when
   const includeNestedScopes =
     compiled.rule.assert.kind === 'uniqueProp' ? compiled.rule.assert.includeNestedScopes : false
-  const hasStop = stopAt !== undefined || ctx.boundarySelector !== undefined
   const visitedSharedSubtrees = new WeakMap<
     readonly CompositionNode[],
     Set<string | number | boolean>
   >()
+  let emitted = false
 
   function walk(
     nodes: readonly CompositionNode[],
@@ -190,7 +263,7 @@ export function checkUniquePropInList(
 
     for (let i = 0; i < nodes.length; i++) {
       const child = nodes[i]
-      const label = nodeLabel(child)
+      const label = pathSegmentLabel(child)
       const ord = ordinals.get(label) ?? 0
       ordinals.set(label, ord + 1)
 
@@ -218,9 +291,11 @@ export function checkUniquePropInList(
         continue
       }
 
-      if (hasStop && isStopped(child, stopAt, ctx.boundarySelector)) {
+      if (stopAt && matchesCompiledSelector(child, stopAt)) {
         continue
       }
+
+      const isBoundary = matchesComponentNameMatcher(child, ctx.boundaryMatcher)
 
       // Avoid re-walking identical shared DAG subtrees when none of their values collide with `seen`
       if (child.kind === 'custom' && child.shared === true) {
@@ -272,6 +347,7 @@ export function checkUniquePropInList(
                 ]
               : undefined
 
+            emitted = true
             pushFinding(ctx, {
               pattern: compiled.pattern,
               ruleId: compiled.rule.id,
@@ -281,6 +357,7 @@ export function checkUniquePropInList(
               node: child,
               siblingOrdinal: ord,
               elementLevel: false,
+              hasExternalCondition: Boolean(compiled.condition),
               upwardCallerDependent,
               downwardCallerDependent,
               placeholders: { prop: propName, value: val },
@@ -299,7 +376,7 @@ export function checkUniquePropInList(
         }
       }
 
-      if (!isNestedScope && child.children.length > 0) {
+      if (!isBoundary && !isNestedScope && child.children.length > 0) {
         const shouldCacheShared =
           child.kind === 'custom' &&
           child.shared === true &&
@@ -325,6 +402,8 @@ export function checkUniquePropInList(
   }
 
   walk(startNodes, new Map(), [])
+
+  return emitted
 }
 
 export function evaluateRuleOnNode(
@@ -373,6 +452,10 @@ export function evaluateRuleOnNode(
     assertion.kind === 'uniqueProp' ||
     rule.condition?.descendants !== undefined
 
+  let emitted = false
+  let skipped = false
+  let matched = when !== undefined
+
   function emit(overrides?: {
     message?: string
     suggestion?: string
@@ -388,7 +471,11 @@ export function evaluateRuleOnNode(
     }
     relatedLocations?: readonly RelatedLocation[]
     offendingLookup?: OffendingLookup
+    slotCallerScope?: SlotCallerScope
+    extraContextFiles?: readonly string[]
+    hasExternalCondition?: boolean
   }): void {
+    emitted = true
     pushFinding(ctx, {
       pattern,
       ruleId: rule.id,
@@ -399,6 +486,7 @@ export function evaluateRuleOnNode(
       node,
       siblingOrdinal,
       elementLevel,
+      hasExternalCondition: Boolean(condition) || Boolean(overrides?.hasExternalCondition),
       upwardCallerDependent,
       downwardCallerDependent,
       ...(overrides?.placeholders ? { placeholders: overrides.placeholders } : {}),
@@ -407,6 +495,8 @@ export function evaluateRuleOnNode(
       ...(overrides?.propViolation ? { propViolation: overrides.propViolation } : {}),
       ...(overrides?.relatedLocations ? { relatedLocations: overrides.relatedLocations } : {}),
       ...(overrides?.offendingLookup ? { offendingLookup: overrides.offendingLookup } : {}),
+      ...(overrides?.slotCallerScope ? { slotCallerScope: overrides.slotCallerScope } : {}),
+      ...(overrides?.extraContextFiles ? { extraContextFiles: overrides.extraContextFiles } : {}),
     })
   }
 
@@ -415,6 +505,7 @@ export function evaluateRuleOnNode(
   switch (assertion.kind) {
     case 'maxDescendants':
     case 'forbidsDescendant': {
+      matched = true
       const max = assertion.kind === 'maxDescendants' ? assertion.max : 0
       const count = countScopedDescendantsUpTo({
         root: node,
@@ -422,7 +513,7 @@ export function evaluateRuleOnNode(
         limit: max + 1,
         whenSelector: when,
         stopAt: compiled.stopAt,
-        boundarySelector: ctx.boundarySelector,
+        boundaryMatcher: ctx.boundaryMatcher,
         includeNestedScopes: assertion.includeNestedScopes,
         includeRoot,
         inProp: compiled.inProp,
@@ -439,7 +530,7 @@ export function evaluateRuleOnNode(
               : MAX_RELATED_LOCS,
           whenSelector: when,
           stopAt: compiled.stopAt,
-          boundarySelector: ctx.boundarySelector,
+          boundaryMatcher: ctx.boundaryMatcher,
           includeNestedScopes: assertion.includeNestedScopes,
           includeRoot,
           inProp: compiled.inProp,
@@ -459,6 +550,22 @@ export function evaluateRuleOnNode(
           }
         }
 
+        const slotCallerScope: SlotCallerScope | undefined = ctx.callerContextFilesOut
+          ? {
+              depth: 'descendant',
+              ...(compiled.inProp !== undefined ? { inProp: compiled.inProp } : {}),
+              ...(compiled.stopAt !== undefined ? { stopAt: compiled.stopAt } : {}),
+              ...(ctx.boundaryMatcher ? { boundaryMatcher: ctx.boundaryMatcher } : {}),
+              ...(when !== undefined ? { whenSelector: when } : {}),
+              ...(assertion.includeNestedScopes !== undefined
+                ? { includeNestedScopes: assertion.includeNestedScopes }
+                : {}),
+              transparentComponents: ctx.transparentComponents,
+              transparentHtmlTags: ctx.transparentHtmlTags,
+              ...(ctx.unwrapMatcher ? { unwrapMatcher: ctx.unwrapMatcher } : {}),
+            }
+          : undefined
+
         if (assertion.kind === 'maxDescendants') {
           let suggestion = rule.suggestion
           const alreadyMentionsTernary =
@@ -471,7 +578,7 @@ export function evaluateRuleOnNode(
               match: compiled.match!,
               whenSelector: when,
               stopAt: compiled.stopAt,
-              boundarySelector: ctx.boundarySelector,
+              boundaryMatcher: ctx.boundaryMatcher,
               includeNestedScopes: assertion.includeNestedScopes,
               inProp: compiled.inProp,
             }) >= 2
@@ -485,9 +592,14 @@ export function evaluateRuleOnNode(
             placeholders: { count, max: assertion.max },
             ...(suggestion !== rule.suggestion ? { suggestion } : {}),
             ...(relatedLocations.length > 0 ? { relatedLocations } : {}),
+            ...(slotCallerScope ? { slotCallerScope } : {}),
+            ...(assertion.max + 1 > MAX_RELATED_LOCS ? { hasExternalCondition: true } : {}),
           })
         } else {
-          emit(relatedLocations.length > 0 ? { relatedLocations } : undefined)
+          emit({
+            ...(relatedLocations.length > 0 ? { relatedLocations } : {}),
+            ...(slotCallerScope ? { slotCallerScope } : {}),
+          })
         }
       }
 
@@ -495,6 +607,7 @@ export function evaluateRuleOnNode(
     }
     case 'minDescendants':
     case 'requiresDescendant': {
+      matched = true
       const min = assertion.kind === 'minDescendants' ? assertion.min : 1
       const count = countScopedDescendantsUpTo({
         root: node,
@@ -502,7 +615,7 @@ export function evaluateRuleOnNode(
         limit: min,
         whenSelector: when,
         stopAt: compiled.stopAt,
-        boundarySelector: ctx.boundarySelector,
+        boundaryMatcher: ctx.boundaryMatcher,
         includeNestedScopes: assertion.includeNestedScopes,
         includeRoot,
         inProp: compiled.inProp,
@@ -516,7 +629,7 @@ export function evaluateRuleOnNode(
             depth: 'descendant',
             whenSelector: when,
             stopAt: compiled.stopAt,
-            boundarySelector: ctx.boundarySelector,
+            boundaryMatcher: ctx.boundaryMatcher,
             includeNestedScopes: assertion.includeNestedScopes,
             includeRoot,
             inProp: compiled.inProp,
@@ -526,15 +639,31 @@ export function evaluateRuleOnNode(
             memoCache: compiled.unknownSubtreeCache,
           })
         ) {
+          skipped = true
+
           if (isNodeInMetricsScope(ctx, node)) {
             ctx.skippedUnknownChecks.unknownSubtree += 1
           }
         } else {
-          emit(
-            assertion.kind === 'minDescendants'
+          const slotCallerScope: SlotCallerScope = {
+            depth: 'descendant',
+            ...(compiled.inProp !== undefined ? { inProp: compiled.inProp } : {}),
+            ...(compiled.stopAt !== undefined ? { stopAt: compiled.stopAt } : {}),
+            ...(ctx.boundaryMatcher ? { boundaryMatcher: ctx.boundaryMatcher } : {}),
+            ...(when !== undefined ? { whenSelector: when } : {}),
+            ...(assertion.includeNestedScopes !== undefined
+              ? { includeNestedScopes: assertion.includeNestedScopes }
+              : {}),
+            transparentComponents: ctx.transparentComponents,
+            transparentHtmlTags: ctx.transparentHtmlTags,
+            ...(ctx.unwrapMatcher ? { unwrapMatcher: ctx.unwrapMatcher } : {}),
+          }
+          emit({
+            ...(assertion.kind === 'minDescendants'
               ? { placeholders: { count, min: assertion.min } }
-              : undefined,
-          )
+              : {}),
+            slotCallerScope,
+          })
         }
       }
 
@@ -542,38 +671,60 @@ export function evaluateRuleOnNode(
     }
     case 'requiresChild':
     case 'forbidsChild': {
+      matched = true
       const depth = assertion.depth ?? 'semantic'
       const matchedChild = findFirstMatchingChild({
         root: node,
         match: compiled.match!,
         depth,
         stopAt: compiled.stopAt,
-        boundarySelector: ctx.boundarySelector,
+        boundaryMatcher: ctx.boundaryMatcher,
         inProp: compiled.inProp,
         transparentComponents: ctx.transparentComponents,
         transparentHtmlTags: ctx.transparentHtmlTags,
+        unwrapMatcher: ctx.unwrapMatcher,
       })
 
       if (assertion.kind === 'requiresChild' && !matchedChild) {
+        const stopUnwrap =
+          ctx.unwrapMatcher && compiled.match
+            ? (candidate: CompositionNode): boolean =>
+                matchesCompiledSelector(candidate, compiled.match!)
+            : undefined
+
         if (
           hasUnknownSubtree({
             root: node,
             depth,
             whenSelector: when,
             stopAt: compiled.stopAt,
-            boundarySelector: ctx.boundarySelector,
+            boundaryMatcher: ctx.boundaryMatcher,
             includeNestedScopes: false,
             includeRoot,
             inProp: compiled.inProp,
             transparentComponents: ctx.transparentComponents,
             transparentHtmlTags: ctx.transparentHtmlTags,
+            ...(ctx.unwrapMatcher ? { unwrapMatcher: ctx.unwrapMatcher } : {}),
+            ...(stopUnwrap ? { stopUnwrap } : {}),
           })
         ) {
+          skipped = true
+
           if (isNodeInMetricsScope(ctx, node)) {
             ctx.skippedUnknownChecks.unknownSubtree += 1
           }
         } else {
-          emit()
+          const slotCallerScope: SlotCallerScope = {
+            depth,
+            ...(compiled.inProp !== undefined ? { inProp: compiled.inProp } : {}),
+            ...(compiled.stopAt !== undefined ? { stopAt: compiled.stopAt } : {}),
+            ...(ctx.boundaryMatcher ? { boundaryMatcher: ctx.boundaryMatcher } : {}),
+            transparentComponents: ctx.transparentComponents,
+            transparentHtmlTags: ctx.transparentHtmlTags,
+            ...(ctx.unwrapMatcher ? { unwrapMatcher: ctx.unwrapMatcher } : {}),
+            ...(stopUnwrap ? { stopUnwrap } : {}),
+          }
+          emit({ slotCallerScope })
         }
       } else if (assertion.kind === 'forbidsChild' && matchedChild) {
         const relatedLocations = matchedChild.sourceLoc
@@ -584,7 +735,21 @@ export function evaluateRuleOnNode(
               },
             ]
           : undefined
-        emit(relatedLocations ? { relatedLocations } : undefined)
+        const slotCallerScope: SlotCallerScope | undefined = ctx.callerContextFilesOut
+          ? {
+              depth,
+              ...(compiled.inProp !== undefined ? { inProp: compiled.inProp } : {}),
+              ...(compiled.stopAt !== undefined ? { stopAt: compiled.stopAt } : {}),
+              ...(ctx.boundaryMatcher ? { boundaryMatcher: ctx.boundaryMatcher } : {}),
+              transparentComponents: ctx.transparentComponents,
+              transparentHtmlTags: ctx.transparentHtmlTags,
+              ...(ctx.unwrapMatcher ? { unwrapMatcher: ctx.unwrapMatcher } : {}),
+            }
+          : undefined
+        emit({
+          ...(relatedLocations ? { relatedLocations } : {}),
+          ...(slotCallerScope ? { slotCallerScope } : {}),
+        })
       }
 
       break
@@ -607,6 +772,8 @@ export function evaluateRuleOnNode(
 
       if (assertion.kind === 'requiresAncestor' && !ancestorResult.found) {
         if (node.unknownAncestor === true) {
+          skipped = true
+
           if (isNodeInMetricsScope(ctx, node)) {
             ctx.skippedUnknownChecks.unknownAncestor += 1
           }
@@ -616,6 +783,8 @@ export function evaluateRuleOnNode(
           ctx.unknownAncestorDepth > 0 ||
           (ctx.partialScope ? isPartialRootAncestor(ctx, node) : isPartialRootTopLevel(ctx, node))
         ) {
+          skipped = true
+
           if (isNodeInMetricsScope(ctx, node)) {
             ctx.skippedUnknownChecks.unknownAncestor += 1
           }
@@ -661,13 +830,13 @@ export function evaluateRuleOnNode(
       }
 
       const parentDepth = assertion.depth ?? 'semantic'
-      const parentHit = findParentNodeWithIndex(ctx, parentDepth)
+      const parentHit = findParentNodeWithIndex(ctx, parentDepth, compiled.match)
       const parentNode = parentHit?.node
       const matches =
         parentNode !== undefined && matchesCompiledSelector(parentNode, compiled.match!)
 
       if (assertion.kind === 'requiresParent' && !matches) {
-        const unknownBoundary = hasUnknownParentBoundary(ctx, node, parentDepth)
+        const unknownBoundary = hasUnknownParentBoundary(ctx, node, parentDepth, compiled.match)
 
         // Skip when no closed parent exists in the known tree, or when the node (or a transparent
         // ancestor below its parent) carries an unknownAncestor boundary (e.g. JSX in an object literal).
@@ -676,6 +845,8 @@ export function evaluateRuleOnNode(
           (parentNode === undefined &&
             (ctx.unknownAncestorDepth > 0 || isPartialRootTopLevel(ctx, node)))
         ) {
+          skipped = true
+
           if (isNodeInMetricsScope(ctx, node)) {
             ctx.skippedUnknownChecks.unknownAncestor += 1
           }
@@ -695,6 +866,7 @@ export function evaluateRuleOnNode(
           kind: 'parent',
           depth: parentDepth,
           ancestorIdx: parentHit.index,
+          match: compiled.match,
         }
         emit({
           ...(relatedLocations ? { relatedLocations } : {}),
@@ -759,11 +931,16 @@ export function evaluateRuleOnNode(
           (!hasClosedParent && (ctx.unknownAncestorDepth > 0 || isPartialRootTopLevel(ctx, node)))
 
         if (hasDynamicSiblingContainer || hasOpaqueSibling || unknownOuter) {
+          skipped = true
+
           if (isNodeInMetricsScope(ctx, node)) {
             ctx.skippedUnknownChecks.unknownAncestor += 1
           }
         } else {
-          emit()
+          const extraContextFiles = ctx.callerContextFilesOut
+            ? collectSiblingContextFiles(siblings, targetIndex)
+            : undefined
+          emit(extraContextFiles?.length ? { extraContextFiles } : undefined)
         }
       } else if (assertion.kind === 'forbidsSibling' && matchedSibling) {
         const relatedLocations = matchedSibling.sourceLoc
@@ -774,38 +951,61 @@ export function evaluateRuleOnNode(
               },
             ]
           : undefined
-        emit(relatedLocations ? { relatedLocations } : undefined)
+        const extraContextFiles = ctx.callerContextFilesOut
+          ? collectSiblingContextFiles(siblings, targetIndex)
+          : undefined
+        emit({
+          ...(relatedLocations ? { relatedLocations } : {}),
+          ...(extraContextFiles?.length ? { extraContextFiles } : {}),
+        })
       }
 
       break
     }
     case 'siblingOrder': {
-      checkSiblingOrderList(
-        ctx,
-        node.children,
-        compiled,
-        node,
-        siblingOrdinal,
-        upwardCallerDependent,
-        downwardCallerDependent,
-      )
+      matched = true
+
+      if (
+        checkSiblingOrderList(
+          ctx,
+          node.children,
+          compiled,
+          node,
+          siblingOrdinal,
+          upwardCallerDependent,
+          downwardCallerDependent,
+        )
+      ) {
+        emitted = true
+      }
+
       break
     }
     case 'uniqueProp': {
-      checkUniquePropInList(
-        ctx,
-        node.children,
-        compiled,
-        assertion.prop,
-        upwardCallerDependent,
-        downwardCallerDependent,
-      )
+      matched = true
+
+      if (
+        checkUniquePropInList(
+          ctx,
+          node.children,
+          compiled,
+          assertion.prop,
+          upwardCallerDependent,
+          downwardCallerDependent,
+        )
+      ) {
+        emitted = true
+      }
+
       break
     }
     case 'forbidsComponent': {
-      const matched = compiled.match ? matchesCompiledSelector(node, compiled.match) : Boolean(when)
+      const compMatched = compiled.match
+        ? matchesCompiledSelector(node, compiled.match)
+        : Boolean(when)
 
-      if (matched) {
+      if (compMatched) {
+        matched = true
         const defaultSuggestion =
           rule.suggestion === undefined
             ? formatUseInsteadSuggestion(assertion.useInstead)
@@ -874,6 +1074,7 @@ export function evaluateRuleOnNode(
           : Object.hasOwn(assertion.tags, node.tag)
 
         if (isMatch) {
+          matched = true
           const mappedReplacement = Array.isArray(assertion.tags)
             ? assertion.useInstead
             : (assertion.tags[node.tag] ?? assertion.useInstead)
@@ -903,6 +1104,8 @@ export function evaluateRuleOnNode(
     case 'tokenOnlyStyles': {
       if (node.kind !== 'custom' && node.kind !== 'branch') {
         if (node.inlineStyleOccurrences?.length) {
+          matched = true
+
           for (let i = 0; i < node.inlineStyleOccurrences.length; i++) {
             const occ = node.inlineStyleOccurrences[i]
 
@@ -946,6 +1149,8 @@ export function evaluateRuleOnNode(
             }
           }
         } else if (node.inlineStyleProperties?.length) {
+          matched = true
+
           for (let i = 0; i < node.inlineStyleProperties.length; i++) {
             if (assertion.properties.includes(node.inlineStyleProperties[i])) {
               emit()
@@ -966,6 +1171,8 @@ export function evaluateRuleOnNode(
       ) {
         break
       }
+
+      matched = true
 
       for (let i = 0; i < node.cssVarReferences.length; i++) {
         const ref = node.cssVarReferences[i]
@@ -1036,6 +1243,10 @@ export function evaluateRuleOnNode(
       break
     }
   }
+
+  if (matched && !pattern.anatomy) {
+    recordRulePatternNodeOutcome(ctx, pattern, node, !emitted && !skipped)
+  }
 }
 
 export function checkAnatomyOnNode(
@@ -1053,12 +1264,14 @@ export function checkAnatomyOnNode(
       continue
     }
 
-    if (compiled.when && !matchesCondition(ctx, compiled.when, node, compiled.selector)) {
+    if (compiled.condition && !matchesCondition(ctx, compiled.condition, node, compiled.selector)) {
       continue
     }
 
     const upwardCallerDependent = Boolean(
-      compiled.when?.ancestor || compiled.when?.notAncestor || compiled.when?.siblings,
+      compiled.condition?.ancestor ||
+      compiled.condition?.notAncestor ||
+      compiled.condition?.siblings,
     )
 
     if (!compiled.enforceSeverity) {
@@ -1070,9 +1283,10 @@ export function checkAnatomyOnNode(
         node,
         anatomy: compiled,
         collectViolations: false,
-        boundarySelector: ctx.boundarySelector,
+        boundaryMatcher: ctx.boundaryMatcher,
         transparentComponents: ctx.transparentComponents,
         transparentHtmlTags: ctx.transparentHtmlTags,
+        unwrapMatcher: ctx.unwrapMatcher,
         anatomyBranchCache: ctx.anatomyBranchCache,
       })
 
@@ -1087,9 +1301,10 @@ export function checkAnatomyOnNode(
       node,
       anatomy: compiled,
       collectViolations: true,
-      boundarySelector: ctx.boundarySelector,
+      boundaryMatcher: ctx.boundaryMatcher,
       transparentComponents: ctx.transparentComponents,
       transparentHtmlTags: ctx.transparentHtmlTags,
+      unwrapMatcher: ctx.unwrapMatcher,
       anatomyBranchCache: ctx.anatomyBranchCache,
     })
 
@@ -1112,8 +1327,12 @@ export function checkAnatomyOnNode(
           node,
           siblingOrdinal,
           elementLevel: false,
+          hasExternalCondition:
+            Boolean(compiled.condition) || Boolean(violation.hasExternalCondition),
           upwardCallerDependent,
           downwardCallerDependent: true,
+          ...(violation.relatedLocations ? { relatedLocations: violation.relatedLocations } : {}),
+          ...(violation.slotCallerScope ? { slotCallerScope: violation.slotCallerScope } : {}),
         })
       }
     }

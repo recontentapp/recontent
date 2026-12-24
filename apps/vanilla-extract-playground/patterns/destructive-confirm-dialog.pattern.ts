@@ -17,10 +17,10 @@ export default definePattern({
   anatomy: {
     slot: 'root',
     component: 'Dialog',
-    when: {
+    condition: {
       descendants: { match: { component: 'Button', props: { variant: 'destructive' } }, min: 1 },
     },
-    enforce: 'warning',
+    severity: 'warning',
     children: [
       { slot: 'header', component: 'Dialog.Header', cardinality: '1', ownedByParent: true },
       { slot: 'body', component: 'Dialog.Body', cardinality: '1', ownedByParent: true },

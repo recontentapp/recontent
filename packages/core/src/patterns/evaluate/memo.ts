@@ -1,5 +1,6 @@
-import { CompositionNode, ConformanceFinding } from '../spec/model.js'
+import { CompositionNode, ConformanceFinding, RelatedLocation } from '../spec/model.js'
 import { matchesCompiledSelector } from '../spec/selector.js'
+import { encodeBaselineFile, encodeBaselineOffenderFile } from './baseline-key.js'
 import {
   evalScopedAncestor,
   findMatchingScopedAncestor,
@@ -8,15 +9,26 @@ import {
   isStackPartialRootAncestor,
   isStackPartialRootTopLevel,
 } from './conditions.js'
-import { ContextualFindingRef, EvalContext, MemoFrame, OffendingLookup } from './eval-context.js'
+import {
+  ContextualFindingRef,
+  CrossFileReplaySeed,
+  EvalContext,
+  MemoFrame,
+  OffendingLookup,
+} from './eval-context.js'
 import {
   MAX_CALL_SITE_LOCS,
   attachCallSiteChain,
   attachRelatedLocation,
+  computeFindingFingerprint,
   extractFileFromSourceLoc,
   nodeLabel,
 } from './findings.js'
-import { collectSlotSuppliedCallerFiles } from './tree-queries.js'
+import {
+  SlotCallerScope,
+  collectScopedDescendantFiles,
+  collectSlotSuppliedCallerFiles,
+} from './tree-queries.js'
 
 export function computeCtxKey(ctx: EvalContext): string {
   let key = ctx.unknownAncestorDepth > 0 ? '1' : '0'
@@ -66,7 +78,10 @@ export function computeCtxKey(ctx: EvalContext): string {
     for (let i = 0; i < parentSelectors.length; i++) {
       const sel = parentSelectors[i]
       pBits += immParent && matchesCompiledSelector(immParent, sel) ? '1' : '0'
-      pBits += semParent && matchesCompiledSelector(semParent, sel) ? '1' : '0'
+      const effectiveSemParent = ctx.unwrapMatcher
+        ? findParentNode(ctx, 'semantic', sel)
+        : semParent
+      pBits += effectiveSemParent && matchesCompiledSelector(effectiveSemParent, sel) ? '1' : '0'
     }
 
     key += `|${pBits}`
@@ -82,6 +97,8 @@ export function recordFrameRef(
   innerPath: string[],
   upwardCallerDependent: boolean,
   offendingLookup?: OffendingLookup,
+  replaySeed?: CrossFileReplaySeed,
+  selfContained?: boolean,
 ): void {
   const count = frame.countsByFinding.get(finding) ?? 0
 
@@ -99,15 +116,18 @@ export function recordFrameRef(
     innerChain,
     innerPath,
     upwardCallerDependent,
+    ...(selfContained ? { selfContained: true } : {}),
     ...(scopedLookup ? { offendingLookup: scopedLookup } : {}),
+    ...(scopedLookup && replaySeed ? { replaySeed } : {}),
   })
 }
 
-function addCallSiteFilesToCallerContext(
+function addUpwardCallerContext(
   ctx: EvalContext,
   findingId: string,
+  findingFile: string | undefined,
 ): Set<string> | undefined {
-  if (!ctx.callerContextFilesOut || ctx.callSiteStack.length === 0) {
+  if (!ctx.callerContextFilesOut) {
     return undefined
   }
 
@@ -116,13 +136,36 @@ function addCallSiteFilesToCallerContext(
   for (let i = 0; i < ctx.callSiteStack.length; i++) {
     const hopFile = extractFileFromSourceLoc(ctx.callSiteStack[i])
 
-    if (hopFile) {
+    if (hopFile && hopFile !== findingFile) {
       if (!set) {
         set = new Set()
         ctx.callerContextFilesOut.set(findingId, set)
       }
 
       set.add(hopFile)
+    }
+  }
+
+  for (let i = 0; i < ctx.ancestors.length; i++) {
+    const anc = ctx.ancestors[i]
+    const ancFile = extractFileFromSourceLoc(anc.sourceLoc)
+
+    if (ancFile && ancFile !== findingFile) {
+      if (!set) {
+        set = new Set()
+        ctx.callerContextFilesOut.set(findingId, set)
+      }
+
+      set.add(ancFile)
+    }
+
+    if (anc.kind === 'custom' && anc.inlinedFile && anc.inlinedFile !== findingFile) {
+      if (!set) {
+        set = new Set()
+        ctx.callerContextFilesOut.set(findingId, set)
+      }
+
+      set.add(anc.inlinedFile)
     }
   }
 
@@ -150,6 +193,8 @@ export function forwardRefsToParentFrame(
       [...parentPathPrefix, ...ref.innerPath],
       ref.upwardCallerDependent,
       ref.offendingLookup,
+      ref.replaySeed,
+      ref.selfContained,
     )
   }
 }
@@ -160,25 +205,49 @@ export function recordCallerContext(
   node: CompositionNode,
   upwardCallerDependent: boolean,
   downwardCallerDependent: boolean,
+  slotCallerScope?: SlotCallerScope,
+  extraContextFiles?: readonly string[],
 ): void {
-  if (!ctx.callerContextFilesOut || ctx.callSiteStack.length === 0) {
+  if (!ctx.callerContextFilesOut) {
     return
   }
 
-  if (!upwardCallerDependent && !downwardCallerDependent) {
+  if (!upwardCallerDependent && !downwardCallerDependent && !extraContextFiles?.length) {
     return
   }
 
-  const set = upwardCallerDependent
-    ? addCallSiteFilesToCallerContext(ctx, findingId)
+  const findingFile = extractFileFromSourceLoc(node.sourceLoc)
+  let set = upwardCallerDependent
+    ? addUpwardCallerContext(ctx, findingId, findingFile)
     : ctx.callerContextFilesOut.get(findingId)
 
   if (downwardCallerDependent) {
     const tmp = set ?? new Set<string>()
-    collectSlotSuppliedCallerFiles(node, ctx.callSiteStack, tmp)
+
+    if (ctx.callSiteStack.length > 0) {
+      collectSlotSuppliedCallerFiles(node, ctx.callSiteStack, tmp, slotCallerScope)
+    }
+
+    collectScopedDescendantFiles(node, findingFile, tmp, slotCallerScope)
 
     if (!set && tmp.size > 0) {
-      ctx.callerContextFilesOut.set(findingId, tmp)
+      set = tmp
+      ctx.callerContextFilesOut.set(findingId, set)
+    }
+  }
+
+  if (extraContextFiles && extraContextFiles.length > 0) {
+    for (let i = 0; i < extraContextFiles.length; i++) {
+      const f = extraContextFiles[i]
+
+      if (f && f !== findingFile) {
+        if (!set) {
+          set = new Set()
+          ctx.callerContextFilesOut.set(findingId, set)
+        }
+
+        set.add(f)
+      }
     }
   }
 }
@@ -267,6 +336,107 @@ export function setNodeMemoRefs(
   bucket.extra.set(ctxKey, refs)
 }
 
+function emitReplayedCrossFileFinding(
+  ctx: EvalContext,
+  ref: ContextualFindingRef,
+  relatedLoc: RelatedLocation,
+  offenderFile: string,
+  fullChain: string,
+  fullStructuralPath: string | undefined,
+): ConformanceFinding {
+  const seed = ref.replaySeed!
+  const groupKey = seed.baseGroupKey
+    ? `${seed.baseGroupKey}|offenders:${relatedLoc.sourceLoc}`
+    : undefined
+  const existing = groupKey ? ctx.contextualFindingsByKey.get(groupKey) : undefined
+
+  if (existing) {
+    if (fullChain) {
+      attachCallSiteChain(
+        existing,
+        fullChain,
+        ref.innerChain.at(-1) ?? ctx.callSiteStack.at(-1),
+        fullStructuralPath,
+      )
+    }
+
+    attachRelatedLocation(existing, relatedLoc)
+
+    if (ref.upwardCallerDependent) {
+      addUpwardCallerContext(ctx, existing.id, existing.file)
+    }
+
+    return existing
+  }
+
+  const offenderSuffix = `[from:${encodeBaselineOffenderFile(offenderFile)}]`
+  const fingerprintRuleId = `${seed.baseFingerprintRuleId}${offenderSuffix}`
+  const file = ref.finding.file
+
+  let id = computeFindingFingerprint({
+    patternId: ref.finding.patternId,
+    ruleId: fingerprintRuleId,
+    file,
+    structuralPath: seed.basePathKey,
+    siblingOrdinal: 0,
+  })
+
+  if (ctx.seenFingerprints.has(id)) {
+    let collision = 1
+
+    while (ctx.seenFingerprints.has(id)) {
+      id = computeFindingFingerprint({
+        patternId: ref.finding.patternId,
+        ruleId: `${fingerprintRuleId}#${collision}`,
+        file,
+        structuralPath: seed.basePathKey,
+        siblingOrdinal: 0,
+      })
+      collision += 1
+    }
+  }
+
+  ctx.seenFingerprints.add(id)
+  const dismissed = ctx.suppressedFingerprints?.has(id) ?? false
+  const encodedFile = file ? encodeBaselineFile(file) : ''
+  const ordinalKey = `${ref.finding.patternId}/${ref.finding.ruleId}:${encodedFile}:${seed.basePathKey}${offenderSuffix}`
+  const ordinal = ctx.contextualBaselineOrdinals.get(ordinalKey) ?? 0
+  ctx.contextualBaselineOrdinals.set(ordinalKey, ordinal + 1)
+  const baselineKey = ordinal === 0 ? ordinalKey : `${ordinalKey}#${ordinal}`
+  const callSiteLoc = ref.innerChain.at(-1) ?? ctx.callSiteStack.at(-1)
+
+  const {
+    dismissed: _prevDismissed,
+    callSiteLoc: _prevCallSiteLoc,
+    callSiteLocs: _prevCallSiteLocs,
+    relatedLocations: _prevRelatedLocations,
+    ...baseFinding
+  } = ref.finding
+
+  const finding: ConformanceFinding = {
+    ...baseFinding,
+    id,
+    baselineKey,
+    ...(fullStructuralPath ? { structuralPath: fullStructuralPath } : {}),
+    ...(callSiteLoc ? { callSiteLoc } : {}),
+    ...(fullChain ? { callSiteLocs: [fullChain] } : {}),
+    ...(dismissed ? { dismissed: true } : {}),
+  }
+
+  attachRelatedLocation(finding, relatedLoc)
+  ctx.findings.push(finding)
+
+  if (groupKey) {
+    ctx.contextualFindingsByKey.set(groupKey, finding)
+  }
+
+  if (ref.upwardCallerDependent) {
+    addUpwardCallerContext(ctx, finding.id, finding.file)
+  }
+
+  return finding
+}
+
 export function replayMemoRefs(
   ctx: EvalContext,
   cachedRefs: readonly ContextualFindingRef[],
@@ -288,20 +458,8 @@ export function replayMemoRefs(
         ? `${ctx.pathSegments.join('>')}>${ref.innerPath.join('>')}`
         : undefined
 
-    if (fullChain) {
-      attachCallSiteChain(
-        ref.finding,
-        fullChain,
-        ref.innerChain.at(-1) ?? ctx.callSiteStack.at(-1),
-        fullStructuralPath,
-      )
-    }
-
-    if (ref.upwardCallerDependent) {
-      addCallSiteFilesToCallerContext(ctx, ref.finding.id)
-    }
-
     let nextLookup: OffendingLookup | undefined
+    let matchedRelatedLoc: RelatedLocation | undefined
 
     if (ref.offendingLookup) {
       if (ref.offendingLookup.kind === 'ancestor') {
@@ -314,36 +472,82 @@ export function replayMemoRefs(
           nextLookup = { ...ref.offendingLookup, ancestorIdx: matched.index }
 
           if (matched.node.sourceLoc) {
-            attachRelatedLocation(ref.finding, {
+            matchedRelatedLoc = {
               message: `offending ancestor <${nodeLabel(matched.node)}>`,
               sourceLoc: matched.node.sourceLoc,
-            })
+            }
           }
         }
       } else {
-        const matched = findParentNodeWithIndex(ctx, ref.offendingLookup.depth)
+        const matched = findParentNodeWithIndex(
+          ctx,
+          ref.offendingLookup.depth,
+          ref.offendingLookup.match,
+        )
 
         if (matched) {
           nextLookup = { ...ref.offendingLookup, ancestorIdx: matched.index }
 
           if (matched.node.sourceLoc) {
-            attachRelatedLocation(ref.finding, {
+            matchedRelatedLoc = {
               message: `offending parent <${nodeLabel(matched.node)}>`,
               sourceLoc: matched.node.sourceLoc,
-            })
+            }
           }
         }
+      }
+    }
+
+    const matchedOffenderFile = matchedRelatedLoc
+      ? extractFileFromSourceLoc(matchedRelatedLoc.sourceLoc)
+      : undefined
+
+    let targetFinding = ref.finding
+
+    if (
+      matchedRelatedLoc !== undefined &&
+      matchedOffenderFile !== undefined &&
+      ref.finding.file !== undefined &&
+      matchedOffenderFile !== ref.finding.file &&
+      ref.replaySeed !== undefined
+    ) {
+      targetFinding = emitReplayedCrossFileFinding(
+        ctx,
+        ref,
+        matchedRelatedLoc,
+        matchedOffenderFile,
+        fullChain,
+        fullStructuralPath,
+      )
+    } else {
+      if (fullChain && !ref.selfContained) {
+        attachCallSiteChain(
+          ref.finding,
+          fullChain,
+          ref.innerChain.at(-1) ?? ctx.callSiteStack.at(-1),
+          fullStructuralPath,
+        )
+      }
+
+      if (ref.upwardCallerDependent) {
+        addUpwardCallerContext(ctx, ref.finding.id, ref.finding.file)
+      }
+
+      if (matchedRelatedLoc) {
+        attachRelatedLocation(ref.finding, matchedRelatedLoc)
       }
     }
 
     if (parentFrame) {
       recordFrameRef(
         parentFrame,
-        ref.finding,
+        targetFinding,
         [...parentPrefix, ...ref.innerChain],
         [...parentPathPrefix, ...ref.innerPath],
         ref.upwardCallerDependent,
         nextLookup,
+        ref.replaySeed,
+        targetFinding === ref.finding ? ref.selfContained : false,
       )
     }
   }

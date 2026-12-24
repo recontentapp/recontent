@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 
@@ -65,5 +65,30 @@ describe('recontent (global behavior)', () => {
     expect(result.status).toBe(1)
     expect(result.stderr).toContain('$RECONTENT_LOG_LEVEL must be "info" or "debug"')
     expect(result.stderr).not.toContain('--log-level')
+  })
+
+  test('exits cleanly without an EPIPE stack trace when stdout is closed early', async () => {
+    const { code, stderr } = await new Promise<{ code: number | null; stderr: string }>(
+      (resolve, reject) => {
+        const child = spawn('node', [binPath, 'check', '--help'], {
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
+        let errOut = ''
+        child.stderr.on('data', (chunk: Buffer) => {
+          errOut += chunk.toString('utf8')
+        })
+        child.stdout.once('data', () => {
+          child.stdout.destroy()
+        })
+        child.on('error', reject)
+        child.on('close', (exitCode) => {
+          resolve({ code: exitCode, stderr: errOut })
+        })
+      },
+    )
+
+    expect(code).toBe(0)
+    expect(stderr).not.toContain('EPIPE')
+    expect(stderr).toBe('')
   })
 })

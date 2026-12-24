@@ -1,5 +1,6 @@
 import { closestMatches } from '../../closest-matches.js'
 import { ComponentInfo, type PatternPropRequirements, PropInfo } from '../../introspection/model.js'
+import { formatSelectorBrief } from './authoring.js'
 import {
   AncestorCondition,
   NodeSelector,
@@ -9,10 +10,13 @@ import {
   RuleCondition,
   compareCodepoints,
   isAncestorConditionObject,
+  patternNodeSelector,
   visitPatternRuleAssertions,
 } from './model.js'
 import {
   type CompiledSelector,
+  EMPTY_NAME_MATCHER,
+  compileNameMatcher,
   compileSelector,
   selectorCanMatchComponentName,
 } from './selector.js'
@@ -178,8 +182,8 @@ export function collectPatternPropRequirements(
       return
     }
 
-    record(node.component, node.props)
-    walkCondition(node.when)
+    walkSelector(patternNodeSelector(node))
+    walkCondition(node.condition)
     walkSelector(node.stopAt)
 
     if (node.children) {
@@ -233,9 +237,11 @@ export function validatePatternsAgainstComponents(options: {
   patterns: readonly PatternSpec[]
   components?: readonly ComponentInfo[]
   transparentComponents?: readonly string[]
+  unwrapComponents?: readonly string[]
   boundaryComponents?: readonly string[]
 }): PatternValidationDiagnostic[] {
-  const { patterns, components, transparentComponents, boundaryComponents } = options
+  const { patterns, components, transparentComponents, unwrapComponents, boundaryComponents } =
+    options
   const diagnostics: PatternValidationDiagnostic[] = []
   const seenDiagKeys = new Set<string>()
 
@@ -251,18 +257,20 @@ export function validatePatternsAgainstComponents(options: {
   }
 
   const seenPatternIds = new Set<string>()
-  const transparentSet = new Set(transparentComponents ?? [])
+  const passThroughNames = [...(transparentComponents ?? []), ...(unwrapComponents ?? [])]
+  const isPassThroughName =
+    passThroughNames.length > 0 ? compileNameMatcher(passThroughNames) : EMPTY_NAME_MATCHER
 
   function anatomyNodeMatchesSelector(node: PatternNode, selector: CompiledSelector): boolean {
-    const names = Array.isArray(node.component) ? node.component : [node.component]
+    const names = collectSelectorComponentNames(patternNodeSelector(node))
 
     return names.some((name) => selectorCanMatchComponentName(selector, name))
   }
 
   function isAnatomyNodeTransparent(node: PatternNode): boolean {
-    const names = Array.isArray(node.component) ? node.component : [node.component]
+    const names = collectSelectorComponentNames(patternNodeSelector(node))
 
-    return names.length > 0 && names.every((name) => transparentSet.has(name))
+    return names.length > 0 && names.every((name) => isPassThroughName(name))
   }
 
   function collectAnatomyNodesMatching(
@@ -289,6 +297,63 @@ export function validatePatternsAgainstComponents(options: {
     return Boolean(node.children?.some((child) => anatomySubtreeMatches(child, selector)))
   }
 
+  function selectorUnconditionallyCoversComponent(
+    selector: CompiledSelector,
+    name: string,
+  ): boolean {
+    if (
+      selector.propEntries !== undefined ||
+      selector.styleEntries !== undefined ||
+      selector.hasChildren !== undefined ||
+      selector.hasTextChildren !== undefined ||
+      selector.hasHtmlFilter
+    ) {
+      return false
+    }
+
+    if (selector.anyOf) {
+      return selector.anyOf.some((sub) => selectorUnconditionallyCoversComponent(sub, name))
+    }
+
+    if (!selector.hasComponentFilter) {
+      return false
+    }
+
+    if (name.endsWith('.*')) {
+      const prefix = name.slice(0, -2)
+
+      if (selector.wildcardPrefixes) {
+        const wpDots = selector.wildcardPrefixDots!
+
+        for (let i = 0; i < selector.wildcardPrefixes.length; i++) {
+          const wp = selector.wildcardPrefixes[i]
+
+          if (wp === prefix || prefix.startsWith(wpDots[i])) {
+            return true
+          }
+        }
+      }
+
+      return false
+    }
+
+    if (selector.exactComponents?.has(name)) {
+      return true
+    }
+
+    if (selector.wildcardPrefixes) {
+      const wpDots = selector.wildcardPrefixDots!
+
+      for (let i = 0; i < selector.wildcardPrefixes.length; i++) {
+        if (name === selector.wildcardPrefixes[i] || name.startsWith(wpDots[i])) {
+          return true
+        }
+      }
+    }
+
+    return false
+  }
+
   for (const pattern of patterns) {
     if (seenPatternIds.has(pattern.id)) {
       addDiagnostic({
@@ -313,6 +378,34 @@ export function validatePatternsAgainstComponents(options: {
       }
 
       seenRuleIds.add(rule.id)
+
+      // Warn when a rule's explicit `stopAt` unconditionally excludes its own `match` component(s).
+      if (
+        rule.assert &&
+        typeof rule.assert === 'object' &&
+        'match' in rule.assert &&
+        'stopAt' in rule.assert &&
+        rule.assert.match?.component &&
+        rule.assert.stopAt
+      ) {
+        const compiledStopAt = compileSelector(rule.assert.stopAt)
+        const matchNames = Array.isArray(rule.assert.match.component)
+          ? rule.assert.match.component
+          : [rule.assert.match.component]
+        const shadowed = matchNames.filter((name) =>
+          selectorUnconditionallyCoversComponent(compiledStopAt, name),
+        )
+
+        if (shadowed.length > 0) {
+          const shadowedLabel = shadowed.map((c) => `"${c}"`).join(', ')
+          addDiagnostic({
+            severity: 'warning',
+            patternId: pattern.id,
+            ruleId: rule.id,
+            message: `Rule "${rule.id}" in pattern "${pattern.id}" has "stopAt" excluding its own "match" component ${shadowedLabel}, so it will never match those nodes.`,
+          })
+        }
+      }
 
       // Warn when a `requiresChild` target only appears nested inside an intermediate
       // non-transparent component in the same pattern's anatomy (common compound-component footgun).
@@ -342,8 +435,8 @@ export function validatePatternsAgainstComponents(options: {
             }
 
             for (const child of children) {
-              // Skip JSX prop slots (e.g. `prop: 'header'`) when checking default `children`.
-              if (child.prop !== undefined) {
+              // Skip JSX prop slots (e.g. `inProp: 'header'`) when checking default `children`.
+              if (child.inProp !== undefined) {
                 continue
               }
 
@@ -358,10 +451,7 @@ export function validatePatternsAgainstComponents(options: {
               }
 
               if (child.children?.some((grand) => anatomySubtreeMatches(grand, compiledMatch))) {
-                const label = Array.isArray(child.component)
-                  ? child.component.join(' | ')
-                  : child.component
-                blockingAncestors.add(label)
+                blockingAncestors.add(formatSelectorBrief(patternNodeSelector(child)))
               }
             }
           }
@@ -454,35 +544,39 @@ export function validatePatternsAgainstComponents(options: {
     return `"${name}" is a namespace prefix — did you mean ${examples}, or "${name}.*"?`
   }
 
-  if (transparentComponents) {
-    for (const name of transparentComponents) {
-      if (!byName.has(name)) {
-        const nsHint = namespacePrefixHint(name)
+  function checkComponentConfigList(
+    list: readonly string[] | undefined,
+    fieldId: string,
+    label: string,
+  ): void {
+    if (!list) {
+      return
+    }
+
+    for (const name of list) {
+      if (byName.has(name) || name.includes('*')) {
+        continue
+      }
+
+      const nsHint = namespacePrefixHint(name)
+
+      if (nsHint) {
         addDiagnostic({
           severity: 'warning',
-          patternId: 'patterns.transparentComponents',
-          message: nsHint
-            ? `Unknown transparent component "${name}". ${nsHint}`
-            : `Unknown transparent component "${name}".${suggest(name, allNames)}`,
+          patternId: fieldId,
+          message: `Unknown ${label} "${name}". ${nsHint}`,
         })
       }
     }
   }
 
-  if (boundaryComponents) {
-    for (const name of boundaryComponents) {
-      if (!byName.has(name)) {
-        const nsHint = namespacePrefixHint(name)
-        addDiagnostic({
-          severity: 'warning',
-          patternId: 'patterns.boundaryComponents',
-          message: nsHint
-            ? `Unknown boundary component "${name}". ${nsHint}`
-            : `Unknown boundary component "${name}".${suggest(name, allNames)}`,
-        })
-      }
-    }
-  }
+  checkComponentConfigList(
+    transparentComponents,
+    'patterns.transparentComponents',
+    'transparent component',
+  )
+  checkComponentConfigList(unwrapComponents, 'patterns.unwrapComponents', 'unwrap component')
+  checkComponentConfigList(boundaryComponents, 'patterns.boundaryComponents', 'boundary component')
 
   function checkComponentName(name: string, patternId: string, ruleId?: string): ComponentInfo[] {
     if (name.endsWith('.*')) {
@@ -574,12 +668,12 @@ export function validatePatternsAgainstComponents(options: {
         'eq' in constraint
           ? [constraint.eq]
           : 'not' in constraint
-            ? [constraint.not]
+            ? Array.isArray(constraint.not)
+              ? constraint.not
+              : [constraint.not]
             : 'oneOf' in constraint
               ? constraint.oneOf
-              : 'forbidden' in constraint
-                ? constraint.forbidden
-                : []
+              : []
 
       if (checkValues.length === 0) {
         continue
@@ -705,10 +799,8 @@ export function validatePatternsAgainstComponents(options: {
       return
     }
 
-    const list = Array.isArray(node.component) ? node.component : [node.component]
-    const matched = list.flatMap((name) => checkComponentName(name, patternId))
-    checkProps(matched, node.props, patternId)
-    checkCondition(node.when, patternId)
+    checkSelector(patternNodeSelector(node), patternId)
+    checkCondition(node.condition, patternId)
     checkSelector(node.stopAt, patternId)
 
     if (node.children) {

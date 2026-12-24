@@ -38,6 +38,7 @@ export function renderCheckOutput(params: {
   baselinedCount: number
   suppressedCount: number
   staleKeys: string[]
+  baselineMutationNote?: string
   partialScopeNote: boolean
   timings: CheckPhaseTimings
 }): void {
@@ -62,6 +63,7 @@ export function renderCheckOutput(params: {
     baselinedCount,
     suppressedCount,
     staleKeys,
+    baselineMutationNote,
     partialScopeNote,
     timings,
   } = params
@@ -72,9 +74,6 @@ export function renderCheckOutput(params: {
   const visibleFindings = options.quiet
     ? report.findings.filter((f) => f.severity === 'error')
     : report.findings
-  const displayCounts = options.quiet
-    ? { error: report.counts.error, warning: 0, info: 0, dismissed: report.counts.dismissed }
-    : report.counts
   const needsDisplayRebase = options.format === 'text' || options.format === 'json'
   const displayFindings = !needsDisplayRebase
     ? visibleFindings
@@ -83,7 +82,6 @@ export function renderCheckOutput(params: {
       : sortFindings(visibleFindings.map((f) => rebaseFindingPaths(f, anchorRoot, resolvedCwd)))
   const displayReport: ConformanceReport = {
     ...report,
-    counts: displayCounts,
     findings: displayFindings,
   }
 
@@ -133,6 +131,7 @@ export function renderCheckOutput(params: {
       options.version,
       statsPayload,
       validationErrors,
+      options.quiet ? undefined : validationWarnings,
     )
   } else if (options.format === 'summary') {
     output = formatSummaryReport({
@@ -182,6 +181,10 @@ export function renderCheckOutput(params: {
     })
   }
 
+  if (baselineMutationNote !== undefined) {
+    output = `${output}\n${baselineMutationNote}`
+  }
+
   process.stdout.write(`${output}\n`)
 
   if (options.stats && options.format === 'text') {
@@ -217,11 +220,16 @@ export function renderCheckOutput(params: {
     }
   }
 
+  if (baselineMutationNote !== undefined) {
+    return
+  }
+
   const totalWarnings = report.counts.warning + patternValidationWarnings
   const shouldFail =
     patternValidationErrors > 0 ||
     report.counts.error > 0 ||
-    (options.failOn === 'warning' && totalWarnings > 0) ||
+    ((options.failOn === 'warning' || options.failOn === 'info') && totalWarnings > 0) ||
+    (options.failOn === 'info' && report.counts.info > 0) ||
     (options.maxWarnings !== undefined && totalWarnings > options.maxWarnings) ||
     (Boolean(options.failOnStaleBaseline) && staleKeys.length > 0)
 

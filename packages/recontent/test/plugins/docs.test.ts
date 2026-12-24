@@ -884,7 +884,7 @@ describe('design.html guides', () => {
           relatedComponents: ['Button'],
           anatomy: {
             component: 'Button',
-            enforce: 'warning',
+            severity: 'warning',
           },
           rules: [
             {

@@ -630,6 +630,7 @@ function normalizePatterns(
     config.transparentComponents,
     'patterns.transparentComponents',
   )
+  const unwrapComponents = validateStringArray(config.unwrapComponents, 'patterns.unwrapComponents')
   const boundaryComponents = validateStringArray(
     config.boundaryComponents,
     'patterns.boundaryComponents',
@@ -665,6 +666,7 @@ function normalizePatterns(
     patterns: config.patterns ? Array.from(config.patterns) : [],
     ...(ignorePatterns !== undefined ? { ignorePatterns } : {}),
     ...(transparentComponents !== undefined ? { transparentComponents } : {}),
+    ...(unwrapComponents !== undefined ? { unwrapComponents } : {}),
     ...(boundaryComponents !== undefined ? { boundaryComponents } : {}),
     ...(transparentHtmlTags !== undefined ? { transparentHtmlTags } : {}),
     ...(interactiveHtmlTags !== undefined ? { interactiveHtmlTags } : {}),

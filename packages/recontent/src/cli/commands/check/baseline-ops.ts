@@ -21,7 +21,7 @@ export function runBaselineMutation(params: {
   isInScope: (file: string | undefined) => boolean
   isRuleInScope: ((ruleLabel: string) => boolean) | undefined
   preloadedPruneBaselineKeys: ReadonlySet<string> | undefined
-}): boolean {
+}): { done: boolean; summaryNote?: string } {
   const {
     options,
     activeFindings,
@@ -42,7 +42,7 @@ export function runBaselineMutation(params: {
         1,
       )
 
-      return true
+      return { done: true }
     }
 
     if (!coversAllAnchorRoot) {
@@ -66,27 +66,30 @@ export function runBaselineMutation(params: {
 
     try {
       const written = writeBaseline(baselinePath, keys)
+      const note = `Wrote ${plural(written, 'violation')} to baseline ${options.writeBaseline}.`
+
+      if (options.format === 'summary') {
+        return { done: false, summaryNote: note }
+      }
 
       if (options.format === 'json') {
         process.stdout.write(
           `${JSON.stringify({ kind: 'baseline-written', baseline: options.writeBaseline, count: written }, null, 2)}\n`,
         )
       } else {
-        process.stdout.write(
-          `Wrote ${plural(written, 'violation')} to baseline ${options.writeBaseline}.\n`,
-        )
+        process.stdout.write(`${note}\n`)
       }
     } catch (error) {
       if (error instanceof BaselineError) {
         emitCheckError(options.format, error.message, 2)
 
-        return true
+        return { done: true }
       }
 
       throw error
     }
 
-    return true
+    return { done: true }
   }
 
   if (options.pruneBaseline !== undefined) {
@@ -98,7 +101,7 @@ export function runBaselineMutation(params: {
         1,
       )
 
-      return true
+      return { done: true }
     }
 
     const baselinePath = path.resolve(options.cwd, options.pruneBaseline)
@@ -110,6 +113,11 @@ export function runBaselineMutation(params: {
         ...(isRuleInScope ? { isRuleInScope } : {}),
         ...(preloadedPruneBaselineKeys ? { existingKeys: preloadedPruneBaselineKeys } : {}),
       })
+      const note = `Pruned ${plural(removedCount, 'stale entry', 'stale entries')} from ${options.pruneBaseline} (${remainingCount} remaining).`
+
+      if (options.format === 'summary') {
+        return { done: false, summaryNote: note }
+      }
 
       if (options.format === 'json') {
         process.stdout.write(
@@ -125,22 +133,20 @@ export function runBaselineMutation(params: {
           )}\n`,
         )
       } else {
-        process.stdout.write(
-          `Pruned ${plural(removedCount, 'stale entry', 'stale entries')} from ${options.pruneBaseline} (${remainingCount} remaining).\n`,
-        )
+        process.stdout.write(`${note}\n`)
       }
     } catch (error) {
       if (error instanceof BaselineError) {
         emitCheckError(options.format, error.message, 2)
 
-        return true
+        return { done: true }
       }
 
       throw error
     }
 
-    return true
+    return { done: true }
   }
 
-  return false
+  return { done: false }
 }

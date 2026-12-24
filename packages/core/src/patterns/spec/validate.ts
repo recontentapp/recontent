@@ -19,33 +19,8 @@ function isValidPatternId(id: string): boolean {
   return PATTERN_ID_RE.test(id)
 }
 
-const LEGACY_ASSERTION_KIND_SUGGESTIONS: Readonly<Record<string, PatternRuleAssertion['kind']>> = {
-  allowed_props: 'propConstraints',
-  max_descendants: 'maxDescendants',
-  min_descendants: 'minDescendants',
-  requires_child: 'requiresChild',
-  forbids_child: 'forbidsChild',
-  requires_descendant: 'requiresDescendant',
-  forbids_descendant: 'forbidsDescendant',
-  requires_ancestor: 'requiresAncestor',
-  requires_parent: 'requiresParent',
-  forbids_ancestor: 'forbidsAncestor',
-  forbids_parent: 'forbidsParent',
-  requires_sibling: 'requiresSibling',
-  forbids_sibling: 'forbidsSibling',
-  sibling_order: 'siblingOrder',
-  unique_prop: 'uniqueProp',
-  forbidden_component: 'forbidsComponent',
-  forbids_component: 'forbidsComponent',
-  prop_constraints: 'propConstraints',
-  no_raw_html: 'noRawHtml',
-  token_only_styles: 'tokenOnlyStyles',
-  valid_tokens: 'validTokens',
-}
-
 function suggestAssertionKind(kind: string): string {
-  const renamed = LEGACY_ASSERTION_KIND_SUGGESTIONS[kind]
-  const suggestions = renamed ? [renamed] : closestMatches(kind, PATTERN_ASSERTION_KINDS)
+  const suggestions = closestMatches(kind, PATTERN_ASSERTION_KINDS)
 
   return suggestions.length > 0
     ? ` Did you mean ${suggestions.map((s) => `"${s}"`).join(', ')}?`
@@ -109,9 +84,12 @@ function validateOptionalStringArray(value: unknown, fieldPath: string): string 
   return undefined
 }
 
+const PROP_CONSTRAINT_OPERATORS_LIST =
+  '{ eq }, { oneOf }, { required: true }, { present: true }, { absent: true }, { not }, { object }, { every }, or { some }'
+
 function validatePropConstraint(value: unknown, fieldPath: string): string | undefined {
   if (!isRecord(value)) {
-    return `${fieldPath}: expected prop constraint object ({ eq }, { oneOf }, { forbidden }, { required: true }, { present: true }, { absent: true }, or { not }), got ${formatValueForDiagnostic(value)}.`
+    return `${fieldPath}: expected prop constraint object (${PROP_CONSTRAINT_OPERATORS_LIST}), got ${formatValueForDiagnostic(value)}.`
   }
 
   const keys = Object.keys(value)
@@ -129,8 +107,11 @@ function validatePropConstraint(value: unknown, fieldPath: string): string | und
   }
 
   if ('not' in value) {
-    if (!isPrimitiveLiteral(value.not)) {
-      return `${fieldPath}.not: expected string, number, or boolean, got ${formatValueForDiagnostic(value.not)}.`
+    if (
+      !isPrimitiveLiteral(value.not) &&
+      !(Array.isArray(value.not) && value.not.length > 0 && value.not.every(isPrimitiveLiteral))
+    ) {
+      return `${fieldPath}.not: expected string, number, boolean, or non-empty array of them, got ${formatValueForDiagnostic(value.not)}.`
     }
 
     return undefined
@@ -143,18 +124,6 @@ function validatePropConstraint(value: unknown, fieldPath: string): string | und
       !value.oneOf.every(isPrimitiveLiteral)
     ) {
       return `${fieldPath}.oneOf: expected non-empty array of string, number, or boolean, got ${formatValueForDiagnostic(value.oneOf)}.`
-    }
-
-    return undefined
-  }
-
-  if ('forbidden' in value) {
-    if (
-      !Array.isArray(value.forbidden) ||
-      value.forbidden.length === 0 ||
-      !value.forbidden.every(isPrimitiveLiteral)
-    ) {
-      return `${fieldPath}.forbidden: expected non-empty array of string, number, or boolean, got ${formatValueForDiagnostic(value.forbidden)}.`
     }
 
     return undefined
@@ -196,7 +165,7 @@ function validatePropConstraint(value: unknown, fieldPath: string): string | und
     return validatePropConstraint(value.some, `${fieldPath}.some`)
   }
 
-  return `${fieldPath}: expected one of { eq }, { oneOf }, { forbidden }, { required: true }, { present: true }, { absent: true }, { not }, { object }, { every }, or { some }.`
+  return `${fieldPath}: expected one of ${PROP_CONSTRAINT_OPERATORS_LIST}.`
 }
 
 function validatePropsRecord(
@@ -420,9 +389,7 @@ function validateRuleCondition(value: unknown, fieldPath: string): string | unde
 
 function validateChildMatchDepth(value: unknown, fieldPath: string): string | undefined {
   if (value !== undefined && value !== 'semantic' && value !== 'immediate') {
-    const hint = value === 'semantic_child' ? ' Did you mean "semantic"?' : ''
-
-    return `${fieldPath}: expected "semantic" or "immediate", got ${formatValueForDiagnostic(value)}.${hint}`
+    return `${fieldPath}: expected "semantic" or "immediate", got ${formatValueForDiagnostic(value)}.`
   }
 
   return undefined
@@ -435,9 +402,7 @@ function validateAnatomyMatchDepth(value: unknown, fieldPath: string): string | 
     value !== 'immediate' &&
     value !== 'descendant'
   ) {
-    const hint = value === 'semantic_child' ? ' Did you mean "semantic"?' : ''
-
-    return `${fieldPath}: expected "semantic", "immediate", or "descendant", got ${formatValueForDiagnostic(value)}.${hint}`
+    return `${fieldPath}: expected "semantic", "immediate", or "descendant", got ${formatValueForDiagnostic(value)}.`
   }
 
   return undefined
@@ -636,16 +601,8 @@ function validateRuleAssertion(
       return undefined
     }
     case 'forbidsComponent': {
-      if (assert.component === undefined && assert.match === undefined && rule.when === undefined) {
-        return `${ctx} (${prefix}.assert): "forbidsComponent" requires "component", "match", or a "when" selector.`
-      }
-
-      if (assert.component !== undefined && assert.match !== undefined) {
-        return `${ctx} (${prefix}.assert): "forbidsComponent" cannot specify both "component" and "match".`
-      }
-
-      if (assert.component !== undefined && !isNonEmptyStringOrStringArray(assert.component)) {
-        return `${ctx} (${prefix}.assert.component): expected non-empty string or string[], got ${formatValueForDiagnostic(assert.component)}.`
+      if (assert.match === undefined && rule.when === undefined) {
+        return `${ctx} (${prefix}.assert): "forbidsComponent" requires "match" or a "when" selector.`
       }
 
       if (assert.match !== undefined) {
@@ -758,13 +715,15 @@ function validateCardinality(value: unknown, fieldPath: string): string | undefi
   return `${fieldPath}: expected "1", "0..1", "1..*", "0..*", or { min?, max? }, got ${formatValueForDiagnostic(value)}.`
 }
 
-function validatePatternNode(value: unknown, fieldPath: string): string | undefined {
+function validatePatternNode(value: unknown, fieldPath: string, isRoot = true): string | undefined {
   if (!isRecord(value)) {
     return `${fieldPath}: expected an object, got ${formatValueForDiagnostic(value)}.`
   }
 
-  if (!isNonEmptyStringOrStringArray(value.component)) {
-    return `${fieldPath}.component: expected non-empty string or string[], got ${formatValueForDiagnostic(value.component)}.`
+  const selectorErr = validateNodeSelector(value, fieldPath)
+
+  if (selectorErr) {
+    return selectorErr
   }
 
   if (value.slot !== undefined && (typeof value.slot !== 'string' || value.slot.trim() === '')) {
@@ -787,8 +746,10 @@ function validatePatternNode(value: unknown, fieldPath: string): string | undefi
     return `${fieldPath}.ownedByParent: expected boolean, got ${formatValueForDiagnostic(value.ownedByParent)}.`
   }
 
-  if (value.prop !== undefined && (typeof value.prop !== 'string' || value.prop.trim() === '')) {
-    return `${fieldPath}.prop: expected non-empty string, got ${formatValueForDiagnostic(value.prop)}.`
+  const inPropErr = validateInProp(value.inProp, `${fieldPath}.inProp`)
+
+  if (inPropErr) {
+    return inPropErr
   }
 
   const depthErr = validateAnatomyMatchDepth(value.depth, `${fieldPath}.depth`)
@@ -813,19 +774,30 @@ function validatePatternNode(value: unknown, fieldPath: string): string | undefi
     return `${fieldPath}.suggestion: expected string, got ${formatValueForDiagnostic(value.suggestion)}.`
   }
 
-  if (value.when !== undefined) {
-    const whenErr = validateRuleCondition(value.when, `${fieldPath}.when`)
+  if (value.condition !== undefined) {
+    if (!isRoot) {
+      return `${fieldPath}.condition: "condition" is only supported on the root anatomy node.`
+    }
 
-    if (whenErr) {
-      return whenErr
+    const condErr = validateRuleCondition(value.condition, `${fieldPath}.condition`)
+
+    if (condErr) {
+      return condErr
     }
   }
 
-  if (value.props !== undefined) {
-    const propsErr = validatePropsRecord(value.props, `${fieldPath}.props`, false)
+  if (value.severity !== undefined) {
+    if (!isRoot) {
+      return `${fieldPath}.severity: "severity" is only supported on the root anatomy node.`
+    }
 
-    if (propsErr) {
-      return propsErr
+    if (
+      value.severity !== 'off' &&
+      value.severity !== 'info' &&
+      value.severity !== 'warning' &&
+      value.severity !== 'error'
+    ) {
+      return `${fieldPath}.severity: expected "off", "info", "warning", or "error", got ${formatValueForDiagnostic(value.severity)}.`
     }
   }
 
@@ -839,23 +811,13 @@ function validatePatternNode(value: unknown, fieldPath: string): string | undefi
     return `${fieldPath}.order: expected "strict" or "any", got ${formatValueForDiagnostic(value.order)}.`
   }
 
-  if (
-    value.enforce !== undefined &&
-    typeof value.enforce !== 'boolean' &&
-    value.enforce !== 'info' &&
-    value.enforce !== 'warning' &&
-    value.enforce !== 'error'
-  ) {
-    return `${fieldPath}.enforce: expected boolean, "info", "warning", or "error", got ${formatValueForDiagnostic(value.enforce)}.`
-  }
-
   if (value.children !== undefined) {
     if (!Array.isArray(value.children)) {
       return `${fieldPath}.children: expected an array, got ${formatValueForDiagnostic(value.children)}.`
     }
 
     for (let i = 0; i < value.children.length; i++) {
-      const childErr = validatePatternNode(value.children[i], `${fieldPath}.children[${i}]`)
+      const childErr = validatePatternNode(value.children[i], `${fieldPath}.children[${i}]`, false)
 
       if (childErr) {
         return childErr
@@ -1092,6 +1054,7 @@ export function resolvePatterns(config: NormalizedPatternsConfig): ResolvedPatte
   const patternConfig: PatternConfig | undefined =
     (config.ignorePatterns && config.ignorePatterns.length > 0) ||
     config.transparentComponents ||
+    config.unwrapComponents ||
     config.boundaryComponents ||
     config.transparentHtmlTags ||
     config.interactiveHtmlTags ||
@@ -1106,6 +1069,7 @@ export function resolvePatterns(config: NormalizedPatternsConfig): ResolvedPatte
           ...(config.transparentComponents
             ? { transparentComponents: [...config.transparentComponents] }
             : {}),
+          ...(config.unwrapComponents ? { unwrapComponents: [...config.unwrapComponents] } : {}),
           ...(config.boundaryComponents
             ? { boundaryComponents: [...config.boundaryComponents] }
             : {}),

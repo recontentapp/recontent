@@ -26,7 +26,7 @@ export type PatternChange =
       breaking: boolean
     }
   | {
-      kind: 'anatomyEnforceChanged'
+      kind: 'anatomySeverityChanged'
       from: PatternSeverityOverride
       to: PatternSeverityOverride
       breaking: boolean
@@ -39,7 +39,7 @@ export type PatternChange =
     }
   | {
       kind: 'anatomyChanged'
-      enforce: PatternSeverityOverride
+      severity: PatternSeverityOverride
       breaking: boolean
     }
   | {
@@ -80,10 +80,17 @@ function normalizeAnatomyStructure(node: PatternNode | undefined): unknown {
 
   return {
     component: node.component,
+    htmlTag: node.htmlTag,
     props: node.props,
-    prop: node.prop,
+    style: node.style,
+    anyOf: node.anyOf,
+    hasChildren: node.hasChildren,
+    hasTextChildren: node.hasTextChildren,
+    inProp: node.inProp,
     depth: node.depth,
-    when: node.when,
+    stopAt: node.stopAt,
+    allowConditional: node.allowConditional,
+    condition: node.condition,
     cardinality: node.cardinality,
     order: node.order,
     strictSlots: node.strictSlots,
@@ -145,15 +152,15 @@ export function diffPatterns(
       })
     }
 
-    const baseEnforce = resolveEffectiveAnatomySeverity(base, baseOverrides)
-    const headEnforce = resolveEffectiveAnatomySeverity(head, headOverrides)
+    const baseSeverity = resolveEffectiveAnatomySeverity(base, baseOverrides)
+    const headSeverity = resolveEffectiveAnatomySeverity(head, headOverrides)
 
-    if (baseEnforce !== headEnforce) {
+    if (baseSeverity !== headSeverity) {
       changes.push({
-        kind: 'anatomyEnforceChanged',
-        from: baseEnforce,
-        to: headEnforce,
-        breaking: baseEnforce !== 'error' && headEnforce === 'error',
+        kind: 'anatomySeverityChanged',
+        from: baseSeverity,
+        to: headSeverity,
+        breaking: baseSeverity !== 'error' && headSeverity === 'error',
       })
     }
 
@@ -175,8 +182,8 @@ export function diffPatterns(
     if (baseAnatomy !== headAnatomy) {
       changes.push({
         kind: 'anatomyChanged',
-        enforce: headEnforce,
-        breaking: headEnforce === 'error' || headOwned === 'error',
+        severity: headSeverity,
+        breaking: headSeverity === 'error' || headOwned === 'error',
       })
     }
 

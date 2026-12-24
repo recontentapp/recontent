@@ -8,6 +8,7 @@ import { plural } from '../../utils/format.js'
 import { displayPath } from '../../utils/fs.js'
 import { isSameOrDescendant, safeRealpath } from '../../utils/paths.js'
 import { collectCheckFiles } from '../check/files.js'
+import { formatRuleCountLabel } from '../check/format.js'
 import { evaluateExtractedConformance } from '../check/pipeline.js'
 import { filterPatternsBySelection } from '../check/select.js'
 import { finalizeDsIdentity } from '../check/source.js'
@@ -93,7 +94,7 @@ function formatCheckUiReport(
     lines.push(
       diagnostics.parseErrors.length > 0
         ? `Checked ${plural(diagnostics.filesParsed, 'parsed file')} of ${plural(fileCount, 'file')} with 0 pattern findings (${plural(diagnostics.parseErrors.length, 'file')} failed to parse).`
-        : `No conformance issues found across ${plural(fileCount, 'file')} (${plural(patternCount, 'pattern')}, ${plural(ruleCount, 'rule')}).`,
+        : `No conformance issues found across ${plural(fileCount, 'file')} (${plural(patternCount, 'pattern')}, ${formatRuleCountLabel(ruleCount, report.anatomyRuleCount)}).`,
     )
   } else {
     lines.push(
@@ -171,17 +172,26 @@ export function runCheckUiOnSnapshot(options: {
     }
   }
 
-  const filtered = filterPatternsBySelection(allPatterns, input.pattern, input.rule, {
-    pattern: 'pattern',
-    rule: 'rule',
-  })
+  const filtered = filterPatternsBySelection(
+    allPatterns,
+    input.pattern,
+    input.rule,
+    {
+      pattern: 'pattern',
+      rule: 'rule',
+    },
+    snapshot.patternConfig?.overrides,
+  )
 
   if (filtered.error) {
     return { ok: false, errors: [{ message: filtered.error }] }
   }
 
   const patterns = filtered.patterns
-  const patternConfig = snapshot.patternConfig
+  const patternConfig =
+    filtered.overrides && snapshot.patternConfig
+      ? { ...snapshot.patternConfig, overrides: filtered.overrides }
+      : snapshot.patternConfig
 
   let tree
   let directives

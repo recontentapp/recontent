@@ -11,7 +11,7 @@ import { binPath, linkReactTypes, makeScratchDir, runCli, useCliScratch } from '
 useCliScratch()
 
 describe('recontent check & inspect patterns CLI', () => {
-  test('enforces --fail-on error|warning, emits SARIF 2.1.0, and supports inspect patterns', () => {
+  test('enforces --fail-on error|warning|info, emits SARIF 2.1.0, and supports inspect patterns', () => {
     const dir = makeScratchDir('check-patterns')
     const snapshot = {
       schemaVersion: '6',
@@ -37,6 +37,12 @@ describe('recontent check & inspect patterns CLI', () => {
               suggestion: 'Replace <button> with <Button>.',
             },
             {
+              id: 'prefer-ds-link',
+              severity: 'info',
+              assert: { kind: 'noRawHtml', tags: ['a'], useInstead: 'Link' },
+              message: 'Consider using DS Link instead of raw <a>.',
+            },
+            {
               id: 'no-nested-dialog',
               severity: 'error',
               when: { component: 'Dialog' },
@@ -53,6 +59,10 @@ describe('recontent check & inspect patterns CLI', () => {
     fs.writeFileSync(
       path.join(dir, 'src/WarningOnly.tsx'),
       `export default function Warn() { return <button>Click</button> }\n`,
+    )
+    fs.writeFileSync(
+      path.join(dir, 'src/InfoOnly.tsx'),
+      `export default function Info() { return <a href="/">Home</a> }\n`,
     )
     fs.writeFileSync(
       path.join(dir, 'src/ErrorCase.tsx'),
@@ -74,12 +84,25 @@ describe('recontent check & inspect patterns CLI', () => {
     expect(warnOk.status).toBe(0)
     expect(warnOk.stdout).toContain('no-raw-button')
 
-    // 3. check warning-only file with --fail-on warning -> exit 1
+    // 3. check warning-only file with --fail-on warning -> exit 1; info-only with --fail-on warning -> exit 0, --fail-on info -> exit 1
     const warnFail = runCli(
       ['check', 'src/WarningOnly.tsx', '--from', 'recontent.json', '--fail-on', 'warning'],
       { cwd: dir },
     )
     expect(warnFail.status).toBe(1)
+
+    const infoUnderWarn = runCli(
+      ['check', 'src/InfoOnly.tsx', '--from', 'recontent.json', '--fail-on', 'warning'],
+      { cwd: dir },
+    )
+    expect(infoUnderWarn.status).toBe(0)
+    expect(infoUnderWarn.stdout).toContain('prefer-ds-link')
+
+    const infoFail = runCli(
+      ['check', 'src/InfoOnly.tsx', '--from', 'recontent.json', '--fail-on', 'info'],
+      { cwd: dir },
+    )
+    expect(infoFail.status).toBe(1)
 
     // 4. check error file with --format sarif -> exit 1 + valid SARIF 2.1.0 with qualified ruleId
     const sarifRes = runCli(
@@ -437,6 +460,22 @@ export default defineConfig({
     fs.mkdirSync(path.join(dir, 'src'), { recursive: true })
     fs.writeFileSync(path.join(dir, 'src/helper.ts'), 'export const label = "ok"\n')
     fs.writeFileSync(
+      path.join(dir, 'src/InnerDialog.tsx'),
+      [
+        "import { Dialog } from 'design-system'",
+        "import { label } from './helper'",
+        'export const InnerDialog = () => <Dialog>{label}</Dialog>',
+      ].join('\n'),
+    )
+    fs.writeFileSync(
+      path.join(dir, 'src/CrossFileDialog.tsx'),
+      [
+        "import { Dialog } from 'design-system'",
+        "import { InnerDialog } from './InnerDialog'",
+        'export const CrossFileDialog = () => <Dialog><InnerDialog /></Dialog>',
+      ].join('\n'),
+    )
+    fs.writeFileSync(
       path.join(dir, 'src/SharedDialog.tsx'),
       [
         "import { Dialog } from 'design-system'",
@@ -446,36 +485,46 @@ export default defineConfig({
     )
     fs.writeFileSync(
       path.join(dir, 'src/CallerA.tsx'),
-      `import { SharedDialog } from './SharedDialog'\nexport const CallerA = () => <SharedDialog />\n`,
+      `import { CrossFileDialog } from './CrossFileDialog'\nimport { SharedDialog } from './SharedDialog'\nexport const CallerA = () => <><CrossFileDialog /><SharedDialog /></>\n`,
     )
     fs.writeFileSync(
       path.join(dir, 'src/CallerB.tsx'),
-      `import { SharedDialog } from './SharedDialog'\nexport const CallerB = () => <SharedDialog />\n`,
+      `import { CrossFileDialog } from './CrossFileDialog'\nimport { SharedDialog } from './SharedDialog'\nexport const CallerB = () => <><CrossFileDialog /><SharedDialog /></>\n`,
     )
 
-    // 1. --explain + --stats + grouped call chains in text output
+    // 1. --explain + --stats + grouped call chains on cross-file findings (omitted on self-contained SharedDialog)
     const textRes = runCli(['check', 'src', '--from', 'recontent.json', '--explain', '--stats'], {
       cwd: dir,
     })
     expect(textRes.status).toBe(1)
-    expect(textRes.stdout).toContain('= via src/CallerA.tsx:2:30')
-    expect(textRes.stdout).toContain('= via src/CallerB.tsx:2:30')
+    expect(textRes.stdout).toContain('= via src/CallerA.tsx:3:32')
+    expect(textRes.stdout).toContain('= via src/CallerB.tsx:3:32')
+    expect(textRes.stdout).not.toContain('= via src/CallerA.tsx:3:51')
     expect(textRes.stdout).toContain('= path: ')
-    expect(textRes.stdout).toContain('✖ 1 problem (1 error, 0 warnings)')
+    expect(textRes.stdout).toContain('✖ 2 problems (2 errors, 0 warnings)')
     // Existing .ts import is NOT reported as unresolved
     expect(textRes.stderr).not.toContain('Unresolved local imports')
 
-    // 2. SARIF emits relatedLocations for the offending descendant plus every grouped call site
+    // 2. SARIF emits relatedLocations for offending descendant + grouped call sites on cross-file finding,
+    //    and only the offending descendant on self-contained SharedDialog.
     const sarifRes = runCli(['check', 'src', '--from', 'recontent.json', '--format', 'sarif'], {
       cwd: dir,
     })
     expect(sarifRes.status).toBe(1)
     const sarif = JSON.parse(sarifRes.stdout)
-    expect(sarif.runs[0].results).toHaveLength(1)
-    expect(sarif.runs[0].results[0].relatedLocations).toHaveLength(3)
-    expect(sarif.runs[0].results[0].relatedLocations[0].message.text).toBe(
-      'forbidden descendant <Dialog>',
+    expect(sarif.runs[0].results).toHaveLength(2)
+    const crossSarif = sarif.runs[0].results.find(
+      (r: { locations: { physicalLocation: { artifactLocation: { uri: string } } }[] }) =>
+        r.locations[0].physicalLocation.artifactLocation.uri.endsWith('src/CrossFileDialog.tsx'),
     )
+    const selfSarif = sarif.runs[0].results.find(
+      (r: { locations: { physicalLocation: { artifactLocation: { uri: string } } }[] }) =>
+        r.locations[0].physicalLocation.artifactLocation.uri.endsWith('src/SharedDialog.tsx'),
+    )
+    expect(crossSarif.relatedLocations).toHaveLength(3)
+    expect(crossSarif.relatedLocations[0].message.text).toBe('forbidden descendant <Dialog>')
+    expect(selfSarif.relatedLocations).toHaveLength(1)
+    expect(selfSarif.relatedLocations[0].message.text).toBe('forbidden descendant <Dialog>')
 
     // 3. --affected-files does NOT blame CallerB for SharedDialog's self-contained bug,
     //    but DOES report findings in unchanged helpers that depend on CallerB's context/slots.
@@ -552,6 +601,33 @@ export default defineConfig({
       { cwd: dir },
     )
     expect(warnMaxRes.status).toBe(1)
+
+    // Structured formats (--format json / sarif) embed validation warnings without duplicating to stderr
+    const warnJsonRes = runCli(
+      ['check', 'src', '--from', 'invalid-recontent.json', '--format', 'json'],
+      { cwd: dir },
+    )
+    expect(warnJsonRes.status).toBe(0)
+    expect(warnJsonRes.stderr).toBe('')
+    expect(JSON.parse(warnJsonRes.stdout).warnings).toEqual(
+      expect.arrayContaining([expect.stringContaining('NonExistentDialog')]),
+    )
+
+    const warnSarifRes = runCli(
+      ['check', 'src', '--from', 'invalid-recontent.json', '--format', 'sarif'],
+      { cwd: dir },
+    )
+    expect(warnSarifRes.status).toBe(0)
+    expect(warnSarifRes.stderr).toBe('')
+    expect(JSON.parse(warnSarifRes.stdout).runs[0].invocations[0]).toEqual({
+      executionSuccessful: true,
+      toolConfigurationNotifications: [
+        {
+          level: 'warning',
+          message: { text: expect.stringContaining('NonExistentDialog') },
+        },
+      ],
+    })
 
     const dupSnapshot = {
       ...snapshot,
@@ -660,7 +736,7 @@ export default defineConfig({
       { cwd: dir },
     )
     expect(budgetRes.status).toBe(0)
-    expect(budgetRes.stderr).toContain('warning: component inlining budget reached')
+    expect(budgetRes.stderr).toBe('')
     const parsed = JSON.parse(budgetRes.stdout)
     expect(parsed.warnings).toEqual(
       expect.arrayContaining([expect.stringContaining('component inlining budget reached')]),
@@ -810,12 +886,12 @@ export default defineConfig({
     expect(fromSnapshot.status).toBe(0)
     expect(fromSnapshot.stdout).not.toContain('legacy/old.tsx')
 
-    // 9. `--quiet` filters warnings across text, summary, json, and sarif without contradicting counts/exit codes
+    // 9. `--quiet` filters warnings across text, summary, json, and sarif while preserving true counts in JSON
     const quietJson = runCli(['check', '--format', 'json', '--quiet'], { cwd: projDir })
     expect(quietJson.status).toBe(0)
     const quietJsonBody = JSON.parse(quietJson.stdout)
     expect(quietJsonBody.findings).toHaveLength(0)
-    expect(quietJsonBody.counts.warning).toBe(0)
+    expect(quietJsonBody.counts.warning).toBe(3)
     expect(quietJsonBody.hiddenWarningsCount).toBe(3)
 
     const quietSarif = runCli(['check', '--format', 'sarif', '--quiet'], { cwd: projDir })
@@ -921,7 +997,7 @@ export default defineConfig({
     )
     fs.writeFileSync(
       path.join(i2Dir, 'ds/Button.tsx'),
-      `import SecondaryButton from './SecondaryButton'\nfunction Root(props: { children?: string }) { return <button>{props.children}</button> }\nexport const Button = Object.assign(Root, { Secondary: SecondaryButton })\n`,
+      `import SecondaryButton from './SecondaryButton'\nimport { InnerHelper } from './InnerHelper'\nfunction Root(props: { children?: string }) { return <button>{props.children}<InnerHelper /></button> }\nexport const Button = Object.assign(Root, { Secondary: SecondaryButton })\n`,
     )
     fs.writeFileSync(
       path.join(i2Dir, 'ds/ButtonStack.tsx'),
@@ -946,6 +1022,7 @@ export default defineConfig({
 export default defineConfig({
   introspection: { entry: './ds/index.ts', importPath: 'ds' },
   patterns: {
+    ignorePatterns: ['*.spec.*'],
     patterns: [
       definePattern({
         id: 'actions',
@@ -1057,7 +1134,7 @@ export const TwoSecondary = () => (
           relatedComponents: ['Modal', 'Modal.Header'],
           anatomy: {
             component: 'Modal',
-            enforce: true,
+            severity: 'warning',
             children: [{ component: 'Modal.Header', cardinality: '1' }],
           },
           rules: [
@@ -1254,6 +1331,7 @@ process.on('exit', () => {
 export default defineConfig({
   introspection: { entry: 'ui/index.ts', importPath: 'ui' },
   patterns: {
+    ignorePatterns: ['generated/**'],
     patterns: [
       definePattern({
         id: 'guard',
@@ -1282,6 +1360,11 @@ export default defineConfig({
 })
 `,
     )
+    fs.mkdirSync(path.join(dir, 'generated'), { recursive: true })
+    fs.writeFileSync(
+      path.join(dir, 'generated/Ignored.tsx'),
+      `export const Ignored = () => <div style={{ color: '#ff0000' }} />\n`,
+    )
     // CSS-only file with hardcoded color
     fs.writeFileSync(path.join(dir, 'src/only.css'), `.box { color: #ff0000; }\n`)
     // File importing unrelated package named `design-system` + unused ignore directive
@@ -1293,12 +1376,12 @@ export const X = () => <Button><Button /></Button>
 `,
     )
 
-    // 1. Pruned DS barrel directory (`ui/`) counts as `dirsIgnored: 1`, NOT `filesIgnored: 1`
+    // 1. Pruned ignored directories (`generated/` and auto-excluded DS dir `ui/`) count as `dirsIgnored: 2`, NOT `filesIgnored`
     const jsonStats = runCli(['check', '--format', 'json', '--stats'], { cwd: dir })
     expect(jsonStats.status).toBe(0)
     const parsedStats = JSON.parse(jsonStats.stdout)
     expect(parsedStats.stats.filesIgnored).toBe(0)
-    expect(parsedStats.stats.dirsIgnored).toBe(1)
+    expect(parsedStats.stats.dirsIgnored).toBe(2)
     expect(parsedStats.stats.timings).toEqual(
       expect.objectContaining({
         introspectionMs: expect.any(Number),
@@ -1311,7 +1394,7 @@ export const X = () => <Button><Button /></Button>
     const summaryStats = runCli(['check', '--format', 'summary'], { cwd: dir })
     expect(summaryStats.status).toBe(0)
     expect(summaryStats.stdout).toContain('0 ignored')
-    expect(summaryStats.stdout).toContain('Ignored directories: 1')
+    expect(summaryStats.stdout).toContain('Ignored directories: 2')
 
     // 2. Unrelated `design-system` import is NOT misclassified as DS when config specifies `importPath: 'ui'`
     expect(parsedStats.coverageBreakdown.ds).toBe(0)
@@ -1476,17 +1559,41 @@ export default defineConfig({
     )
     fs.writeFileSync(
       path.join(appDir, 'ui', 'Button.tsx'),
-      `import React from 'react'\nexport function Button(props: { children?: React.ReactNode }) { return <button>{props.children}</button> }\n`,
+      `import React from 'react'\nimport './styles.css'\nexport function Button(props: { children?: React.ReactNode }) { return <button>{props.children}</button> }\n`,
     )
     fs.writeFileSync(
       path.join(appDir, 'ui', 'Dialog.tsx'),
       `import React from 'react'\nexport function Dialog(props: { children?: React.ReactNode }) { return <div>{props.children}</div> }\n`,
     )
     fs.writeFileSync(
+      path.join(appDir, 'ui', 'DataGrid.tsx'),
+      `import React from 'react'\nfunction DataGridRoot(props: { children?: React.ReactNode }) { return <div>{props.children}</div> }\nfunction FooterRows() { return <div /> }\nconst Footer = Object.assign((props: { children?: React.ReactNode }) => <div>{props.children}</div>, { Rows: FooterRows })\nexport const DataGrid = Object.assign(DataGridRoot, { Footer })\n`,
+    )
+    fs.writeFileSync(
       path.join(appDir, 'ui', 'index.ts'),
-      `export { Button } from './Button'\nexport { Dialog } from './Dialog'\n`,
+      `export { Button } from './Button'\nexport { Dialog } from './Dialog'\nexport { DataGrid } from './DataGrid'\n`,
     )
     fs.writeFileSync(path.join(appDir, 'ui', 'styles.css'), `.btn { color: #ff0000; }\n`)
+    // Co-located non-runtime files and legacy/unexported DS helpers inside `ui/` are excluded
+    // automatically and must NOT be checked as consumer code or inlined into consumers.
+    fs.writeFileSync(
+      path.join(appDir, 'ui', 'Button.figma.tsx'),
+      `export const ButtonFigma = () => <button>figma</button>\n`,
+    )
+    fs.writeFileSync(
+      path.join(appDir, 'ui', 'DateHeader.tsx'),
+      `import React from 'react'\nexport function DateHeader() { return <button>prev</button> }\n`,
+    )
+    // Consumer-side wrappers outside `ui/` inline cleanly
+    fs.mkdirSync(path.join(appDir, 'src', 'wrappers'), { recursive: true })
+    fs.writeFileSync(
+      path.join(appDir, 'src', 'wrappers', 'FlexDiv.tsx'),
+      `import React from 'react'\nexport function FlexDiv(props: { children?: React.ReactNode }) { return <div>{props.children}</div> }\n`,
+    )
+    fs.writeFileSync(
+      path.join(appDir, 'src', 'wrappers', 'ResizableDataGrid.tsx'),
+      `import React from 'react'\nimport { DataGrid as BaseDataGrid } from 'ui'\nfunction ResizableDataGridCmp(props: { children?: React.ReactNode }) { return <BaseDataGrid>{props.children}</BaseDataGrid> }\nexport const ResizableDataGrid = Object.assign(ResizableDataGridCmp, { ...BaseDataGrid })\n`,
+    )
     fs.writeFileSync(
       path.join(appDir, 'recontent.config.ts'),
       `import { defineConfig, definePattern } from 'recontent'
@@ -1516,6 +1623,13 @@ export default defineConfig({
             assert: { kind: 'tokenOnlyStyles', properties: ['color'] },
             message: 'Use color tokens.',
           },
+          {
+            id: 'grid-footer-rows-in-grid',
+            severity: 'error',
+            when: 'DataGrid.Footer.Rows',
+            assert: { kind: 'requiresAncestor', match: 'DataGrid' },
+            message: 'DataGrid.Footer.Rows must be inside DataGrid.',
+          },
         ],
       }),
     ],
@@ -1523,15 +1637,15 @@ export default defineConfig({
 })
 `,
     )
-    // App file with DS Button (100% DS coverage, no Dialog anatomy)
+    // App file with DS Button + consumer wrappers + unexported `ui/DateHeader` (excluded from inlining so its raw <button> does not leak)
     fs.writeFileSync(
       path.join(appDir, 'src', 'CleanFeature.tsx'),
-      `import { Button } from 'ui'\nexport const CleanFeature = () => <Button>Save</Button>\n`,
+      `import { Button } from 'ui'\nimport { FlexDiv } from './wrappers/FlexDiv'\nimport { ResizableDataGrid } from './wrappers/ResizableDataGrid'\nexport const CleanFeature = () => <FlexDiv><Button>Save</Button><ResizableDataGrid><ResizableDataGrid.Footer><ResizableDataGrid.Footer.Rows /></ResizableDataGrid.Footer></ResizableDataGrid></FlexDiv>\n`,
     )
-    // Unrelated app file with raw button + unenforced Dialog anatomy (0% DS coverage)
+    // Consumer file importing legacy unexported `ui/DateHeader` — internal <button> must not leak into findings
     fs.writeFileSync(
       path.join(appDir, 'src', 'LegacyPage.tsx'),
-      `import { Dialog } from 'ui'\nexport const LegacyPage = () => <Dialog><button>Raw</button></Dialog>\n`,
+      `import { Dialog } from 'ui'\nimport { DateHeader } from '../ui/DateHeader'\nexport const LegacyPage = () => <Dialog><DateHeader /><button>Raw</button></Dialog>\n`,
     )
     // Sibling app outside apps/web that should NOT be scanned when running `-c apps/web/recontent.config.ts`
     fs.writeFileSync(
@@ -1540,6 +1654,7 @@ export default defineConfig({
     )
 
     // 1.1: Running `-c apps/web/recontent.config.ts check` from monorepo root scans ONLY `apps/web/`
+    //      and excludes `ui/` (so neither `Button.figma.tsx` nor `DateHeader.tsx`'s internal `<button>` fires)
     const fromMonoRoot = runCli(
       ['-c', 'apps/web/recontent.config.ts', 'check', '--format', 'json'],
       {
@@ -1552,12 +1667,13 @@ export default defineConfig({
     expect(monoPayload.findings[0].file).toBe('apps/web/src/LegacyPage.tsx')
     expect(monoPayload.findings[0].selector).toBeUndefined()
 
-    // 1.3: `recontent build` writes DS exclusions to snapshot, and `--from out/recontent.json`
-    // auto-excludes `ui/` (components & CSS) matching local config mode
+    // 1.3: `recontent build` writes DS directory exclusions to snapshot (`ui`), and `--from`
+    //      preserves them (excluding `Button.figma.tsx`, `DateHeader.tsx`, DS components, and CSS)
     const buildRes = runCli(['build'], { cwd: appDir })
     expect(buildRes.status).toBe(0)
     const snap = JSON.parse(fs.readFileSync(path.join(appDir, 'out/recontent.json'), 'utf8'))
     expect(snap.patternConfig?.dsExcludedDirs).toEqual(['ui'])
+    expect(snap.patternConfig?.dsExcludedFiles).toBeUndefined()
 
     const fromSnap = runCli(['check', '--from', 'out/recontent.json', '--format', 'json'], {
       cwd: appDir,
@@ -1583,8 +1699,8 @@ export default defineConfig({
       { cwd: appDir },
     )
     expect(affectedSummary.status).toBe(0)
-    expect(affectedSummary.stdout).toContain('1 parsed')
-    expect(affectedSummary.stdout).toContain('1 affected of 2 collected')
+    expect(affectedSummary.stdout).toContain('3 parsed')
+    expect(affectedSummary.stdout).toContain('1 affected of 4 collected')
     expect(affectedSummary.stdout).toContain('DS coverage: 100%')
     expect(affectedSummary.stdout).not.toContain('not enforced')
 
@@ -1604,9 +1720,10 @@ export default defineConfig({
     expect(affectedJson.status).toBe(0)
     const affectedPayload = JSON.parse(affectedJson.stdout)
     expect(affectedPayload.dsCoveragePct).toBe(100)
+    expect(affectedPayload.coverageBreakdown.custom).toBe(0)
     expect(affectedPayload.stats.filesAffected).toBe(1)
-    expect(affectedPayload.stats.filesCollected).toBe(2)
-    expect(affectedPayload.stats.filesParsed).toBe(1)
+    expect(affectedPayload.stats.filesCollected).toBe(4)
+    expect(affectedPayload.stats.filesParsed).toBe(3)
   })
 
   test('field-test feedback round 2: unknown assertion kind exit 2, --affected non-checkable short-circuit & collected stats, and pattern/config change full-check fallback', () => {
@@ -1637,7 +1754,7 @@ export default definePattern({
       severity: 'error',
       when: { component: 'IconButton' },
       assert: {
-        kind: 'allowed_props' as never,
+        kind: 'propConstraint' as never,
         props: { 'aria-label': { required: true } },
       } as never,
       message: 'IconButton has no accessible name.',
@@ -1650,7 +1767,7 @@ export default definePattern({
     expect(badKindRes.status).toBe(2)
     expect(badKindRes.stderr).toContain('icon-button')
     expect(badKindRes.stderr).toContain('icon-button-requires-label')
-    expect(badKindRes.stderr).toContain('allowed_props')
+    expect(badKindRes.stderr).toContain('propConstraint')
     expect(badKindRes.stderr).toContain('propConstraints')
 
     // 1.2 & 1.3: --affected non-checkable diff short-circuits cleanly, ignored checkable diff
@@ -1873,11 +1990,11 @@ export default definePattern({
       errors: [{ message: expect.stringContaining('--affected-files') }],
     })
 
-    // 2.3: --write-baseline and --prune-baseline reject --quiet and non-text/json formats
+    // 2.3: --write-baseline and --prune-baseline reject --quiet and non-text/json/summary formats,
+    //      and support --format summary (exit 0, summary table + baseline mutation line)
     for (const args of [
       ['check', '--from', 'recontent.json', '--write-baseline', 'b.json', '--quiet'],
       ['check', '--from', 'recontent.json', '--write-baseline', 'b.json', '--format', 'sarif'],
-      ['check', '--from', 'recontent.json', '--write-baseline', 'b.json', '--format', 'summary'],
       ['check', '--from', 'recontent.json', '--prune-baseline', 'b.json', '--quiet'],
       ['check', '--from', 'recontent.json', '--prune-baseline', 'b.json', '--format', 'sarif'],
     ]) {
@@ -1885,6 +2002,43 @@ export default definePattern({
       expect(res.status).toBe(2)
       expect(res.stderr).toContain('error:')
     }
+
+    const writeSummary = runCli(
+      [
+        'check',
+        '--from',
+        'recontent.json',
+        '--write-baseline',
+        'b-summary.json',
+        '--format',
+        'summary',
+      ],
+      { cwd: dir },
+    )
+    expect(writeSummary.status).toBe(0)
+    expect(writeSummary.stdout).toContain('modal-dialog/modal-requires-title')
+    expect(writeSummary.stdout).toContain('DS coverage:')
+    expect(writeSummary.stdout).toContain('Wrote 1 violation to baseline b-summary.json.')
+    expect(fs.existsSync(path.join(dir, 'b-summary.json'))).toBe(true)
+
+    const pruneSummary = runCli(
+      [
+        'check',
+        '--from',
+        'recontent.json',
+        '--prune-baseline',
+        'b-summary.json',
+        '--format',
+        'summary',
+      ],
+      { cwd: dir },
+    )
+    expect(pruneSummary.status).toBe(0)
+    expect(pruneSummary.stdout).toContain('modal-dialog/modal-requires-title')
+    expect(pruneSummary.stdout).toContain('DS coverage:')
+    expect(pruneSummary.stdout).toContain(
+      'Pruned 0 stale entries from b-summary.json (1 remaining).',
+    )
 
     // 2.4: Commander-level validation errors emit structured JSON on stdout when --format json is passed
     for (const args of [
@@ -2019,11 +2173,12 @@ export default defineConfig({
     })
     expect(sarif.runs[0].properties?.stats.skippedDotDirs).toBeUndefined()
 
-    // Summary separates lazy barrels from collected filesParsed
+    // Summary separates lazy barrels from collected filesParsed (DS directory `ui/` pruned as 1 ignored dir)
     const summaryRes = runCli(['check', '--format', 'summary'], { cwd: dir })
     expect(summaryRes.stdout).toContain(
       'Files: 3 parsed (+1 barrel), 0 skipped, 0 ignored (3 collected)',
     )
+    expect(summaryRes.stdout).toContain('Ignored directories: 1')
   })
 
   test('field-test feedback round 5: ancestor .gitignore parity, source-ordered findings, ignored-target warning, missing --affected-files warning/short-circuit, and --from --no-cache', () => {
@@ -2213,9 +2368,7 @@ export default defineConfig({
       { cwd: appDir },
     )
     expect(missingAffectedRes.status).toBe(0)
-    expect(missingAffectedRes.stderr).toContain(
-      '--affected-files: path "does/not/exist.tsx" not found',
-    )
+    expect(missingAffectedRes.stderr).toBe('')
     const missingAffectedPayload = JSON.parse(missingAffectedRes.stdout)
     expect(missingAffectedPayload.stats.filesCollected).toBe(0)
     expect(missingAffectedPayload.warnings).toEqual(
@@ -2334,6 +2487,121 @@ export default defineConfig({
     expect(affectedText.status).toBe(0)
     expect(affectedText.stdout).toContain('1 hidden by baseline, 1 suppressed')
     expect(affectedText.stderr).toContain('Suppressed: 1 inline, 1 baselined')
+  })
+
+  test('--affected-files excludes unrelated pre-existing findings in transitive dependents and keeps baseline stale scope accurate', () => {
+    const dir = makeScratchDir('check-affected-transitive-precision')
+    fs.mkdirSync(path.join(dir, 'src'), { recursive: true })
+    fs.writeFileSync(
+      path.join(dir, 'recontent.config.ts'),
+      `import { defineConfig, definePattern } from 'recontent'
+export default defineConfig({
+  patterns: {
+    patterns: [
+      definePattern({
+        id: 'popover-rules',
+        name: 'Popover Rules',
+        rules: [
+          {
+            id: 'no-button',
+            severity: 'error',
+            when: 'Popover',
+            assert: { kind: 'forbidsDescendant', match: 'Button' },
+            message: 'No Button inside Popover.',
+          },
+        ],
+      }),
+      definePattern({
+        id: 'modal-anatomy',
+        name: 'Modal Anatomy',
+        anatomy: {
+          component: 'Modal',
+          severity: 'error',
+          children: [{ component: 'Modal.Title', cardinality: '1' }],
+        },
+        rules: [],
+      }),
+    ],
+  },
+})
+`,
+    )
+    fs.writeFileSync(
+      path.join(dir, 'src/ErrorBanner.tsx'),
+      `export const ErrorBanner = () => <p>Oops</p>\n`,
+    )
+    // Transitive dependent with completely unrelated Popover violation
+    fs.writeFileSync(
+      path.join(dir, 'src/Header.tsx'),
+      [
+        "import { Popover, Button } from 'design-system'",
+        "import { ErrorBanner } from './ErrorBanner'",
+        'export const Header = ({ err }: { err: boolean }) => (',
+        '  <div>',
+        '    <Popover><Button>Unrelated</Button></Popover>',
+        '    {err && <ErrorBanner />}',
+        '  </div>',
+        ')',
+      ].join('\n'),
+    )
+    // Transitive dependent with unrelated Modal violation (ErrorBanner is inside non-transparent Modal.Body)
+    fs.writeFileSync(
+      path.join(dir, 'src/LimitModal.tsx'),
+      [
+        "import { Modal } from 'design-system'",
+        "import { ErrorBanner } from './ErrorBanner'",
+        'export const LimitModal = () => <Modal><Modal.Body><ErrorBanner /></Modal.Body></Modal>',
+      ].join('\n'),
+    )
+    // Dependent that directly inlines ErrorBanner inside Modal (absence regression scope)
+    fs.writeFileSync(
+      path.join(dir, 'src/DirectModal.tsx'),
+      [
+        "import { Modal } from 'design-system'",
+        "import { ErrorBanner } from './ErrorBanner'",
+        'export const DirectModal = () => <Modal><ErrorBanner /></Modal>',
+      ].join('\n'),
+    )
+
+    // Full baseline captures all 3 violations
+    const writeRes = runCli(['check', '--write-baseline', 'baseline.json'], { cwd: dir })
+    expect(writeRes.status).toBe(0)
+    expect(writeRes.stdout).toContain('Wrote 3 violations')
+
+    // --affected-files ErrorBanner.tsx reports ONLY DirectModal.tsx (not unrelated Header.tsx / LimitModal.tsx)
+    const affectedJson = runCli(
+      ['check', '--affected-files', 'src/ErrorBanner.tsx', '--format', 'json'],
+      { cwd: dir },
+    )
+    expect(affectedJson.status).toBe(1)
+    const payload = JSON.parse(affectedJson.stdout)
+    expect(payload.findings).toHaveLength(1)
+    expect(payload.findings[0].file).toBe('src/DirectModal.tsx')
+
+    // --baseline --fail-on-stale-baseline does NOT falsely flag Header.tsx or LimitModal.tsx baseline entries as stale
+    const baselinedRes = runCli(
+      [
+        'check',
+        '--affected-files',
+        'src/ErrorBanner.tsx',
+        '--baseline',
+        'baseline.json',
+        '--fail-on-stale-baseline',
+        '--format',
+        'json',
+      ],
+      { cwd: dir },
+    )
+    expect(baselinedRes.status).toBe(0)
+    const baselinedPayload = JSON.parse(baselinedRes.stdout)
+    expect(baselinedPayload.findings).toHaveLength(0)
+    expect(baselinedPayload.staleBaselineKeys).toBeUndefined()
+
+    // Anatomy-only --pattern reports ruleCount: 1 matching SARIF
+    const anatomyJson = runCli(['check', '--pattern', 'modal-anatomy', '--format', 'json'], {
+      cwd: dir,
+    })
+    expect(JSON.parse(anatomyJson.stdout).ruleCount).toBe(1)
   })
 })
 
@@ -2710,7 +2978,7 @@ export function Page() {
           relatedComponents: ['Dialog', 'Dialog.Header'],
           anatomy: {
             component: 'Dialog',
-            enforce: 'error',
+            severity: 'error',
             children: [{ component: 'Dialog.Header', cardinality: '1', ownedByParent: true }],
           },
           rules: [],
@@ -2788,6 +3056,18 @@ export function Page() {
     expect(ownedSarif.runs[0].tool.driver.rules[0].shortDescription.text).toContain(
       'Owned subcomponents of "Dialog"',
     )
+
+    // 2b. --rule dialog/anatomy runs ONLY dialog/anatomy (does NOT leak dialog/anatomy-owned)
+    const onlyAnatomyRes = runCli(
+      ['check', '--from', snapPath, '--rule', 'dialog/anatomy', '--format', 'json'],
+      { cwd: appDir },
+    )
+    expect(onlyAnatomyRes.status).toBe(0)
+    expect(
+      JSON.parse(onlyAnatomyRes.stdout).findings.some(
+        (f: { ruleId: string }) => f.ruleId === 'anatomy-owned',
+      ),
+    ).toBe(false)
 
     // 3. External snapshot sourceFilePath does not classify consumer `./Button` as DS and allows `@acme/ds/Button`
     const fullJson = JSON.parse(
@@ -2955,7 +3235,7 @@ export function Page() {
         "    id: 'modal-dialog',",
         '    anatomy: {',
         "      component: 'Modal',",
-        '      enforce: true,',
+        "      severity: 'warning',",
         "      children: [{ component: 'Modal.Header', cardinality: '1' }],",
         '    },',
         '    rules: [',
@@ -3066,6 +3346,47 @@ export function Page() {
     const patternDirtyRes = runCli(['check', '--affected', '--format', 'json'], { cwd: webDir })
     expect(patternDirtyRes.status).toBe(1)
     expect(patternDirtyRes.stderr).toContain('pattern or config changed')
+
+    // 4. --affected-files on a wrapper introducing a forbidden ancestor reports the child violation,
+    //    and --explain prefixes non-DS wrappers with `~` in `= path: ...`
+    fs.writeFileSync(
+      path.join(webDir, 'src/Wrapper.tsx'),
+      [
+        "import { Box } from 'design-system'",
+        'export function Wrapper({ children }: { children?: React.ReactNode }) {',
+        '  return <Box overflow="hidden">{children}</Box>',
+        '}',
+      ].join('\n'),
+    )
+    fs.writeFileSync(
+      path.join(webDir, 'src/ChildTable.tsx'),
+      [
+        "import { DataGrid } from 'design-system'",
+        'export function ChildTable() {',
+        '  return <DataGrid />',
+        '}',
+      ].join('\n'),
+    )
+    fs.writeFileSync(
+      path.join(webDir, 'src/Page.tsx'),
+      [
+        "import { Wrapper } from './Wrapper'",
+        "import { ChildTable } from './ChildTable'",
+        'export function Page() {',
+        '  return <Wrapper><ChildTable /></Wrapper>',
+        '}',
+      ].join('\n'),
+    )
+
+    const wrapperAffected = runCli(['check', '--affected-files', 'src/Wrapper.tsx', '--explain'], {
+      cwd: webDir,
+    })
+    expect(wrapperAffected.status).toBe(1)
+    expect(wrapperAffected.stdout).toContain('src/ChildTable.tsx')
+    expect(wrapperAffected.stdout).toContain('offending ancestor <Box> at src/Wrapper.tsx:3:')
+    expect(wrapperAffected.stdout).toContain(
+      '= path: ~Wrapper[0]>Box[0]>~ChildTable[0]>DataGrid[0]',
+    )
     expect(JSON.parse(patternDirtyRes.stdout).findings).toHaveLength(1)
   })
 })

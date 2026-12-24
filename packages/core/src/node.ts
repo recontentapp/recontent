@@ -14,6 +14,7 @@ export {
   applyBaseline,
   BaselineError,
   baselineKeyFile,
+  baselineKeyOffenderFiles,
   baselineKeyRule,
   findingBaselineKey,
   pruneBaseline,

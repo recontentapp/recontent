@@ -1,4 +1,10 @@
-import { ConformanceReport, PatternSpec, hasOwnedAnatomyChildren } from '@recontentapp/core'
+import {
+  ConformanceReport,
+  PatternSpec,
+  formatSelectorBrief,
+  hasOwnedAnatomyChildren,
+  patternNodeSelector,
+} from '@recontentapp/core'
 
 import { toPosix } from '../../utils/paths.js'
 import { CheckStatsPayload, parseSourceLoc } from './format-shared.js'
@@ -32,6 +38,7 @@ export function formatSarifReport(
   version: string | undefined,
   stats?: CheckStatsPayload,
   validationErrors?: readonly string[],
+  validationWarnings?: readonly string[],
 ): string {
   const canonicalRules = new Map<
     string,
@@ -41,9 +48,7 @@ export function formatSarifReport(
   for (const pattern of patterns) {
     if (pattern.anatomy) {
       const anatomyId = `${pattern.id}/anatomy`
-      const rootLabel = Array.isArray(pattern.anatomy.component)
-        ? pattern.anatomy.component.join('|')
-        : pattern.anatomy.component
+      const rootLabel = formatSelectorBrief(patternNodeSelector(pattern.anatomy))
       canonicalRules.set(anatomyId, {
         id: anatomyId,
         shortDescription: {
@@ -109,15 +114,22 @@ export function formatSarifReport(
             rules: [...usedRules.values()],
           },
         },
-        ...(validationErrors && validationErrors.length > 0
+        ...((validationErrors && validationErrors.length > 0) ||
+        (validationWarnings && validationWarnings.length > 0)
           ? {
               invocations: [
                 {
-                  executionSuccessful: false,
-                  toolConfigurationNotifications: validationErrors.map((msg) => ({
-                    level: 'error',
-                    message: { text: msg },
-                  })),
+                  executionSuccessful: !(validationErrors && validationErrors.length > 0),
+                  toolConfigurationNotifications: [
+                    ...(validationErrors ?? []).map((msg) => ({
+                      level: 'error',
+                      message: { text: msg },
+                    })),
+                    ...(validationWarnings ?? []).map((msg) => ({
+                      level: 'warning',
+                      message: { text: msg },
+                    })),
+                  ],
                 },
               ],
             }

@@ -6,6 +6,7 @@ import { afterAll, describe, expect, test } from '@jest/globals'
 
 import {
   closestMatches,
+  collectPatternPropRequirements,
   compileGlob,
   createPatternHelpers,
   definePattern,
@@ -254,16 +255,49 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
         inherits: [],
         references: [],
       },
+      {
+        name: 'Select.Root',
+        sourceFilePath: 'src/Select.tsx',
+        documented: true,
+        props: [],
+        inherits: [],
+        references: [],
+      },
     ]
     const diags = validatePatternsAgainstComponents({
       patterns: loaded.patterns,
       components: fakeComponents,
-      transparentComponents: ['Stack'],
+      transparentComponents: ['FlexDiv', 'Select.*', 'Select'],
+      unwrapComponents: ['Tooltip', 'Select'],
+      boundaryComponents: ['CustomPortal', 'Select.*', 'Select'],
     })
     expect(diags.some((d) => d.message.includes('Unknown component "Header"'))).toBe(true)
-    expect(diags.some((d) => d.message.includes('Unknown transparent component "Stack"'))).toBe(
-      true,
-    )
+    // Arbitrary non-DS names and wildcards do not warn; DS namespace prefix mistakes do warn
+    expect(diags.some((d) => d.message.includes('FlexDiv'))).toBe(false)
+    expect(diags.some((d) => d.message.includes('CustomPortal'))).toBe(false)
+    expect(diags.some((d) => d.message.includes('Tooltip'))).toBe(false)
+    expect(diags.some((d) => d.message.includes('Select.*'))).toBe(true)
+    expect(
+      diags.some(
+        (d) =>
+          d.patternId === 'patterns.transparentComponents' &&
+          d.message.includes('Unknown transparent component "Select"'),
+      ),
+    ).toBe(true)
+    expect(
+      diags.some(
+        (d) =>
+          d.patternId === 'patterns.unwrapComponents' &&
+          d.message.includes('Unknown unwrap component "Select"'),
+      ),
+    ).toBe(true)
+    expect(
+      diags.some(
+        (d) =>
+          d.patternId === 'patterns.boundaryComponents' &&
+          d.message.includes('Unknown boundary component "Select"'),
+      ),
+    ).toBe(true)
   })
 
   test('Bugs #9 & #10: type-checked match/stopAt, 3-level nested subcomponents, and deduplicated validation diagnostics', () => {
@@ -343,7 +377,7 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
       patterns: [dupPattern],
       components: [
         {
-          name: 'Modal',
+          name: 'Modal.Modal',
           sourceFilePath: 'src/Modal.tsx',
           documented: true,
           props: [],
@@ -351,13 +385,12 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
           references: [],
         },
       ],
-      boundaryComponents: ['UnknownBoundary'],
+      boundaryComponents: ['Modal', 'Modal.*', 'CustomPortal'],
     })
     const missingCompDiags = diags.filter((d) => d.message.includes('MissingComp'))
     expect(missingCompDiags).toHaveLength(1)
-    expect(
-      diags.some((d) => d.message.includes('Unknown boundary component "UnknownBoundary"')),
-    ).toBe(true)
+    expect(diags.some((d) => d.message.includes('Unknown boundary component "Modal"'))).toBe(true)
+    expect(diags.some((d) => d.message.includes('CustomPortal'))).toBe(false)
   })
 
   test('Bug 9.3: createPatternHelpers rejects unknown when.component cleanly', () => {
@@ -459,10 +492,10 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
     ])
   })
 
-  test('unknown assertion kind preserves raw object for validatePatternSpec with suggestion, and requiresChild warns when target is nested in anatomy', () => {
-    // 1.1: Unknown / renamed assertion kind does not crash in definePattern/deriveRelatedComponents
-    // and produces a clear validation diagnostic naming pattern, rule, kind, and suggestion.
-    const renamedSpec = definePattern({
+  test('unknown assertion kind preserves raw object for validatePatternSpec with typo suggestion, and requiresChild warns when target is nested in anatomy', () => {
+    // 1.1: Unknown assertion kind does not crash in definePattern/deriveRelatedComponents
+    // and produces a clear validation diagnostic naming pattern, rule, kind, and typo suggestion.
+    const unknownSpec = definePattern({
       id: 'icon-button',
       name: 'Icon Button',
       category: 'action',
@@ -474,19 +507,19 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
           severity: 'error',
           when: { component: 'IconButton' },
           assert: {
-            kind: 'allowed_props' as never,
+            kind: 'propConstraint' as never,
             props: { 'aria-label': { required: true } },
           } as never,
           message: 'IconButton has no accessible name.',
         },
       ],
     })
-    const renamedErr = validatePatternSpec(renamedSpec)
-    expect(renamedErr).toContain('pattern "icon-button"')
-    expect(renamedErr).toContain('rule "icon-button-requires-label"')
-    expect(renamedErr).toContain('rules[0].assert.kind')
-    expect(renamedErr).toContain('"allowed_props"')
-    expect(renamedErr).toContain('Did you mean "propConstraints"?')
+    const unknownErr = validatePatternSpec(unknownSpec)
+    expect(unknownErr).toContain('pattern "icon-button"')
+    expect(unknownErr).toContain('rule "icon-button-requires-label"')
+    expect(unknownErr).toContain('rules[0].assert.kind')
+    expect(unknownErr).toContain('"propConstraint"')
+    expect(unknownErr).toContain('Did you mean "propConstraints"?')
 
     const typoSpec = definePattern({
       id: 'modal-typo',
@@ -572,6 +605,17 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
           assert: { kind: 'requiresDescendant', match: { component: 'Modal.Title' } },
           message: 'Modal requires Modal.Title descendant.',
         },
+        {
+          id: 'shadowed-by-stop-at',
+          severity: 'error',
+          when: { component: 'Modal' },
+          assert: {
+            kind: 'forbidsDescendant',
+            match: { component: 'Modal' },
+            stopAt: { component: 'Modal' },
+          },
+          message: 'Shadowed by stopAt.',
+        },
       ],
     })
 
@@ -580,10 +624,15 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
       transparentComponents: ['Stack'],
     })
     const warnedRuleIds = diags.filter((d) => d.severity === 'warning').map((d) => d.ruleId)
-    expect(warnedRuleIds).toEqual(['modal-requires-title', 'modal-requires-footer-immediate'])
+    expect(warnedRuleIds).toEqual([
+      'modal-requires-title',
+      'modal-requires-footer-immediate',
+      'shadowed-by-stop-at',
+    ])
     expect(diags[0].message).toContain('Modal.Header')
     expect(diags[0].message).toContain('requiresDescendant')
     expect(diags[1].message).toContain('immediate')
+    expect(diags[2].message).toContain('"stopAt" excluding its own "match"')
   })
 
   test('resolvePatterns validates, deduplicates, sorts deterministically, and rejects invalid/duplicate specs', () => {
@@ -812,11 +861,48 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
     expect(compileGlob('src/[].ts', { anchored: true }).test('src/[].ts')).toBe(true)
   })
 
-  test('matchesSelector handles { forbidden } when prop is absent', () => {
+  test('matchesSelector handles { not: [...] } and { absent: true } with omitted, scalar, array, and spread props', () => {
     const btn: CompositionNode = { kind: 'ds', component: 'Button', children: [] }
     expect(
-      matchesSelector(btn, { component: 'Button', props: { variant: { forbidden: ['legacy'] } } }),
+      matchesSelector(btn, { component: 'Button', props: { variant: { not: ['legacy'] } } }),
     ).toBe(true)
+    expect(
+      matchesSelector(btn, { component: 'Button', props: { onClick: { absent: true } } }),
+    ).toBe(true)
+
+    // Spread props make omitted `{ absent: true }` and `{ not: ... }` conservative
+    const spreadBtn: CompositionNode = {
+      kind: 'ds',
+      component: 'Button',
+      hasSpreadProps: true,
+      children: [],
+    }
+    expect(
+      matchesSelector(spreadBtn, { component: 'Button', props: { variant: { not: ['legacy'] } } }),
+    ).toBe(false)
+    expect(
+      matchesSelector(spreadBtn, { component: 'Button', props: { onClick: { absent: true } } }),
+    ).toBe(false)
+    expect(
+      matchesSelector(
+        { ...spreadBtn, props: { variant: 'primary' } },
+        { component: 'Button', props: { variant: { not: 'legacy' } } },
+      ),
+    ).toBe(true)
+    expect(
+      matchesSelector(
+        {
+          kind: 'ds',
+          component: 'Button',
+          structuredProps: { meta: { kind: 'object', hasSpread: true } },
+          children: [],
+        },
+        {
+          component: 'Button',
+          props: { meta: { object: { role: { not: 'link' } } } },
+        },
+      ),
+    ).toBe(false)
 
     const legacyBtn: CompositionNode = {
       kind: 'ds',
@@ -827,9 +913,15 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
     expect(
       matchesSelector(legacyBtn, {
         component: 'Button',
-        props: { variant: { forbidden: ['legacy'] } },
+        props: { variant: { not: ['legacy', 'deprecated'] } },
       }),
     ).toBe(false)
+    expect(
+      matchesSelector(legacyBtn, {
+        component: 'Button',
+        props: { variant: { not: ['primary', 'secondary'] } },
+      }),
+    ).toBe(true)
   })
 
   test('renderDesignMdFromSnapshot uses inlineCode for anatomy (no escaped pipes), closestMatches handles empty input, selectComponents handles 4-level subcomponents, and validateSnapshot validates patternConfig', () => {
@@ -1040,7 +1132,8 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
       }
     }
 
-    const { definePattern: defineLarge } = createPatternHelpers<LargeDS>()
+    const { definePattern: defineLarge, definePatterns: defineLargePatterns } =
+      createPatternHelpers<LargeDS>()
     const p = defineLarge({
       id: 'large-ds-check',
       anatomy: {
@@ -1113,6 +1206,43 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
         },
       ],
     })
+
+    // Single non-overloaded definePattern points TS2322 directly at invalid literals (never TS2769)
+    defineLarge({
+      id: 'bad-namespace-multi',
+      anatomy: {
+        // @ts-expect-error plain namespace prefix 'Select' is not a valid component
+        component: 'Select',
+      },
+      rules: [
+        {
+          id: 'bad-when',
+          // @ts-expect-error plain namespace prefix 'Select' is not a valid selector
+          when: 'Select',
+          assert: {
+            kind: 'requiresChild',
+            // @ts-expect-error plain namespace prefix 'Select' is not a valid match
+            match: 'Select',
+          },
+        },
+      ],
+    })
+
+    defineLarge({
+      id: 'bad-namespace-single',
+      // @ts-expect-error plain namespace prefix 'Select' in single-rule shorthand
+      when: 'Select',
+      assert: { kind: 'forbidsDescendant', match: 'Modal.*' },
+    })
+
+    // definePatterns accepts DS names, wildcards, and custom component names
+    const largeCfg = defineLargePatterns({
+      patterns: [p],
+      transparentComponents: ['DataGrid', 'Modal.*', 'FlexDiv'],
+      unwrapComponents: ['Popover', 'Popover.*', 'CustomTooltip'],
+      boundaryComponents: ['Modal.*', 'Drawer', 'CustomPortal'],
+    })
+    expect(largeCfg).toBeDefined()
   })
 
   test('supports 5-line single-rule definePattern with auto-derived defaults and string selectors', () => {
@@ -1152,24 +1282,82 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
     expect(minimal.rules[0].message).toContain('Card')
     expect(minimal.rules[0].include).toEqual(['src/billing/**'])
     expect(renderPatternMarkdown(minimal)).not.toContain('undefined')
+
+    // Single-rule definePattern supports explicit `message` distinct from doc `description`
+    const separateMessage = definePattern({
+      id: 'no-inline-button',
+      description: 'Long-form documentation explaining why raw buttons are disallowed.',
+      message: 'Use <Button> instead of raw <button>.',
+      severity: 'error',
+      assert: { kind: 'noRawHtml', tags: { button: 'Button' } },
+    })
+    expect(separateMessage.description).toBe(
+      'Long-form documentation explaining why raw buttons are disallowed.',
+    )
+    expect(separateMessage.rules[0].message).toBe('Use <Button> instead of raw <button>.')
+
+    // formatConstraintBrief distinguishes `{ required: true }` from `{ present: true }`
+    const reqMsg = definePattern({
+      id: 'req-brief',
+      when: { component: 'Button', props: { 'aria-label': { required: true } } },
+      assert: { kind: 'forbidsDescendant', match: 'Icon' },
+    })
+    const presMsg = definePattern({
+      id: 'pres-brief',
+      when: { component: 'Button', props: { size: { present: true } } },
+      assert: { kind: 'forbidsDescendant', match: 'Icon' },
+    })
+    expect(reqMsg.rules[0].message).toContain('aria-label (required)')
+    expect(presMsg.rules[0].message).toContain('size (present)')
+    expect(reqMsg.rules[0].message).not.toBe(presMsg.rules[0].message)
   })
 
-  test('createPatternHelpers validates single-rule shorthand, string selectors, and noRawHtml replacement map', () => {
+  test('createPatternHelpers validates single-rule shorthand, multi-component/wildcard props, and noRawHtml replacement map', () => {
     type FakeDS = {
       Dialog: (props: { open?: boolean }) => unknown
-      Button: (props: {
+      Button: ((props: {
         variant?: 'primary' | 'secondary' | 'destructive'
         size?: 'sm' | 'md'
-      }) => unknown
+      }) => unknown) & {
+        Secondary: (props: { size?: 'sm' | 'md' | 'lg'; compact?: boolean }) => unknown
+      }
+      Select: ((props: { value?: string }) => unknown) & {
+        Option: (props: { value: string; disabled?: boolean }) => unknown
+      }
     }
     const { definePattern: defineTyped } = createPatternHelpers<FakeDS>()
 
     const single = defineTyped({
       id: 'no-nested-dialog',
+      description: 'Doc description for Dialog nesting.',
+      message: 'Do not nest Dialog.',
       when: 'Dialog',
       assert: { kind: 'forbidsDescendant', match: 'Dialog' },
     })
     expect(single.relatedComponents).toEqual(['Dialog'])
+    expect(single.description).toBe('Doc description for Dialog nesting.')
+    expect(single.rules[0].message).toBe('Do not nest Dialog.')
+
+    // Multi-component array and wildcard `when` selectors retain typed prop validation
+    const multiWhen = defineTyped({
+      id: 'multi-when-props',
+      when: ['Button', 'Button.Secondary'],
+      assert: {
+        kind: 'propConstraints',
+        props: { size: ['sm', 'lg'], compact: { absent: true } },
+      },
+    })
+    expect(multiWhen.rules[0].when).toEqual({ component: ['Button', 'Button.Secondary'] })
+
+    const wildcardWhen = defineTyped({
+      id: 'wildcard-when-props',
+      when: 'Select.*',
+      assert: {
+        kind: 'propConstraints',
+        props: { value: { required: true }, disabled: { absent: true } },
+      },
+    })
+    expect(wildcardWhen.rules[0].when).toEqual({ component: 'Select.*' })
 
     const rawHtmlMap = defineTyped({
       id: 'no-raw-controls',
@@ -1179,37 +1367,235 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
 
     // Negative type checks
     defineTyped({
+      id: 'bad-multi-when-prop-name',
+      when: ['Button', 'Button.Secondary'],
+      assert: {
+        kind: 'propConstraints',
+        props: {
+          // @ts-expect-error unknown prop across Button | Button.Secondary
+          nonExistentProp: true,
+        },
+      },
+    })
+
+    defineTyped({
+      id: 'bad-multi-when-prop-value',
+      when: ['Button', 'Button.Secondary'],
+      assert: {
+        kind: 'propConstraints',
+        props: {
+          // @ts-expect-error 'xl' is not a valid size on Button or Button.Secondary
+          size: 'xl',
+        },
+      },
+    })
+
+    defineTyped({
+      id: 'bad-wildcard-when-prop-name',
+      when: 'Select.*',
+      assert: {
+        kind: 'propConstraints',
+        props: {
+          // @ts-expect-error unknown prop across Select.*
+          typoProp: true,
+        },
+      },
+    })
+
+    defineTyped({
       id: 'bad-raw-html',
-      // @ts-expect-error replacement component must exist in DS
       assert: {
         kind: 'noRawHtml',
-        tags: { button: 'NonExistentButton' },
+        tags: {
+          // @ts-expect-error replacement component must exist in DS
+          button: 'NonExistentButton',
+        },
+      },
+    })
+
+    defineTyped({
+      id: 'bad-child-root-only-fields',
+      anatomy: {
+        component: 'Dialog',
+        severity: 'warning',
+        children: [
+          {
+            component: 'Button',
+            // @ts-expect-error condition is only supported on the root anatomy node
+            condition: { ancestor: 'Dialog' },
+          },
+          {
+            component: 'Button',
+            // @ts-expect-error severity is only supported on the root anatomy node
+            severity: 'error',
+          },
+        ],
       },
     })
   })
 
-  test('suggests camelCase replacements for legacy snake_case assertion kinds and semantic_child', () => {
-    const badKind = {
+  test('validates anatomy root-only fields, severity migration hints, unified { not }, and NodeSelector anatomy fields', () => {
+    const base = {
       schemaVersion: '1',
-      id: 'legacy-test',
-      name: 'Legacy Test',
+      id: 'spec-validation',
+      name: 'Spec Validation',
       status: 'recommended',
       relatedComponents: [],
-      rules: [
+      rules: [],
+    }
+
+    // Legacy { forbidden } operator gives migration hint; empty/invalid { not } fails
+    // Unknown prop constraint operator is rejected with the list of valid operators
+    expect(
+      validatePatternSpec({
+        ...base,
+        rules: [
+          {
+            id: 'r1',
+            severity: 'warning',
+            message: 'msg',
+            when: { component: 'Button' },
+            assert: {
+              kind: 'propConstraints',
+              props: { variant: { unknownOp: ['legacy'] } },
+            },
+          },
+        ],
+      }),
+    ).toContain('expected one of { eq }, { oneOf }')
+
+    expect(
+      validatePatternSpec({
+        ...base,
+        rules: [
+          {
+            id: 'r1',
+            severity: 'warning',
+            message: 'msg',
+            when: { component: 'Button' },
+            assert: { kind: 'propConstraints', props: { variant: { not: [] } } },
+          },
+        ],
+      }),
+    ).toMatch(/\.not: expected string, number, boolean, or non-empty array/)
+
+    // Invalid severity value on root anatomy
+    expect(
+      validatePatternSpec({
+        ...base,
+        anatomy: { component: 'Dialog', severity: true },
+      }),
+    ).toMatch(/anatomy\.severity: expected "off", "info", "warning", or "error"/)
+
+    // Valid severity values on root anatomy
+    for (const severity of ['off', 'info', 'warning', 'error'] as const) {
+      expect(
+        validatePatternSpec({
+          ...base,
+          anatomy: { component: 'Dialog', severity },
+        }),
+      ).toBeUndefined()
+    }
+
+    // Reject condition and severity on child anatomy slots
+    expect(
+      validatePatternSpec({
+        ...base,
+        anatomy: {
+          component: 'Dialog',
+          children: [{ component: 'Button', condition: { ancestor: { component: 'Dialog' } } }],
+        },
+      }),
+    ).toBe('anatomy.children[0].condition: "condition" is only supported on the root anatomy node.')
+
+    expect(
+      validatePatternSpec({
+        ...base,
+        anatomy: {
+          component: 'Dialog',
+          children: [{ component: 'Button', severity: 'error' }],
+        },
+      }),
+    ).toBe('anatomy.children[0].severity: "severity" is only supported on the root anatomy node.')
+
+    // Full NodeSelector fields on anatomy nodes pass validation, derivation, prop requirements, cross-check, and rendering
+    const selectorAnatomyPattern = definePattern({
+      id: 'action-container',
+      anatomy: {
+        anyOf: [{ component: 'Toolbar' }, { htmlTag: 'nav' }],
+        severity: 'warning',
+        children: [
+          {
+            slot: 'action',
+            anyOf: [
+              { component: 'Button', props: { variant: { not: ['legacy', 'deprecated'] } } },
+              { htmlTag: 'a', hasTextChildren: true },
+            ],
+            cardinality: '1..*',
+          },
+          {
+            slot: 'spacer',
+            htmlTag: 'div',
+            style: { flex: '1' },
+            hasChildren: false,
+            cardinality: '0..1',
+          },
+        ],
+      },
+    })
+
+    expect(validatePatternSpec(selectorAnatomyPattern)).toBeUndefined()
+    expect(selectorAnatomyPattern.relatedComponents).toEqual(['Toolbar', 'Button'])
+    expect(collectPatternPropRequirements([selectorAnatomyPattern]).exact.Button).toEqual([
+      'variant',
+    ])
+
+    const crossCheckDiags = validatePatternsAgainstComponents({
+      patterns: [selectorAnatomyPattern],
+      components: [
         {
-          id: 'r1',
-          severity: 'warning',
-          message: 'msg',
-          assert: { kind: 'max_descendants', match: { component: 'Button' }, max: 1 },
+          name: 'Toolbar',
+          sourceFilePath: 'ui/Toolbar.tsx',
+          documented: true,
+          props: [],
+          inherits: [],
+          references: [],
+        },
+        {
+          name: 'Button',
+          sourceFilePath: 'ui/Button.tsx',
+          documented: true,
+          props: [
+            {
+              name: 'variant',
+              type: "'primary' | 'secondary'",
+              required: false,
+              values: ['primary', 'secondary'],
+            },
+          ],
+          inherits: [],
+          references: [],
         },
       ],
-    }
-    expect(validatePatternSpec(badKind)).toContain('Did you mean "maxDescendants"?')
+    })
+    expect(crossCheckDiags.map((d) => d.message)).toEqual([
+      'Value "legacy" is not in "Button.variant" allowed values (primary, secondary).',
+      'Value "deprecated" is not in "Button.variant" allowed values (primary, secondary).',
+    ])
 
+    const summary = formatAnatomySummary(selectorAnatomyPattern.anatomy!)
+    expect(summary).toBe(
+      'Toolbar|<nav> > Button[variant:!legacy|deprecated]|<a>[hasText]+ + <div>[style.flex:1, !hasChildren]?',
+    )
+    const md = renderPatternMarkdown(selectorAnatomyPattern)
+    expect(md).toContain('_(enforced as warning)_')
+  })
+
+  test('rejects invalid depth values without legacy migration hints', () => {
     const badDepth = {
       schemaVersion: '1',
-      id: 'legacy-depth',
-      name: 'Legacy Depth',
+      id: 'invalid-depth',
+      name: 'Invalid Depth',
       status: 'recommended',
       relatedComponents: [],
       rules: [
@@ -1221,12 +1607,12 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
           assert: {
             kind: 'requiresChild',
             match: { component: 'Dialog.Header' },
-            depth: 'semantic_child',
+            depth: 'nested',
           },
         },
       ],
     }
-    expect(validatePatternSpec(badDepth)).toContain('Did you mean "semantic"?')
+    expect(validatePatternSpec(badDepth)).toContain('expected "semantic" or "immediate"')
   })
 
   test('formatAnatomySummary renders cardinality suffixes and parenthesizes nested subtrees', () => {

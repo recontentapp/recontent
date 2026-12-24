@@ -44,7 +44,7 @@ export function WrapperTolerantDialog({
   return (
     <Stack direction="column" gap="lg">
       <Dialog open={open}>
-        {/* Transparent HTML + DS layout wrappers around Dialog.Header satisfy semantic_child */}
+        {/* Transparent HTML + DS layout wrappers around Dialog.Header satisfy semantic */}
         <div style={{ color: 'var(--text-primary)', padding: 0 }}>
           <Box padding="md">
             <Stack direction="row" gap="sm">

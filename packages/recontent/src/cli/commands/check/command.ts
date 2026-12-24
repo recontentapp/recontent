@@ -38,7 +38,7 @@ export function registerCheckCommand(program: Command, cli: CliContext): void {
     )
     .option(
       '--quiet',
-      'Report errors only (warnings still count toward --max-warnings / --fail-on)',
+      'Report errors only (warnings and info still count toward --max-warnings / --fail-on)',
     )
     .option(
       '--ignore-pattern <glob>',
@@ -52,7 +52,7 @@ export function registerCheckCommand(program: Command, cli: CliContext): void {
     )
     .option(
       '--rule <id>',
-      'Only evaluate rules with this ID or patternId/ruleId (repeatable)',
+      'Only evaluate rules with this ID or patternId/ruleId, including synthetic "anatomy" and "anatomy-owned" (repeatable)',
       (id: string, previous: string[] = []) => [...previous, id],
     )
     .option('--baseline <file>', 'Ignore violations listed in the baseline file')
@@ -102,7 +102,7 @@ Introspected design system source directories are excluded automatically. On exi
 starter exclusions in \`recontent.config.ts\` so test fixtures and stories don't dominate findings:
   patterns: definePatterns({
     patterns: [cardLayout, confirmDialog],
-    ignorePatterns: ['**/*.spec.*', '**/*.test.*', '**/*.stories.*'],
+    ignorePatterns: ['*.spec.*', '*.test.*', '*.stories.*'],
   })
 
 When a pattern file or config file is modified, --affected automatically falls back to a full check.

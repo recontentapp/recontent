@@ -260,10 +260,45 @@ export function introspect(options: {
       : `introspection: ${components.length} component(s), ${types.length} type(s), program ${Math.round(programMs)}ms, analysis ${Math.round(performance.now() - analyzeStart)}ms.`,
   )
 
-  const files = program
-    .getSourceFiles()
-    .filter((file) => !program.isSourceFileDefaultLibrary(file))
-    .map((file) => path.resolve(file.fileName))
+  const RELATIVE_STYLESHEET_RE = /^\.{1,2}\/.*\.(?:css|scss|sass|less|pcss|styl)$/i
+  const files: string[] = []
+  const styleFiles: string[] = []
+
+  for (const sf of program.getSourceFiles()) {
+    if (program.isSourceFileDefaultLibrary(sf)) {
+      continue
+    }
+
+    const resolvedFile = path.resolve(sf.fileName)
+    files.push(resolvedFile)
+
+    if (
+      program.isSourceFileFromExternalLibrary(sf) ||
+      resolvedFile.split(path.sep).includes('node_modules')
+    ) {
+      continue
+    }
+
+    const fileDir = path.dirname(resolvedFile)
+
+    for (const stmt of sf.statements) {
+      if (
+        (ts.isImportDeclaration(stmt) || ts.isExportDeclaration(stmt)) &&
+        stmt.moduleSpecifier &&
+        ts.isStringLiteral(stmt.moduleSpecifier)
+      ) {
+        const spec = stmt.moduleSpecifier.text
+
+        if (RELATIVE_STYLESHEET_RE.test(spec)) {
+          const cssPath = path.resolve(fileDir, spec)
+
+          if (ts.sys.fileExists(cssPath)) {
+            styleFiles.push(cssPath)
+          }
+        }
+      }
+    }
+  }
 
   const packageJsonByDir = new Map<string, string | undefined>()
   const packageJsons: string[] = []
@@ -285,6 +320,7 @@ export function introspect(options: {
   const allFiles = [
     ...new Set([
       ...files,
+      ...styleFiles,
       ...configFiles.map((file) => path.resolve(file)),
       ...packageJsons,
       ...analysis.docFiles,

@@ -658,6 +658,7 @@ test('defineConfig validates patterns config shapes and string-array fields cons
   const arrayFields = [
     'ignorePatterns',
     'transparentComponents',
+    'unwrapComponents',
     'boundaryComponents',
     'transparentHtmlTags',
     'interactiveHtmlTags',

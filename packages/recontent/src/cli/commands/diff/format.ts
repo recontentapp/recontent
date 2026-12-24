@@ -600,14 +600,14 @@ function describePatternChange(change: PatternChange): string {
     case 'ruleAssertionChanged': {
       return `**rule** ${code(change.ruleId)}: assertion changed (${change.severity})`
     }
-    case 'anatomyEnforceChanged': {
-      return `**anatomy enforcement** ${code(change.from)} -> ${code(change.to)}`
+    case 'anatomySeverityChanged': {
+      return `**anatomy severity** ${code(change.from)} -> ${code(change.to)}`
     }
     case 'anatomyOwnedChanged': {
       return `**anatomy-owned enforcement** ${code(change.from)} -> ${code(change.to)}`
     }
     case 'anatomyChanged': {
-      return `**anatomy** changed (${change.enforce})`
+      return `**anatomy** changed (${change.severity})`
     }
     case 'statusChanged': {
       return `**status** ${code(change.from)} -> ${code(change.to)}`

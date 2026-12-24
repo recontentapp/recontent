@@ -231,6 +231,7 @@ export function validateSnapshot(
       'dsExcludedDirs',
       'dsExcludedFiles',
       'transparentComponents',
+      'unwrapComponents',
       'boundaryComponents',
       'transparentHtmlTags',
       'interactiveHtmlTags',

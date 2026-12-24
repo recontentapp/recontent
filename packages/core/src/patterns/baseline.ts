@@ -1,7 +1,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { decodeBaselineFile, encodeBaselineFile } from './evaluate/baseline-key.js'
+import {
+  decodeBaselineFile,
+  encodeBaselineFile,
+  extractBaselineOffenderFiles,
+} from './evaluate/baseline-key.js'
 import { ConformanceFinding, compareCodepoints } from './spec/model.js'
 
 export type BaselineFile = {
@@ -61,6 +65,27 @@ export function baselineKeyFile(key: string): string | undefined {
   const file = key.slice(firstColon + 1, secondColon)
 
   return file ? decodeBaselineFile(file) : undefined
+}
+
+/**
+ * Extracts any cross-file offending caller file paths embedded in a baseline key's
+ * `[from:<file1>,<file2>]` suffix, or an empty array when none is present.
+ */
+export function baselineKeyOffenderFiles(key: string): string[] {
+  return extractBaselineOffenderFiles(key)
+}
+
+function isBaselineKeyInScope(
+  key: string,
+  isInScope: (file: string | undefined) => boolean,
+): boolean {
+  const offenderFiles = extractBaselineOffenderFiles(key)
+
+  if (offenderFiles.length > 0) {
+    return isInScope(baselineKeyFile(key)) || offenderFiles.some((f) => isInScope(f))
+  }
+
+  return isInScope(baselineKeyFile(key))
 }
 
 function readBaselineWithRaw(filePath: string): { keys: Set<string>; raw: string } {
@@ -191,7 +216,7 @@ export function applyBaseline(
     .filter(
       (key) =>
         !matchedKeys.has(key) &&
-        (!isInScope || isInScope(baselineKeyFile(key))) &&
+        (!isInScope || isBaselineKeyInScope(key, isInScope)) &&
         (!isRuleInScope || isRuleInScope(baselineKeyRule(key) ?? '')),
     )
     .toSorted(compareCodepoints)
@@ -239,7 +264,7 @@ export function pruneBaseline(
   for (const key of existing) {
     if (
       currentKeys.has(key) ||
-      (isInScope && !isInScope(baselineKeyFile(key))) ||
+      (isInScope && !isBaselineKeyInScope(key, isInScope)) ||
       (isRuleInScope && !isRuleInScope(baselineKeyRule(key) ?? ''))
     ) {
       kept.push(key)

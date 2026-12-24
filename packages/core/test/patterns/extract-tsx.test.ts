@@ -581,7 +581,7 @@ describe('TSX/JSX composition extraction, wrappers, slots & imports', () => {
           id: 'no-xs-size',
           severity: 'error',
           when: { component: 'IconButton' },
-          assert: { kind: 'propConstraints', props: { size: { forbidden: ['xs'] } } },
+          assert: { kind: 'propConstraints', props: { size: { not: ['xs'] } } },
           message: 'Forbidden {prop}={value}',
         },
       ],
@@ -1574,6 +1574,7 @@ describe('TSX/JSX composition extraction, wrappers, slots & imports', () => {
     const dir = makeTempDir()
     fs.mkdirSync(path.join(dir, 'ui/Select'), { recursive: true })
     fs.mkdirSync(path.join(dir, 'ui/Transitions'), { recursive: true })
+    fs.mkdirSync(path.join(dir, 'ui/Autocomplete'), { recursive: true })
     fs.writeFileSync(
       path.join(dir, 'tsconfig.json'),
       JSON.stringify({
@@ -1601,17 +1602,26 @@ describe('TSX/JSX composition extraction, wrappers, slots & imports', () => {
     )
     fs.writeFileSync(path.join(dir, 'ui/Transitions/Fade.tsx'), 'export default () => <div />\n')
     fs.writeFileSync(path.join(dir, 'ui/Transitions/index.ts'), 'export default {}\n')
+    fs.writeFileSync(
+      path.join(dir, 'ui/Autocomplete/Autocomplete.tsx'),
+      'export default { Root: () => <div />, Menu: () => <ul /> }\n',
+    )
 
     const files: Record<string, string> = {
       'src/Demo.tsx': [
+        "import { Select as BarrelSelect } from 'ui'",
         "import Select from 'ui/Select'",
         "import SelectDirect from 'ui/Select/Select'",
         "import SelectInput from 'ui/Select/SelectInput'",
         "import { Select as NamedSelect } from 'ui/Select/Select'",
         "import Transitions from 'ui/Transitions'",
+        "import Autocomplete from 'ui/Autocomplete/Autocomplete'",
         'export function Demo() {',
         '  return (',
         '    <>',
+        '      <BarrelSelect.Root>',
+        '        <BarrelSelect.Input />',
+        '      </BarrelSelect.Root>',
         '      <Select.Root>',
         '        <Select.Input />',
         '      </Select.Root>',
@@ -1623,6 +1633,9 @@ describe('TSX/JSX composition extraction, wrappers, slots & imports', () => {
         '        <NamedSelect.Menu />',
         '      </SelectDirect.Root>',
         '      <Transitions.Collapse />',
+        '      <Autocomplete.Root>',
+        '        <Autocomplete.Menu />',
+        '      </Autocomplete.Root>',
         '    </>',
         '  )',
         '}',
@@ -1635,16 +1648,16 @@ describe('TSX/JSX composition extraction, wrappers, slots & imports', () => {
       dsSpecifiers: ['ui'],
       dsComponentImports: [
         {
-          component: 'Select.Root',
-          specifier: 'ui',
-          exportName: 'Select',
-          sourceFilePath: 'ui/Select/Select.tsx',
-        },
-        {
           component: 'Select.Input',
           specifier: 'ui',
           exportName: 'Select',
           sourceFilePath: 'ui/Select/SelectInput.tsx',
+        },
+        {
+          component: 'Select.Root',
+          specifier: 'ui',
+          exportName: 'Select',
+          sourceFilePath: 'ui/Select/Select.tsx',
         },
         {
           component: 'Select.Menu',
@@ -1664,6 +1677,18 @@ describe('TSX/JSX composition extraction, wrappers, slots & imports', () => {
           exportName: 'Transitions',
           sourceFilePath: 'ui/Transitions/Fade.tsx',
         },
+        {
+          component: 'Autocomplete.Root',
+          specifier: 'ui',
+          exportName: 'Autocomplete',
+          sourceFilePath: 'ui/Autocomplete/Autocomplete.tsx',
+        },
+        {
+          component: 'AutocompleteField.Root',
+          specifier: 'ui',
+          exportName: 'AutocompleteField',
+          sourceFilePath: 'ui/Autocomplete/Autocomplete.tsx',
+        },
       ],
       knownDsComponents: [
         'Select.Root',
@@ -1671,6 +1696,9 @@ describe('TSX/JSX composition extraction, wrappers, slots & imports', () => {
         'Select.Menu',
         'Transitions.Collapse',
         'Transitions.Fade',
+        'Autocomplete.Root',
+        'Autocomplete.Menu',
+        'AutocompleteField.Root',
       ],
     })
 
@@ -1694,8 +1722,12 @@ describe('TSX/JSX composition extraction, wrappers, slots & imports', () => {
       'Select.Input',
       'Select.Root',
       'Select.Input',
+      'Select.Root',
+      'Select.Input',
       'Select.Menu',
       'Transitions.Collapse',
+      'Autocomplete.Root',
+      'Autocomplete.Menu',
     ])
 
     // Rules targeting Select.Root / Select.Menu / Transitions.Collapse match cleanly
@@ -1716,15 +1748,15 @@ describe('TSX/JSX composition extraction, wrappers, slots & imports', () => {
         {
           id: 'no-collapse',
           severity: 'warning',
-          assert: { kind: 'forbidsComponent', component: 'Transitions.Collapse' },
+          assert: { kind: 'forbidsComponent', match: 'Transitions.Collapse' },
           message: 'Avoid Transitions.Collapse.',
         },
       ],
     })
 
     const report = evaluatePatterns({ tree: extraction.tree, patterns: [pattern] })
-    // First two Select.Root instances lack Select.Menu; the third has NamedSelect.Menu
-    expect(report.findings.filter((f) => f.ruleId === 'select-requires-menu')).toHaveLength(2)
+    // First three Select.Root instances lack Select.Menu; the fourth has NamedSelect.Menu
+    expect(report.findings.filter((f) => f.ruleId === 'select-requires-menu')).toHaveLength(3)
     expect(report.findings.filter((f) => f.ruleId === 'no-collapse')).toHaveLength(1)
   })
 
@@ -1954,7 +1986,7 @@ describe('TSX/JSX composition extraction, wrappers, slots & imports', () => {
     expect(dedupeReport.findings[0].callSiteLocs).toEqual([
       'src/index.tsx:2:12 -> src/App.tsx:2:32 -> src/AppLayout.tsx:2:38 -> src/FirmAttachmentRequestModal.tsx:3:55',
     ])
-    expect(dedupeReport.findings[0].structuralPath).toContain('App[0]>AppLayout[0]')
+    expect(dedupeReport.findings[0].structuralPath).toContain('~App[0]>~AppLayout[0]')
 
     // Even if a standalone evaluation runs before a full caller chain (e.g. cycle order),
     // attachCallSiteChain drops the strict-suffix callSiteLoc and upgrades structuralPath.
@@ -2001,7 +2033,7 @@ describe('TSX/JSX composition extraction, wrappers, slots & imports', () => {
       'src/App.tsx:2:32 -> src/AppLayout.tsx:2:38 -> src/FirmAttachmentRequestModal.tsx:3:55',
     ])
     expect(suffixDedupeReport.findings[0].structuralPath).toBe(
-      'App[0]>AppLayout[0]>PendingRequestModal[0]>Modal.Modal[0]',
+      '~App[0]>~AppLayout[0]>~PendingRequestModal[0]>Modal.Modal[0]',
     )
 
     // 3.1: loadImportEdgeCache persists raw specifiers + barrel flag by (mtimeMs, size) and
@@ -2230,7 +2262,7 @@ describe('TSX/JSX composition extraction, wrappers, slots & imports', () => {
       id: 'dialog-btn',
       anatomy: {
         component: 'Dialog',
-        enforce: 'error',
+        severity: 'error',
         children: [{ component: 'Button', cardinality: '1..*' }],
       },
       rules: [],
@@ -2381,5 +2413,170 @@ describe('TSX/JSX composition extraction, wrappers, slots & imports', () => {
     expect(report.findings).toHaveLength(1)
     expect(report.findings[0].patternId).toBe('non-empty-trigger')
     expect(report.findings[0].line).toBe(23)
+  })
+
+  test('provably non-JSX child expressions set hasTextChildren without marking hasDynamicChildren', () => {
+    const extraction = extractCompositionFromFiles({
+      files: {
+        'src/NonJsxChildren.tsx': [
+          "import { Modal, Badge } from 'design-system'",
+          'export function NonJsxChildren({ count, show, ok }: { count: number; show: boolean; ok: boolean }) {',
+          '  return (',
+          '    <div>',
+          '      <Modal>{`Save ${count}`}</Modal>',
+          '      <Modal>{show && "Label"}</Modal>',
+          '      <Modal>{show && `Count ${count}`}</Modal>',
+          '      <Modal>{ok ? "Yes" : "No"}</Modal>',
+          '      <Badge>{`Save ${count}`}</Badge>',
+          '      <Badge>{show && "New"}</Badge>',
+          '    </div>',
+          '  )',
+          '}',
+        ].join('\n'),
+      },
+      dsSpecifiers: ['design-system'],
+    })
+
+    const modalTitlePattern = definePattern({
+      id: 'modal-title',
+      anatomy: {
+        component: 'Modal',
+        severity: 'error',
+        children: [{ component: 'Modal.Title', cardinality: '1' }],
+      },
+      rules: [
+        {
+          id: 'requires-title',
+          severity: 'error',
+          when: 'Modal',
+          assert: { kind: 'requiresDescendant', match: 'Modal.Title' },
+          message: 'Modal requires Modal.Title.',
+        },
+      ],
+    })
+    const nonEmptyBadge = definePattern({
+      id: 'badge-has-children',
+      when: { component: 'Badge', hasChildren: false },
+      assert: { kind: 'forbidsComponent' },
+      severity: 'error',
+      message: 'Badge must have children.',
+    })
+
+    const report = evaluatePatterns({
+      tree: extraction.tree,
+      patterns: [modalTitlePattern, nonEmptyBadge],
+    })
+
+    // None of the 4 Modals should skip via unknownSubtree: all 4 fail both anatomy and requiresDescendant
+    expect(report.skippedUnknownChecks).toBeUndefined()
+    expect(report.findings.filter((f) => f.ruleId === 'anatomy')).toHaveLength(4)
+    expect(report.findings.filter((f) => f.ruleId === 'requires-title')).toHaveLength(4)
+    // Badges with template literal / literal-RHS && still satisfy hasChildren: true
+    expect(report.findings.filter((f) => f.patternId === 'badge-has-children')).toHaveLength(0)
+
+    const root = extraction.tree[0]
+    const badges = root.children.filter((c) => c.kind === 'ds' && c.component === 'Badge')
+    expect(badges).toHaveLength(2)
+
+    for (const badge of badges) {
+      if (badge.kind !== 'ds') {
+        throw new Error('expected ds node')
+      }
+
+      expect(badge.hasTextChildren).toBe(true)
+      expect(badge.hasDynamicChildren).toBeUndefined()
+    }
+  })
+
+  test('resolves compound wrapper subcomponents via Object.assign spread/override and static property assignment (cross-file and same-file)', () => {
+    const extraction = extractCompositionFromFiles({
+      files: {
+        'src/ui/ResizableDataGrid.tsx': `
+          import { DataGrid as BaseDataGrid } from 'design-system'
+          function ResizableDataGridCmp(props: any) {
+            return <BaseDataGrid {...props} />
+          }
+          function CustomFooter(props: any) {
+            return <BaseDataGrid.Footer {...props} />
+          }
+          export const ResizableDataGrid = Object.assign(ResizableDataGridCmp, {
+            ...BaseDataGrid,
+          })
+          export const CustomFooterGrid = Object.assign(ResizableDataGridCmp, {
+            Footer: CustomFooter,
+            ...BaseDataGrid,
+          })
+          function StaticAssignedGridCmp(props: any) {
+            return <BaseDataGrid {...props} />
+          }
+          StaticAssignedGridCmp.Header = BaseDataGrid.Header
+          StaticAssignedGridCmp.Footer = BaseDataGrid.Footer
+          export const StaticAssignedGrid = StaticAssignedGridCmp
+        `,
+        'src/Consumer.tsx': `
+          import { ResizableDataGrid, CustomFooterGrid, StaticAssignedGrid } from './ui/ResizableDataGrid'
+          import { DataGrid as BaseDataGrid } from 'design-system'
+
+          function LocalGridCmp(props: any) {
+            return <BaseDataGrid {...props} />
+          }
+          const LocalGrid = Object.assign(LocalGridCmp, { ...BaseDataGrid })
+
+          export function Page() {
+            return (
+              <div>
+                <ResizableDataGrid>
+                  <ResizableDataGrid.Footer>
+                    <ResizableDataGrid.Footer.Rows />
+                  </ResizableDataGrid.Footer>
+                </ResizableDataGrid>
+                <CustomFooterGrid>
+                  <CustomFooterGrid.Header />
+                  <CustomFooterGrid.Footer />
+                </CustomFooterGrid>
+                <StaticAssignedGrid>
+                  <StaticAssignedGrid.Header />
+                  <StaticAssignedGrid.Footer.Rows />
+                </StaticAssignedGrid>
+                <LocalGrid>
+                  <LocalGrid.Footer.Rows />
+                </LocalGrid>
+              </div>
+            )
+          }
+        `,
+      },
+      dsSpecifiers: ['design-system'],
+    })
+
+    const gridPattern = definePattern({
+      id: 'data-grid-structure',
+      anatomy: {
+        component: 'DataGrid',
+        severity: 'error',
+        children: [
+          {
+            component: 'DataGrid.Footer.Rows',
+            depth: 'descendant',
+            cardinality: '0..*',
+            ownedByParent: true,
+          },
+        ],
+      },
+      rules: [
+        {
+          id: 'footer-rows-inside-grid',
+          severity: 'error',
+          when: 'DataGrid.Footer.Rows',
+          assert: { kind: 'requiresAncestor', match: 'DataGrid' },
+          message: 'DataGrid.Footer.Rows must be inside DataGrid.',
+        },
+      ],
+    })
+
+    const report = evaluatePatterns({ tree: extraction.tree, patterns: [gridPattern] })
+    expect(report.findings).toHaveLength(0)
+    expect(report.coverageBreakdown.custom).toBe(0)
+    expect(report.coverageBreakdown.ds).toBeGreaterThanOrEqual(11)
   })
 })

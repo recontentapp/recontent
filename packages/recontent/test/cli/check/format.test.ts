@@ -9,6 +9,12 @@ import {
   parseSourceLoc,
   rebaseFindingPaths,
 } from '../../../src/cli/commands/check/format.js'
+import { evaluateExtractedConformance } from '../../../src/cli/commands/check/pipeline.js'
+import {
+  buildRuleScopePredicate,
+  collectRuleIdsFromPatterns,
+  filterPatternsBySelection,
+} from '../../../src/cli/commands/check/select.js'
 
 const samplePattern: PatternSpec = {
   schemaVersion: '1',
@@ -217,6 +223,24 @@ describe('check formatters & path helpers', () => {
     )
     expect(partialText).toContain('use --affected-files <file> to include caller context')
 
+    // Synthetic anatomy rule breakdown in text and summary reports
+    const mixedRuleText = formatTextReport(
+      { ...sampleReport, patternCount: 9, ruleCount: 47, anatomyRuleCount: 5 },
+      { elapsedMs: 12, fileCount: 1 },
+    )
+    expect(mixedRuleText).toContain('9 patterns, 42 rules + 5 anatomy')
+
+    const anatomyOnlySummary = formatSummaryReport({
+      report: { ...sampleReport, patternCount: 1, ruleCount: 1, anatomyRuleCount: 1 },
+      elapsedMs: 12,
+      fileCount: 1,
+      ignoredCount: 0,
+      diagnostics: { parseErrors: [], unresolvedImports: [], filesParsed: 1, filesSkipped: 0 },
+      baselinedCount: 0,
+      suppressedCount: 0,
+    })
+    expect(anatomyOnlySummary).toContain('1 pattern, 1 anatomy rule')
+
     const errJson = JSON.parse(formatCheckErrorJson('bad flag'))
     expect(errJson).toEqual({ kind: 'error', errors: [{ message: 'bad flag' }] })
 
@@ -255,5 +279,92 @@ describe('check formatters & path helpers', () => {
     })
     expect(sarifRelated[4].id).toBe(5)
     expect(sarifRelated[4].message.text).toContain('Rendered via ')
+  })
+
+  test('evaluateExtractedConformance merges unusedDirectiveFindings and select.ts isolates anatomy vs anatomy-owned', () => {
+    const report = evaluateExtractedConformance({
+      tree: [{ kind: 'ds', component: 'Button', sourceLoc: 'src/App.tsx:2:3', children: [] }],
+      directives: [
+        {
+          file: 'src/App.tsx',
+          kind: 'next-line',
+          line: 1,
+          column: 1,
+          targetLine: 2,
+          rules: ['demo-pattern/no-raw-button'],
+        },
+      ],
+      patterns: [samplePattern],
+      partialScope: false,
+      reportUnused: 'warning',
+    })
+    expect(report.counts.warning).toBe(1)
+    expect(report.findings).toHaveLength(1)
+    expect(report.findings[0].ruleId).toBe('unused-ignore-directive')
+
+    const tooltipPattern: PatternSpec = {
+      schemaVersion: '1',
+      id: 'tooltip',
+      name: 'Tooltip',
+      status: 'required',
+      relatedComponents: ['Tooltip', 'Tooltip.Content'],
+      anatomy: {
+        component: 'Tooltip',
+        severity: 'warning',
+        children: [{ component: 'Tooltip.Content', cardinality: '1', ownedByParent: true }],
+      },
+      rules: [],
+    }
+    const unenforcedPattern: PatternSpec = {
+      schemaVersion: '1',
+      id: 'card',
+      name: 'Card',
+      status: 'recommended',
+      relatedComponents: ['Card', 'Card.Body'],
+      anatomy: {
+        component: 'Card',
+        children: [{ component: 'Card.Body', cardinality: '1' }],
+      },
+      rules: [],
+    }
+
+    // Unenforced anatomy is not registered unless enabled via overrides
+    const known = collectRuleIdsFromPatterns([tooltipPattern, unenforcedPattern])
+    expect(known.has('tooltip/anatomy')).toBe(true)
+    expect(known.has('tooltip/anatomy-owned')).toBe(true)
+    expect(known.has('card/anatomy')).toBe(false)
+
+    const knownWithOverride = collectRuleIdsFromPatterns([unenforcedPattern], {
+      'card/anatomy': 'warning',
+    })
+    expect(knownWithOverride.has('card/anatomy')).toBe(true)
+
+    // Selecting --rule card/anatomy rejects unenforced anatomy
+    const rejected = filterPatternsBySelection([unenforcedPattern], undefined, ['card/anatomy'])
+    expect(rejected.error).toContain('unknown rule "card/anatomy"')
+
+    // Selecting --rule tooltip/anatomy strips ownedByParent so anatomy-owned is not evaluated
+    const onlyAnatomy = filterPatternsBySelection([tooltipPattern], undefined, ['tooltip/anatomy'])
+    expect(onlyAnatomy.error).toBeUndefined()
+    expect(onlyAnatomy.patterns).toHaveLength(1)
+    expect(onlyAnatomy.patterns[0].anatomy?.children?.[0].ownedByParent).toBeUndefined()
+    const anatomyScope = buildRuleScopePredicate(onlyAnatomy.patterns)
+    expect(anatomyScope('tooltip/anatomy')).toBe(true)
+    expect(anatomyScope('tooltip/anatomy-owned')).toBe(false)
+
+    // Selecting --rule tooltip/anatomy-owned disables anatomy (even when enabled via override)
+    const onlyOwned = filterPatternsBySelection(
+      [tooltipPattern],
+      undefined,
+      ['tooltip/anatomy-owned'],
+      undefined,
+      { 'tooltip/anatomy': 'error' },
+    )
+    expect(onlyOwned.error).toBeUndefined()
+    expect(onlyOwned.patterns[0].anatomy?.severity).toBe('off')
+    expect(onlyOwned.overrides?.['tooltip/anatomy']).toBe('off')
+    const ownedScope = buildRuleScopePredicate(onlyOwned.patterns, onlyOwned.overrides)
+    expect(ownedScope('tooltip/anatomy')).toBe(false)
+    expect(ownedScope('tooltip/anatomy-owned')).toBe(true)
   })
 })

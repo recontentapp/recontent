@@ -4,7 +4,7 @@ import { ConformanceFinding, ConformanceReport } from '@recontentapp/core'
 import { ExtractionDiagnostics } from '@recontentapp/core/node'
 
 import { plural } from '../../utils/format.js'
-import { CheckPhaseTimings, parseSourceLoc } from './format-shared.js'
+import { CheckPhaseTimings, formatRuleCountLabel, parseSourceLoc } from './format-shared.js'
 
 type ColorMode = boolean | NodeJS.WriteStream
 
@@ -356,7 +356,7 @@ export function formatTextReport(
   const coveragePart =
     fileCount === 0 || report.dsCoveragePct === null ? '' : `, ${report.dsCoveragePct}% DS coverage`
   const metaPart = p.dim(
-    `— ${plural(report.patternCount, 'pattern')}, ${plural(report.ruleCount, 'rule')}${coveragePart} (${formatDuration(elapsedMs)})`,
+    `— ${plural(report.patternCount, 'pattern')}, ${formatRuleCountLabel(report.ruleCount, report.anatomyRuleCount)}${coveragePart} (${formatDuration(elapsedMs)})`,
   )
 
   const hasPatternValidation = patternValidationErrors > 0 || visiblePatternWarnings > 0
@@ -407,7 +407,7 @@ export function formatTextReport(
   if (unenforcedAnatomyCount > 0) {
     lines.push(
       p.dim(
-        `Note: ${plural(unenforcedAnatomyCount, 'pattern anatomy is', 'pattern anatomies are')} not enforced (set \`enforce: true\` on anatomy to check).`,
+        `Note: ${plural(unenforcedAnatomyCount, 'pattern anatomy is', 'pattern anatomies are')} not enforced (set \`severity: 'warning'\` on anatomy to check).`,
       ),
     )
   }
@@ -691,14 +691,14 @@ export function formatSummaryReport(options: {
     fileCount === 0 || report.dsCoveragePct === null ? 'n/a' : `${report.dsCoveragePct}%`
   lines.push(
     p.dim(
-      `DS coverage: ${coverageText} — ${plural(report.patternCount, 'pattern')}, ${plural(report.ruleCount, 'rule')} (${formatDuration(elapsedMs)})`,
+      `DS coverage: ${coverageText} — ${plural(report.patternCount, 'pattern')}, ${formatRuleCountLabel(report.ruleCount, report.anatomyRuleCount)} (${formatDuration(elapsedMs)})`,
     ),
   )
 
   if (unenforcedAnatomyCount > 0) {
     lines.push(
       p.dim(
-        `Note: ${plural(unenforcedAnatomyCount, 'pattern anatomy is', 'pattern anatomies are')} not enforced (set \`enforce: true\` on anatomy to check).`,
+        `Note: ${plural(unenforcedAnatomyCount, 'pattern anatomy is', 'pattern anatomies are')} not enforced (set \`severity: 'warning'\` on anatomy to check).`,
       ),
     )
   }

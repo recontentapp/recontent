@@ -1,7 +1,9 @@
 import { CompositionNode } from '../spec/model.js'
+import { NameMatcher } from '../spec/selector.js'
 import { isTestOrStoryFile, structureHashForCustom } from './ast-helpers.js'
 import {
   CompiledComponentDef,
+  CompoundTargetRef,
   FileIndex,
   IrJsxProp,
   IrLocalTarget,
@@ -39,7 +41,7 @@ export function createIrInstantiator(options: {
   resolver: ImportResolver
   maxInlineDepth: number
   maxInlinedNodes: number
-  transparentComponents: ReadonlySet<string>
+  transparentComponents: NameMatcher
   transparentHtmlTags: ReadonlySet<string>
   withUnknownAncestor: (nodes: readonly CompositionNode[]) => CompositionNode[]
 }): IrInstantiator {
@@ -101,6 +103,129 @@ export function createIrInstantiator(options: {
     return result
   }
 
+  function resolveCompoundRef(
+    fileIndex: FileIndex,
+    ref: CompoundTargetRef,
+    nextSubPath: string | undefined,
+    seen: Set<string>,
+  ): ResolvedExportTarget | undefined {
+    if (ref.kind === 'ds') {
+      return {
+        kind: 'ds',
+        component: nextSubPath ? `${ref.component}.${nextSubPath}` : ref.component,
+      }
+    }
+
+    if (ref.kind === 'local-import') {
+      const combinedSub =
+        ref.subPath && nextSubPath ? `${ref.subPath}.${nextSubPath}` : (ref.subPath ?? nextSubPath)
+
+      return resolveExportTarget(ref.file, ref.exportName, combinedSub, seen)
+    }
+
+    if (ref.kind === 'local-ns') {
+      const full =
+        ref.exportName && nextSubPath
+          ? `${ref.exportName}.${nextSubPath}`
+          : ref.exportName || nextSubPath
+
+      if (!full) {
+        return undefined
+      }
+
+      const dotIdx = full.indexOf('.')
+      const exportName = dotIdx >= 0 ? full.slice(0, dotIdx) : full
+      const tail = dotIdx >= 0 ? full.slice(dotIdx + 1) : undefined
+
+      return resolveExportTarget(ref.file, exportName, tail, seen)
+    }
+
+    const combinedSub =
+      ref.subPath && nextSubPath ? `${ref.subPath}.${nextSubPath}` : (ref.subPath ?? nextSubPath)
+
+    if (combinedSub) {
+      return resolveCompoundMember(fileIndex, ref.name, combinedSub, seen)
+    }
+
+    const directDef = fileIndex.defs.get(ref.name)
+
+    if (directDef) {
+      return { kind: 'def', fileIndex, def: directDef }
+    }
+
+    const baseDefName = fileIndex.compoundMembers?.get(ref.name)?.baseDef
+
+    if (baseDefName) {
+      const baseDef = fileIndex.defs.get(baseDefName)
+
+      if (baseDef) {
+        return { kind: 'def', fileIndex, def: baseDef }
+      }
+    }
+
+    return undefined
+  }
+
+  function resolveCompoundMember(
+    fileIndex: FileIndex,
+    localName: string,
+    subPath: string,
+    seen: Set<string>,
+  ): ResolvedExportTarget | undefined {
+    const cmKey = `cm\0${fileIndex.filePath}\0${localName}\0${subPath}`
+
+    if (seen.has(cmKey)) {
+      return undefined
+    }
+
+    seen.add(cmKey)
+    const members = fileIndex.compoundMembers?.get(localName)
+
+    if (!members) {
+      return undefined
+    }
+
+    if (members.props.size > 0) {
+      const exact = members.props.get(subPath)
+
+      if (exact) {
+        const resolved = resolveCompoundRef(fileIndex, exact, undefined, seen)
+
+        if (resolved) {
+          return resolved
+        }
+      }
+
+      let dotIdx = subPath.lastIndexOf('.')
+
+      while (dotIdx > 0) {
+        const prefix = subPath.slice(0, dotIdx)
+        const tail = subPath.slice(dotIdx + 1)
+        const propRef = members.props.get(prefix)
+
+        if (propRef) {
+          const resolved = resolveCompoundRef(fileIndex, propRef, tail, seen)
+
+          if (resolved) {
+            return resolved
+          }
+        }
+
+        dotIdx = subPath.lastIndexOf('.', dotIdx - 1)
+      }
+    }
+
+    for (let i = members.spreads.length - 1; i >= 0; i--) {
+      const resolved = resolveCompoundRef(fileIndex, members.spreads[i], subPath, seen)
+
+      if (resolved) {
+        return resolved
+      }
+    }
+
+    return undefined
+  }
+
   function resolveExportTargetUncached(
     filePath: string,
     exportName: string,
@@ -145,6 +270,15 @@ export function createIrInstantiator(options: {
 
           if (def) {
             return { kind: 'def', fileIndex, def }
+          }
+        } else {
+          const compoundHit =
+            (exp.aliasName
+              ? resolveCompoundMember(fileIndex, exp.aliasName, subPath, seen)
+              : undefined) ?? resolveCompoundMember(fileIndex, exp.localName, subPath, seen)
+
+          if (compoundHit) {
+            return compoundHit
           }
         }
 
@@ -210,6 +344,10 @@ export function createIrInstantiator(options: {
     target: IrLocalTarget,
   ): ResolvedExportTarget | undefined {
     if (target.kind === 'local-def') {
+      if (target.subPath) {
+        return resolveCompoundMember(fileIndex, target.name, target.subPath, new Set())
+      }
+
       const def = fileIndex.defs.get(target.name)
 
       return def ? { kind: 'def', fileIndex, def } : undefined
@@ -680,6 +818,7 @@ export function createIrInstantiator(options: {
                       name: ir.tagName,
                       structureHash: structureHashForCustom(ir.tagName, cachedPure),
                       inlined: true,
+                      inlinedFile: resolvedTarget.fileIndex.filePath,
                       shared: true,
                       ...(hasDynamicChildren ? { hasDynamicChildren: true } : {}),
                       ...(ir.hasTextChildren ? { hasTextChildren: true } : {}),
@@ -745,6 +884,7 @@ export function createIrInstantiator(options: {
                       name: ir.tagName,
                       structureHash: structureHashForCustom(ir.tagName, inlined),
                       inlined: true,
+                      inlinedFile: resolvedTarget.fileIndex.filePath,
                       ...(isShared ? { shared: true } : {}),
                       ...(hasDynamicChildren ? { hasDynamicChildren: true } : {}),
                       ...(ir.hasTextChildren ? { hasTextChildren: true } : {}),

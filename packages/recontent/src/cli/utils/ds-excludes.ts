@@ -9,8 +9,12 @@ import {
 } from './paths.js'
 
 /**
- * Collects default DS source directories/files to exclude from consumer conformance checks
+ * Collects default DS source directories and files to exclude from consumer conformance checks
  * (stored in snapshots by `recontent build` and used directly by `recontent check`).
+ *
+ * Excludes the parent directory of each `introspection.entry` (unless it resolves to the
+ * anchor root itself or top-level `src`, which commonly holds consumer code too), plus any
+ * introspected source/watched files outside those directories.
  */
 export function collectDefaultDsExcludes(options: {
   root: string
@@ -30,12 +34,10 @@ export function collectDefaultDsExcludes(options: {
     if (isRelativeWithinRoot(relEntry)) {
       fileSet.add(relEntry)
 
-      if (/^index\.[^/]+$/i.test(path.posix.basename(relEntry))) {
-        const entryDir = path.posix.dirname(relEntry)
+      const entryDir = path.posix.dirname(relEntry)
 
-        if (entryDir !== 'src' && isRelativeWithinRoot(entryDir)) {
-          dirSet.add(entryDir)
-        }
+      if (entryDir !== 'src' && isRelativeWithinRoot(entryDir)) {
+        dirSet.add(entryDir)
       }
     }
   }
@@ -60,9 +62,19 @@ export function collectDefaultDsExcludes(options: {
     }
   }
 
-  const dirs = [...dirSet].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+  const sortedDirs = [...dirSet].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+  const dirs: string[] = []
+  const topDirSet = new Set<string>()
+
+  for (const dir of sortedDirs) {
+    if (!isInsideDirSet(dir, topDirSet)) {
+      dirs.push(dir)
+      topDirSet.add(dir)
+    }
+  }
+
   const files = [...fileSet]
-    .filter((f) => isCheckableFile(f) && !isInsideDirSet(f, dirSet))
+    .filter((f) => isCheckableFile(f) && !isInsideDirSet(f, topDirSet))
     .toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))
 
   return { dirs, files }

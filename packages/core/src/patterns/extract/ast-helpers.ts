@@ -15,6 +15,13 @@ export type DeferredAssignAlias = {
   name: string
   targetName: string
   exported: boolean
+  assignSources?: AstNode[]
+}
+
+export type PendingAssignSource = {
+  targetName: string
+  baseTargetName?: string
+  sources: AstNode[]
 }
 
 const DEFAULT_SKIP_KEYS = new Set(['start', 'end', 'type', 'loc'])
@@ -239,8 +246,48 @@ function findClassRenderMethod(classNode: AstNode): AstNode | null {
 const COMPONENT_WRAPPER_CALLS = new Set(['memo', 'forwardRef', 'observer'])
 
 export type UnwrappedComponentInit =
-  | { kind: 'fn'; fnNode: AstNode; isClassRender?: boolean }
-  | { kind: 'alias'; targetName: string }
+  | { kind: 'fn'; fnNode: AstNode; isClassRender?: boolean; assignSources?: AstNode[] }
+  | { kind: 'alias'; targetName: string; assignSources?: AstNode[] }
+
+export function isObjectAssignCallee(callee: AstNode | null | undefined): boolean {
+  return (
+    callee?.type === 'MemberExpression' &&
+    !callee.computed &&
+    callee.object?.type === 'Identifier' &&
+    callee.object.name === 'Object' &&
+    callee.property?.type === 'Identifier' &&
+    callee.property.name === 'assign'
+  )
+}
+
+export function extractDottedPath(
+  node: AstNode | null | undefined,
+): { root: string; subPath?: string } | null {
+  const expr = unwrapExpression(node)
+
+  if (!expr) {
+    return null
+  }
+
+  if (expr.type === 'Identifier') {
+    return { root: expr.name }
+  }
+
+  if (expr.type === 'MemberExpression' && !expr.computed && expr.property?.type === 'Identifier') {
+    const base = extractDottedPath(expr.object)
+
+    if (!base) {
+      return null
+    }
+
+    return {
+      root: base.root,
+      subPath: base.subPath ? `${base.subPath}.${expr.property.name}` : expr.property.name,
+    }
+  }
+
+  return null
+}
 
 export function unwrapComponentInit(
   init: AstNode | null | undefined,
@@ -249,6 +296,10 @@ export function unwrapComponentInit(
 
   if (!expr) {
     return null
+  }
+
+  if (expr.type === 'Identifier') {
+    return { kind: 'alias', targetName: expr.name }
   }
 
   if (expr.type === 'ArrowFunctionExpression' || expr.type === 'FunctionExpression') {
@@ -274,21 +325,28 @@ export function unwrapComponentInit(
           ? callee.property.name
           : undefined
 
-    const isObjectAssign =
-      callee?.type === 'MemberExpression' &&
-      callee.object?.type === 'Identifier' &&
-      callee.object.name === 'Object' &&
-      callee.property?.type === 'Identifier' &&
-      callee.property.name === 'assign'
+    const isObjectAssign = isObjectAssignCallee(callee)
 
-    if (isObjectAssign || (calleeName && COMPONENT_WRAPPER_CALLS.has(calleeName))) {
-      const arg = unwrapExpression(expr.arguments[0])
+    if (isObjectAssign) {
+      const sources = expr.arguments.slice(1)
+      const inner = unwrapComponentInit(expr.arguments[0])
 
-      if (arg?.type === 'Identifier') {
-        return { kind: 'alias', targetName: arg.name }
+      if (!inner) {
+        return null
       }
 
-      return unwrapComponentInit(arg)
+      if (sources.length === 0) {
+        return inner
+      }
+
+      return {
+        ...inner,
+        assignSources: inner.assignSources ? [...inner.assignSources, ...sources] : sources,
+      }
+    }
+
+    if (calleeName && COMPONENT_WRAPPER_CALLS.has(calleeName)) {
+      return unwrapComponentInit(expr.arguments[0])
     }
   }
 
@@ -393,6 +451,7 @@ export function collectDeclarationDefs(
   defs: Map<string, RawComponentDef>,
   topLevelBindings: Set<string>,
   deferredAssignAliases?: DeferredAssignAlias[],
+  pendingAssignSources?: PendingAssignSource[],
 ): string[] {
   const names: string[] = []
 
@@ -425,10 +484,29 @@ export function collectDeclarationDefs(
             ...(unwrapped.isClassRender ? { isClassRender: true } : {}),
             exported,
           })
+
+          if (unwrapped.assignSources && pendingAssignSources) {
+            pendingAssignSources.push({ targetName: name, sources: unwrapped.assignSources })
+          }
+
           names.push(name)
         } else if (unwrapped?.kind === 'alias') {
           if (deferredAssignAliases) {
-            deferredAssignAliases.push({ name, targetName: unwrapped.targetName, exported })
+            deferredAssignAliases.push({
+              name,
+              targetName: unwrapped.targetName,
+              exported,
+              ...(unwrapped.assignSources ? { assignSources: unwrapped.assignSources } : {}),
+            })
+
+            if (unwrapped.assignSources && pendingAssignSources) {
+              pendingAssignSources.push({
+                targetName: name,
+                baseTargetName: unwrapped.targetName,
+                sources: unwrapped.assignSources,
+              })
+            }
+
             names.push(name)
           } else {
             const target = defs.get(unwrapped.targetName)

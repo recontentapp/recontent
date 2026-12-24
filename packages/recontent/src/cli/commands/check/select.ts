@@ -1,4 +1,10 @@
-import { PatternSpec, closestMatches, hasOwnedAnatomyChildren } from '@recontentapp/core'
+import {
+  PatternNode,
+  PatternSeverityOverride,
+  PatternSpec,
+  closestMatches,
+  hasOwnedAnatomyChildren,
+} from '@recontentapp/core'
 
 import type { CheckOptions } from './index.js'
 
@@ -23,8 +29,8 @@ function validateBaselineMutationFlags(
     return `${flagName} cannot be used with --quiet.`
   }
 
-  if (options.format !== 'text' && options.format !== 'json') {
-    return `${flagName} only supports --format text or json (got "${options.format}").`
+  if (options.format !== 'text' && options.format !== 'json' && options.format !== 'summary') {
+    return `${flagName} only supports --format text, json, or summary (got "${options.format}").`
   }
 
   return undefined
@@ -70,18 +76,49 @@ export function validateCheckFlags(options: CheckOptions): string | undefined {
   return undefined
 }
 
+function isAnatomyEnforced(
+  pattern: PatternSpec,
+  overrides?: Readonly<Record<string, PatternSeverityOverride>>,
+): boolean {
+  if (!pattern.anatomy) {
+    return false
+  }
+
+  if (pattern.anatomy.severity && pattern.anatomy.severity !== 'off') {
+    return true
+  }
+
+  const ruleKey = `${pattern.id}/anatomy`
+
+  return Boolean(overrides && Object.hasOwn(overrides, ruleKey) && overrides[ruleKey] !== 'off')
+}
+
+function stripOwnedByParent(node: PatternNode): PatternNode {
+  const { ownedByParent: _omitted, children, ...rest } = node
+
+  return {
+    ...rest,
+    ...(children ? { children: children.map(stripOwnedByParent) } : {}),
+  }
+}
+
 /**
  * Collects all valid qualified (`patternId/ruleId`) and bare (`ruleId`) rule IDs for `patterns`,
- * including `anatomy` and (only when `hasOwnedAnatomyChildren`) `anatomy-owned`.
+ * including `anatomy` (only when enforced) and (only when `hasOwnedAnatomyChildren`) `anatomy-owned`.
  * Shared across `--rule`, `--report-unused-ignore-directives`, and MCP `check_ui`.
  */
-export function collectRuleIdsFromPatterns(patterns: readonly PatternSpec[]): Set<string> {
+export function collectRuleIdsFromPatterns(
+  patterns: readonly PatternSpec[],
+  overrides?: Readonly<Record<string, PatternSeverityOverride>>,
+): Set<string> {
   const ids = new Set<string>()
 
   for (const p of patterns) {
     if (p.anatomy) {
-      ids.add(`${p.id}/anatomy`)
-      ids.add('anatomy')
+      if (isAnatomyEnforced(p, overrides)) {
+        ids.add(`${p.id}/anatomy`)
+        ids.add('anatomy')
+      }
 
       if (hasOwnedAnatomyChildren(p.anatomy)) {
         ids.add(`${p.id}/anatomy-owned`)
@@ -106,8 +143,14 @@ export function filterPatternsBySelection(
   selectedPatternIds?: readonly string[],
   selectedRuleIds?: readonly string[],
   labelPrefix = { pattern: '--pattern', rule: '--rule' },
-): { patterns: PatternSpec[]; error?: string } {
+  overrides?: Readonly<Record<string, PatternSeverityOverride>>,
+): {
+  patterns: PatternSpec[]
+  overrides?: Record<string, PatternSeverityOverride>
+  error?: string
+} {
   let result = [...allPatterns]
+  let nextOverrides: Record<string, PatternSeverityOverride> | undefined
 
   if (selectedPatternIds && selectedPatternIds.length > 0) {
     const knownPatternIds = new Set(allPatterns.map((p) => p.id))
@@ -129,7 +172,7 @@ export function filterPatternsBySelection(
   }
 
   if (selectedRuleIds && selectedRuleIds.length > 0) {
-    const allKnown = collectRuleIdsFromPatterns(result)
+    const allKnown = collectRuleIdsFromPatterns(result, overrides)
 
     for (const id of selectedRuleIds) {
       if (!allKnown.has(id)) {
@@ -147,7 +190,7 @@ export function filterPatternsBySelection(
     result = result
       .map((p): PatternSpec | undefined => {
         const keepAnatomy =
-          p.anatomy !== undefined &&
+          isAnatomyEnforced(p, overrides) &&
           (wantedRules.has('anatomy') || wantedRules.has(`${p.id}/anatomy`))
         const keepAnatomyOwned =
           p.anatomy !== undefined &&
@@ -162,12 +205,22 @@ export function filterPatternsBySelection(
         }
 
         const { anatomy, ...rest } = p
-        const nextAnatomy =
-          keepAnatomy && anatomy
-            ? anatomy
-            : keepAnatomyOwned && anatomy
-              ? { ...anatomy, enforce: false }
-              : undefined
+        let nextAnatomy: PatternNode | undefined
+
+        if (keepAnatomy && keepAnatomyOwned && anatomy) {
+          nextAnatomy = anatomy
+        } else if (keepAnatomy && anatomy) {
+          nextAnatomy = stripOwnedByParent(anatomy)
+        } else if (keepAnatomyOwned && anatomy) {
+          nextAnatomy = { ...anatomy, severity: 'off' }
+
+          const anatomyKey = `${p.id}/anatomy`
+
+          if (overrides && Object.hasOwn(overrides, anatomyKey)) {
+            nextOverrides ??= { ...overrides }
+            nextOverrides[anatomyKey] = 'off'
+          }
+        }
 
         return {
           ...rest,
@@ -178,7 +231,10 @@ export function filterPatternsBySelection(
       .filter((p): p is PatternSpec => p !== undefined)
   }
 
-  return { patterns: result }
+  return {
+    patterns: result,
+    ...(nextOverrides ? { overrides: nextOverrides } : {}),
+  }
 }
 
 /**
@@ -187,12 +243,15 @@ export function filterPatternsBySelection(
  */
 export function buildRuleScopePredicate(
   selectedPatterns: readonly PatternSpec[],
+  overrides?: Readonly<Record<string, PatternSeverityOverride>>,
 ): (ruleLabel: string) => boolean {
   const activeLabels = new Set<string>()
 
   for (const pattern of selectedPatterns) {
     if (pattern.anatomy) {
-      activeLabels.add(`${pattern.id}/anatomy`)
+      if (isAnatomyEnforced(pattern, overrides)) {
+        activeLabels.add(`${pattern.id}/anatomy`)
+      }
 
       if (hasOwnedAnatomyChildren(pattern.anatomy)) {
         activeLabels.add(`${pattern.id}/anatomy-owned`)

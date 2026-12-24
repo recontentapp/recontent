@@ -97,6 +97,7 @@ export function matchesPropConstraint(
   isPresentDynamic: boolean,
   constraint: PropConstraint,
   structuredValue?: ExtractedObjectProp | ExtractedArrayProp,
+  hasSpread = false,
 ): boolean {
   if ('object' in constraint) {
     if (structuredValue?.kind !== 'object') {
@@ -119,7 +120,15 @@ export function matchesPropConstraint(
       const subIsDynamic =
         (structuredValue.presentProps?.includes(subKey) ?? false) || subStructured !== undefined
 
-      if (!matchesPropConstraint(subScalar, subIsDynamic, subConstraint, subStructured)) {
+      if (
+        !matchesPropConstraint(
+          subScalar,
+          subIsDynamic,
+          subConstraint,
+          subStructured,
+          Boolean(structuredValue.hasSpread),
+        )
+      ) {
         return false
       }
     }
@@ -203,7 +212,7 @@ export function matchesPropConstraint(
   }
 
   if ('absent' in constraint) {
-    return value === undefined && !isPresentDynamic
+    return value === undefined && !isPresentDynamic && !hasSpread
   }
 
   if ('not' in constraint) {
@@ -211,15 +220,13 @@ export function matchesPropConstraint(
       return false
     }
 
-    return value === undefined || value !== constraint.not
-  }
-
-  if ('forbidden' in constraint) {
-    if (isPresentDynamic) {
-      return false
+    if (value === undefined) {
+      return !hasSpread
     }
 
-    return value === undefined || !constraint.forbidden.includes(value)
+    return Array.isArray(constraint.not)
+      ? !constraint.not.includes(value)
+      : value !== constraint.not
   }
 
   if (value === undefined) {
@@ -330,7 +337,15 @@ export function matchesCompiledSelector(
     const isDynamic = node.presentProps?.includes(selector.singlePropKey) ?? false
     const structuredVal = node.structuredProps?.[selector.singlePropKey]
 
-    if (!matchesPropConstraint(val, isDynamic, selector.singlePropConstraint!, structuredVal)) {
+    if (
+      !matchesPropConstraint(
+        val,
+        isDynamic,
+        selector.singlePropConstraint!,
+        structuredVal,
+        Boolean(node.hasSpreadProps),
+      )
+    ) {
       return false
     }
   } else if (selector.propEntries) {
@@ -341,13 +356,14 @@ export function matchesCompiledSelector(
     const nodeProps = node.props
     const present = node.presentProps
     const structured = node.structuredProps
+    const hasSpread = Boolean(node.hasSpreadProps)
 
     for (let i = 0; i < selector.propEntries.length; i++) {
       const [propName, constraint] = selector.propEntries[i]
       const val = nodeProps && Object.hasOwn(nodeProps, propName) ? nodeProps[propName] : undefined
       const isDynamic = present?.includes(propName) ?? false
 
-      if (!matchesPropConstraint(val, isDynamic, constraint, structured?.[propName])) {
+      if (!matchesPropConstraint(val, isDynamic, constraint, structured?.[propName], hasSpread)) {
         return false
       }
     }
@@ -546,9 +562,32 @@ export function isAlwaysTransparentNode(node: CompositionNode): boolean {
   return false
 }
 
+export type NameMatcher = (name: string | undefined) => boolean
+
+export const EMPTY_NAME_MATCHER: NameMatcher = () => false
+
+export function matchesComponentNameMatcher(
+  node: CompositionNode,
+  matcher: NameMatcher | undefined,
+): boolean {
+  if (!matcher) {
+    return false
+  }
+
+  if (node.kind === 'ds') {
+    return matcher(node.component)
+  }
+
+  if (node.kind === 'custom') {
+    return matcher(node.name)
+  }
+
+  return false
+}
+
 export function isTransparentNode(
   node: CompositionNode,
-  transparentComponents: ReadonlySet<string>,
+  transparentComponents: NameMatcher,
   transparentHtmlTags: ReadonlySet<string>,
 ): boolean {
   if (isAlwaysTransparentNode(node)) {
@@ -556,11 +595,15 @@ export function isTransparentNode(
   }
 
   if (node.kind === 'ds') {
-    return node.transparent === true || transparentComponents.has(node.component)
+    return node.transparent === true || transparentComponents(node.component)
   }
 
   if (node.kind === 'html') {
     return node.transparent === true || transparentHtmlTags.has(node.tag)
+  }
+
+  if (node.kind === 'custom') {
+    return transparentComponents(node.name)
   }
 
   return false
@@ -569,17 +612,15 @@ export function isTransparentNode(
 export function isStopped(
   child: CompositionNode,
   stopAt?: CompiledSelector,
-  boundarySelector?: CompiledSelector,
+  boundaryMatcher?: NameMatcher,
 ): boolean {
-  return Boolean(
-    (stopAt && matchesCompiledSelector(child, stopAt)) ||
-    (boundarySelector && matchesCompiledSelector(child, boundarySelector)),
+  return (
+    (stopAt !== undefined && matchesCompiledSelector(child, stopAt)) ||
+    matchesComponentNameMatcher(child, boundaryMatcher)
   )
 }
 
-export function compileNameMatcher(
-  patterns: readonly string[],
-): (name: string | undefined) => boolean {
+export function compileNameMatcher(patterns: readonly string[]): NameMatcher {
   const exact = new Set<string>()
   const dotPrefixes: string[] = []
   const dotPrefixDots: string[] = []
@@ -601,6 +642,10 @@ export function compileNameMatcher(
     } else {
       exact.add(pattern)
     }
+  }
+
+  if (exact.size === 0 && dotPrefixes.length === 0 && suffixes.length === 0) {
+    return EMPTY_NAME_MATCHER
   }
 
   return (name: string | undefined): boolean => {

@@ -115,6 +115,19 @@ export function nodeLabel(node: CompositionNode): string {
   return node.name ?? 'custom'
 }
 
+/**
+ * Segment label for `structuralPath` / `--explain` paths: prefixes non-DS custom
+ * components with `~` so local aliases sharing a DS name remain visually distinct
+ * from true DS components.
+ */
+export function pathSegmentLabel(node: CompositionNode): string {
+  if (node.kind === 'custom') {
+    return `~${node.name ?? 'custom'}`
+  }
+
+  return nodeLabel(node)
+}
+
 export function extractFileFromSourceLoc(sourceLoc: string | undefined): string | undefined {
   if (!sourceLoc) {
     return undefined

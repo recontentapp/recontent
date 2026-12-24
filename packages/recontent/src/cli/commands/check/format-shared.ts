@@ -3,13 +3,14 @@ import path from 'node:path'
 import { ConformanceFinding } from '@recontentapp/core'
 import { ExtractionDiagnostics } from '@recontentapp/core/node'
 
+import { plural } from '../../utils/format.js'
 import { toPosix } from '../../utils/paths.js'
 
 export type CheckFormat = 'text' | 'summary' | 'json' | 'sarif'
 export const CHECK_FORMATS: CheckFormat[] = ['text', 'summary', 'json', 'sarif']
 
-export type CheckFailOn = 'error' | 'warning'
-export const CHECK_FAIL_ON: CheckFailOn[] = ['error', 'warning']
+export type CheckFailOn = 'error' | 'warning' | 'info'
+export const CHECK_FAIL_ON: CheckFailOn[] = ['error', 'warning', 'info']
 
 export type CheckPhaseTimings = {
   configMs: number
@@ -138,6 +139,20 @@ export function rebaseFindingPaths(
     ...(callSiteLocs !== undefined ? { callSiteLocs } : {}),
     ...(relatedLocations !== undefined ? { relatedLocations } : {}),
   }
+}
+
+export function formatRuleCountLabel(ruleCount: number, anatomyRuleCount = 0): string {
+  if (anatomyRuleCount <= 0) {
+    return plural(ruleCount, 'rule')
+  }
+
+  const explicitCount = Math.max(0, ruleCount - anatomyRuleCount)
+
+  if (explicitCount === 0) {
+    return plural(anatomyRuleCount, 'anatomy rule')
+  }
+
+  return `${plural(explicitCount, 'rule')} + ${anatomyRuleCount} anatomy`
 }
 
 export function formatCheckErrorJson(message: string): string {

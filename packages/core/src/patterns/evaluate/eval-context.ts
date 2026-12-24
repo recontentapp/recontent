@@ -8,21 +8,29 @@ import {
   PatternConfig,
   PatternSpec,
 } from '../spec/model.js'
-import { CompiledSelector } from '../spec/selector.js'
+import { CompiledSelector, NameMatcher } from '../spec/selector.js'
 import { extractFileFromSourceLoc } from './findings.js'
 import { CompiledRule, RuleIndex } from './rule-index.js'
 import { TokenMatcher } from './token-matcher.js'
 
 export type OffendingLookup =
   | { kind: 'ancestor'; queryIdx: number; ancestorIdx: number }
-  | { kind: 'parent'; depth: ChildMatchDepth; ancestorIdx: number }
+  | { kind: 'parent'; depth: ChildMatchDepth; ancestorIdx: number; match?: CompiledSelector }
+
+export type CrossFileReplaySeed = {
+  baseGroupKey?: string
+  baseFingerprintRuleId: string
+  basePathKey: string
+}
 
 export type ContextualFindingRef = {
   finding: ConformanceFinding
   innerChain: string[]
   innerPath: string[]
   upwardCallerDependent: boolean
+  selfContained?: boolean
   offendingLookup?: OffendingLookup
+  replaySeed?: CrossFileReplaySeed
 }
 
 type MemoBucket = {
@@ -74,11 +82,12 @@ export type EvalContext = {
   partialScope: boolean
   metricsScope?: ReadonlySet<string>
   callerContextFilesOut?: Map<string, Set<string>>
-  transparentComponents: Set<string>
+  transparentComponents: NameMatcher
   transparentHtmlTags: Set<string>
   interactiveHtmlTags: Set<string>
-  isNonVisualComponent: (name: string | undefined) => boolean
-  boundarySelector?: CompiledSelector
+  isNonVisualComponent: NameMatcher
+  boundaryMatcher?: NameMatcher
+  unwrapMatcher?: NameMatcher
   anatomyBranchCache: WeakMap<CompositionNode, CompositionNode[][]>
   siblingCountCache: WeakMap<readonly CompositionNode[], Map<CompiledSelector, number>>
   countedNodes: WeakSet<CompositionNode>
@@ -87,6 +96,7 @@ export type EvalContext = {
   breakdown: CoverageBreakdown
   skippedUnknownChecks: { unknownSubtree: number; unknownAncestor: number }
   matchedPatternCounts: Map<string, { name: string; instances: number }>
+  rulePatternNodeStatus: Map<string, { pattern: PatternSpec; nodes: Map<CompositionNode, boolean> }>
   encounteredUnenforcedAnatomies: Set<string>
   findings: ConformanceFinding[]
   seenFingerprints: Set<string>
@@ -102,7 +112,6 @@ export type EvalContext = {
   callSiteStack: string[]
   frameStack: MemoFrame[]
   pathSegments: string[]
-  pathSegmentFiles: (string | undefined)[]
   unknownAncestorDepth: number
 }
 
@@ -135,5 +144,31 @@ export function recordMatchedPattern(ctx: EvalContext, pattern: PatternSpec): vo
     current.instances += 1
   } else {
     ctx.matchedPatternCounts.set(pattern.id, { name: pattern.name, instances: 1 })
+  }
+}
+
+export function recordRulePatternNodeOutcome(
+  ctx: EvalContext,
+  pattern: PatternSpec,
+  node: CompositionNode,
+  passed: boolean,
+): void {
+  if (pattern.anatomy || !isNodeInMetricsScope(ctx, node)) {
+    return
+  }
+
+  let entry = ctx.rulePatternNodeStatus.get(pattern.id)
+
+  if (!entry) {
+    entry = { pattern, nodes: new Map() }
+    ctx.rulePatternNodeStatus.set(pattern.id, entry)
+  }
+
+  const prev = entry.nodes.get(node)
+
+  if (prev === undefined) {
+    entry.nodes.set(node, passed)
+  } else if (!passed && prev) {
+    entry.nodes.set(node, false)
   }
 }
