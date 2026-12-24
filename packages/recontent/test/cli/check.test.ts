@@ -2645,4 +2645,170 @@ export function Page() {
     expect(inspectRes.stdout).toContain('## Patterns')
     expect(inspectRes.stdout).toContain('`no-nested-dialog`')
   })
+
+  test('code review CLI regressions: external snapshot sourceFilePath isolation, explicit ignored dir, scoped unused directives, anatomy-owned --rule, empty flag args', () => {
+    const dsDir = makeScratchDir('cr-ext-ds')
+    const appDir = makeScratchDir('cr-ext-app')
+
+    // Published external DS snapshot containing repo-relative sourceFilePath `src/Button.tsx`
+    const extSnapshot = {
+      schemaVersion: '7',
+      kind: 'snapshot',
+      themes: [],
+      tokens: [],
+      components: [
+        {
+          name: 'Button',
+          import: "import { Button } from '@acme/ds'",
+          sourceFilePath: 'src/Button.tsx',
+          documented: true,
+          props: [],
+          inherits: [],
+          references: [],
+        },
+        {
+          name: 'Dialog',
+          import: "import { Dialog } from '@acme/ds'",
+          sourceFilePath: 'src/Dialog.tsx',
+          documented: true,
+          props: [],
+          inherits: [],
+          references: [],
+        },
+        {
+          name: 'Dialog.Header',
+          import: "import { Dialog } from '@acme/ds'",
+          sourceFilePath: 'src/Dialog.tsx',
+          documented: true,
+          props: [],
+          inherits: [],
+          references: [],
+        },
+      ],
+      patterns: [
+        {
+          schemaVersion: '1',
+          id: 'dialog',
+          name: 'Dialog',
+          category: 'overlay',
+          status: 'recommended',
+          description: 'Dialog pattern',
+          relatedComponents: ['Dialog', 'Dialog.Header'],
+          anatomy: {
+            component: 'Dialog',
+            enforce: 'error',
+            children: [{ component: 'Dialog.Header', cardinality: '1', ownedByParent: true }],
+          },
+          rules: [],
+        },
+        {
+          schemaVersion: '1',
+          id: 'no-raw',
+          name: 'No raw',
+          category: 'action',
+          status: 'recommended',
+          description: 'No raw button',
+          relatedComponents: [],
+          rules: [
+            {
+              id: 'btn',
+              severity: 'error',
+              message: 'Use Button',
+              assert: { kind: 'noRawHtml', tags: ['button'] },
+            },
+          ],
+        },
+      ],
+    }
+    const snapPath = path.join(dsDir, 'recontent.json')
+    fs.writeFileSync(snapPath, JSON.stringify(extSnapshot, null, 2))
+
+    fs.mkdirSync(path.join(appDir, 'src'), { recursive: true })
+    fs.mkdirSync(path.join(appDir, 'generated'), { recursive: true })
+    fs.writeFileSync(path.join(appDir, '.gitignore'), 'generated/\n')
+    fs.writeFileSync(
+      path.join(appDir, 'generated/Gen.tsx'),
+      'export function Gen() { return <button>ignored</button> }\n',
+    )
+    // Consumer has its own `src/Button.tsx` (must NOT be misclassified as DS) and imports `@acme/ds/Button`
+    fs.writeFileSync(
+      path.join(appDir, 'src/Button.tsx'),
+      'export function Button() { return <div /> }\n',
+    )
+    fs.writeFileSync(
+      path.join(appDir, 'src/Page.tsx'),
+      [
+        "import { Button as LocalButton } from './Button'",
+        "import { Button as DsButton } from '@acme/ds/Button'",
+        "import { Dialog } from '@acme/ds'",
+        'export function Page() {',
+        '  return (',
+        '    <div>',
+        '      <LocalButton />',
+        '      <DsButton />',
+        '      <Dialog.Header />',
+        '      {/* recontent-ignore-next-line no-raw/btn */}',
+        '      <button>ok</button>',
+        '    </div>',
+        '  )',
+        '}',
+      ].join('\n'),
+    )
+
+    // 1. Explicit ignored dir target (`generated`) respects `.gitignore`
+    const ignoredDirRes = runCli(['check', '--from', snapPath, 'generated', '--format', 'json'], {
+      cwd: appDir,
+    })
+    expect(ignoredDirRes.status).toBe(0)
+    expect(JSON.parse(ignoredDirRes.stdout).findings).toHaveLength(0)
+
+    // 2. --rule dialog/anatomy-owned is accepted and runs ONLY anatomy-owned (with canonical SARIF rule)
+    const ownedRes = runCli(
+      ['check', '--from', snapPath, '--rule', 'dialog/anatomy-owned', '--format', 'sarif'],
+      { cwd: appDir },
+    )
+    expect(ownedRes.status).toBe(0)
+    const ownedSarif = JSON.parse(ownedRes.stdout)
+    expect(ownedSarif.runs[0].results).toHaveLength(1)
+    expect(ownedSarif.runs[0].results[0].ruleId).toBe('dialog/anatomy-owned')
+    expect(ownedSarif.runs[0].tool.driver.rules[0].shortDescription.text).toContain(
+      'Owned subcomponents of "Dialog"',
+    )
+
+    // 3. External snapshot sourceFilePath does not classify consumer `./Button` as DS and allows `@acme/ds/Button`
+    const fullJson = JSON.parse(
+      runCli(['check', '--from', snapPath, '--format', 'json'], { cwd: appDir }).stdout,
+    )
+    // DsButton + Dialog.Header = 2 DS nodes; LocalButton = 1 custom node (inlined div -> transparent layout)
+    expect(fullJson.coverageBreakdown.ds).toBe(2)
+
+    // 4. --report-unused-disable-directives with --pattern does not falsely flag directives for unselected rules
+    const scopedUnused = runCli(
+      [
+        'check',
+        '--from',
+        snapPath,
+        '--pattern',
+        'dialog',
+        '--report-unused-disable-directives',
+        'error',
+        '--format',
+        'json',
+      ],
+      { cwd: appDir },
+    )
+    const scopedUnusedJson = JSON.parse(scopedUnused.stdout)
+    expect(
+      scopedUnusedJson.findings.some(
+        (f: { ruleId: string }) => f.ruleId === 'unused-disable-directive',
+      ),
+    ).toBe(false)
+
+    // 5. Empty string flag arguments exit 2 instead of being treated as positional cwd path
+    const emptyUnused = runCli(
+      ['check', '--from', snapPath, '--report-unused-disable-directives', ''],
+      { cwd: appDir },
+    )
+    expect(emptyUnused.status).toBe(2)
+  })
 })

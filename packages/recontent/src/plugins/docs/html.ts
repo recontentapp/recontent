@@ -2,6 +2,7 @@ import {
   formatAnatomySummary,
   groupByCategory,
   groupGuidesByCategory,
+  patternMatchesComponentName,
   propCount,
   ComponentInfo,
   GuideInfo,
@@ -1712,24 +1713,11 @@ ${tokenPanels}
   }
 
   const patternsByRoot = new Map<string, PatternSpec[]>()
-  const patternsByExact = new Map<string, PatternSpec[]>()
 
   for (const pattern of model.patterns) {
     const seenRoots = new Set<string>()
-    const seenExact = new Set<string>()
 
     for (const rc of pattern.relatedComponents) {
-      if (!seenExact.has(rc)) {
-        seenExact.add(rc)
-        const list = patternsByExact.get(rc)
-
-        if (list) {
-          list.push(pattern)
-        } else {
-          patternsByExact.set(rc, [pattern])
-        }
-      }
-
       const root = rc.split('.')[0]
 
       if (!seenRoots.has(root)) {
@@ -1751,29 +1739,13 @@ ${tokenPanels}
     }
 
     const root = componentName.split('.')[0]
-    const candidates =
-      componentName === root
-        ? (patternsByRoot.get(root) ?? [])
-        : [...(patternsByExact.get(componentName) ?? []), ...(patternsByExact.get(root) ?? [])]
-    const seen = new Set<string>()
-    const result: PatternSpec[] = []
+    const candidates = patternsByRoot.get(root)
 
-    for (const p of candidates) {
-      if (
-        !seen.has(p.id) &&
-        p.relatedComponents.some(
-          (rc) =>
-            rc === componentName ||
-            rc.startsWith(`${componentName}.`) ||
-            componentName.startsWith(`${rc}.`),
-        )
-      ) {
-        seen.add(p.id)
-        result.push(p)
-      }
+    if (!candidates || candidates.length === 0) {
+      return []
     }
 
-    return result
+    return candidates.filter((p) => patternMatchesComponentName(p, componentName))
   }
 
   const componentsView = hasComponents

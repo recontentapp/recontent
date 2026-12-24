@@ -42,16 +42,66 @@ export function isSameOrDescendant(targetPath: string, ancestorPath: string): bo
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))
 }
 
+const CHECKABLE_FILE_RE = /\.(?:tsx|jsx|css|css\.ts)$/i
+
+export function isCheckableFile(filePath: string): boolean {
+  return CHECKABLE_FILE_RE.test(filePath)
+}
+
 /**
- * Returns true if a relative posix path stays inside its anchor root (not empty, not `..`,
- * not starting with `../`, and not absolute).
+ * Returns true if a relative posix path stays strictly inside its anchor root
+ * (not empty, not `.`, not `..`, not starting with `../`, and not absolute).
  */
 export function isRelativeWithinRoot(relPosix: string): boolean {
   return (
     relPosix !== '' &&
+    relPosix !== '.' &&
     relPosix !== '..' &&
     !relPosix.startsWith('../') &&
     !path.posix.isAbsolute(relPosix) &&
     !/^[A-Za-z]:\//.test(relPosix)
   )
+}
+
+/**
+ * Returns `absPath` relative to `anchorRoot` as a POSIX path, falling back to
+ * `safeRealpath` normalization when symlink prefixes differ (e.g. `/tmp` vs `/private/tmp`).
+ */
+export function relativeFromAnchor(anchorRoot: string, absPath: string): string {
+  const lexical = toPosix(path.relative(anchorRoot, absPath))
+
+  if (lexical === '' || lexical === '.' || isRelativeWithinRoot(lexical)) {
+    return lexical
+  }
+
+  const realAnchor = safeRealpath(anchorRoot)
+  const realTarget = safeRealpath(absPath)
+
+  if (isSameOrDescendant(realTarget, realAnchor)) {
+    return toPosix(path.relative(realAnchor, realTarget))
+  }
+
+  return lexical
+}
+
+export function isInsideDirSet(relPosix: string, dirs: ReadonlySet<string> | undefined): boolean {
+  if (!dirs || dirs.size === 0) {
+    return false
+  }
+
+  if (dirs.has(relPosix)) {
+    return true
+  }
+
+  let idx = relPosix.indexOf('/')
+
+  while (idx !== -1) {
+    if (dirs.has(relPosix.slice(0, idx))) {
+      return true
+    }
+
+    idx = relPosix.indexOf('/', idx + 1)
+  }
+
+  return false
 }

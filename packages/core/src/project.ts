@@ -13,7 +13,6 @@ import { Logger, LogLevel, createLogger } from './logger.js'
 import { type PatternPropRequirements } from './patterns/cross-check.js'
 import { type ResolvedPatterns } from './patterns/model.js'
 import { resolvePatterns } from './patterns/validate.js'
-export { mergeExtendedPatterns, mergeExtendedSnapshot } from './snapshot/merge.js'
 import { readSnapshot } from './snapshot/read.js'
 import { Introspected, Snapshot } from './snapshot/types.js'
 

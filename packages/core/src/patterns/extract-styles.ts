@@ -6,6 +6,7 @@ import {
   isNullishLiteral,
   unwrapExpression,
   walkAstChildren,
+  walkStatements,
 } from './ast-helpers.js'
 import { buildLineStarts } from './line-index.js'
 import {
@@ -236,17 +237,26 @@ function extractCssVarRefs(
   return refs
 }
 
+function isCssPropStartCode(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 45 // A-Z, a-z, -
+}
+
+function isCssIdentCode(code: number): boolean {
+  return isCssPropStartCode(code) || (code >= 48 && code <= 57) || code === 95 // 0-9, _
+}
+
 function stripCssVarCalls(val: string): string {
   if (!/var\s*\(/i.test(val)) {
     return val
   }
 
   let out = ''
+  let chunkStart = 0
   let i = 0
 
   while (i < val.length) {
     if (
-      (i === 0 || !/[a-zA-Z0-9_-]/.test(val[i - 1])) &&
+      (i === 0 || !isCssIdentCode(val.charCodeAt(i - 1))) &&
       val.slice(i, i + 4).toLowerCase() === 'var('
     ) {
       let j = i + 4
@@ -269,14 +279,23 @@ function stripCssVarCalls(val: string): string {
           j++
         }
 
+        out += val.slice(chunkStart, i)
         out += ' '
         i = j
+        chunkStart = i
         continue
       }
     }
 
-    out += val[i]
     i++
+  }
+
+  if (chunkStart === 0) {
+    return val
+  }
+
+  if (chunkStart < val.length) {
+    out += val.slice(chunkStart)
   }
 
   return out
@@ -334,44 +353,45 @@ export function detectTailwindArbitraryOccurrences(
   return occurrences
 }
 
-function classifyStylePropValue(
-  key: string,
-  val: string | number,
-): InlineStyleProperty | undefined {
+function classifyStylePropValues(key: string, val: string | number): InlineStyleProperty[] {
+  const categories: InlineStyleProperty[] = []
+
   if (typeof val === 'string') {
-    const stripped = stripCssVarCalls(val).trim()
+    const stripped = stripCssVarCalls(val)
+      .replace(/\s*!important\s*$/i, '')
+      .trim()
 
     if (!stripped) {
-      return undefined
+      return categories
     }
 
     if (COLOR_PROP_KEY_RE.test(key) && hasHardcodedColor(stripped)) {
-      return 'color'
+      categories.push('color')
     }
 
     if (BG_PROP_KEY_RE.test(key) && hasHardcodedColor(stripped)) {
-      return 'background'
+      categories.push('background')
     }
 
     if (
       SPACING_PROP_KEY_RE.test(key) &&
       (NON_ZERO_LEN_RE.test(stripped) || NON_ZERO_NUM_RE.test(stripped))
     ) {
-      return 'spacing'
+      categories.push('spacing')
     }
 
     if (
       RADIUS_PROP_KEY_RE.test(key) &&
       (NON_ZERO_LEN_RE.test(stripped) || NON_ZERO_NUM_RE.test(stripped))
     ) {
-      return 'radius'
+      categories.push('radius')
     }
 
     if (
       SHADOW_PROP_KEY_RE.test(key) &&
       !/^(?:none|inherit|initial|unset|revert)$/i.test(stripped)
     ) {
-      return 'shadow'
+      categories.push('shadow')
     }
 
     if (TYPOGRAPHY_PROP_KEY_RE.test(key)) {
@@ -379,11 +399,9 @@ function classifyStylePropValue(
         /^(?:fontFamily|font-family|font)$/i.test(key) &&
         !/^(?:inherit|initial|unset|revert)$/i.test(stripped)
       ) {
-        return 'typography'
-      }
-
-      if (NON_ZERO_LEN_RE.test(stripped) || NON_ZERO_NUM_RE.test(stripped)) {
-        return 'typography'
+        categories.push('typography')
+      } else if (NON_ZERO_LEN_RE.test(stripped) || NON_ZERO_NUM_RE.test(stripped)) {
+        categories.push('typography')
       }
     }
 
@@ -391,39 +409,39 @@ function classifyStylePropValue(
       BORDER_PROP_KEY_RE.test(key) &&
       (NON_ZERO_LEN_RE.test(stripped) || NON_ZERO_NUM_RE.test(stripped))
     ) {
-      return 'border'
+      categories.push('border')
     }
 
-    return undefined
+    return categories
   }
 
   // Numeric literal (React / vanilla-extract treats non-zero numbers as px)
   if (val === 0) {
-    return undefined
+    return categories
   }
 
   if (SPACING_PROP_KEY_RE.test(key)) {
-    return 'spacing'
+    categories.push('spacing')
   }
 
   if (RADIUS_PROP_KEY_RE.test(key)) {
-    return 'radius'
+    categories.push('radius')
   }
 
   if (TYPOGRAPHY_PROP_KEY_RE.test(key)) {
-    return 'typography'
+    categories.push('typography')
   }
 
   if (BORDER_PROP_KEY_RE.test(key)) {
-    return 'border'
+    categories.push('border')
   }
 
-  return undefined
+  return categories
 }
 
 /**
  * Extracts static string/number literals from a style property value expression,
- * including `ConditionalExpression` when both branches are static literals/nullish.
+ * including `ConditionalExpression` and `LogicalExpression` (`&&`, `||`, `??`).
  */
 function extractStaticStyleLiterals(node: AstNode | null | undefined): (string | number)[] {
   const expr = unwrapExpression(node)
@@ -456,6 +474,16 @@ function extractStaticStyleLiterals(node: AstNode | null | undefined): (string |
     return [...leftLits, ...rightLits]
   }
 
+  if (expr.type === 'LogicalExpression') {
+    if (expr.operator === '&&') {
+      return extractStaticStyleLiterals(expr.right)
+    }
+
+    if (expr.operator === '||' || expr.operator === '??') {
+      return [...extractStaticStyleLiterals(expr.left), ...extractStaticStyleLiterals(expr.right)]
+    }
+  }
+
   return []
 }
 
@@ -464,12 +492,10 @@ function classifyStylePropertyEntry(
   lits: readonly (string | number)[],
   sourceLoc: string,
 ): {
-  matchedCategory?: InlineStyleProperty
-  matchedValues: string[]
+  matchedByCategory: Map<InlineStyleProperty, string[]>
   cssVarReferences: CssVarReference[]
 } {
-  let matchedCategory: InlineStyleProperty | undefined
-  const matchedValues: string[] = []
+  const matchedByCategory = new Map<InlineStyleProperty, string[]>()
   const cssVarReferences: CssVarReference[] = []
 
   for (const lit of lits) {
@@ -477,19 +503,27 @@ function classifyStylePropertyEntry(
       cssVarReferences.push(...extractCssVarRefs(lit, key, sourceLoc))
     }
 
-    const kind = classifyStylePropValue(key, lit)
+    const categories = classifyStylePropValues(key, lit)
 
-    if (kind) {
-      matchedCategory ??= kind
+    if (categories.length > 0) {
       const str = String(lit)
 
-      if (!matchedValues.includes(str)) {
-        matchedValues.push(str)
+      for (const cat of categories) {
+        let values = matchedByCategory.get(cat)
+
+        if (!values) {
+          values = []
+          matchedByCategory.set(cat, values)
+        }
+
+        if (!values.includes(str)) {
+          values.push(str)
+        }
       }
     }
   }
 
-  return { matchedCategory, matchedValues, cssVarReferences }
+  return { matchedByCategory, cssVarReferences }
 }
 
 export function detectStyleMetaFromStyleExpr(
@@ -535,6 +569,11 @@ export function detectStyleMetaFromStyleExpr(
     }
 
     for (const prop of expr.properties) {
+      if (prop.type === 'SpreadElement') {
+        collectFromExpr(prop.argument, true)
+        continue
+      }
+
       if (prop.type !== 'Property') {
         continue
       }
@@ -559,11 +598,11 @@ export function detectStyleMetaFromStyleExpr(
       const classified = classifyStylePropertyEntry(key, lits, sourceLoc)
       cssVarReferences.push(...classified.cssVarReferences)
 
-      if (classified.matchedCategory) {
+      for (const [category, values] of classified.matchedByCategory) {
         occurrences.push({
-          category: classified.matchedCategory,
+          category,
           property: key,
-          value: classified.matchedValues.join(' | '),
+          value: values.join(' | '),
           sourceLoc,
         })
       }
@@ -606,10 +645,10 @@ export function extractCssNodes(filePath: string, css: string): CompositionNode[
     }
 
     // Look for property declaration `prop: value;` inside blocks
-    if (/[a-zA-Z-]/.test(css[i])) {
+    if (isCssPropStartCode(css.charCodeAt(i))) {
       const propStart = i
 
-      while (i < len && /[a-zA-Z0-9_-]/.test(css[i])) {
+      while (i < len && isCssIdentCode(css.charCodeAt(i))) {
         i++
       }
 
@@ -623,8 +662,9 @@ export function extractCssNodes(filePath: string, css: string): CompositionNode[
       if (css[ws] === ':' && !propName.startsWith('--')) {
         let valPos = ws + 1
         let hasOpenBrace = false
+        let parenDepth = 0
 
-        while (valPos < len && css[valPos] !== ';' && css[valPos] !== '}') {
+        while (valPos < len && (parenDepth > 0 || (css[valPos] !== ';' && css[valPos] !== '}'))) {
           const ch = css[valPos]
 
           if (ch === '"' || ch === "'") {
@@ -648,7 +688,19 @@ export function extractCssNodes(filePath: string, css: string): CompositionNode[
             continue
           }
 
-          if (ch === '{') {
+          if (ch === '(') {
+            parenDepth++
+            valPos++
+            continue
+          }
+
+          if (ch === ')' && parenDepth > 0) {
+            parenDepth--
+            valPos++
+            continue
+          }
+
+          if (ch === '{' && parenDepth === 0) {
             hasOpenBrace = true
             break
           }
@@ -663,29 +715,27 @@ export function extractCssNodes(filePath: string, css: string): CompositionNode[
         }
 
         if (!hasOpenBrace) {
-          const rawVal = css
-            .slice(ws + 1, valPos)
-            .replaceAll(/\/\*[\s\S]*?\*\//g, '')
-            .trim()
-          const kind = classifyStylePropValue(propName, rawVal)
+          const sliceVal = css.slice(ws + 1, valPos)
+          const rawVal = (
+            sliceVal.includes('/*') ? sliceVal.replaceAll(/\/\*[\s\S]*?\*\//g, '') : sliceVal
+          ).trim()
+          const categories = classifyStylePropValues(propName, rawVal)
           const sourceLoc = formatLoc(filePath, lineStarts, propStart)
           const cssVarReferences = extractCssVarRefs(rawVal, propName, sourceLoc)
 
-          if (kind || cssVarReferences.length > 0) {
+          if (categories.length > 0 || cssVarReferences.length > 0) {
             nodes.push({
               kind: 'html',
               tag: 'style',
-              ...(kind
+              ...(categories.length > 0
                 ? {
-                    inlineStyleProperties: [kind],
-                    inlineStyleOccurrences: [
-                      {
-                        category: kind,
-                        property: propName,
-                        value: rawVal,
-                        sourceLoc,
-                      },
-                    ],
+                    inlineStyleProperties: categories,
+                    inlineStyleOccurrences: categories.map((category) => ({
+                      category,
+                      property: propName,
+                      value: rawVal,
+                      sourceLoc,
+                    })),
                   }
                 : {}),
               ...(cssVarReferences.length > 0 ? { cssVarReferences } : {}),
@@ -761,16 +811,18 @@ export function extractVanillaExtractNodes(
     // Descend into `styleVariants(map, (val) => ({ ... }))` callback bodies
     if (obj.type === 'ArrowFunctionExpression' || obj.type === 'FunctionExpression') {
       if (obj.body?.type === 'BlockStatement') {
-        walkAstChildren(obj.body, (child) => {
-          if (child.type === 'ReturnStatement') {
-            walkStyleObject(child.argument)
-          } else {
-            walkAstChildren(child, (inner) => {
-              if (inner.type === 'ReturnStatement') {
-                walkStyleObject(inner.argument)
-              }
-            })
+        walkStatements(obj.body, (stmt) => {
+          if (stmt.type === 'FunctionDeclaration' || stmt.type === 'ClassDeclaration') {
+            return false
           }
+
+          if (stmt.type === 'ReturnStatement') {
+            walkStyleObject(stmt.argument)
+
+            return false
+          }
+
+          return undefined
         })
       } else {
         walkStyleObject(obj.body)
@@ -784,6 +836,11 @@ export function extractVanillaExtractNodes(
     }
 
     for (const prop of obj.properties) {
+      if (prop.type === 'SpreadElement') {
+        walkStyleObject(prop.argument)
+        continue
+      }
+
       if (prop.type !== 'Property') {
         continue
       }
@@ -804,45 +861,40 @@ export function extractVanillaExtractNodes(
         continue
       }
 
-      if (val.type === 'ConditionalExpression' || val.type === 'LogicalExpression') {
-        const lits = extractStaticStyleLiterals(val)
-
-        if (lits.length === 0) {
-          walkStyleObject(val)
-          continue
-        }
-      }
-
       const lits = extractStaticStyleLiterals(val)
 
       if (lits.length === 0) {
+        if (val.type === 'ConditionalExpression' || val.type === 'LogicalExpression') {
+          walkStyleObject(val)
+        }
+
         continue
       }
 
       const sourceLoc = formatLoc(filePath, lineStarts, prop.start ?? val.start ?? 0)
-      const { matchedCategory, matchedValues, cssVarReferences } = classifyStylePropertyEntry(
+      const { matchedByCategory, cssVarReferences } = classifyStylePropertyEntry(
         key,
         lits,
         sourceLoc,
       )
 
-      if (matchedCategory || cssVarReferences.length > 0) {
+      if (matchedByCategory.size > 0 || cssVarReferences.length > 0) {
+        const categories = [...matchedByCategory.keys()]
+        const firstValues = categories.length > 0 ? matchedByCategory.get(categories[0])! : []
         const displayVal =
-          matchedValues.length > 0 ? matchedValues.join(' | ') : lits.map(String).join(' | ')
+          firstValues.length > 0 ? firstValues.join(' | ') : lits.map(String).join(' | ')
         nodes.push({
           kind: 'html',
           tag: 'style',
-          ...(matchedCategory
+          ...(categories.length > 0
             ? {
-                inlineStyleProperties: [matchedCategory],
-                inlineStyleOccurrences: [
-                  {
-                    category: matchedCategory,
-                    property: key,
-                    value: displayVal,
-                    sourceLoc,
-                  },
-                ],
+                inlineStyleProperties: categories,
+                inlineStyleOccurrences: categories.map((category) => ({
+                  category,
+                  property: key,
+                  value: matchedByCategory.get(category)!.join(' | '),
+                  sourceLoc,
+                })),
               }
             : {}),
           ...(cssVarReferences.length > 0 ? { cssVarReferences } : {}),

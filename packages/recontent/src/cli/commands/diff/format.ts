@@ -603,6 +603,9 @@ function describePatternChange(change: PatternChange): string {
     case 'anatomyEnforceChanged': {
       return `**anatomy enforcement** ${code(change.from)} -> ${code(change.to)}`
     }
+    case 'anatomyOwnedChanged': {
+      return `**anatomy-owned enforcement** ${code(change.from)} -> ${code(change.to)}`
+    }
     case 'anatomyChanged': {
       return `**anatomy** changed (${change.enforce})`
     }

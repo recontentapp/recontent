@@ -9,6 +9,7 @@ import {
   applyInlineIgnores,
   createSnapshot,
   evaluatePatterns,
+  mergeExtendedSnapshot,
   sortFindings,
 } from '@recontentapp/core'
 import {
@@ -17,8 +18,6 @@ import {
   LoadedGuides,
   Project,
   extractCompositionFromFiles,
-  loadImportEdgeCache,
-  mergeExtendedSnapshot,
   resolveExtendedProject,
 } from '@recontentapp/core/node'
 import ts from 'typescript'
@@ -26,7 +25,7 @@ import ts from 'typescript'
 import { collectLocalImports } from '../../config-graph.js'
 import { plural } from '../../utils/format.js'
 import { displayPath } from '../../utils/fs.js'
-import { isSameOrDescendant, safeRealpath } from '../../utils/paths.js'
+import { findGitRoot, isSameOrDescendant, safeRealpath } from '../../utils/paths.js'
 import { collectCheckFiles } from '../check/files.js'
 import { rebaseFindingPaths } from '../check/format.js'
 import { filterPatternsBySelection } from '../check/select.js'
@@ -125,6 +124,7 @@ function formatCheckUiReport(
   fileCount: number,
   diagnostics: ExtractionDiagnostics,
   extraWarnings: readonly string[] = [],
+  ignoredInfo?: { ignoredCount: number; ignoredDirCount: number },
 ): string {
   const { findings, counts, patternCount, ruleCount } = report
   const total = counts.error + counts.warning + counts.info
@@ -151,10 +151,16 @@ function formatCheckUiReport(
   const lines: string[] = []
 
   if (fileCount === 0 || diagnostics.filesParsed === 0) {
+    const wasIgnored =
+      fileCount === 0 &&
+      ignoredInfo !== undefined &&
+      (ignoredInfo.ignoredCount > 0 || ignoredInfo.ignoredDirCount > 0)
     lines.push(
-      fileCount === 0
-        ? 'No checkable files matched the provided paths.'
-        : `No files could be parsed (${plural(fileCount, 'file')} checked).`,
+      wasIgnored
+        ? 'All checkable files in the provided paths were ignored (by .gitignore, auto-excluded DS sources, or ignorePatterns).'
+        : fileCount === 0
+          ? 'No checkable files matched the provided paths.'
+          : `No files could be parsed (${plural(fileCount, 'file')} checked).`,
     )
   } else if (total === 0) {
     lines.push(
@@ -198,11 +204,12 @@ function runCheckUiOnSnapshot(options: {
   snapshot: Snapshot
   cwd: string
   anchorRoot: string
+  gitRoot?: string
   input: CheckUiInput
   dsIdentity: FinalizedDsIdentity
   warnings?: readonly string[]
 }): CheckUiExecution {
-  const { snapshot, cwd, anchorRoot, input, dsIdentity, warnings = [] } = options
+  const { snapshot, cwd, anchorRoot, gitRoot, input, dsIdentity, warnings = [] } = options
   const allPatterns = snapshot.patterns ?? []
 
   if (allPatterns.length === 0) {
@@ -247,6 +254,7 @@ function runCheckUiOnSnapshot(options: {
   let directives
   let diagnostics: ExtractionDiagnostics
   let fileCount = 0
+  let ignoredInfo: { ignoredCount: number; ignoredDirCount: number } | undefined
   let partialScope = true
 
   if (hasFiles) {
@@ -287,18 +295,53 @@ function runCheckUiOnSnapshot(options: {
         targetPaths: input.paths!,
         cwd,
         anchorRoot,
+        gitRoot,
         defaultToAnchorRoot: false,
         configIgnorePatterns: patternConfig?.ignorePatterns ?? [],
         defaultExcludedFiles: dsIdentity.defaultExcludedFiles,
         defaultExcludedDirs: dsIdentity.defaultExcludedDirs,
       })
-      fileCount = collected.filePaths.length
+
+      // Guard against symlinks inside a directory that point outside `canonicalAnchor`.
+      const safeFilePaths: string[] = []
+
+      for (const relPosix of collected.filePaths) {
+        const absPath = path.resolve(anchorRoot, relPosix)
+
+        if (!isSameOrDescendant(safeRealpath(absPath), canonicalAnchor)) {
+          return {
+            ok: false,
+            errors: [
+              {
+                message: `Path "${relPosix}" escapes workspace root "${displayPath(cwd, anchorRoot)}".`,
+              },
+            ],
+          }
+        }
+
+        safeFilePaths.push(relPosix)
+      }
+
+      fileCount = safeFilePaths.length
+      ignoredInfo = {
+        ignoredCount: collected.ignoredCount,
+        ignoredDirCount: collected.ignoredDirCount,
+      }
       partialScope = !collected.coversAllAnchorRoot
 
-      const importEdgeCache = loadImportEdgeCache(anchorRoot)
       const extracted = extractCompositionFromFiles({
-        filePaths: collected.filePaths,
-        readFile: (relPosix) => fs.readFileSync(path.resolve(anchorRoot, relPosix), 'utf8'),
+        filePaths: safeFilePaths,
+        readFile: (relPosix) => {
+          const absPath = path.resolve(anchorRoot, relPosix)
+
+          if (!isSameOrDescendant(safeRealpath(absPath), canonicalAnchor)) {
+            throw new Error(
+              `Path "${relPosix}" escapes workspace root "${displayPath(cwd, anchorRoot)}".`,
+            )
+          }
+
+          return fs.readFileSync(absPath, 'utf8')
+        },
         cwd: anchorRoot,
         existingLocalFiles: collected.existingLocalFiles,
         dsSpecifiers: dsIdentity.effectiveDsSpecifiers,
@@ -307,9 +350,7 @@ function runCheckUiOnSnapshot(options: {
         dsImportRoots: dsIdentity.dsImportRoots,
         knownDsComponents: dsIdentity.knownDsComponents,
         patternConfig,
-        getFileImportScan: (filePath) => importEdgeCache.getScan(filePath),
       })
-      importEdgeCache.save()
 
       tree = extracted.tree
       directives = extracted.directives
@@ -355,12 +396,13 @@ function runCheckUiOnSnapshot(options: {
 
   return {
     ok: true,
-    output: formatCheckUiReport(finalReport, fileCount, diagnostics, warnings),
+    output: formatCheckUiReport(finalReport, fileCount, diagnostics, warnings, ignoredInfo),
   }
 }
 
 type LocalState = {
   project: Project
+  anchorGitRoot?: string
   configFiles: string[]
   configStamp: string
   baseSnapshot: Snapshot
@@ -412,6 +454,7 @@ function createLocalInspector(options: Extract<McpOptions, { configPath: string 
 
     return {
       project,
+      anchorGitRoot: findGitRoot(path.resolve(project.root)),
       configFiles,
       configStamp: stampOf(configFiles),
       baseSnapshot,
@@ -600,15 +643,20 @@ function createLocalInspector(options: Extract<McpOptions, { configPath: string 
       }
 
       const introspected = current.components?.found?.introspection
-      const effectiveSnapshot: Snapshot = {
+      const localWithComponents: Snapshot = {
         ...current.baseSnapshot,
         ...(introspected ? { components: introspected.components, types: introspected.types } : {}),
       }
+      const effectiveSnapshot: Snapshot =
+        introspected && current.extendedSnapshot
+          ? mergeExtendedSnapshot(localWithComponents, current.extendedSnapshot)
+          : localWithComponents
 
       return runCheckUiOnSnapshot({
         snapshot: effectiveSnapshot,
         cwd,
         anchorRoot,
+        gitRoot: current.anchorGitRoot,
         input,
         dsIdentity: getDsIdentity(current, anchorRoot),
         warnings,
@@ -627,6 +675,7 @@ function createHeadlessInspector(options: Extract<McpOptions, { from: string }>)
 } {
   const { from, cwd } = options
   const anchorRoot = path.resolve(cwd)
+  const anchorGitRoot = findGitRoot(anchorRoot)
   // Eagerly, so that a missing package or a bad snapshot stops the server before it serves.
   let { loaded, file } = loadHeadlessSnapshot(from, cwd)
   const hasComponents = loaded.snapshot.components !== undefined
@@ -700,6 +749,7 @@ function createHeadlessInspector(options: Extract<McpOptions, { from: string }>)
         snapshot: loaded.snapshot,
         cwd,
         anchorRoot,
+        gitRoot: anchorGitRoot,
         input,
         dsIdentity: getDsIdentity(),
       })

@@ -40,8 +40,6 @@ export {
   loadIntrospection,
   loadProject,
   loadProjectGuides,
-  mergeExtendedPatterns,
-  mergeExtendedSnapshot,
   resolveExtendedProject,
   resolveProjectPatterns,
   type Components,

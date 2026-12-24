@@ -1,5 +1,6 @@
 import { DocToken } from '../snapshot/doc-token.js'
 import { CompiledAnatomyNode, evaluateAnatomy, expandListBranches } from './anatomy.js'
+import { encodeBaselineFile } from './baseline-key.js'
 import {
   COMPONENT_NAME_RE,
   MAX_CALL_SITE_LOCS,
@@ -64,7 +65,6 @@ type ContextualFindingRef = {
   innerChain: string[]
   innerPath: string[]
   upwardCallerDependent: boolean
-  elementLevel: boolean
 }
 
 type MemoBucket = {
@@ -109,6 +109,7 @@ export type EvaluatePatternsOptions = {
 
 type EvalContext = {
   roots: CompositionNode[]
+  rootsByFile: Map<string, CompositionNode[]>
   tokenMatcher?: TokenMatcher
   suppressedFingerprints?: ReadonlySet<string>
   partialScope: boolean
@@ -136,6 +137,7 @@ type EvalContext = {
   ruleIndex: RuleIndex
   ancestorMatchCounts: Int32Array
   ancestors: CompositionNode[]
+  activeBranches: Map<CompositionNode, number>
   callSiteStack: string[]
   frameStack: MemoFrame[]
   pathSegments: string[]
@@ -252,12 +254,31 @@ function computeCtxKey(ctx: EvalContext): string {
     key += `|${bits}`
   }
 
-  const { parentSelectors } = ctx.ruleIndex
+  const { parentSelectors, hasSiblingConditions } = ctx.ruleIndex
 
-  if (parentSelectors.length > 0) {
+  if (parentSelectors.length > 0 || hasSiblingConditions) {
     const immParent = ctx.ancestors.at(-1)
     const semParent = findParentNode(ctx, 'semantic')
-    let pBits = ''
+    let pBits = `${immParent !== undefined ? '1' : '0'}${semParent !== undefined ? '1' : '0'}`
+
+    if (hasSiblingConditions) {
+      let hasDynamicAnc = false
+
+      for (let i = ctx.ancestors.length - 1; i >= 0; i--) {
+        const anc = ctx.ancestors[i]
+
+        if (anc.kind !== 'branch' && anc.hasDynamicChildren) {
+          hasDynamicAnc = true
+          break
+        }
+
+        if (anc === semParent) {
+          break
+        }
+      }
+
+      pBits += hasDynamicAnc ? '1' : '0'
+    }
 
     for (let i = 0; i < parentSelectors.length; i++) {
       const sel = parentSelectors[i]
@@ -277,7 +298,6 @@ function recordFrameRef(
   innerChain: string[],
   innerPath: string[],
   upwardCallerDependent: boolean,
-  elementLevel: boolean,
 ): void {
   const count = frame.countsByFinding.get(finding) ?? 0
 
@@ -286,7 +306,57 @@ function recordFrameRef(
   }
 
   frame.countsByFinding.set(finding, count + 1)
-  frame.refs.push({ finding, innerChain, innerPath, upwardCallerDependent, elementLevel })
+  frame.refs.push({ finding, innerChain, innerPath, upwardCallerDependent })
+}
+
+function addCallSiteFilesToCallerContext(
+  ctx: EvalContext,
+  findingId: string,
+): Set<string> | undefined {
+  if (!ctx.callerContextFilesOut || ctx.callSiteStack.length === 0) {
+    return undefined
+  }
+
+  let set = ctx.callerContextFilesOut.get(findingId)
+
+  for (let i = 0; i < ctx.callSiteStack.length; i++) {
+    const hopFile = extractFileFromSourceLoc(ctx.callSiteStack[i])
+
+    if (hopFile) {
+      if (!set) {
+        set = new Set()
+        ctx.callerContextFilesOut.set(findingId, set)
+      }
+
+      set.add(hopFile)
+    }
+  }
+
+  return set
+}
+
+function forwardRefsToParentFrame(
+  ctx: EvalContext,
+  parentFrame: MemoFrame,
+  refs: readonly ContextualFindingRef[],
+): void {
+  if (refs.length === 0) {
+    return
+  }
+
+  const parentPrefix = ctx.callSiteStack.slice(parentFrame.callSiteBaseDepth)
+  const parentPathPrefix = ctx.pathSegments.slice(parentFrame.pathBaseDepth)
+
+  for (let r = 0; r < refs.length; r++) {
+    const ref = refs[r]
+    recordFrameRef(
+      parentFrame,
+      ref.finding,
+      [...parentPrefix, ...ref.innerChain],
+      [...parentPathPrefix, ...ref.innerPath],
+      ref.upwardCallerDependent,
+    )
+  }
 }
 
 function recordCallerContext(
@@ -304,22 +374,9 @@ function recordCallerContext(
     return
   }
 
-  let set = ctx.callerContextFilesOut.get(findingId)
-
-  if (upwardCallerDependent) {
-    for (let i = 0; i < ctx.callSiteStack.length; i++) {
-      const hopFile = extractFileFromSourceLoc(ctx.callSiteStack[i])
-
-      if (hopFile) {
-        if (!set) {
-          set = new Set()
-          ctx.callerContextFilesOut.set(findingId, set)
-        }
-
-        set.add(hopFile)
-      }
-    }
-  }
+  const set = upwardCallerDependent
+    ? addCallSiteFilesToCallerContext(ctx, findingId)
+    : ctx.callerContextFilesOut.get(findingId)
 
   if (downwardCallerDependent) {
     const tmp = set ?? new Set<string>()
@@ -410,6 +467,7 @@ function matchesCondition(
       whenSelector,
       stopAt,
       boundarySelector: ctx.boundarySelector,
+      includeRoot: whenSelector === undefined && node.kind === 'branch',
       memoCache: descendantCountCache,
     })
 
@@ -431,28 +489,53 @@ function matchesCondition(
       parentChildren = parentNode.children
     } else {
       const targetFile = extractFileFromSourceLoc(node.sourceLoc)
-      parentChildren = targetFile
-        ? ctx.roots.filter((r) => extractFileFromSourceLoc(r.sourceLoc) === targetFile)
-        : ctx.roots
+      parentChildren =
+        targetFile !== undefined ? (ctx.rootsByFile.get(targetFile) ?? ctx.roots) : ctx.roots
     }
 
-    let bySelector = ctx.siblingCountCache.get(parentChildren)
+    const needsActiveScope =
+      ctx.activeBranches.size > 0 ||
+      parentChildren.some((c) => c.kind === 'branch' || c.propSlot !== undefined)
 
-    if (!bySelector) {
-      bySelector = new Map()
-      ctx.siblingCountCache.set(parentChildren, bySelector)
-    }
+    let count: number
 
-    let count = bySelector.get(match)
-
-    if (count === undefined) {
+    if (needsActiveScope) {
+      const { siblings } = findSemanticSiblingsContext({
+        target: node,
+        ancestors: ctx.ancestors,
+        roots: ctx.roots,
+        rootsByFile: ctx.rootsByFile,
+        activeBranches: ctx.activeBranches,
+        transparentComponents: ctx.transparentComponents,
+        transparentHtmlTags: ctx.transparentHtmlTags,
+      })
       count = countSemanticMatchesInList(
-        parentChildren,
+        siblings,
         match,
         ctx.transparentComponents,
         ctx.transparentHtmlTags,
       )
-      bySelector.set(match, count)
+    } else {
+      let bySelector = ctx.siblingCountCache.get(parentChildren)
+
+      if (!bySelector) {
+        bySelector = new Map()
+        ctx.siblingCountCache.set(parentChildren, bySelector)
+      }
+
+      const cached = bySelector.get(match)
+
+      if (cached !== undefined) {
+        count = cached
+      } else {
+        count = countSemanticMatchesInList(
+          parentChildren,
+          match,
+          ctx.transparentComponents,
+          ctx.transparentHtmlTags,
+        )
+        bySelector.set(match, count)
+      }
     }
 
     if (min !== undefined && count < min) {
@@ -551,21 +634,6 @@ function pushFinding(
         downwardCallerDependent,
       )
 
-      if (upwardCallerDependent) {
-        const topFrame = ctx.frameStack.at(-1)
-
-        if (topFrame) {
-          recordFrameRef(
-            topFrame,
-            existingElement,
-            ctx.callSiteStack.slice(topFrame.callSiteBaseDepth),
-            effectivePathSegments.slice(topFrame.pathBaseDepth),
-            true,
-            true,
-          )
-        }
-      }
-
       return
     }
   }
@@ -597,7 +665,6 @@ function pushFinding(
           ctx.callSiteStack.slice(topFrame.callSiteBaseDepth),
           effectivePathSegments.slice(topFrame.pathBaseDepth),
           upwardCallerDependent,
-          false,
         )
       }
 
@@ -652,6 +719,7 @@ function pushFinding(
   const dismissed = ctx.suppressedFingerprints?.has(id) ?? false
   const contentHash = computeNodeContentHash(node)
 
+  const encodedFile = file ? encodeBaselineFile(file) : ''
   let baselineKey: string
 
   if (elementLevel) {
@@ -659,7 +727,7 @@ function pushFinding(
     const isCssStyleNode = node.kind === 'html' && node.tag === 'style'
     const baseTagKey = contentHash ? `${label}[${contentHash}]` : label
     const tagKey = !isCssStyleNode && subKey ? `${baseTagKey}[${subKey}]` : baseTagKey
-    const ordinalKey = `${pattern.id}/${ruleId}:${file ?? ''}:${tagKey}`
+    const ordinalKey = `${pattern.id}/${ruleId}:${encodedFile}:${tagKey}`
     const ordinal = ctx.elementBaselineOrdinals.get(ordinalKey) ?? 0
     ctx.elementBaselineOrdinals.set(ordinalKey, ordinal + 1)
     baselineKey = `${ordinalKey}#${ordinal}`
@@ -668,8 +736,10 @@ function pushFinding(
     const pathKey =
       ruleId === 'anatomy'
         ? `${basePathKey}[${sha256Hex(params.message).slice(0, 8)}]`
-        : basePathKey
-    const ordinalKey = `${pattern.id}/${ruleId}:${file ?? ''}:${pathKey}`
+        : subKey
+          ? `${basePathKey}[${subKey}]`
+          : basePathKey
+    const ordinalKey = `${pattern.id}/${ruleId}:${encodedFile}:${pathKey}`
     const ordinal = ctx.contextualBaselineOrdinals.get(ordinalKey) ?? 0
     ctx.contextualBaselineOrdinals.set(ordinalKey, ordinal + 1)
     baselineKey = ordinal === 0 ? ordinalKey : `${ordinalKey}#${ordinal}`
@@ -749,7 +819,7 @@ function pushFinding(
     ctx.contextualFindingsByKey.set(contextualGroupKey, finding)
   }
 
-  if (!elementLevel || upwardCallerDependent) {
+  if (!elementLevel) {
     const topFrame = ctx.frameStack.at(-1)
 
     if (topFrame) {
@@ -759,7 +829,6 @@ function pushFinding(
         ctx.callSiteStack.slice(topFrame.callSiteBaseDepth),
         effectivePathSegments.slice(topFrame.pathBaseDepth),
         upwardCallerDependent,
-        elementLevel,
       )
     }
   }
@@ -861,7 +930,6 @@ function checkUniquePropInList(
   startNodes: readonly CompositionNode[],
   compiled: CompiledRule,
   propName: string,
-  siblingOrdinal: number,
   upwardCallerDependent: boolean,
   downwardCallerDependent: boolean,
 ): void {
@@ -871,12 +939,16 @@ function checkUniquePropInList(
   const includeNestedScopes =
     compiled.rule.assert.kind === 'uniqueProp' ? compiled.rule.assert.includeNestedScopes : false
   const hasStop = stopAt !== undefined || ctx.boundarySelector !== undefined
-  const visitedSharedSubtrees = new WeakMap<CompositionNode, Set<string | number | boolean>>()
+  const visitedSharedSubtrees = new WeakMap<
+    readonly CompositionNode[],
+    Set<string | number | boolean>
+  >()
 
   function walk(
     nodes: readonly CompositionNode[],
     seen: Map<string | number | boolean, CompositionNode>,
     relPath: string[],
+    collector?: Set<string | number | boolean>,
   ): void {
     const ordinals = new Map<string, number>()
 
@@ -892,7 +964,7 @@ function checkUniquePropInList(
         for (let b = 0; b < child.branches.length; b++) {
           const branchSeen = new Map(seen)
           relPath.push(`branch[${ord}:${b}]`)
-          walk(child.branches[b], branchSeen, relPath)
+          walk(child.branches[b], branchSeen, relPath, collector)
           relPath.pop()
 
           for (const [k, v] of branchSeen) {
@@ -916,7 +988,7 @@ function checkUniquePropInList(
 
       // Avoid re-walking identical shared DAG subtrees when none of their values collide with `seen`
       if (child.kind === 'custom' && child.shared === true) {
-        const cachedVals = visitedSharedSubtrees.get(child)
+        const cachedVals = visitedSharedSubtrees.get(child.children)
 
         if (cachedVals !== undefined) {
           let hasOverlap = false
@@ -931,6 +1003,7 @@ function checkUniquePropInList(
           if (!hasOverlap) {
             for (const v of cachedVals) {
               seen.set(v, child)
+              collector?.add(v)
             }
 
             continue
@@ -950,6 +1023,8 @@ function checkUniquePropInList(
           child.props && Object.hasOwn(child.props, propName) ? child.props[propName] : undefined
 
         if (val !== undefined) {
+          collector?.add(val)
+
           if (seen.has(val)) {
             pushFinding(ctx, {
               pattern: compiled.pattern,
@@ -978,20 +1053,23 @@ function checkUniquePropInList(
       }
 
       if (!isNestedScope && child.children.length > 0) {
-        const beforeKeys =
-          child.kind === 'custom' && child.shared === true ? new Set(seen.keys()) : undefined
-        walk(child.children, seen, relPath)
+        const shouldCacheShared =
+          child.kind === 'custom' &&
+          child.shared === true &&
+          !visitedSharedSubtrees.has(child.children)
 
-        if (beforeKeys !== undefined && !visitedSharedSubtrees.has(child)) {
-          const added = new Set<string | number | boolean>()
+        if (shouldCacheShared) {
+          const ownVals = new Set<string | number | boolean>()
+          walk(child.children, seen, relPath, ownVals)
+          visitedSharedSubtrees.set(child.children, ownVals)
 
-          for (const k of seen.keys()) {
-            if (!beforeKeys.has(k)) {
-              added.add(k)
+          if (collector) {
+            for (const v of ownVals) {
+              collector.add(v)
             }
           }
-
-          visitedSharedSubtrees.set(child, added)
+        } else {
+          walk(child.children, seen, relPath, collector)
         }
       }
 
@@ -1002,22 +1080,39 @@ function checkUniquePropInList(
   walk(startNodes, new Map(), [])
 }
 
+function matchesRuleFileFilter(compiled: CompiledRule, file: string | undefined): boolean {
+  if (compiled.include && (!file || !matchesGlobList(file, compiled.include))) {
+    return false
+  }
+
+  if (compiled.exclude && file && matchesGlobList(file, compiled.exclude)) {
+    return false
+  }
+
+  return true
+}
+
+function recordMatchedPattern(ctx: EvalContext, pattern: PatternSpec): void {
+  const current = ctx.matchedPatternCounts.get(pattern.id)
+
+  if (current) {
+    current.instances += 1
+  } else {
+    ctx.matchedPatternCounts.set(pattern.id, { name: pattern.name, instances: 1 })
+  }
+}
+
 function evaluateRuleOnNode(
   ctx: EvalContext,
   compiled: CompiledRule,
   node: CompositionNode,
   siblingOrdinal: number,
 ): void {
-  if (compiled.include || compiled.exclude) {
-    const file = extractFileFromSourceLoc(node.sourceLoc)
-
-    if (compiled.include && (!file || !matchesGlobList(file, compiled.include))) {
-      return
-    }
-
-    if (compiled.exclude && file && matchesGlobList(file, compiled.exclude)) {
-      return
-    }
+  if (
+    (compiled.include || compiled.exclude) &&
+    !matchesRuleFileFilter(compiled, extractFileFromSourceLoc(node.sourceLoc))
+  ) {
+    return
   }
 
   const { pattern, rule, severity, when, condition } = compiled
@@ -1053,6 +1148,39 @@ function evaluateRuleOnNode(
     assertion.kind === 'uniqueProp' ||
     rule.condition?.descendants !== undefined
 
+  function emit(overrides?: {
+    message?: string
+    suggestion?: string
+    fix?: FindingFix
+    placeholders?: PlaceholderValues
+    styleOccurrence?: InlineStyleOccurrence
+    cssVarRef?: CssVarReference
+    propViolation?: {
+      prop: string
+      value?: string | number | boolean
+      annotateMessage?: boolean
+      uniqueSubKey?: string
+    }
+  }): void {
+    pushFinding(ctx, {
+      pattern,
+      ruleId: rule.id,
+      severity,
+      message: overrides?.message ?? rule.message,
+      suggestion: overrides && 'suggestion' in overrides ? overrides.suggestion : rule.suggestion,
+      ...(overrides?.fix ? { fix: overrides.fix } : {}),
+      node,
+      siblingOrdinal,
+      elementLevel,
+      upwardCallerDependent,
+      downwardCallerDependent,
+      ...(overrides?.placeholders ? { placeholders: overrides.placeholders } : {}),
+      ...(overrides?.styleOccurrence ? { styleOccurrence: overrides.styleOccurrence } : {}),
+      ...(overrides?.cssVarRef ? { cssVarRef: overrides.cssVarRef } : {}),
+      ...(overrides?.propViolation ? { propViolation: overrides.propViolation } : {}),
+    })
+  }
+
   const includeRoot = when === undefined
 
   switch (assertion.kind) {
@@ -1073,21 +1201,11 @@ function evaluateRuleOnNode(
       })
 
       if (count > max) {
-        pushFinding(ctx, {
-          pattern,
-          ruleId: rule.id,
-          severity,
-          message: rule.message,
-          suggestion: rule.suggestion,
-          node,
-          siblingOrdinal,
-          elementLevel,
-          upwardCallerDependent,
-          downwardCallerDependent,
-          ...(assertion.kind === 'maxDescendants'
+        emit(
+          assertion.kind === 'maxDescendants'
             ? { placeholders: { count, max: assertion.max } }
-            : {}),
-        })
+            : undefined,
+        )
       }
 
       break
@@ -1129,21 +1247,11 @@ function evaluateRuleOnNode(
             ctx.skippedUnknownChecks.unknownSubtree += 1
           }
         } else {
-          pushFinding(ctx, {
-            pattern,
-            ruleId: rule.id,
-            severity,
-            message: rule.message,
-            suggestion: rule.suggestion,
-            node,
-            siblingOrdinal,
-            elementLevel,
-            upwardCallerDependent,
-            downwardCallerDependent,
-            ...(assertion.kind === 'minDescendants'
+          emit(
+            assertion.kind === 'minDescendants'
               ? { placeholders: { count, min: assertion.min } }
-              : {}),
-          })
+              : undefined,
+          )
         }
       }
 
@@ -1182,32 +1290,10 @@ function evaluateRuleOnNode(
             ctx.skippedUnknownChecks.unknownSubtree += 1
           }
         } else {
-          pushFinding(ctx, {
-            pattern,
-            ruleId: rule.id,
-            severity,
-            message: rule.message,
-            suggestion: rule.suggestion,
-            node,
-            siblingOrdinal,
-            elementLevel,
-            upwardCallerDependent,
-            downwardCallerDependent,
-          })
+          emit()
         }
       } else if (assertion.kind === 'forbidsChild' && found) {
-        pushFinding(ctx, {
-          pattern,
-          ruleId: rule.id,
-          severity,
-          message: rule.message,
-          suggestion: rule.suggestion,
-          node,
-          siblingOrdinal,
-          elementLevel,
-          upwardCallerDependent,
-          downwardCallerDependent,
-        })
+        emit()
       }
 
       break
@@ -1231,32 +1317,10 @@ function evaluateRuleOnNode(
             ctx.skippedUnknownChecks.unknownAncestor += 1
           }
         } else {
-          pushFinding(ctx, {
-            pattern,
-            ruleId: rule.id,
-            severity,
-            message: rule.message,
-            suggestion: rule.suggestion,
-            node,
-            siblingOrdinal,
-            elementLevel,
-            upwardCallerDependent,
-            downwardCallerDependent,
-          })
+          emit()
         }
       } else if (assertion.kind === 'forbidsAncestor' && hasAncestor) {
-        pushFinding(ctx, {
-          pattern,
-          ruleId: rule.id,
-          severity,
-          message: rule.message,
-          suggestion: rule.suggestion,
-          node,
-          siblingOrdinal,
-          elementLevel,
-          upwardCallerDependent,
-          downwardCallerDependent,
-        })
+        emit()
       }
 
       break
@@ -1281,32 +1345,10 @@ function evaluateRuleOnNode(
             ctx.skippedUnknownChecks.unknownAncestor += 1
           }
         } else {
-          pushFinding(ctx, {
-            pattern,
-            ruleId: rule.id,
-            severity,
-            message: rule.message,
-            suggestion: rule.suggestion,
-            node,
-            siblingOrdinal,
-            elementLevel,
-            upwardCallerDependent,
-            downwardCallerDependent,
-          })
+          emit()
         }
       } else if (assertion.kind === 'forbidsParent' && matches) {
-        pushFinding(ctx, {
-          pattern,
-          ruleId: rule.id,
-          severity,
-          message: rule.message,
-          suggestion: rule.suggestion,
-          node,
-          siblingOrdinal,
-          elementLevel,
-          upwardCallerDependent,
-          downwardCallerDependent,
-        })
+        emit()
       }
 
       break
@@ -1327,6 +1369,8 @@ function evaluateRuleOnNode(
         target: node,
         ancestors: ctx.ancestors,
         roots: ctx.roots,
+        rootsByFile: ctx.rootsByFile,
+        activeBranches: ctx.activeBranches,
         transparentComponents: ctx.transparentComponents,
         transparentHtmlTags: ctx.transparentHtmlTags,
       })
@@ -1366,32 +1410,10 @@ function evaluateRuleOnNode(
             ctx.skippedUnknownChecks.unknownAncestor += 1
           }
         } else {
-          pushFinding(ctx, {
-            pattern,
-            ruleId: rule.id,
-            severity,
-            message: rule.message,
-            suggestion: rule.suggestion,
-            node,
-            siblingOrdinal,
-            elementLevel,
-            upwardCallerDependent,
-            downwardCallerDependent,
-          })
+          emit()
         }
       } else if (assertion.kind === 'forbidsSibling' && foundMatch) {
-        pushFinding(ctx, {
-          pattern,
-          ruleId: rule.id,
-          severity,
-          message: rule.message,
-          suggestion: rule.suggestion,
-          node,
-          siblingOrdinal,
-          elementLevel,
-          upwardCallerDependent,
-          downwardCallerDependent,
-        })
+        emit()
       }
 
       break
@@ -1414,7 +1436,6 @@ function evaluateRuleOnNode(
         node.children,
         compiled,
         assertion.prop,
-        siblingOrdinal,
         upwardCallerDependent,
         downwardCallerDependent,
       )
@@ -1437,18 +1458,9 @@ function evaluateRuleOnNode(
               }
             : undefined
 
-        pushFinding(ctx, {
-          pattern,
-          ruleId: rule.id,
-          severity,
-          message: rule.message,
+        emit({
           suggestion: defaultSuggestion,
-          ...(fix ? { fix } : {}),
-          node,
-          siblingOrdinal,
-          elementLevel,
-          upwardCallerDependent,
-          downwardCallerDependent,
+          fix,
           placeholders: { useInstead: assertion.useInstead },
         })
       }
@@ -1497,17 +1509,7 @@ function evaluateRuleOnNode(
         }
 
         if (violated) {
-          pushFinding(ctx, {
-            pattern,
-            ruleId: rule.id,
-            severity,
-            message: rule.message,
-            suggestion: rule.suggestion,
-            node,
-            siblingOrdinal,
-            elementLevel,
-            upwardCallerDependent,
-            downwardCallerDependent,
+          emit({
             placeholders: { prop: propName, value: val },
             propViolation: { prop: propName, value: val, annotateMessage: multiProp },
           })
@@ -1539,18 +1541,9 @@ function evaluateRuleOnNode(
                 }
               : undefined
 
-          pushFinding(ctx, {
-            pattern,
-            ruleId: rule.id,
-            severity,
-            message: rule.message,
+          emit({
             suggestion: defaultSuggestion,
-            ...(fix ? { fix } : {}),
-            node,
-            siblingOrdinal,
-            elementLevel,
-            upwardCallerDependent,
-            downwardCallerDependent,
+            fix,
             placeholders: { tag: node.tag, useInstead: mappedReplacement },
           })
         }
@@ -1567,9 +1560,10 @@ function evaluateRuleOnNode(
             if (assertion.properties.includes(occ.category)) {
               const occFile = extractFileFromSourceLoc(occ.sourceLoc ?? node.sourceLoc)
               const styleContext = occFile && CSS_FILE_EXT_RE.test(occFile) ? 'css' : 'js'
+              const rawValue = occ.value ?? occ.property
               const tokenMatch = ctx.tokenMatcher?.matchStyleValue(
                 occ.category,
-                occ.value,
+                rawValue,
                 styleContext,
               )
 
@@ -1578,7 +1572,7 @@ function evaluateRuleOnNode(
 
               if (tokenMatch) {
                 const tokenHint = tokenMatch.exact
-                  ? `Use ${tokenMatch.syntax} (${tokenMatch.token.path}) instead of ${occ.value}.`
+                  ? `Use ${tokenMatch.syntax} (${tokenMatch.token.path}) instead of ${rawValue}.`
                   : `Nearest token: ${tokenMatch.syntax} (${tokenMatch.token.path}, ${tokenMatch.token.values.default}).`
                 suggestion = suggestion ? `${tokenHint} ${suggestion}` : tokenHint
 
@@ -1586,23 +1580,14 @@ function evaluateRuleOnNode(
                   fix = {
                     kind: 'replaceValue',
                     replacement: tokenMatch.syntax,
-                    description: `Replace ${occ.value} with ${tokenMatch.syntax} (${tokenMatch.token.path})`,
+                    description: `Replace ${rawValue} with ${tokenMatch.syntax} (${tokenMatch.token.path})`,
                   }
                 }
               }
 
-              pushFinding(ctx, {
-                pattern,
-                ruleId: rule.id,
-                severity,
-                message: rule.message,
+              emit({
                 suggestion,
-                ...(fix ? { fix } : {}),
-                node,
-                siblingOrdinal,
-                elementLevel,
-                upwardCallerDependent,
-                downwardCallerDependent,
+                fix,
                 placeholders: {
                   prop: occ.property,
                   ...(occ.value !== undefined ? { value: occ.value } : {}),
@@ -1614,18 +1599,7 @@ function evaluateRuleOnNode(
         } else if (node.inlineStyleProperties?.length) {
           for (let i = 0; i < node.inlineStyleProperties.length; i++) {
             if (assertion.properties.includes(node.inlineStyleProperties[i])) {
-              pushFinding(ctx, {
-                pattern,
-                ruleId: rule.id,
-                severity,
-                message: rule.message,
-                suggestion: rule.suggestion,
-                node,
-                siblingOrdinal,
-                elementLevel,
-                upwardCallerDependent,
-                downwardCallerDependent,
-              })
+              emit()
               break
             }
           }
@@ -1673,18 +1647,10 @@ function evaluateRuleOnNode(
                 }
               : undefined
 
-          pushFinding(ctx, {
-            pattern,
-            ruleId: rule.id,
-            severity,
+          emit({
             message,
             suggestion,
-            ...(fix ? { fix } : {}),
-            node,
-            siblingOrdinal,
-            elementLevel,
-            upwardCallerDependent,
-            downwardCallerDependent,
+            fix,
             placeholders: {
               ...(ref.property !== undefined ? { prop: ref.property } : {}),
               value: ref.name,
@@ -1705,18 +1671,10 @@ function evaluateRuleOnNode(
               }
             : undefined
 
-          pushFinding(ctx, {
-            pattern,
-            ruleId: rule.id,
-            severity,
+          emit({
             message,
             suggestion,
-            ...(fix ? { fix } : {}),
-            node,
-            siblingOrdinal,
-            elementLevel,
-            upwardCallerDependent,
-            downwardCallerDependent,
+            fix,
             placeholders: {
               ...(ref.property !== undefined ? { prop: ref.property } : {}),
               value: ref.name,
@@ -1770,13 +1728,7 @@ function checkAnatomyOnNode(
       })
 
       if (res.matched && isFirstVisit && inMetricsScope) {
-        const current = ctx.matchedPatternCounts.get(pattern.id)
-
-        if (current) {
-          current.instances += 1
-        } else {
-          ctx.matchedPatternCounts.set(pattern.id, { name: pattern.name, instances: 1 })
-        }
+        recordMatchedPattern(ctx, pattern)
       }
 
       continue
@@ -1794,13 +1746,7 @@ function checkAnatomyOnNode(
 
     if (violations.length === 0 && skippedMissing === 0) {
       if (isFirstVisit && inMetricsScope) {
-        const current = ctx.matchedPatternCounts.get(pattern.id)
-
-        if (current) {
-          current.instances += 1
-        } else {
-          ctx.matchedPatternCounts.set(pattern.id, { name: pattern.name, instances: 1 })
-        }
+        recordMatchedPattern(ctx, pattern)
       }
     } else {
       if (inMetricsScope) {
@@ -1889,7 +1835,7 @@ function visitNode(
 
   // Transparently traverse mutually exclusive branches without polluting coverage or ancestors
   if (node.kind === 'branch') {
-    const isTopLevelBranch = ctx.ancestors.length === 0
+    const isTopLevelBranch = ctx.ancestors.length === 0 && ctx.pathSegments.length === 0
 
     if (isTopLevelBranch && ctx.ruleIndex.rootOnlyRules.length > 0) {
       for (let i = 0; i < ctx.ruleIndex.rootOnlyRules.length; i++) {
@@ -1898,14 +1844,22 @@ function visitNode(
     }
 
     const branchFile = extractFileFromSourceLoc(node.sourceLoc) ?? ctx.pathSegmentFiles.at(-1)
+    const prevActiveBranch = ctx.activeBranches.get(node)
 
     for (let bIdx = 0; bIdx < node.branches.length; bIdx++) {
       const branch = node.branches[bIdx]
+      ctx.activeBranches.set(node, bIdx)
       ctx.pathSegments.push(`branch[${siblingOrdinal}:${bIdx}]`)
       ctx.pathSegmentFiles.push(branchFile)
       visitChildrenList(ctx, branch, hasExternalSiblings)
       ctx.pathSegments.pop()
       ctx.pathSegmentFiles.pop()
+    }
+
+    if (prevActiveBranch !== undefined) {
+      ctx.activeBranches.set(node, prevActiveBranch)
+    } else {
+      ctx.activeBranches.delete(node)
     }
 
     if (skippedCallSites) {
@@ -2072,12 +2026,6 @@ function visitNode(
 
       if (cachedRefs !== undefined) {
         const parentFrame = ctx.frameStack.at(-1)
-        const parentPrefix =
-          parentFrame !== undefined
-            ? ctx.callSiteStack.slice(parentFrame.callSiteBaseDepth)
-            : undefined
-        const parentPathPrefix =
-          parentFrame !== undefined ? ctx.pathSegments.slice(parentFrame.pathBaseDepth) : undefined
 
         for (let r = 0; r < cachedRefs.length; r++) {
           const ref = cachedRefs[r]
@@ -2092,7 +2040,7 @@ function visitNode(
               ? `${ctx.pathSegments.join('>')}>${ref.innerPath.join('>')}`
               : undefined
 
-          if (!ref.elementLevel && fullChain) {
+          if (fullChain) {
             attachCallSiteChain(
               ref.finding,
               fullChain,
@@ -2101,37 +2049,13 @@ function visitNode(
             )
           }
 
-          if (
-            ctx.callerContextFilesOut &&
-            ref.upwardCallerDependent &&
-            ctx.callSiteStack.length > 0
-          ) {
-            let set = ctx.callerContextFilesOut.get(ref.finding.id)
-
-            for (let c = 0; c < ctx.callSiteStack.length; c++) {
-              const hopFile = extractFileFromSourceLoc(ctx.callSiteStack[c])
-
-              if (hopFile) {
-                if (!set) {
-                  set = new Set()
-                  ctx.callerContextFilesOut.set(ref.finding.id, set)
-                }
-
-                set.add(hopFile)
-              }
-            }
+          if (ref.upwardCallerDependent) {
+            addCallSiteFilesToCallerContext(ctx, ref.finding.id)
           }
+        }
 
-          if (parentFrame && parentPrefix && parentPathPrefix) {
-            recordFrameRef(
-              parentFrame,
-              ref.finding,
-              [...parentPrefix, ...ref.innerChain],
-              [...parentPathPrefix, ...ref.innerPath],
-              ref.upwardCallerDependent,
-              ref.elementLevel,
-            )
-          }
+        if (parentFrame) {
+          forwardRefsToParentFrame(ctx, parentFrame, cachedRefs)
         }
       } else {
         const frame: MemoFrame = {
@@ -2147,21 +2071,8 @@ function visitNode(
 
         const parentFrame = ctx.frameStack.at(-1)
 
-        if (parentFrame && frame.refs.length > 0) {
-          const parentPrefix = ctx.callSiteStack.slice(parentFrame.callSiteBaseDepth)
-          const parentPathPrefix = ctx.pathSegments.slice(parentFrame.pathBaseDepth)
-
-          for (let r = 0; r < frame.refs.length; r++) {
-            const ref = frame.refs[r]
-            recordFrameRef(
-              parentFrame,
-              ref.finding,
-              [...parentPrefix, ...ref.innerChain],
-              [...parentPathPrefix, ...ref.innerPath],
-              ref.upwardCallerDependent,
-              ref.elementLevel,
-            )
-          }
+        if (parentFrame) {
+          forwardRefsToParentFrame(ctx, parentFrame, frame.refs)
         }
       }
     } else {
@@ -2205,10 +2116,25 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
     callerContextFilesOut,
   } = options
   const roots = Array.isArray(tree) ? tree : [tree]
+  const rootsByFile = new Map<string, CompositionNode[]>()
+
+  for (let i = 0; i < roots.length; i++) {
+    const rootFile = extractFileFromSourceLoc(roots[i].sourceLoc) ?? ''
+    let group = rootsByFile.get(rootFile)
+
+    if (!group) {
+      group = []
+      rootsByFile.set(rootFile, group)
+    }
+
+    group.push(roots[i])
+  }
+
   const ruleIndex = compileRulesIndex(patterns, patternConfig?.overrides)
 
   const ctx: EvalContext = {
     roots,
+    rootsByFile,
     tokenMatcher: tokens && tokens.length > 0 ? new TokenMatcher(tokens) : undefined,
     suppressedFingerprints,
     partialScope,
@@ -2255,6 +2181,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
     ruleIndex,
     ancestorMatchCounts: new Int32Array(ruleIndex.ancestorSelectors.length),
     ancestors: [],
+    activeBranches: new Map(),
     callSiteStack: [],
     frameStack: [],
     pathSegments: [],
@@ -2271,25 +2198,12 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
     const ordinalKey = `${rootFile}:${label}`
     const ordinal = rootOrdinals.get(ordinalKey) ?? 0
     rootOrdinals.set(ordinalKey, ordinal + 1)
-    visitNode(ctx, root, ordinal, roots.length > 1)
+    const hasFileExternalSiblings = (rootsByFile.get(rootFile)?.length ?? 1) > 1
+    visitNode(ctx, root, ordinal, hasFileExternalSiblings)
   }
 
   // Evaluate root-level (unscoped) siblingOrder and uniqueProp rules grouped per file.
   if (ruleIndex.rootSiblingOrderRules.length > 0 || ruleIndex.rootUniquePropRules.length > 0) {
-    const rootsByFile = new Map<string, CompositionNode[]>()
-
-    for (let i = 0; i < roots.length; i++) {
-      const rootFile = extractFileFromSourceLoc(roots[i].sourceLoc) ?? ''
-      let group = rootsByFile.get(rootFile)
-
-      if (!group) {
-        group = []
-        rootsByFile.set(rootFile, group)
-      }
-
-      group.push(roots[i])
-    }
-
     for (const [fileKey, fileRoots] of rootsByFile) {
       const syntheticRoot: CompositionNode = {
         kind: 'html',
@@ -2300,11 +2214,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
       }
 
       for (const compiled of ruleIndex.rootSiblingOrderRules) {
-        if (compiled.include && (!fileKey || !matchesGlobList(fileKey, compiled.include))) {
-          continue
-        }
-
-        if (compiled.exclude && fileKey && matchesGlobList(fileKey, compiled.exclude)) {
+        if (!matchesRuleFileFilter(compiled, fileKey || undefined)) {
           continue
         }
 
@@ -2316,11 +2226,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
       }
 
       for (const compiled of ruleIndex.rootUniquePropRules) {
-        if (compiled.include && (!fileKey || !matchesGlobList(fileKey, compiled.include))) {
-          continue
-        }
-
-        if (compiled.exclude && fileKey && matchesGlobList(fileKey, compiled.exclude)) {
+        if (!matchesRuleFileFilter(compiled, fileKey || undefined)) {
           continue
         }
 
@@ -2329,15 +2235,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
         }
 
         if (compiled.rule.assert.kind === 'uniqueProp') {
-          checkUniquePropInList(
-            ctx,
-            fileRoots,
-            compiled,
-            compiled.rule.assert.prop,
-            0,
-            false,
-            false,
-          )
+          checkUniquePropInList(ctx, fileRoots, compiled, compiled.rule.assert.prop, false, false)
         }
       }
     }

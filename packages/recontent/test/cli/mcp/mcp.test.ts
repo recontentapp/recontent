@@ -1,5 +1,12 @@
 import { spawn } from 'node:child_process'
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import path from 'node:path'
 
 import { describe, expect, test } from '@jest/globals'
@@ -344,6 +351,24 @@ export default defineConfig({
       }),
     )
     expect(cleanCheck).toContain('No conformance issues found')
+
+    // check_ui({ paths }) stays read-only (no .recontent/import-edges.json) and blocks symlink escapes
+    mkdirSync(path.join(dir, 'src'), { recursive: true })
+    writeFileSync(
+      path.join(dir, 'src/Page.tsx'),
+      `import { Dialog } from 'design-system'\nexport function Page() { return <Dialog /> }\n`,
+    )
+    const pathCheck = text(await server.call('check_ui', { paths: ['src'] }))
+    expect(pathCheck).toContain('No conformance issues found')
+    expect(existsSync(path.join(dir, '.recontent/import-edges.json'))).toBe(false)
+
+    const outsideDir = makeScratchDir('mcp-outside')
+    const outsideFile = path.join(outsideDir, 'Secret.tsx')
+    writeFileSync(outsideFile, 'export function Secret() { return <button>leak</button> }\n')
+    symlinkSync(outsideFile, path.join(dir, 'src/Leak.tsx'))
+    const escaped = await server.call('check_ui', { paths: ['src'] })
+    expect(escaped.isError).toBe(true)
+    expect(text(escaped)).toContain('escapes workspace root')
 
     expect((await server.close()).code).toBe(0)
   }, 60_000)

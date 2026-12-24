@@ -10,6 +10,7 @@ export type ChildItem = {
   nodes: IrNode[]
   isAndGuard?: boolean
   guards?: GuardInfo[]
+  hasUnknownGuard?: boolean
   sourceLoc?: string
 }
 
@@ -153,20 +154,31 @@ function classifyGuardExpr(rawNode: AstNode | null | undefined): GuardInfo | und
   return key ? { kind: 'bool', exprKey: key, negated: false } : undefined
 }
 
-export function classifyGuardConjuncts(rawNode: AstNode | null | undefined): GuardInfo[] {
+export function classifyGuardConjuncts(rawNode: AstNode | null | undefined): {
+  guards: GuardInfo[]
+  hasUnknownGuard: boolean
+} {
   const expr = unwrapExpression(rawNode)
 
   if (!expr) {
-    return []
+    return { guards: [], hasUnknownGuard: true }
   }
 
   if (expr.type === 'LogicalExpression' && expr.operator === '&&') {
-    return [...classifyGuardConjuncts(expr.left), ...classifyGuardConjuncts(expr.right)]
+    const left = classifyGuardConjuncts(expr.left)
+    const right = classifyGuardConjuncts(expr.right)
+
+    return {
+      guards: [...left.guards, ...right.guards],
+      hasUnknownGuard: left.hasUnknownGuard || right.hasUnknownGuard,
+    }
   }
 
   const single = classifyGuardExpr(expr)
 
-  return single ? [single] : []
+  return single
+    ? { guards: [single], hasUnknownGuard: false }
+    : { guards: [], hasUnknownGuard: true }
 }
 
 export function makeBranchIr(branches: IrNode[][], sourceLoc?: string): IrNode {
@@ -194,11 +206,26 @@ function mergeGuardBucket(
   items: readonly ChildItem[],
   splitExprKey: string,
 ): IrNode[] {
-  if (indices.length <= 1) {
-    return indices.flatMap((idx) => items[idx].nodes)
+  if (indices.length === 0) {
+    return []
   }
 
-  const hasExtra = indices.some((idx) => (items[idx].guards?.length ?? 0) > 1)
+  if (indices.length === 1) {
+    const item = items[indices[0]]
+    const remaining = item.guards?.filter((g) => g.exprKey !== splitExprKey)
+
+    if ((remaining && remaining.length > 0) || item.hasUnknownGuard) {
+      return [makeBranchIr([item.nodes, []], item.sourceLoc)]
+    }
+
+    return item.nodes
+  }
+
+  const hasExtra = indices.some(
+    (idx) =>
+      (items[idx].guards?.some((g) => g.exprKey !== splitExprKey) ?? false) ||
+      items[idx].hasUnknownGuard === true,
+  )
 
   if (!hasExtra) {
     return indices.flatMap((idx) => items[idx].nodes)
@@ -208,8 +235,14 @@ function mergeGuardBucket(
     const item = items[idx]
     const remaining = item.guards?.filter((g) => g.exprKey !== splitExprKey)
 
-    return remaining && remaining.length > 0
-      ? { nodes: item.nodes, isAndGuard: true, guards: remaining, sourceLoc: item.sourceLoc }
+    return (remaining && remaining.length > 0) || item.hasUnknownGuard
+      ? {
+          nodes: item.nodes,
+          isAndGuard: true,
+          ...(remaining && remaining.length > 0 ? { guards: remaining } : {}),
+          ...(item.hasUnknownGuard ? { hasUnknownGuard: true } : {}),
+          sourceLoc: item.sourceLoc,
+        }
       : { nodes: item.nodes, sourceLoc: item.sourceLoc }
   })
 
@@ -272,14 +305,7 @@ function mergeMutuallyExclusiveGuardRun(items: readonly ChildItem[]): IrNode[] {
       const firstIdx = allBool[0]
       const posNodes = mergeGuardBucket(posIndices, items, exprKey)
       const negNodes = mergeGuardBucket(negIndices, items, exprKey)
-      const hasExtraConjuncts = allBool.some((idx) => (items[idx].guards?.length ?? 0) > 1)
-      replaced.set(
-        firstIdx,
-        makeBranchIr(
-          hasExtraConjuncts ? [posNodes, negNodes, []] : [posNodes, negNodes],
-          items[firstIdx].sourceLoc,
-        ),
-      )
+      replaced.set(firstIdx, makeBranchIr([posNodes, negNodes], items[firstIdx].sourceLoc))
 
       for (let k = 1; k < allBool.length; k++) {
         omitted.add(allBool[k])
@@ -324,14 +350,7 @@ function mergeMutuallyExclusiveGuardRun(items: readonly ChildItem[]): IrNode[] {
         const firstIdx = all[0]
         const eqNodes = mergeGuardBucket(eqIdxList, items, exprKey)
         const neqNodes = mergeGuardBucket(neqIdxList, items, exprKey)
-        const hasExtraConjuncts = all.some((idx) => (items[idx].guards?.length ?? 0) > 1)
-        replaced.set(
-          firstIdx,
-          makeBranchIr(
-            hasExtraConjuncts ? [eqNodes, neqNodes, []] : [eqNodes, neqNodes],
-            items[firstIdx].sourceLoc,
-          ),
-        )
+        replaced.set(firstIdx, makeBranchIr([eqNodes, neqNodes], items[firstIdx].sourceLoc))
 
         for (let k = 1; k < all.length; k++) {
           omitted.add(all[k])

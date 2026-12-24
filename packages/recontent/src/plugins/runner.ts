@@ -64,10 +64,10 @@ function consumesPatterns(plugin: RecontentPlugin): boolean {
  * a plugin consumes components. A plugin that requires them (`"introspection"`,
  * not `"introspection?"`) while the config has no block is a config error.
  */
-export function needsIntrospection(config: Config): boolean {
+export function needsIntrospection(config: Config, hasExtended = false): boolean {
   const required = config.plugins.find((plugin) => plugin.dependsOn?.includes('introspection'))
 
-  if (required && !config.introspection) {
+  if (required && !config.introspection && !hasExtended) {
     throw new Error(
       `\`${required.name}\` depends on introspection; add \`introspection\` to defineConfig().`,
     )
@@ -81,24 +81,24 @@ export function needsIntrospection(config: Config): boolean {
  * plugin consumes them. A plugin requiring `"guides"` without `guides` in
  * `defineConfig()` is a config error.
  */
-export function needsGuides(config: Config): boolean {
+export function needsGuides(config: Config, hasExtended = false): boolean {
   const required = config.plugins.find((plugin) => plugin.dependsOn?.includes('guides'))
 
-  if (required && !config.guides) {
+  if (required && !config.guides && !hasExtended) {
     throw new Error(`\`${required.name}\` depends on guides; add \`guides\` to defineConfig().`)
   }
 
   return config.guides !== undefined && config.plugins.some(consumesGuides)
 }
 
-export function needsPatterns(config: Config): boolean {
+export function needsPatterns(config: Config, hasExtended = false): boolean {
   const required = config.plugins.find((plugin) => plugin.dependsOn?.includes('patterns'))
 
-  if (required && !config.patterns) {
+  if (required && !config.patterns && !hasExtended) {
     throw new Error(`\`${required.name}\` depends on patterns; add \`patterns\` to defineConfig().`)
   }
 
-  return config.patterns !== undefined && config.plugins.some(consumesPatterns)
+  return (config.patterns !== undefined || hasExtended) && config.plugins.some(consumesPatterns)
 }
 
 export type RunPluginsOptions = {

@@ -60,7 +60,7 @@ export type RuleIndex = {
   hasSiblingConditions: boolean
 }
 
-function resolveOverrideSeverity(
+export function resolveEffectiveRuleSeverity(
   overrides: Readonly<Record<string, PatternSeverityOverride>> | undefined,
   patternId: string,
   ruleId: string,
@@ -81,6 +81,64 @@ function resolveOverrideSeverity(
   }
 
   return fallback
+}
+
+export function hasOwnedAnatomyChildren(node: PatternNode | undefined): boolean {
+  if (!node?.children) {
+    return false
+  }
+
+  for (const child of node.children) {
+    if (child.ownedByParent || hasOwnedAnatomyChildren(child)) {
+      return true
+    }
+  }
+
+  return false
+}
+
+export function resolveEffectiveAnatomySeverity(
+  pattern: PatternSpec,
+  overrides?: Readonly<Record<string, PatternSeverityOverride>>,
+): PatternSeverityOverride {
+  if (!pattern.anatomy) {
+    return 'off'
+  }
+
+  const ruleKey = `${pattern.id}/anatomy`
+
+  if (overrides && Object.hasOwn(overrides, ruleKey)) {
+    return overrides[ruleKey]
+  }
+
+  const enforce = pattern.anatomy.enforce
+
+  if (!enforce) {
+    return 'off'
+  }
+
+  const base: 'info' | 'warning' | 'error' = enforce === true ? 'warning' : enforce
+
+  if (overrides && Object.hasOwn(overrides, pattern.id)) {
+    return overrides[pattern.id]
+  }
+
+  return base
+}
+
+export function resolveEffectiveAnatomyOwnedSeverity(
+  pattern: PatternSpec,
+  overrides?: Readonly<Record<string, PatternSeverityOverride>>,
+): PatternSeverityOverride {
+  if (!pattern.anatomy || !hasOwnedAnatomyChildren(pattern.anatomy)) {
+    return 'off'
+  }
+
+  const anatomySeverity = resolveEffectiveAnatomySeverity(pattern, overrides)
+  const ownedBase: 'info' | 'warning' | 'error' =
+    anatomySeverity === 'off' ? 'warning' : anatomySeverity
+
+  return resolveEffectiveRuleSeverity(overrides, pattern.id, 'anatomy-owned', ownedBase)
 }
 
 type SelectorBucketClassification =
@@ -277,26 +335,17 @@ export function compileRulesIndex(
       overrides && Object.hasOwn(overrides, pattern.id) ? overrides[pattern.id] : undefined
 
     if (pattern.anatomy) {
-      const anatomyRuleKey = `${pattern.id}/anatomy`
-      const hasAnatomyOverride = Boolean(overrides && Object.hasOwn(overrides, anatomyRuleKey))
-      const anatomyOverride = hasAnatomyOverride ? overrides![anatomyRuleKey] : undefined
-      const ownedRuleKey = `${pattern.id}/anatomy-owned`
-      const hasOwnedOverride = Boolean(overrides && Object.hasOwn(overrides, ownedRuleKey))
+      const effectiveAnatomySeverity = resolveEffectiveAnatomySeverity(pattern, overrides)
+      const ownedSeverity = resolveEffectiveAnatomyOwnedSeverity(pattern, overrides)
 
       // If pattern-wide `'off'` is set and neither anatomy nor anatomy-owned is explicitly re-enabled, skip anatomy.
       const skipWholeAnatomy =
-        patternOverride === 'off' &&
-        (!hasAnatomyOverride || anatomyOverride === 'off') &&
-        (!hasOwnedOverride || overrides![ownedRuleKey] === 'off')
+        patternOverride === 'off' && effectiveAnatomySeverity === 'off' && ownedSeverity === 'off'
 
       if (!skipWholeAnatomy) {
         const compiled = compileAnatomyNode(pattern.anatomy, registerAncestorSelector, true)
-
-        if (hasAnatomyOverride) {
-          compiled.enforceSeverity = anatomyOverride === 'off' ? undefined : anatomyOverride
-        } else if (compiled.enforceSeverity && patternOverride !== undefined) {
-          compiled.enforceSeverity = patternOverride === 'off' ? undefined : patternOverride
-        }
+        compiled.enforceSeverity =
+          effectiveAnatomySeverity === 'off' ? undefined : effectiveAnatomySeverity
 
         if (compiled.when?.siblings) {
           hasSiblingConditions = true
@@ -320,14 +369,6 @@ export function compileRulesIndex(
         }
 
         // Register synthetic upward containment checks for any anatomy child with `ownedByParent: true`
-        const ownedBaseSeverity = compiled.enforceSeverity ?? 'warning'
-        const ownedSeverity = resolveOverrideSeverity(
-          overrides,
-          pattern.id,
-          'anatomy-owned',
-          ownedBaseSeverity,
-        )
-
         if (ownedSeverity !== 'off') {
           const effectiveOwnedSeverity = ownedSeverity
 
@@ -385,7 +426,7 @@ export function compileRulesIndex(
     }
 
     for (const rule of pattern.rules) {
-      const effectiveSeverity = resolveOverrideSeverity(
+      const effectiveSeverity = resolveEffectiveRuleSeverity(
         overrides,
         pattern.id,
         rule.id,
@@ -456,7 +497,6 @@ export function compileRulesIndex(
         }
         case 'siblingOrder': {
           orderSelectors = assertion.order.map(compileSelector)
-          hasSiblingConditions = true
           break
         }
         case 'uniqueProp': {

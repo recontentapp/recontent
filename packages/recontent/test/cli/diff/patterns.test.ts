@@ -174,4 +174,77 @@ describe('diffPatterns', () => {
       'ruleSeverityChanged',
     ])
   })
+
+  test('aligns override semantics for unenforced anatomy, anatomy-owned, prototype keys, and effective added/removed severities', () => {
+    const base = [
+      definePattern({
+        id: 'dialog-descriptive',
+        anatomy: {
+          component: 'Dialog',
+          children: [{ component: 'Dialog.Header', ownedByParent: true }],
+        },
+        rules: [
+          {
+            id: 'r-old',
+            severity: 'error',
+            when: 'Dialog',
+            assert: { kind: 'forbidsDescendant', match: 'Dialog' },
+          },
+        ],
+      }),
+    ]
+    const head = [
+      definePattern({
+        id: 'dialog-descriptive',
+        anatomy: {
+          component: 'Dialog',
+          children: [{ component: 'Dialog.Header', ownedByParent: true }],
+        },
+        rules: [
+          {
+            id: 'r-new',
+            severity: 'warning',
+            when: 'Dialog',
+            assert: { kind: 'forbidsDescendant', match: 'Dialog' },
+          },
+        ],
+      }),
+    ]
+
+    // Pattern-wide override to 'error' does NOT enable unenforced anatomy, DOES escalate anatomy-owned & r-new
+    const diff = diffPatterns(base, head, {
+      baseOverrides: { 'dialog-descriptive/r-old': 'warning' },
+      headOverrides: { 'dialog-descriptive': 'error' },
+    })
+    const kinds = diff.changed[0].changes.map((c) => c.kind)
+    expect(kinds).not.toContain('anatomyEnforceChanged')
+    expect(kinds).toContain('anatomyOwnedChanged')
+
+    const ownedChange = diff.changed[0].changes.find((c) => c.kind === 'anatomyOwnedChanged')
+    expect(ownedChange).toMatchObject({ from: 'warning', to: 'error', breaking: true })
+
+    const addedChange = diff.changed[0].changes.find((c) => c.kind === 'ruleAdded')
+    expect(addedChange).toMatchObject({ ruleId: 'r-new', severity: 'error', breaking: true })
+
+    const removedChange = diff.changed[0].changes.find((c) => c.kind === 'ruleRemoved')
+    expect(removedChange).toMatchObject({ ruleId: 'r-old', severity: 'warning', breaking: false })
+
+    // Prototype keys like `constructor` on plain override objects do not leak Object constructor
+    const protoPattern = definePattern({
+      id: 'constructor',
+      rules: [
+        {
+          id: 'r1',
+          severity: 'warning',
+          when: 'Card',
+          assert: { kind: 'forbidsDescendant', match: 'Card' },
+        },
+      ],
+    })
+    const protoDiff = diffPatterns([protoPattern], [protoPattern], {
+      baseOverrides: {},
+      headOverrides: { other: 'error' },
+    })
+    expect(protoDiff.changed).toHaveLength(0)
+  })
 })

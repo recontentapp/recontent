@@ -10,6 +10,7 @@ export type CompiledSelector = {
   singleComponent?: string
   exactComponents?: Set<string>
   wildcardPrefixes?: string[]
+  wildcardPrefixDots?: string[]
   hasComponentFilter: boolean
   singleHtmlTag?: string
   htmlTags?: Set<string>
@@ -27,14 +28,18 @@ export function compileSelector(selector: NodeSelector): CompiledSelector {
   let singleComponent: string | undefined
   let exactComponents: Set<string> | undefined
   let wildcardPrefixes: string[] | undefined
+  let wildcardPrefixDots: string[] | undefined
 
   if (selector.component !== undefined) {
     const targets = Array.isArray(selector.component) ? selector.component : [selector.component]
 
     for (const target of targets) {
       if (target.endsWith('.*')) {
+        const prefix = target.slice(0, -2)
         wildcardPrefixes ??= []
-        wildcardPrefixes.push(target.slice(0, -2))
+        wildcardPrefixDots ??= []
+        wildcardPrefixes.push(prefix)
+        wildcardPrefixDots.push(`${prefix}.`)
       } else {
         exactComponents ??= new Set()
         exactComponents.add(target)
@@ -67,6 +72,7 @@ export function compileSelector(selector: NodeSelector): CompiledSelector {
     singleComponent,
     exactComponents,
     wildcardPrefixes,
+    wildcardPrefixDots,
     hasComponentFilter: selector.component !== undefined,
     singleHtmlTag,
     htmlTags,
@@ -161,8 +167,13 @@ export function matchesCompiledSelector(
     let matched = selector.exactComponents?.has(node.component) ?? false
 
     if (!matched && selector.wildcardPrefixes) {
-      for (const prefix of selector.wildcardPrefixes) {
-        if (node.component === prefix || node.component.startsWith(`${prefix}.`)) {
+      const prefixDots = selector.wildcardPrefixDots!
+
+      for (let i = 0; i < selector.wildcardPrefixes.length; i++) {
+        if (
+          node.component === selector.wildcardPrefixes[i] ||
+          node.component.startsWith(prefixDots[i])
+        ) {
           matched = true
           break
         }
@@ -186,7 +197,9 @@ export function matchesCompiledSelector(
 
   if (selector.hasChildren !== undefined) {
     const has =
-      node.children.length > 0 || node.hasDynamicChildren === true || node.hasTextChildren === true
+      node.children.some((c) => c.propSlot === undefined) ||
+      node.hasDynamicChildren === true ||
+      node.hasTextChildren === true
 
     if (has !== selector.hasChildren) {
       return false
@@ -320,10 +333,6 @@ export function selectorCanMatchComponentName(selector: CompiledSelector, name: 
     if (!selector.anyOf.some((sub) => selectorCanMatchComponentName(sub, name))) {
       return false
     }
-
-    if (!selector.hasComponentFilter) {
-      return !selector.hasHtmlFilter
-    }
   }
 
   if (!selector.hasComponentFilter) {
@@ -332,18 +341,23 @@ export function selectorCanMatchComponentName(selector: CompiledSelector, name: 
 
   if (name.endsWith('.*')) {
     const prefix = name.slice(0, -2)
+    const prefixDot = `${prefix}.`
 
     if (selector.exactComponents) {
       for (const comp of selector.exactComponents) {
-        if (comp === prefix || comp.startsWith(`${prefix}.`)) {
+        if (comp === prefix || comp.startsWith(prefixDot)) {
           return true
         }
       }
     }
 
     if (selector.wildcardPrefixes) {
-      for (const wp of selector.wildcardPrefixes) {
-        if (wp === prefix || wp.startsWith(`${prefix}.`) || prefix.startsWith(`${wp}.`)) {
+      const wpDots = selector.wildcardPrefixDots!
+
+      for (let i = 0; i < selector.wildcardPrefixes.length; i++) {
+        const wp = selector.wildcardPrefixes[i]
+
+        if (wp === prefix || wp.startsWith(prefixDot) || prefix.startsWith(wpDots[i])) {
           return true
         }
       }
@@ -357,8 +371,10 @@ export function selectorCanMatchComponentName(selector: CompiledSelector, name: 
   }
 
   if (selector.wildcardPrefixes) {
-    for (const wp of selector.wildcardPrefixes) {
-      if (name === wp || name.startsWith(`${wp}.`)) {
+    const wpDots = selector.wildcardPrefixDots!
+
+    for (let i = 0; i < selector.wildcardPrefixes.length; i++) {
+      if (name === selector.wildcardPrefixes[i] || name.startsWith(wpDots[i])) {
         return true
       }
     }
@@ -403,6 +419,7 @@ export function compileNameMatcher(
 ): (name: string | undefined) => boolean {
   const exact = new Set<string>()
   const dotPrefixes: string[] = []
+  const dotPrefixDots: string[] = []
   const suffixes: string[] = []
 
   for (const raw of patterns) {
@@ -413,7 +430,9 @@ export function compileNameMatcher(
     }
 
     if (pattern.endsWith('.*') && pattern.length > 2) {
-      dotPrefixes.push(pattern.slice(0, -2))
+      const prefix = pattern.slice(0, -2)
+      dotPrefixes.push(prefix)
+      dotPrefixDots.push(`${prefix}.`)
     } else if (pattern.startsWith('*') && pattern.length > 1) {
       suffixes.push(pattern.slice(1))
     } else {
@@ -431,9 +450,7 @@ export function compileNameMatcher(
     }
 
     for (let i = 0; i < dotPrefixes.length; i++) {
-      const prefix = dotPrefixes[i]
-
-      if (name === prefix || name.startsWith(`${prefix}.`)) {
+      if (name === dotPrefixes[i] || name.startsWith(dotPrefixDots[i])) {
         return true
       }
     }

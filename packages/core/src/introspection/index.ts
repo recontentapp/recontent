@@ -152,7 +152,24 @@ export function introspect(options: {
   const checker = program.getTypeChecker()
   const programMs = performance.now() - programStart
 
-  const entryReactNodes = entryPaths.map((entryPath) => findReactNode(program, checker, entryPath))
+  const resolutionCache = ts.createModuleResolutionCache(
+    root,
+    (fileName) => (ts.sys.useCaseSensitiveFileNames ? fileName : fileName.toLowerCase()),
+    program.getCompilerOptions(),
+  )
+  const reactNodeByDir = new Map<string, ts.Type | undefined>()
+  const entryReactNodes = entryPaths.map((entryPath) => {
+    const dir = path.dirname(entryPath)
+
+    if (reactNodeByDir.has(dir)) {
+      return reactNodeByDir.get(dir)
+    }
+
+    const found = findReactNode(program, checker, entryPath, resolutionCache)
+    reactNodeByDir.set(dir, found)
+
+    return found
+  })
   const defaultReactNode = entryReactNodes.find(Boolean)
 
   if (!defaultReactNode) {

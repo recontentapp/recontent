@@ -3,15 +3,18 @@ import { describe, expect, test } from '@jest/globals'
 import {
   applyInlineIgnores,
   closestMatches,
+  collectPatternPropRequirements,
   compileGlob,
   definePattern,
   evaluatePatterns,
+  mergeExtendedSnapshot,
   renderDesignMdFromSnapshot,
   resolvePatterns,
   selectComponents,
   validateSnapshot,
   type ComponentInfo,
   type CompositionNode,
+  type DocToken,
   type Snapshot,
 } from '../../src/index.js'
 import { compileTsConfigGlob } from '../../src/introspection/tsconfig-match.js'
@@ -27,7 +30,9 @@ import {
   extractCssComments,
   parseIgnoreDirectivesFromComments,
 } from '../../src/patterns/ignore-directives.js'
+import { isBarrelModuleSource, scanFileImports } from '../../src/patterns/scan-imports.js'
 import { matchesSelector } from '../../src/patterns/selector.js'
+import { TokenMatcher } from '../../src/patterns/token-matcher.js'
 import { validatePatternSpec } from '../../src/patterns/validate.js'
 
 describe('Phase 0–2 core pattern & introspection regression tests', () => {
@@ -824,5 +829,378 @@ describe('Phase 0–2 core pattern & introspection regression tests', () => {
     expect(btn.component).toBe('Button')
     expect(btn.props?.variant).toBe('primary')
     expect(btn.hasTextChildren).toBe(true)
+  })
+
+  test('code review regressions: anatomy aliasing, strict order watermark, propSlot hasChildren, glob [!], validation, and cross-check prop requirements', () => {
+    // 1. Nested empty branches must not alias prefix arrays and duplicate trailing siblings
+    const modalPattern = definePattern({
+      id: 'modal-branches',
+      anatomy: {
+        component: 'Modal',
+        enforce: 'error',
+        order: 'strict',
+        children: [
+          { component: 'Modal.Header', cardinality: '0..1' },
+          { component: 'Modal.Body', cardinality: '0..1' },
+          { component: 'Modal.Footer', cardinality: '1' },
+          { component: 'Modal.Aside', cardinality: '0..1' },
+        ],
+      },
+      rules: [],
+    })
+    const extracted = extractCompositionFromFiles({
+      files: {
+        'src/Ok.tsx': [
+          "import { Modal } from 'design-system'",
+          'export function Ok({ a, b }: { a: boolean; b: boolean }) {',
+          '  return <Modal>{a ? (b ? <Modal.Body /> : null) : null}<Modal.Footer /></Modal>',
+          '}',
+        ].join('\n'),
+        'src/BadOrder.tsx': [
+          "import { Modal } from 'design-system'",
+          'export function BadOrder() {',
+          '  return <Modal><Modal.Footer /><Modal.Header /><Modal.Aside /><Modal.Body /></Modal>',
+          '}',
+        ].join('\n'),
+      },
+      dsSpecifiers: ['design-system'],
+    })
+    const report = evaluatePatterns({ tree: extracted.tree, patterns: [modalPattern] })
+    // Ok.tsx must have zero violations (no duplicated Footer)
+    expect(report.findings.filter((f) => f.file === 'src/Ok.tsx')).toHaveLength(0)
+    // BadOrder.tsx must flag both Modal.Footer and Modal.Aside as out of order (watermark must not regress)
+    const badMsgs = report.findings
+      .filter((f) => f.file === 'src/BadOrder.tsx')
+      .map((f) => f.message)
+    expect(badMsgs.some((m) => m.includes('Modal.Footer'))).toBe(true)
+    expect(badMsgs.some((m) => m.includes('Modal.Aside'))).toBe(true)
+
+    // 2. hasChildren: false must ignore JSX propSlots like icon={<Icon />}
+    const iconBtnNode: CompositionNode = {
+      kind: 'ds',
+      component: 'Button',
+      children: [{ kind: 'ds', component: 'Icon', propSlot: 'icon', children: [] }],
+    }
+    expect(matchesSelector(iconBtnNode, { component: 'Button', hasChildren: false })).toBe(true)
+    expect(matchesSelector(iconBtnNode, { component: 'Button', hasChildren: true })).toBe(false)
+
+    // 3. compileGlob handles empty negated classes `[!]` / `[^]` literally
+    expect(compileGlob('src/[!].ts').test('src/a.ts')).toBe(false)
+    expect(compileGlob('src/[!].ts').test('src/[!].ts')).toBe(true)
+    expect(compileGlob('src/[^].ts').test('src/a.ts')).toBe(false)
+
+    // 4. Stricter validation: reject `{ component, htmlTag }` and `forbidsComponent` with both `component` & `match`
+    expect(
+      validatePatternSpec(
+        definePattern({
+          id: 'unsat-selector',
+          rules: [
+            {
+              id: 'r1',
+              when: { component: 'Button', htmlTag: 'button' },
+              assert: { kind: 'forbidsComponent' },
+            },
+          ],
+        }),
+      ),
+    ).toMatch(/cannot specify both "component" and "htmlTag"/)
+
+    expect(
+      validatePatternSpec(
+        definePattern({
+          id: 'ambig-forbid',
+          rules: [
+            {
+              id: 'r1',
+              assert: { kind: 'forbidsComponent', component: 'OldBtn', match: 'OldBtn' },
+            },
+          ],
+        }),
+      ),
+    ).toMatch(/cannot specify both "component" and "match"/)
+
+    expect(
+      validatePatternSpec(
+        definePattern({
+          id: 'empty-stop',
+          rules: [
+            {
+              id: 'r1',
+              when: 'Card',
+              assert: { kind: 'forbidsDescendant', match: 'Card', stopAt: '' },
+            },
+          ],
+        }),
+      ),
+    ).toMatch(/stopAt\)\.component/)
+
+    // 5. collectPatternPropRequirements collects uniqueProp match.props and outer component + anyOf.props
+    const reqs = collectPatternPropRequirements([
+      definePattern({
+        id: 'prop-reqs',
+        rules: [
+          {
+            id: 'uniq',
+            when: 'Tabs',
+            assert: {
+              kind: 'uniqueProp',
+              match: { component: 'Tab', props: { disabled: { absent: true } } },
+              prop: 'value',
+            },
+          },
+          {
+            id: 'any-props',
+            when: {
+              component: 'Button',
+              anyOf: [{ props: { size: { eq: 'sm' } } }, { props: { iconOnly: { eq: true } } }],
+            },
+            assert: { kind: 'propConstraints', props: { 'aria-label': { required: true } } },
+          },
+        ],
+      }),
+    ])
+    expect(reqs.exact.Tab).toEqual(['disabled', 'value'])
+    expect(reqs.exact.Button).toEqual(['aria-label', 'iconOnly', 'size'])
+  })
+
+  test('code review regressions: useCallback/handlers, memo alias dedup, guard analysis, scan-imports, styles, and affected CSS', () => {
+    // 1. useCallback helper, onClick handler JSX, memo(Impl) dedup, shadowed helper, block-scoped vars, {cond && 'text'}
+    const extracted = extractCompositionFromFiles({
+      files: {
+        'src/Features.tsx': [
+          "import { useCallback, memo } from 'react'",
+          "import { Dialog, Button, Badge, Alert } from 'design-system'",
+          'function PageImpl({ ok, cond, toast }: { ok: boolean; cond: boolean; toast: (x: unknown) => void }) {',
+          '  const renderFooter = useCallback(() => <button>CallbackRaw</button>, [])',
+          '  const onSave = () => toast(<button>HandlerRaw</button>)',
+          '  if (ok) {',
+          '    const badge = <Badge variant="success" />',
+          '    return <Alert variant="info">{badge}</Alert>',
+          '  }',
+          '  const badge = <Badge variant="error" />',
+          '  return <Dialog><Button onClick={onSave}>{cond && "Loading..."}</Button>{renderFooter()}{badge}</Dialog>',
+          '}',
+          'export const Page = memo(PageImpl)',
+        ].join('\n'),
+        'src/Guards.tsx': [
+          "import { Dialog, Button } from 'design-system'",
+          'export function ImpureGuard({ isOpen, hasPermission }: { isOpen: boolean; hasPermission: () => boolean }) {',
+          '  return <Dialog>{hasPermission() && isOpen && <Button>A</Button>}{!isOpen && <Button>B</Button>}</Dialog>',
+          '}',
+          'export function ExhaustiveGuard({ isOpen, a }: { isOpen: boolean; a: boolean }) {',
+          '  return <Dialog>{isOpen && a && <Button>A</Button>}{isOpen && !a && <Button>B</Button>}{!isOpen && <Button>C</Button>}</Dialog>',
+          '}',
+        ].join('\n'),
+        'src/Styles.css': [
+          '.a { box-shadow: none !important; font-weight: 700 !important; border: 2px solid #ff0000; background: url(data:image/svg+xml;base64,abc); }',
+        ].join('\n'),
+        'src/Styles.tsx': [
+          "import './Styles.css'",
+          'export function Styled({ isErr }: { isErr: boolean }) {',
+          '  return <div style={{ color: isErr && "#ff0000", ...(isErr && { padding: "12px" }) }} />',
+          '}',
+        ].join('\n'),
+      },
+      dsSpecifiers: ['design-system'],
+    })
+
+    const noRawBtn = definePattern({
+      id: 'no-raw',
+      rules: [{ id: 'btn', assert: { kind: 'noRawHtml', tags: ['button'] } }],
+    })
+    const dialogNeedsBtn = definePattern({
+      id: 'dialog-btn',
+      anatomy: {
+        component: 'Dialog',
+        enforce: 'error',
+        children: [{ component: 'Button', cardinality: '1..*' }],
+      },
+      rules: [],
+    })
+    const alertNoErrorBadge = definePattern({
+      id: 'alert-badge',
+      rules: [
+        {
+          id: 'no-err-in-info',
+          when: { component: 'Alert', props: { variant: { eq: 'info' } } },
+          assert: {
+            kind: 'forbidsDescendant',
+            match: { component: 'Badge', props: { variant: { eq: 'error' } } },
+          },
+        },
+      ],
+    })
+    const styleRules = definePattern({
+      id: 'styles',
+      rules: [
+        { id: 'border', assert: { kind: 'tokenOnlyStyles', properties: ['border'] } },
+        { id: 'shadow', assert: { kind: 'tokenOnlyStyles', properties: ['shadow'] } },
+        { id: 'typo', assert: { kind: 'tokenOnlyStyles', properties: ['typography'] } },
+        { id: 'color', assert: { kind: 'tokenOnlyStyles', properties: ['color'] } },
+        { id: 'spacing', assert: { kind: 'tokenOnlyStyles', properties: ['spacing'] } },
+      ],
+    })
+
+    const report = evaluatePatterns({
+      tree: extracted.tree,
+      patterns: [noRawBtn, dialogNeedsBtn, alertNoErrorBadge, styleRules],
+    })
+
+    // Memo alias dedup + useCallback + onClick handler: exactly 2 raw button findings (not 4)
+    const rawBtnFindings = report.findings.filter((f) => f.ruleId === 'btn')
+    expect(rawBtnFindings).toHaveLength(2)
+
+    // Block-scoped `const badge`: Alert[variant="info"] does NOT see Badge[variant="error"]
+    expect(report.findings.filter((f) => f.ruleId === 'no-err-in-info')).toHaveLength(0)
+
+    // Guard analysis: ImpureGuard fails (empty branch when isOpen && !hasPermission()), ExhaustiveGuard passes
+    const guardFindings = report.findings.filter((f) => f.file === 'src/Guards.tsx')
+    expect(guardFindings).toHaveLength(1)
+    expect(guardFindings[0].sourceLoc).toContain(':3:')
+
+    // Style extraction: !important stripped (no false positive on shadow: none !important, catches font-weight: 700 !important),
+    // shorthand border catches border, LogicalExpression & SpreadElement catch color & spacing
+    const cssFindings = report.findings
+      .filter((f) => f.file === 'src/Styles.css')
+      .map((f) => f.ruleId)
+    expect(cssFindings).toContain('border')
+    expect(cssFindings).toContain('color')
+    expect(cssFindings).toContain('typo')
+    expect(cssFindings).not.toContain('shadow')
+
+    const tsxStyleFindings = report.findings
+      .filter((f) => f.file === 'src/Styles.tsx')
+      .map((f) => f.ruleId)
+    expect(tsxStyleFindings).toContain('color')
+    expect(tsxStyleFindings).toContain('spacing')
+
+    // Affected mode must not emit untouched CSS files pulled in by forward closure
+    const affectedOnly = extractCompositionFromFiles({
+      files: {
+        'src/Styles.css': '.a { color: #ff0000; }',
+        'src/Styles.tsx': "import './Styles.css'\nexport function Styled() { return <div /> }",
+      },
+      affectedSeeds: new Set(['src/Styles.tsx']),
+    })
+    expect(affectedOnly.tree.some((n) => n.sourceLoc?.startsWith('src/Styles.css'))).toBe(false)
+
+    // scan-imports: JSX closing tag + comment, template `${x === '{'}`, and Object.assign wrapper barrel
+    const jsxScan = scanFileImports(
+      'src/App.tsx',
+      `import { real } from './real'\nexport const A = () => <div>hi</div> // import { fake } from './fake'\nconst s = \`\${x === '{'}\`\nconst t = \`\${"\`"}\`\nimport { after } from './after'`,
+    )
+    expect(jsxScan.specifiers).toEqual(['./real', './after'])
+    expect(
+      isBarrelModuleSource(
+        `import { ModalBase } from './ModalBase'\nexport const Modal = Object.assign(ModalBase, { Header: () => null })`,
+      ),
+    ).toBe(true)
+  })
+
+  test('code review regressions: baselineKey encoding/subKey, Tailwind token matching, TokenMatcher buckets, tsconfig-match, and snapshot merge', () => {
+    const tokens: DocToken[] = [
+      {
+        name: 'error',
+        path: 'system.color.error',
+        layer: 'system',
+        type: 'color',
+        cssVar: '--system-color-error',
+        values: { default: '#ef4444' },
+        usage: [{ target: 'vanilla-extract', syntax: 'vars.color.error' }],
+      },
+      {
+        name: 'md',
+        path: 'system.borderRadius.md',
+        layer: 'system',
+        type: 'dimension',
+        cssVar: '--system-border-radius-md',
+        values: { default: '4px' },
+      },
+      {
+        name: 'tight',
+        path: 'system.typography.letterSpacing.tight',
+        layer: 'system',
+        type: 'dimension',
+        cssVar: '--system-typography-letter-spacing-tight',
+        values: { default: '4px' },
+      },
+    ]
+
+    // TokenMatcher does not classify borderRadius as border or letterSpacing as spacing
+    const matcher = new TokenMatcher(tokens)
+    expect(matcher.matchDimension('4px', 'border')).toBeUndefined()
+    expect(matcher.matchDimension('4px', 'spacing')).toBeUndefined()
+    expect(matcher.matchDimension('4px', 'radius')?.token.path).toBe('system.borderRadius.md')
+
+    // Tailwind arbitrary color utility matches DS token + baselineKey percent-encodes `:` and includes subKey
+    const extracted = extractCompositionFromFiles({
+      files: {
+        'C:/src/App.tsx': [
+          "import { Button } from 'design-system'",
+          'export function App() {',
+          '  return <div className="bg-[#ef4444]"><Button variant="a" /><Button variant="a" /></div>',
+          '}',
+        ].join('\n'),
+      },
+      dsSpecifiers: ['design-system'],
+    })
+    const pattern = definePattern({
+      id: 'tw-and-baseline',
+      rules: [
+        { id: 'bg', assert: { kind: 'tokenOnlyStyles', properties: ['background'] } },
+        {
+          id: 'uniq',
+          assert: { kind: 'uniqueProp', match: 'Button', prop: 'variant' },
+        },
+      ],
+    })
+    const report = evaluatePatterns({ tree: extracted.tree, patterns: [pattern], tokens })
+    const bgFinding = report.findings.find((f) => f.ruleId === 'bg')!
+    expect(bgFinding.suggestion).toContain('vars.color.error')
+    expect(baselineKeyFile(findingBaselineKey(bgFinding))).toBe('C:/src/App.tsx')
+
+    const uniqFinding = report.findings.find((f) => f.ruleId === 'uniq')!
+    expect(findingBaselineKey(uniqFinding)).toContain('[uniqueProp:variant=a]')
+    expect(baselineKeyFile(findingBaselineKey(uniqFinding))).toBe('C:/src/App.tsx')
+
+    // compileTsConfigGlob matches subtrees for dotted exclude globs and treats `?` as single-segment in include
+    const dotExclude = compileTsConfigGlob('/repo', '**/.*', true, 'exclude')
+    expect(dotExclude.regex.test('/repo/.storybook/index.ts')).toBe(true)
+    const qInclude = compileTsConfigGlob('/repo', 'src/foo?', true, 'include')
+    expect(qInclude.regex.test('/repo/src/foo1')).toBe(true)
+    expect(qInclude.regex.test('/repo/src/foo1/index.ts')).toBe(false)
+
+    // mergeExtendedSnapshot gates themeUsage on hasLocalThemes and merges components by name
+    function comp(name: string): ComponentInfo {
+      return {
+        name,
+        sourceFilePath: `src/${name}.tsx`,
+        documented: true,
+        props: [],
+        inherits: [],
+        references: [],
+      }
+    }
+
+    const extended: Snapshot = {
+      schemaVersion: '1',
+      kind: 'snapshot',
+      themes: [{ name: 'mode', default: 'light', contexts: ['dark'] }],
+      themeUsage: [{ target: 'css', contexts: { dark: '[data-theme="dark"]' } }],
+      tokens: [],
+      components: [comp('Dialog'), comp('Button')],
+      types: [],
+    }
+    const local: Snapshot = {
+      schemaVersion: '1',
+      kind: 'snapshot',
+      themes: [{ name: 'brand', default: 'a', contexts: ['b'] }],
+      tokens: [],
+      components: [comp('LocalCard')],
+      types: [],
+    }
+    const merged = mergeExtendedSnapshot(local, extended)
+    expect(merged.themeUsage).toBeUndefined()
+    expect(merged.components?.map((c) => c.name)).toEqual(['Button', 'Dialog', 'LocalCard'])
   })
 })

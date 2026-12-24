@@ -709,7 +709,7 @@ function normalizeAssertion(assertion: UntypedPatternRuleAssertionInput): Patter
         kind: 'maxDescendants',
         match: normalizeSelector(assertion.match)!,
         max: assertion.max,
-        ...(assertion.stopAt ? { stopAt: normalizeSelector(assertion.stopAt) } : {}),
+        ...(assertion.stopAt !== undefined ? { stopAt: normalizeSelector(assertion.stopAt) } : {}),
         ...(assertion.includeNestedScopes !== undefined
           ? { includeNestedScopes: assertion.includeNestedScopes }
           : {}),
@@ -723,7 +723,7 @@ function normalizeAssertion(assertion: UntypedPatternRuleAssertionInput): Patter
         kind: 'minDescendants',
         match: normalizeSelector(assertion.match)!,
         min: assertion.min,
-        ...(assertion.stopAt ? { stopAt: normalizeSelector(assertion.stopAt) } : {}),
+        ...(assertion.stopAt !== undefined ? { stopAt: normalizeSelector(assertion.stopAt) } : {}),
         ...(assertion.includeNestedScopes !== undefined
           ? { includeNestedScopes: assertion.includeNestedScopes }
           : {}),
@@ -737,7 +737,7 @@ function normalizeAssertion(assertion: UntypedPatternRuleAssertionInput): Patter
         kind: 'requiresChild',
         match: normalizeSelector(assertion.match)!,
         ...(assertion.depth !== undefined ? { depth: assertion.depth } : {}),
-        ...(assertion.stopAt ? { stopAt: normalizeSelector(assertion.stopAt) } : {}),
+        ...(assertion.stopAt !== undefined ? { stopAt: normalizeSelector(assertion.stopAt) } : {}),
         ...(inProp !== undefined ? { inProp } : {}),
       }
     }
@@ -748,7 +748,7 @@ function normalizeAssertion(assertion: UntypedPatternRuleAssertionInput): Patter
         kind: 'forbidsChild',
         match: normalizeSelector(assertion.match)!,
         ...(assertion.depth !== undefined ? { depth: assertion.depth } : {}),
-        ...(assertion.stopAt ? { stopAt: normalizeSelector(assertion.stopAt) } : {}),
+        ...(assertion.stopAt !== undefined ? { stopAt: normalizeSelector(assertion.stopAt) } : {}),
         ...(inProp !== undefined ? { inProp } : {}),
       }
     }
@@ -758,7 +758,7 @@ function normalizeAssertion(assertion: UntypedPatternRuleAssertionInput): Patter
       return {
         kind: 'requiresDescendant',
         match: normalizeSelector(assertion.match)!,
-        ...(assertion.stopAt ? { stopAt: normalizeSelector(assertion.stopAt) } : {}),
+        ...(assertion.stopAt !== undefined ? { stopAt: normalizeSelector(assertion.stopAt) } : {}),
         ...(assertion.includeNestedScopes !== undefined
           ? { includeNestedScopes: assertion.includeNestedScopes }
           : {}),
@@ -771,7 +771,7 @@ function normalizeAssertion(assertion: UntypedPatternRuleAssertionInput): Patter
       return {
         kind: 'forbidsDescendant',
         match: normalizeSelector(assertion.match)!,
-        ...(assertion.stopAt ? { stopAt: normalizeSelector(assertion.stopAt) } : {}),
+        ...(assertion.stopAt !== undefined ? { stopAt: normalizeSelector(assertion.stopAt) } : {}),
         ...(assertion.includeNestedScopes !== undefined
           ? { includeNestedScopes: assertion.includeNestedScopes }
           : {}),
@@ -831,7 +831,7 @@ function normalizeAssertion(assertion: UntypedPatternRuleAssertionInput): Patter
         kind: 'uniqueProp',
         match: normalizeSelector(assertion.match)!,
         prop: assertion.prop,
-        ...(assertion.stopAt ? { stopAt: normalizeSelector(assertion.stopAt) } : {}),
+        ...(assertion.stopAt !== undefined ? { stopAt: normalizeSelector(assertion.stopAt) } : {}),
         ...(assertion.includeNestedScopes !== undefined
           ? { includeNestedScopes: assertion.includeNestedScopes }
           : {}),
@@ -847,7 +847,7 @@ function normalizeAssertion(assertion: UntypedPatternRuleAssertionInput): Patter
                 : (assertion.component as string),
             }
           : {}),
-        ...(assertion.match ? { match: normalizeSelector(assertion.match) } : {}),
+        ...(assertion.match !== undefined ? { match: normalizeSelector(assertion.match) } : {}),
         ...(assertion.useInstead !== undefined ? { useInstead: assertion.useInstead } : {}),
       }
     }
@@ -930,10 +930,6 @@ function formatSelectorBrief(selector: NodeSelector | undefined): string {
     return 'element'
   }
 
-  if (Array.isArray(selector.anyOf) && selector.anyOf.length > 0) {
-    return selector.anyOf.map((s) => formatSelectorBrief(s)).join(' or ')
-  }
-
   const base = selector.component
     ? Array.isArray(selector.component)
       ? selector.component.join(' | ')
@@ -942,7 +938,7 @@ function formatSelectorBrief(selector: NodeSelector | undefined): string {
       ? Array.isArray(selector.htmlTag)
         ? selector.htmlTag.map((t) => `<${t}>`).join(' | ')
         : `<${selector.htmlTag}>`
-      : 'element'
+      : undefined
 
   const qualifiers: string[] = []
 
@@ -966,7 +962,22 @@ function formatSelectorBrief(selector: NodeSelector | undefined): string {
     qualifiers.push(selector.hasTextChildren ? 'with text' : 'without text')
   }
 
-  return qualifiers.length > 0 ? `${base}[${qualifiers.join(', ')}]` : base
+  const anyOfText =
+    Array.isArray(selector.anyOf) && selector.anyOf.length > 0
+      ? selector.anyOf.map((s) => formatSelectorBrief(s)).join(' or ')
+      : undefined
+
+  if (anyOfText) {
+    if (!base && qualifiers.length === 0) {
+      return anyOfText
+    }
+
+    qualifiers.push(anyOfText)
+  }
+
+  const head = base ?? 'element'
+
+  return qualifiers.length > 0 ? `${head}[${qualifiers.join(', ')}]` : head
 }
 
 function synthesizeRuleMessage(
@@ -1025,12 +1036,12 @@ function synthesizeRuleMessage(
       return `${formatSelectorBrief(assert.match)} must have a unique "${assert.prop}" value within ${scope}.`
     }
     case 'forbidsComponent': {
-      const target = assert.component
-        ? Array.isArray(assert.component)
-          ? assert.component.join(' | ')
-          : assert.component
-        : assert.match
-          ? formatSelectorBrief(assert.match)
+      const target = assert.match
+        ? formatSelectorBrief(assert.match)
+        : assert.component
+          ? Array.isArray(assert.component)
+            ? assert.component.join(' | ')
+            : assert.component
           : scope
 
       return assert.useInstead

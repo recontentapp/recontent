@@ -135,8 +135,11 @@ export function getPropertyKeyName(prop: AstNode): string | undefined {
   }
 
   if (prop.computed) {
-    if (prop.key.type === 'Literal' && typeof prop.key.value === 'string') {
-      return prop.key.value
+    if (
+      prop.key.type === 'Literal' &&
+      (typeof prop.key.value === 'string' || typeof prop.key.value === 'number')
+    ) {
+      return String(prop.key.value)
     }
 
     return undefined
@@ -146,8 +149,11 @@ export function getPropertyKeyName(prop: AstNode): string | undefined {
     return prop.key.name
   }
 
-  if (prop.key.type === 'Literal' && typeof prop.key.value === 'string') {
-    return prop.key.value
+  if (
+    prop.key.type === 'Literal' &&
+    (typeof prop.key.value === 'string' || typeof prop.key.value === 'number')
+  ) {
+    return String(prop.key.value)
   }
 
   return undefined
@@ -421,14 +427,16 @@ export function collectDeclarationDefs(
           })
           names.push(name)
         } else if (unwrapped?.kind === 'alias') {
-          const target = defs.get(unwrapped.targetName)
-
-          if (target) {
-            defs.set(name, { ...target, name, exported })
-            names.push(name)
-          } else if (deferredAssignAliases) {
+          if (deferredAssignAliases) {
             deferredAssignAliases.push({ name, targetName: unwrapped.targetName, exported })
             names.push(name)
+          } else {
+            const target = defs.get(unwrapped.targetName)
+
+            if (target) {
+              defs.set(name, { ...target, name, exported })
+              names.push(name)
+            }
           }
         }
       }

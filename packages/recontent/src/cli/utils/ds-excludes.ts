@@ -1,24 +1,12 @@
 import path from 'node:path'
 
-import { isCheckableFile } from '../commands/check/files.js'
-import { isRelativeWithinRoot, safeRealpath, toPosix } from './paths.js'
-
-function isInsideDefaultExcludedDir(
-  relPosix: string,
-  excludedDirs: ReadonlySet<string> | undefined,
-): boolean {
-  if (!excludedDirs || excludedDirs.size === 0) {
-    return false
-  }
-
-  for (const dir of excludedDirs) {
-    if (relPosix === dir || relPosix.startsWith(`${dir}/`)) {
-      return true
-    }
-  }
-
-  return false
-}
+import {
+  isCheckableFile,
+  isInsideDirSet,
+  isRelativeWithinRoot,
+  safeRealpath,
+  toPosix,
+} from './paths.js'
 
 /**
  * Collects default DS source directories/files to exclude from consumer conformance checks
@@ -45,7 +33,7 @@ export function collectDefaultDsExcludes(options: {
       if (/^index\.[^/]+$/i.test(path.posix.basename(relEntry))) {
         const entryDir = path.posix.dirname(relEntry)
 
-        if (entryDir && entryDir !== '.' && entryDir !== 'src' && isRelativeWithinRoot(entryDir)) {
+        if (entryDir !== 'src' && isRelativeWithinRoot(entryDir)) {
           dirSet.add(entryDir)
         }
       }
@@ -74,7 +62,7 @@ export function collectDefaultDsExcludes(options: {
 
   const dirs = [...dirSet].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))
   const files = [...fileSet]
-    .filter((f) => isCheckableFile(f) && !isInsideDefaultExcludedDir(f, dirSet))
+    .filter((f) => isCheckableFile(f) && !isInsideDirSet(f, dirSet))
     .toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))
 
   return { dirs, files }

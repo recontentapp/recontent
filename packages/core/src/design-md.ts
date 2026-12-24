@@ -262,6 +262,27 @@ function fromArgument(options: { packageName?: string }): string {
   return ` --from ${/\s/.test(name) ? JSON.stringify(name) : name}`
 }
 
+function inspectQuerySentence(
+  options: { packageName?: string },
+  hasGuides: boolean,
+  hasPatterns: boolean,
+): string {
+  const from = fromArgument(options)
+  const subjectParts = ['tokens', 'props', 'types']
+
+  if (hasGuides) {
+    subjectParts.push('guides')
+  }
+
+  if (hasPatterns) {
+    subjectParts.push('patterns')
+  }
+
+  const subject = `${subjectParts.slice(0, -1).join(', ')} and ${subjectParts.at(-1)}`
+
+  return `Query ${subject} on demand with ${code(`recontent inspect${from}`)} (or over MCP with ${code(`recontent mcp${from}`)}).`
+}
+
 function overview(
   items: Item[],
   hasComponents: boolean,
@@ -288,21 +309,7 @@ function overview(
   }
 
   if (example || hasComponents || hasGuides || hasPatterns) {
-    const from = fromArgument(options)
-    const subjectParts = ['tokens', 'props', 'types']
-
-    if (hasGuides) {
-      subjectParts.push('guides')
-    }
-
-    if (hasPatterns) {
-      subjectParts.push('patterns')
-    }
-
-    const subject = `${subjectParts.slice(0, -1).join(', ')} and ${subjectParts.at(-1)}`
-    parts.push(
-      `Query ${subject} on demand with ${code(`recontent inspect${from}`)} (or over MCP with ${code(`recontent mcp${from}`)}).`,
-    )
+    parts.push(inspectQuerySentence(options, hasGuides, hasPatterns))
   }
 
   return parts.length > 0 ? parts.join('\n\n') : undefined
@@ -820,21 +827,7 @@ export function renderDesignMdFromSnapshot(
   const patterns = snapshot.patterns ?? []
 
   if (exampleToken || components.length > 0 || guides.length > 0 || patterns.length > 0) {
-    const from = fromArgument(options)
-    const subjectParts = ['tokens', 'props', 'types']
-
-    if (guides.length > 0) {
-      subjectParts.push('guides')
-    }
-
-    if (patterns.length > 0) {
-      subjectParts.push('patterns')
-    }
-
-    const subject = `${subjectParts.slice(0, -1).join(', ')} and ${subjectParts.at(-1)}`
-    overviewParts.push(
-      `Query ${subject} on demand with ${code(`recontent inspect${from}`)} (or over MCP with ${code(`recontent mcp${from}`)}).`,
-    )
+    overviewParts.push(inspectQuerySentence(options, guides.length > 0, patterns.length > 0))
   }
 
   add('Overview', overviewParts.length > 0 ? overviewParts.join('\n\n') : undefined)
@@ -865,7 +858,7 @@ export function renderDesignMdFromSnapshot(
   }
 
   add('Components', componentLines(components, options).join('\n'))
-  add('Composition Patterns & Rules', patternLines(snapshot.patterns ?? [], options).join('\n'))
+  add('Composition Patterns & Rules', patternLines(patterns, options).join('\n'))
   add('Guides', guideLines(guides, options).join('\n'))
 
   const guidanceLines = [

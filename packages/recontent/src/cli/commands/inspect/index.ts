@@ -9,6 +9,7 @@ import {
   createSnapshot,
   Snapshot,
   diagnoseRegistry,
+  mergeExtendedSnapshot,
   TokenLayer,
   searchSnapshot,
   selectComponents,
@@ -22,7 +23,6 @@ import {
 import {
   IntrospectionWarning,
   LoadedGuides,
-  mergeExtendedSnapshot,
   readSnapshot,
   resolveExtendedProject,
   loadIntrospection,

@@ -1,7 +1,7 @@
 // Edge- and browser-safe glob compiler (zero node:* imports).
 
 function escapeRegexChar(ch: string): string {
-  return /[.+^$|()\\]/.test(ch) ? `\\${ch}` : ch
+  return /[.+^$|()]/.test(ch) ? `\\${ch}` : ch
 }
 
 function findMatchingBrace(
@@ -15,11 +15,6 @@ function findMatchingBrace(
 
   for (let i = openIdx + 1; i < pattern.length; i++) {
     const ch = pattern[i]
-
-    if (ch === '\\') {
-      i++
-      continue
-    }
 
     if (inClass) {
       if (ch === ']') {
@@ -137,21 +132,29 @@ function globSegmentToRegex(pattern: string): string {
 
         if (rawInner.length > 0 && !rawInner.includes('/')) {
           let inner = rawInner
+          let validClass = true
 
           if (inner.startsWith('!') || inner.startsWith('^')) {
             const rest = inner.slice(1)
-            const safeRest = rest.startsWith('-') ? `\\-${rest.slice(1)}` : rest
-            inner = `^/${safeRest}`
+
+            if (rest.length === 0) {
+              validClass = false
+            } else {
+              const safeRest = rest.startsWith('-') ? `\\-${rest.slice(1)}` : rest
+              inner = `^/${safeRest}`
+            }
           }
 
-          try {
-            // Validate character class (e.g., reject reversed ranges like [z-a]).
-            const _re = new RegExp(`[${inner}]`)
-            out += _re.source
-            i = close + 1
-            continue
-          } catch {
-            // Fall through to treat `[` as a literal character.
+          if (validClass) {
+            try {
+              // Validate character class (e.g., reject reversed ranges like [z-a]).
+              const _re = new RegExp(`[${inner}]`)
+              out += _re.source
+              i = close + 1
+              continue
+            } catch {
+              // Fall through to treat `[` as a literal character.
+            }
           }
         }
       }

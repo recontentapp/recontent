@@ -1,6 +1,34 @@
-import { PatternSpec, closestMatches } from '@recontentapp/core'
+import { PatternSpec, closestMatches, hasOwnedAnatomyChildren } from '@recontentapp/core'
 
 import type { CheckOptions } from './index.js'
+
+function validateBaselineMutationFlags(
+  flagName: '--write-baseline' | '--prune-baseline',
+  options: CheckOptions,
+  hasAffected: boolean,
+): string | undefined {
+  if (options.baseline !== undefined) {
+    return `${flagName} cannot be used with --baseline.`
+  }
+
+  if (options.failOnStaleBaseline) {
+    return `${flagName} cannot be used with --fail-on-stale-baseline.`
+  }
+
+  if (hasAffected) {
+    return `${flagName} cannot be used with --affected or --affected-files.`
+  }
+
+  if (options.quiet) {
+    return `${flagName} cannot be used with --quiet.`
+  }
+
+  if (options.format !== 'text' && options.format !== 'json') {
+    return `${flagName} only supports --format text or json (got "${options.format}").`
+  }
+
+  return undefined
+}
 
 export function validateCheckFlags(options: CheckOptions): string | undefined {
   if (options.maxWarnings !== undefined) {
@@ -16,50 +44,22 @@ export function validateCheckFlags(options: CheckOptions): string | undefined {
   const hasAffected = options.affected !== undefined || (options.affectedFiles?.length ?? 0) > 0
 
   if (options.writeBaseline !== undefined) {
-    if (options.baseline !== undefined) {
-      return '--write-baseline cannot be used with --baseline.'
-    }
-
     if (options.pruneBaseline !== undefined) {
       return '--write-baseline cannot be used with --prune-baseline.'
     }
 
-    if (options.failOnStaleBaseline) {
-      return '--write-baseline cannot be used with --fail-on-stale-baseline.'
-    }
+    const err = validateBaselineMutationFlags('--write-baseline', options, hasAffected)
 
-    if (hasAffected) {
-      return '--write-baseline cannot be used with --affected or --affected-files.'
-    }
-
-    if (options.quiet) {
-      return '--write-baseline cannot be used with --quiet.'
-    }
-
-    if (options.format !== 'text' && options.format !== 'json') {
-      return `--write-baseline only supports --format text or json (got "${options.format}").`
+    if (err) {
+      return err
     }
   }
 
   if (options.pruneBaseline !== undefined) {
-    if (options.baseline !== undefined) {
-      return '--prune-baseline cannot be used with --baseline.'
-    }
+    const err = validateBaselineMutationFlags('--prune-baseline', options, hasAffected)
 
-    if (options.failOnStaleBaseline) {
-      return '--prune-baseline cannot be used with --fail-on-stale-baseline.'
-    }
-
-    if (hasAffected) {
-      return '--prune-baseline cannot be used with --affected or --affected-files.'
-    }
-
-    if (options.quiet) {
-      return '--prune-baseline cannot be used with --quiet.'
-    }
-
-    if (options.format !== 'text' && options.format !== 'json') {
-      return `--prune-baseline only supports --format text or json (got "${options.format}").`
+    if (err) {
+      return err
     }
   }
 
@@ -108,6 +108,11 @@ export function filterPatternsBySelection(
       if (p.anatomy) {
         knownRuleIds.add(`${p.id}/anatomy`)
         knownBareRuleIds.add('anatomy')
+
+        if (hasOwnedAnatomyChildren(p.anatomy)) {
+          knownRuleIds.add(`${p.id}/anatomy-owned`)
+          knownBareRuleIds.add('anatomy-owned')
+        }
       }
 
       for (const r of p.rules) {
@@ -136,19 +141,29 @@ export function filterPatternsBySelection(
         const keepAnatomy =
           p.anatomy !== undefined &&
           (wantedRules.has('anatomy') || wantedRules.has(`${p.id}/anatomy`))
+        const keepAnatomyOwned =
+          p.anatomy !== undefined &&
+          hasOwnedAnatomyChildren(p.anatomy) &&
+          (wantedRules.has('anatomy-owned') || wantedRules.has(`${p.id}/anatomy-owned`))
         const filteredRules = p.rules.filter(
           (r) => wantedRules.has(r.id) || wantedRules.has(`${p.id}/${r.id}`),
         )
 
-        if (!keepAnatomy && filteredRules.length === 0) {
+        if (!keepAnatomy && !keepAnatomyOwned && filteredRules.length === 0) {
           return undefined
         }
 
         const { anatomy, ...rest } = p
+        const nextAnatomy =
+          keepAnatomy && anatomy
+            ? anatomy
+            : keepAnatomyOwned && anatomy
+              ? { ...anatomy, enforce: false }
+              : undefined
 
         return {
           ...rest,
-          ...(keepAnatomy && anatomy ? { anatomy } : {}),
+          ...(nextAnatomy ? { anatomy: nextAnatomy } : {}),
           rules: filteredRules,
         }
       })

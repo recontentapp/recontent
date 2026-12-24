@@ -321,7 +321,9 @@ export function extractCompositionFromFiles(
 
     const candidateAffected = computeReverseClosure(affectedSeeds, allFiles, candidateEdges)
     const candidateClosure = computeForwardClosure(candidateAffected, candidateEdges)
-    pathsToCompile = orderedPaths.filter((p) => candidateClosure.has(p))
+    pathsToCompile = orderedPaths.filter((p) =>
+      /\.css(?:\.ts)?$/i.test(p) ? candidateAffected.has(p) : candidateClosure.has(p),
+    )
   }
 
   // 1. Parse, index, and compile every selected file ONCE, lazily compiling referenced barrels.
@@ -458,20 +460,17 @@ export function extractCompositionFromFiles(
   ): ResolvedExportTarget | undefined {
     const cacheKey = `${filePath}\0${exportName}\0${subPath ?? ''}`
 
-    if (!seen) {
-      const hit = exportTargetMemo.get(cacheKey)
-
-      if (hit !== undefined) {
-        return hit ?? undefined
-      }
-    }
-
-    const activeSeen = seen ?? new Set<string>()
-
-    if (activeSeen.has(cacheKey)) {
+    if (seen?.has(cacheKey)) {
       return undefined
     }
 
+    const hit = exportTargetMemo.get(cacheKey)
+
+    if (hit !== undefined) {
+      return hit ?? undefined
+    }
+
+    const activeSeen = seen ?? new Set<string>()
     activeSeen.add(cacheKey)
     const result = resolveExportTargetUncached(filePath, exportName, subPath, activeSeen)
 
@@ -1163,6 +1162,10 @@ export function extractCompositionFromFiles(
     }
 
     for (const t of targets) {
+      if (t === importer) {
+        continue
+      }
+
       if (!prodImportedFiles.has(t)) {
         prodImportedFiles.add(t)
 
@@ -1174,13 +1177,18 @@ export function extractCompositionFromFiles(
   }
 
   for (let i = 0; i < prodBarrelQueue.length; i++) {
-    const targets = importEdges.get(prodBarrelQueue[i])
+    const barrel = prodBarrelQueue[i]
+    const targets = importEdges.get(barrel)
 
     if (!targets) {
       continue
     }
 
     for (const t of targets) {
+      if (t === barrel) {
+        continue
+      }
+
       if (!prodImportedFiles.has(t)) {
         prodImportedFiles.add(t)
 

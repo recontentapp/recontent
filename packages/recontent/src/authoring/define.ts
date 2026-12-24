@@ -621,7 +621,7 @@ function normalizePatterns(
     }
 
     if (Object.keys(out).length > 0) {
-      overrides = { ...out }
+      overrides = out
     }
   }
 

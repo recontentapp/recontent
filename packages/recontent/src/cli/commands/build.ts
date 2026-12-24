@@ -12,6 +12,7 @@ import {
   createLogger,
   EmittedFile,
   diagnoseRegistry,
+  mergeExtendedPatterns,
   validatePatternsAgainstComponents,
 } from '@recontentapp/core'
 import {
@@ -19,6 +20,7 @@ import {
   loadIntrospection,
   loadProject,
   loadProjectGuides,
+  resolveExtendedProject,
   resolveProjectPatterns,
   Components,
 } from '@recontentapp/core/node'
@@ -421,6 +423,7 @@ async function executeBuild(
 ): Promise<BuildOutcome> {
   const project = await loadProject({ configPath: options.configPath, logLevel: options.logLevel })
   const { config, logger, root } = project
+  const extended = config.extends ? resolveExtendedProject(project) : undefined
   let state = previous
 
   for (const diagnostic of config.diagnostics) {
@@ -428,9 +431,13 @@ async function executeBuild(
   }
 
   let warnings = config.diagnostics.length
-  const wantsIntrospection = needsIntrospection(config)
-  const wantsGuides = needsGuides(config)
-  const wantsPatterns = needsPatterns(config)
+  const hasExtendedComponents = extended?.snapshot.components !== undefined
+  const hasExtendedGuides = extended?.snapshot.guides !== undefined
+  const hasExtendedPatterns =
+    extended?.snapshot.patterns !== undefined || extended?.snapshot.patternConfig !== undefined
+  const wantsIntrospection = needsIntrospection(config, hasExtendedComponents)
+  const wantsGuides = needsGuides(config, hasExtendedGuides)
+  const wantsPatterns = needsPatterns(config, hasExtendedPatterns)
 
   const registryDiagnostics = diagnoseRegistry(config.registry, config.themes)
 
@@ -510,6 +517,30 @@ async function executeBuild(
     }
   }
 
+  if (extended?.snapshot.components) {
+    if (components) {
+      const compMap = new Map(extended.snapshot.components.map((c) => [c.name, c]))
+
+      for (const comp of components) {
+        compMap.set(comp.name, comp)
+      }
+
+      components = [...compMap.values()].toSorted((a, b) =>
+        a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+      )
+      const typeMap = new Map((extended.snapshot.types ?? []).map((t) => [t.id, t]))
+
+      for (const t of types ?? []) {
+        typeMap.set(t.id, t)
+      }
+
+      types = [...typeMap.values()].toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    } else if (!introspectionError) {
+      components = extended.snapshot.components
+      types = extended.snapshot.types ?? []
+    }
+  }
+
   let guides: GuideInfo[] | undefined
   let guidesError: string | undefined
 
@@ -541,6 +572,10 @@ async function executeBuild(
     }
   } else {
     state = { ...state, guideWatch: undefined, guideWatchDirs: undefined }
+
+    if (extended?.snapshot.guides) {
+      guides = extended.snapshot.guides
+    }
   }
 
   let patterns: PatternSpec[] | undefined
@@ -549,7 +584,16 @@ async function executeBuild(
 
   if (wantsPatterns) {
     try {
-      const resolvedPatterns = resolveProjectPatterns(project)
+      const localResolved = config.patterns ? resolveProjectPatterns(project) : undefined
+      const resolvedPatterns = extended
+        ? mergeExtendedPatterns(
+            {
+              patterns: extended.snapshot.patterns,
+              patternConfig: extended.snapshot.patternConfig,
+            },
+            localResolved,
+          )
+        : localResolved!
       patterns = resolvedPatterns.patterns
       patternConfig = resolvedPatterns.patternConfig
 
@@ -630,7 +674,7 @@ async function executeBuild(
   }
 
   const { files: pluginWatchFiles, dirs: pluginWatchDirs } = partitionWatchTargets(
-    result.watchFiles,
+    extended ? [...result.watchFiles, extended.file] : result.watchFiles,
   )
   state = { ...state, pluginWatchFiles, pluginWatchDirs }
 

@@ -7,6 +7,8 @@ const DIRECT_NAMED_REEXPORT_RE = /\bexport\s*(?!type\b)\{([^}]*)\}\s*from\s*['"]
 const INDIRECT_DEFAULT_EXPORT_RE =
   /\bexport\s+default\s+(?!(?:function|class|async|abstract|interface|type)\b)([A-Za-z_$][\w$]*)\s*(?:;|as\b|satisfies\b|\r?\n|$)/gm
 const INDIRECT_NAMED_EXPORT_RE = /\bexport\s*(?!type\b)\{([^}]*)\}(?!\s*from\s*['"])/g
+const WRAPPER_BARREL_EXPORT_RE =
+  /\bexport\s+(?:(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*|default\s+)(?:Object\.assign|(?:React\.)?(?:memo|forwardRef)|observer)\s*\(\s*([A-Za-z_$][\w$]*)/g
 const IMPORT_BINDINGS_RE =
   /\bimport\s*(?!type\b)(?:([A-Za-z_$][\w$]*)(?:\s*,\s*(?:\*\s*as\s+([A-Za-z_$][\w$]*)|\{([^}]*)\}))?|\*\s*as\s+([A-Za-z_$][\w$]*)|\{([^}]*)\})\s*from\s*['"]/g
 const TYPE_MODIFIER_RE = /^type\s+(?!as\b)/
@@ -33,6 +35,117 @@ const REGEX_PRECEDING_KEYWORDS = new Set([
   'do',
 ])
 
+function isIdentStartCode(code: number): boolean {
+  return (
+    (code >= 65 && code <= 90) || // A-Z
+    (code >= 97 && code <= 122) || // a-z
+    code === 95 || // _
+    code === 36 // $
+  )
+}
+
+function isIdentPartCode(code: number): boolean {
+  return isIdentStartCode(code) || (code >= 48 && code <= 57) // 0-9
+}
+
+function skipQuotedLiteral(source: string, start: number): number {
+  const quote = source[start]
+  let i = start + 1
+  const len = source.length
+
+  while (i < len) {
+    const ch = source[i]
+
+    if (ch === '\\') {
+      i += 2
+      continue
+    }
+
+    if (ch === quote || ch === '\n' || ch === '\r') {
+      if (ch === quote) {
+        i++
+      }
+
+      break
+    }
+
+    i++
+  }
+
+  return i
+}
+
+/**
+ * Skips a JS/TS template literal starting at the opening backtick, properly handling
+ * nested strings, comments, braces, and nested templates inside `${...}` expressions.
+ */
+function skipTemplateLiteral(source: string, start: number): number {
+  let i = start + 1
+  const len = source.length
+
+  while (i < len) {
+    const ch = source[i]
+
+    if (ch === '\\') {
+      i += 2
+      continue
+    }
+
+    if (ch === '`') {
+      return i + 1
+    }
+
+    if (ch === '$' && source[i + 1] === '{') {
+      i += 2
+      let depth = 1
+
+      while (i < len && depth > 0) {
+        const inner = source[i]
+
+        if (inner === '"' || inner === "'") {
+          i = skipQuotedLiteral(source, i)
+          continue
+        }
+
+        if (inner === '`') {
+          i = skipTemplateLiteral(source, i)
+          continue
+        }
+
+        if (inner === '/' && source[i + 1] === '/') {
+          i += 2
+
+          while (i < len && source[i] !== '\n' && source[i] !== '\r') {
+            i++
+          }
+
+          continue
+        }
+
+        if (inner === '/' && source[i + 1] === '*') {
+          const end = source.indexOf('*/', i + 2)
+          i = end === -1 ? len : end + 2
+          continue
+        }
+
+        if (inner === '{') {
+          depth++
+        } else if (inner === '}') {
+          depth--
+        }
+
+        i++
+      }
+
+      continue
+    }
+
+    i++
+  }
+
+  return i
+}
+
 function canStartRegex(prevNonWs: string, prevWord: string): boolean {
   if (!prevNonWs) {
     return true
@@ -56,6 +169,7 @@ function stripJsComments(source: string): string {
   }
 
   let out = ''
+  let chunkStart = 0
   let i = 0
   const len = source.length
   let prevNonWs = ''
@@ -66,6 +180,7 @@ function stripJsComments(source: string): string {
 
     // Line comment
     if (ch === '/' && source[i + 1] === '/') {
+      out += source.slice(chunkStart, i)
       out += ' '
       i += 2
 
@@ -73,11 +188,13 @@ function stripJsComments(source: string): string {
         i++
       }
 
+      chunkStart = i
       continue
     }
 
     // Block comment (preserve newlines)
     if (ch === '/' && source[i + 1] === '*') {
+      out += source.slice(chunkStart, i)
       out += ' '
       i += 2
 
@@ -93,130 +210,79 @@ function stripJsComments(source: string): string {
         i += 2
       }
 
+      chunkStart = i
       continue
     }
 
     // Single- or double-quoted string literal
     if (ch === '"' || ch === "'") {
-      const quote = ch
-      const start = i
-      i++
-
-      while (i < len) {
-        if (source[i] === '\\') {
-          i += 2
-          continue
-        }
-
-        if (source[i] === quote || source[i] === '\n' || source[i] === '\r') {
-          if (source[i] === quote) {
-            i++
-          }
-
-          break
-        }
-
-        i++
-      }
-
-      out += source.slice(start, i)
-      prevNonWs = quote
+      i = skipQuotedLiteral(source, i)
+      prevNonWs = ch
       prevWord = ''
       continue
     }
 
-    // Template literal (skip simple & nested `${...}` expressions conservatively)
+    // Template literal (properly handles quotes/comments/nested templates inside `${...}`)
     if (ch === '`') {
-      const start = i
-      i++
-      let exprDepth = 0
-
-      while (i < len) {
-        if (source[i] === '\\') {
-          i += 2
-          continue
-        }
-
-        if (exprDepth === 0) {
-          if (source[i] === '`') {
-            i++
-            break
-          }
-
-          if (source[i] === '$' && source[i + 1] === '{') {
-            exprDepth++
-            i += 2
-            continue
-          }
-        } else {
-          if (source[i] === '{') {
-            exprDepth++
-          } else if (source[i] === '}') {
-            exprDepth--
-          }
-        }
-
-        i++
-      }
-
-      out += source.slice(start, i)
+      i = skipTemplateLiteral(source, i)
       prevNonWs = '`'
       prevWord = ''
       continue
     }
 
-    // Regex literal
+    // Regex literal (never treat JSX closing tag `</tag>` or `</>` as a regex)
     if (ch === '/' && canStartRegex(prevNonWs, prevWord)) {
-      const start = i
-      i++
-      let inClass = false
+      const isJsxClosingTag =
+        prevNonWs === '<' &&
+        (source[i + 1] === '>' || (i + 1 < len && isIdentStartCode(source.charCodeAt(i + 1))))
 
-      while (i < len) {
-        if (source[i] === '\\') {
-          i += 2
-          continue
-        }
-
-        if (source[i] === '\n' || source[i] === '\r') {
-          break
-        }
-
-        if (inClass) {
-          if (source[i] === ']') {
-            inClass = false
-          }
-        } else if (source[i] === '[') {
-          inClass = true
-        } else if (source[i] === '/') {
-          i++
-          break
-        }
-
+      if (!isJsxClosingTag) {
         i++
-      }
+        let inClass = false
 
-      out += source.slice(start, i)
-      prevNonWs = '/'
-      prevWord = ''
-      continue
+        while (i < len) {
+          if (source[i] === '\\') {
+            i += 2
+            continue
+          }
+
+          if (source[i] === '\n' || source[i] === '\r') {
+            break
+          }
+
+          if (inClass) {
+            if (source[i] === ']') {
+              inClass = false
+            }
+          } else if (source[i] === '[') {
+            inClass = true
+          } else if (source[i] === '/') {
+            i++
+            break
+          }
+
+          i++
+        }
+
+        prevNonWs = '/'
+        prevWord = ''
+        continue
+      }
     }
 
-    if (/[A-Za-z_$]/.test(ch)) {
+    if (isIdentStartCode(source.charCodeAt(i))) {
       const start = i
       i++
 
-      while (i < len && /[\w$]/.test(source[i])) {
+      while (i < len && isIdentPartCode(source.charCodeAt(i))) {
         i++
       }
 
       const word = source.slice(start, i)
-      out += word
       prevWord = word
       prevNonWs = word.at(-1)!
       continue
     }
-
-    out += ch
 
     if (ch !== ' ' && ch !== '\t' && ch !== '\n' && ch !== '\r') {
       prevNonWs = ch
@@ -224,6 +290,14 @@ function stripJsComments(source: string): string {
     }
 
     i++
+  }
+
+  if (chunkStart === 0) {
+    return source
+  }
+
+  if (chunkStart < len) {
+    out += source.slice(chunkStart)
   }
 
   return out
@@ -338,6 +412,12 @@ function isBarrelFromCleaned(cleaned: string): boolean {
     collectExportedLocalNames(match[1], candidateLocals)
   }
 
+  WRAPPER_BARREL_EXPORT_RE.lastIndex = 0
+
+  while ((match = WRAPPER_BARREL_EXPORT_RE.exec(cleaned)) !== null) {
+    candidateLocals.add(match[1])
+  }
+
   if (candidateLocals.size === 0) {
     return false
   }
@@ -376,54 +456,20 @@ function scanSpecifiersFromCleaned(cleaned: string): string[] {
 
     // Skip string literals (only specifiers immediately after `from`/`import` are collected below)
     if (ch === '"' || ch === "'") {
-      const quote = ch
-      i++
-
-      while (i < len) {
-        if (cleaned[i] === '\\') {
-          i += 2
-          continue
-        }
-
-        if (cleaned[i] === quote || cleaned[i] === '\n' || cleaned[i] === '\r') {
-          if (cleaned[i] === quote) {
-            i++
-          }
-
-          break
-        }
-
-        i++
-      }
-
+      i = skipQuotedLiteral(cleaned, i)
       continue
     }
 
     if (ch === '`') {
-      i++
-
-      while (i < len) {
-        if (cleaned[i] === '\\') {
-          i += 2
-          continue
-        }
-
-        if (cleaned[i] === '`') {
-          i++
-          break
-        }
-
-        i++
-      }
-
+      i = skipTemplateLiteral(cleaned, i)
       continue
     }
 
-    if (/[A-Za-z_$]/.test(ch)) {
+    if (isIdentStartCode(cleaned.charCodeAt(i))) {
       const start = i
       i++
 
-      while (i < len && /[\w$]/.test(cleaned[i])) {
+      while (i < len && isIdentPartCode(cleaned.charCodeAt(i))) {
         i++
       }
 
@@ -473,21 +519,13 @@ function scanSpecifiersFromCleaned(cleaned: string): string[] {
 
 /**
  * Scans a single source file for barrel status and static import specifiers in one pass.
- * For non-JSX `.ts`/`.js` files that are not barrels, `specifiers` is returned empty unless
- * `includeNonBarrelSpecifiers` is set.
+ * For non-JSX `.ts`/`.js` files that are not barrels, `specifiers` is returned empty.
  */
-export function scanFileImports(
-  filePath: string,
-  code: string,
-  options?: { includeNonBarrelSpecifiers?: boolean },
-): FileImportScan {
+export function scanFileImports(filePath: string, code: string): FileImportScan {
   const isNonJsx = isLazyNonJsxModule(filePath)
   const cleaned = stripJsComments(code)
   const isBarrel = isNonJsx ? isBarrelFromCleaned(cleaned) : false
-  const specifiers =
-    isNonJsx && !isBarrel && !options?.includeNonBarrelSpecifiers
-      ? []
-      : scanSpecifiersFromCleaned(cleaned)
+  const specifiers = isNonJsx && !isBarrel ? [] : scanSpecifiersFromCleaned(cleaned)
 
   return { specifiers, isBarrel }
 }

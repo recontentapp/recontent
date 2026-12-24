@@ -245,7 +245,8 @@ export function hasUnknownSubtree(options: {
     }
   }
 
-  const startChildren = filterChildrenByInProp(root.children, inProp)
+  const startChildren =
+    root.kind === 'branch' ? (inProp ? [] : [root]) : filterChildrenByInProp(root.children, inProp)
   const cache = memoCache ?? new WeakMap<CompositionNode, boolean>()
 
   if (depth === 'immediate') {
@@ -396,7 +397,8 @@ export function hasRequiredChild(options: {
     transparentHtmlTags,
   } = options
 
-  const startChildren = filterChildrenByInProp(root.children, inProp)
+  const startChildren =
+    root.kind === 'branch' ? (inProp ? [] : [root]) : filterChildrenByInProp(root.children, inProp)
 
   function checkImmediate(list: readonly CompositionNode[]): boolean {
     for (let i = 0; i < list.length; i++) {
@@ -510,6 +512,16 @@ export function countSemanticMatchesInList(
       continue
     }
 
+    if (matchesCompiledSelector(child, match)) {
+      count += 1
+
+      if (count >= limit) {
+        return limit
+      }
+
+      continue
+    }
+
     if (isTransparentNode(child, transparentComponents, transparentHtmlTags)) {
       const cached = memoCache.get(child)
       const sub =
@@ -533,16 +545,6 @@ export function countSemanticMatchesInList(
       if (count >= limit) {
         return limit
       }
-
-      continue
-    }
-
-    if (matchesCompiledSelector(child, match)) {
-      count += 1
-
-      if (count >= limit) {
-        return limit
-      }
     }
   }
 
@@ -553,6 +555,8 @@ export function findSemanticSiblingsContext(options: {
   target: CompositionNode
   ancestors: readonly CompositionNode[]
   roots: readonly CompositionNode[]
+  rootsByFile?: ReadonlyMap<string, readonly CompositionNode[]>
+  activeBranches?: ReadonlyMap<CompositionNode, number>
   transparentComponents: ReadonlySet<string>
   transparentHtmlTags: ReadonlySet<string>
 }): {
@@ -562,8 +566,17 @@ export function findSemanticSiblingsContext(options: {
   hasOpaqueSibling: boolean
   hasClosedParent: boolean
 } {
-  const { target, ancestors, roots, transparentComponents, transparentHtmlTags } = options
+  const {
+    target,
+    ancestors,
+    roots,
+    rootsByFile,
+    activeBranches,
+    transparentComponents,
+    transparentHtmlTags,
+  } = options
 
+  let parentIdx = -1
   let parentChildren: readonly CompositionNode[] | undefined
   let hasDynamicSiblingContainer = false
   let hasClosedParent = false
@@ -576,6 +589,7 @@ export function findSemanticSiblingsContext(options: {
     }
 
     if (!isTransparentNode(anc, transparentComponents, transparentHtmlTags)) {
+      parentIdx = i
       parentChildren = anc.children
       hasClosedParent = true
       break
@@ -585,45 +599,70 @@ export function findSemanticSiblingsContext(options: {
   // Scope top-level roots to the same file so siblings never leak across unrelated files.
   if (!parentChildren) {
     const targetFile = extractFileFromSourceLoc(target.sourceLoc)
-    parentChildren = targetFile
-      ? roots.filter((r) => extractFileFromSourceLoc(r.sourceLoc) === targetFile)
-      : roots
+    parentChildren =
+      targetFile !== undefined
+        ? (rootsByFile?.get(targetFile) ??
+          roots.filter((r) => extractFileFromSourceLoc(r.sourceLoc) === targetFile))
+        : roots
+  }
+
+  const pathChain: CompositionNode[] = [...ancestors.slice(parentIdx + 1), target]
+  const pathRoot = pathChain[0]
+
+  // Isolate propSlot groups so JSX prop-slot children (`header={<Title />}`) never mix
+  // with default children or distinct prop slots.
+  let scopedParentChildren = parentChildren
+
+  if (hasClosedParent && parentChildren.some((c) => c.propSlot !== undefined)) {
+    const targetPropSlot = pathRoot.propSlot
+    scopedParentChildren = parentChildren.filter((c) => c.propSlot === targetPropSlot)
   }
 
   const containsMemo = new WeakMap<CompositionNode, boolean>()
 
-  function containsTargetNode(item: CompositionNode): boolean {
-    if (item === target) {
+  function containsNode(item: CompositionNode, needle: CompositionNode): boolean {
+    if (item === needle) {
       return true
     }
 
-    const cached = containsMemo.get(item)
+    if (needle === target) {
+      const cached = containsMemo.get(item)
 
-    if (cached !== undefined) {
-      return cached
+      if (cached !== undefined) {
+        return cached
+      }
     }
 
     let found = false
 
     if (item.kind === 'branch') {
-      for (const b of item.branches) {
-        if (containsTargetList(b)) {
-          found = true
-          break
+      const activeIdx = activeBranches?.get(item)
+
+      if (activeIdx !== undefined) {
+        const branch = item.branches[activeIdx]
+        found = branch ? containsList(branch, needle) : false
+      } else {
+        for (const b of item.branches) {
+          if (containsList(b, needle)) {
+            found = true
+            break
+          }
         }
       }
     } else if (isTransparentNode(item, transparentComponents, transparentHtmlTags)) {
-      found = containsTargetList(item.children)
+      found = containsList(item.children, needle)
     }
 
-    containsMemo.set(item, found)
+    if (needle === target) {
+      containsMemo.set(item, found)
+    }
 
     return found
   }
 
-  function containsTargetList(items: readonly CompositionNode[]): boolean {
+  function containsList(items: readonly CompositionNode[], needle: CompositionNode): boolean {
     for (let i = 0; i < items.length; i++) {
-      if (containsTargetNode(items[i])) {
+      if (containsNode(items[i], needle)) {
         return true
       }
     }
@@ -633,24 +672,41 @@ export function findSemanticSiblingsContext(options: {
 
   const siblings: CompositionNode[] = []
   let hasOpaqueSibling = false
+  let targetIndex = -1
 
-  function expand(items: readonly CompositionNode[]): void {
+  function expand(items: readonly CompositionNode[], pathDepth: number): void {
+    const expectedPathNode =
+      pathDepth >= 0 && pathDepth < pathChain.length ? pathChain[pathDepth] : undefined
+
     for (let i = 0; i < items.length; i++) {
       const item = items[i]
 
       if (item === target) {
+        if (targetIndex === -1 && (expectedPathNode === target || pathDepth === -1)) {
+          targetIndex = siblings.length
+        }
+
         siblings.push(item)
         continue
       }
 
       if (item.kind === 'branch') {
+        const activeIdx = activeBranches?.get(item)
+
+        if (activeIdx !== undefined && item.branches[activeIdx]) {
+          expand(item.branches[activeIdx], pathDepth)
+          continue
+        }
+
         let expandedBranch = false
 
-        for (const branch of item.branches) {
-          if (containsTargetList(branch)) {
-            expand(branch)
-            expandedBranch = true
-            break
+        if (pathDepth >= 0) {
+          for (const branch of item.branches) {
+            if (containsList(branch, expectedPathNode ?? target)) {
+              expand(branch, pathDepth)
+              expandedBranch = true
+              break
+            }
           }
         }
 
@@ -662,7 +718,8 @@ export function findSemanticSiblingsContext(options: {
           hasDynamicSiblingContainer = true
         }
 
-        expand(item.children)
+        const nextDepth = expectedPathNode === item ? pathDepth + 1 : -1
+        expand(item.children, nextDepth)
       } else {
         if (item.kind === 'custom' && item.opaque === true) {
           hasOpaqueSibling = true
@@ -673,11 +730,15 @@ export function findSemanticSiblingsContext(options: {
     }
   }
 
-  expand(parentChildren)
+  expand(scopedParentChildren, 0)
+
+  if (targetIndex === -1) {
+    targetIndex = siblings.indexOf(target)
+  }
 
   return {
     siblings,
-    targetIndex: siblings.indexOf(target),
+    targetIndex,
     hasDynamicSiblingContainer,
     hasOpaqueSibling,
     hasClosedParent,

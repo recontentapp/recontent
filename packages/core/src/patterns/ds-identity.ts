@@ -150,6 +150,7 @@ export function createDsIdentityCatalog(options: {
   const dsSourceBasenameToComponents = new Map<string, string[]>()
   // Map: component directory (e.g. `ui/Button` for `ui/Button/Button.tsx`) -> default component name
   const dsComponentDirToDefault = new Map<string, string>()
+  const dsComponentDirToComponents = new Map<string, string[]>()
 
   for (const item of dsComponentImports) {
     knownDsRoots.add(item.component.split('.')[0])
@@ -185,6 +186,16 @@ export function createDsIdentityCatalog(options: {
 
       if (parentDir && parentDir !== '.' && path.posix.basename(parentDir) === rootName) {
         dsComponentDirToDefault.set(parentDir, rootName)
+        let dirList = dsComponentDirToComponents.get(parentDir)
+
+        if (!dirList) {
+          dirList = []
+          dsComponentDirToComponents.set(parentDir, dirList)
+        }
+
+        if (!dirList.includes(item.component)) {
+          dirList.push(item.component)
+        }
       }
     }
   }
@@ -316,7 +327,9 @@ export function createDsIdentityCatalog(options: {
 
     if (candidates) {
       for (const candidate of candidates) {
-        const comps = dsSourceBasenameToComponents.get(stripModuleExt(candidate))
+        const clean = stripModuleExt(candidate)
+        const comps =
+          dsSourceBasenameToComponents.get(clean) ?? dsComponentDirToComponents.get(clean)
 
         if (!comps || comps.length === 0) {
           continue

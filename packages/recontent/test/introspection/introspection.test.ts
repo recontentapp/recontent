@@ -1067,5 +1067,50 @@ describe('F. JSDoc', () => {
         fs.rmSync(tempRoot, { recursive: true, force: true })
       }
     }, 60_000)
+
+    test('checkOnly preserves distinct literal values across generic discriminated union props', async () => {
+      const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'recontent-check-union-'))
+
+      try {
+        fs.mkdirSync(path.join(tempRoot, 'src'), { recursive: true })
+        fs.writeFileSync(
+          path.join(tempRoot, 'src/Alert.tsx'),
+          [
+            "import type { ReactNode } from 'react'",
+            'type VariantProps<T extends string> = { kind: T; children?: ReactNode }',
+            "export type AlertProps = VariantProps<'info'> | VariantProps<'error'>",
+            'export function Alert(_props: AlertProps): ReactNode { return null }',
+          ].join('\n'),
+        )
+        fs.writeFileSync(
+          path.join(tempRoot, 'tsconfig.json'),
+          JSON.stringify({
+            compilerOptions: {
+              jsx: 'react-jsx',
+              module: 'ESNext',
+              moduleResolution: 'Bundler',
+              strict: true,
+              typeRoots: [path.resolve(root, '../../..', 'node_modules/@types')],
+            },
+          }),
+        )
+
+        const project = {
+          root: tempRoot,
+          configPath: path.join(tempRoot, 'recontent.config.ts'),
+          logger,
+          config: defineConfig({
+            introspection: { entry: './src/Alert.tsx', importPath: '@acme/ui' },
+          }),
+        }
+        const result = await loadIntrospection(project, {
+          checkOnly: { props: { exact: { Alert: ['kind'] }, prefixes: {} } },
+        })
+        const kindProp = result.introspection.components[0]?.props.find((p) => p.name === 'kind')
+        expect(kindProp?.values).toEqual(['info', 'error'])
+      } finally {
+        fs.rmSync(tempRoot, { recursive: true, force: true })
+      }
+    }, 60_000)
   })
 })

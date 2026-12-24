@@ -1,7 +1,12 @@
 import path from 'node:path'
 import { styleText } from 'node:util'
 
-import { ConformanceFinding, ConformanceReport, PatternSpec } from '@recontentapp/core'
+import {
+  ConformanceFinding,
+  ConformanceReport,
+  PatternSpec,
+  hasOwnedAnatomyChildren,
+} from '@recontentapp/core'
 import { ExtractionDiagnostics } from '@recontentapp/core/node'
 
 import { plural } from '../../utils/format.js'
@@ -650,7 +655,11 @@ export function formatSummaryReport(options: {
     { severity: ConformanceFinding['severity']; count: number; files: Set<string> }
   >()
 
-  for (const f of report.findings) {
+  const displayedFindings = quiet
+    ? report.findings.filter((f) => f.severity === 'error')
+    : report.findings
+
+  for (const f of displayedFindings) {
     const ruleLabel = f.patternId ? `${f.patternId}/${f.ruleId}` : f.ruleId
     let entry = byRule.get(ruleLabel)
 
@@ -821,6 +830,17 @@ export function formatSarifReport(
         },
         ...(pattern.description ? { help: { text: pattern.description } } : {}),
       })
+
+      if (hasOwnedAnatomyChildren(pattern.anatomy)) {
+        const ownedId = `${pattern.id}/anatomy-owned`
+        canonicalRules.set(ownedId, {
+          id: ownedId,
+          shortDescription: {
+            text: `Owned subcomponents of "${pattern.name}" must be rendered inside their parent component.`,
+          },
+          ...(pattern.description ? { help: { text: pattern.description } } : {}),
+        })
+      }
     }
 
     for (const rule of pattern.rules) {

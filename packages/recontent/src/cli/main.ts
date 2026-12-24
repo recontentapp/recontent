@@ -841,6 +841,7 @@ Exit codes: 0 clean, 1 violations or pattern validation errors, 2 usage/config/p
           reportUnused = raw
         } else if (
           typeof raw === 'string' &&
+          raw.length > 0 &&
           !argv.includes(`--report-unused-disable-directives=${raw}`) &&
           fs.existsSync(path.resolve(source.cwd, raw))
         ) {
@@ -866,6 +867,7 @@ Exit codes: 0 clean, 1 violations or pattern validation errors, 2 usage/config/p
         const raw = options.affected
 
         if (
+          raw.length > 0 &&
           !argv.includes(`--affected=${raw}`) &&
           fs.existsSync(path.resolve(source.cwd, raw)) &&
           !isGitRevision(source.cwd, raw)
@@ -951,7 +953,7 @@ function reportFatalError(error: unknown): void {
   reportError(error, debug)
 }
 
-process.on('unhandledRejection', (error: unknown) => {
+function handleFatalCliError(error: unknown): void {
   if (isCheckSubcommand(argv)) {
     const message = error instanceof Error ? error.message : String(error)
     reportFatalError(error)
@@ -967,7 +969,9 @@ process.on('unhandledRejection', (error: unknown) => {
 
   reportFatalError(error)
   process.exitCode = 1
-})
+}
+
+process.on('unhandledRejection', handleFatalCliError)
 
 function isCheckSubcommand(args: readonly string[]): boolean {
   const valueFlags = new Set(['-c', '--config', '--cwd', '--log-level'])
@@ -1038,19 +1042,5 @@ program.parseAsync(argv).catch((error: unknown) => {
     return
   }
 
-  if (isCheckSubcommand(argv)) {
-    const message = error instanceof Error ? error.message : String(error)
-    reportFatalError(error)
-
-    if (isCheckJsonFormat(argv)) {
-      process.stdout.write(`${formatCheckErrorJson(message)}\n`)
-    }
-
-    process.exitCode = 2
-
-    return
-  }
-
-  reportFatalError(error)
-  process.exitCode = 1
+  handleFatalCliError(error)
 })

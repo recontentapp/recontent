@@ -9,6 +9,11 @@ import {
   compareCodepoints,
   visitPatternRuleAssertions,
 } from './model.js'
+import {
+  type CompiledSelector,
+  compileSelector,
+  selectorCanMatchComponentName,
+} from './selector.js'
 
 export type PatternValidationDiagnostic = {
   severity: 'error' | 'warning'
@@ -112,13 +117,27 @@ export function collectPatternPropRequirements(
     recordNames(component, Object.keys(props))
   }
 
-  function walkSelector(selector: NodeSelector | undefined): void {
+  function walkSelector(
+    selector: NodeSelector | undefined,
+    inheritedComponents?: readonly string[],
+  ): void {
     if (!selector) {
       return
     }
 
+    const ownComponents = selector.component
+      ? Array.isArray(selector.component)
+        ? selector.component
+        : [selector.component]
+      : undefined
+    const effectiveComponents =
+      ownComponents && ownComponents.length > 0 ? ownComponents : inheritedComponents
+
     if (selector.props) {
-      const components = collectSelectorComponentNames(selector)
+      const components =
+        effectiveComponents && effectiveComponents.length > 0
+          ? effectiveComponents
+          : collectSelectorComponentNames(selector)
 
       if (components.length > 0) {
         record(components, selector.props)
@@ -127,7 +146,7 @@ export function collectPatternPropRequirements(
 
     if (selector.anyOf) {
       for (const sub of selector.anyOf) {
-        walkSelector(sub)
+        walkSelector(sub, effectiveComponents)
       }
     }
   }
@@ -169,6 +188,7 @@ export function collectPatternPropRequirements(
       visitPatternRuleAssertions(rule, {
         onSelector: walkSelector,
         onUniqueProp(match, prop) {
+          walkSelector(match)
           recordNames(collectSelectorComponentNames(match), [prop])
         },
         onPropConstraints(props) {
@@ -222,36 +242,10 @@ export function validatePatternsAgainstComponents(options: {
   const seenPatternIds = new Set<string>()
   const transparentSet = new Set(transparentComponents ?? [])
 
-  function selectorMatchesComponentName(selector: NodeSelector | undefined, name: string): boolean {
-    if (!selector) {
-      return false
-    }
-
-    if (selector.anyOf) {
-      return selector.anyOf.some((sub) => selectorMatchesComponentName(sub, name))
-    }
-
-    if (!selector.component) {
-      return false
-    }
-
-    const targets = Array.isArray(selector.component) ? selector.component : [selector.component]
-
-    return targets.some((target) => {
-      if (target.endsWith('.*')) {
-        const prefix = target.slice(0, -2)
-
-        return name === prefix || name.startsWith(`${prefix}.`)
-      }
-
-      return name === target
-    })
-  }
-
-  function anatomyNodeMatchesSelector(node: PatternNode, selector: NodeSelector): boolean {
+  function anatomyNodeMatchesSelector(node: PatternNode, selector: CompiledSelector): boolean {
     const names = Array.isArray(node.component) ? node.component : [node.component]
 
-    return names.some((name) => selectorMatchesComponentName(selector, name))
+    return names.some((name) => selectorCanMatchComponentName(selector, name))
   }
 
   function isAnatomyNodeTransparent(node: PatternNode): boolean {
@@ -262,7 +256,7 @@ export function validatePatternsAgainstComponents(options: {
 
   function collectAnatomyNodesMatching(
     node: PatternNode,
-    selector: NodeSelector,
+    selector: CompiledSelector,
     out: PatternNode[],
   ): void {
     if (anatomyNodeMatchesSelector(node, selector)) {
@@ -276,7 +270,7 @@ export function validatePatternsAgainstComponents(options: {
     }
   }
 
-  function anatomySubtreeMatches(node: PatternNode, selector: NodeSelector): boolean {
+  function anatomySubtreeMatches(node: PatternNode, selector: CompiledSelector): boolean {
     if (anatomyNodeMatchesSelector(node, selector)) {
       return true
     }
@@ -320,12 +314,14 @@ export function validatePatternsAgainstComponents(options: {
         rule.assert.match?.component &&
         !rule.assert.inProp
       ) {
+        const compiledWhen = compileSelector(rule.when)
         const scopeNodes: PatternNode[] = []
-        collectAnatomyNodesMatching(pattern.anatomy, rule.when, scopeNodes)
+        collectAnatomyNodesMatching(pattern.anatomy, compiledWhen, scopeNodes)
 
         if (scopeNodes.length > 0) {
           const depth = rule.assert.depth ?? 'semantic'
           const matchSelector = rule.assert.match
+          const compiledMatch = compileSelector(matchSelector)
           let hasDirectMatch = false
           const blockingAncestors = new Set<string>()
 
@@ -340,7 +336,7 @@ export function validatePatternsAgainstComponents(options: {
                 continue
               }
 
-              if (anatomyNodeMatchesSelector(child, matchSelector)) {
+              if (anatomyNodeMatchesSelector(child, compiledMatch)) {
                 hasDirectMatch = true
                 continue
               }
@@ -350,7 +346,7 @@ export function validatePatternsAgainstComponents(options: {
                 continue
               }
 
-              if (child.children?.some((grand) => anatomySubtreeMatches(grand, matchSelector))) {
+              if (child.children?.some((grand) => anatomySubtreeMatches(grand, compiledMatch))) {
                 const label = Array.isArray(child.component)
                   ? child.component.join(' | ')
                   : child.component
@@ -604,29 +600,36 @@ export function validatePatternsAgainstComponents(options: {
     selector: NodeSelector | undefined,
     patternId: string,
     ruleId?: string,
+    inheritedMatched?: readonly ComponentInfo[],
   ): ComponentInfo[] {
     if (!selector) {
       return []
     }
 
-    const matched: ComponentInfo[] = []
+    const ownMatched: ComponentInfo[] = []
 
     if (selector.component) {
       const list = Array.isArray(selector.component) ? selector.component : [selector.component]
-      matched.push(...list.flatMap((name) => checkComponentName(name, patternId, ruleId)))
+      ownMatched.push(...list.flatMap((name) => checkComponentName(name, patternId, ruleId)))
     }
+
+    const inheritedForSub = ownMatched.length > 0 ? ownMatched : inheritedMatched
+    const matched: ComponentInfo[] = [...ownMatched]
 
     if (selector.anyOf) {
       for (const sub of selector.anyOf) {
-        matched.push(...checkSelector(sub, patternId, ruleId))
+        matched.push(...checkSelector(sub, patternId, ruleId, inheritedForSub))
       }
     }
 
-    if (selector.props && matched.length > 0) {
-      checkProps(matched, selector.props, patternId, ruleId)
+    const propsTargets =
+      ownMatched.length > 0 ? ownMatched : matched.length > 0 ? matched : (inheritedMatched ?? [])
+
+    if (selector.props && propsTargets.length > 0) {
+      checkProps([...propsTargets], selector.props, patternId, ruleId)
     }
 
-    return matched
+    return matched.length > 0 ? matched : [...(inheritedMatched ?? [])]
   }
 
   function checkCondition(

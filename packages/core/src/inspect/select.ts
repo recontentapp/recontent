@@ -421,6 +421,21 @@ export function selectGuides(
 }
 
 /** Selects composition patterns by IDs, category, related components, status, or tags. */
+export function patternMatchesComponentName(
+  pattern: Pick<PatternSpec, 'relatedComponents'>,
+  componentName: string,
+  options?: { caseInsensitive?: boolean },
+): boolean {
+  const needle = options?.caseInsensitive ? componentName.toLowerCase() : componentName
+  const needleDot = `${needle}.`
+
+  return pattern.relatedComponents.some((raw) => {
+    const rc = options?.caseInsensitive ? raw.toLowerCase() : raw
+
+    return rc === needle || rc.startsWith(needleDot) || needle.startsWith(`${rc}.`)
+  })
+}
+
 export function selectPatterns(
   patterns: PatternSpec[],
   query: {
@@ -470,13 +485,8 @@ export function selectPatterns(
   }
 
   if (query.components && query.components.length > 0) {
-    const needles = query.components.map((c) => c.toLowerCase())
     selected = selected.filter((p) =>
-      p.relatedComponents.some((rc) =>
-        needles.some(
-          (needle) => rc.toLowerCase() === needle || rc.toLowerCase().startsWith(`${needle}.`),
-        ),
-      ),
+      query.components!.some((c) => patternMatchesComponentName(p, c, { caseInsensitive: true })),
     )
   }
 

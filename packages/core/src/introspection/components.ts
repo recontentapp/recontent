@@ -15,9 +15,15 @@ export function findReactNode(
   program: ts.Program,
   checker: ts.TypeChecker,
   entry: string,
+  resolutionCache?: ts.ModuleResolutionCache,
 ): ts.Type | undefined {
-  const resolved = ts.resolveModuleName('react', entry, program.getCompilerOptions(), ts.sys)
-    .resolvedModule?.resolvedFileName
+  const resolved = ts.resolveModuleName(
+    'react',
+    entry,
+    program.getCompilerOptions(),
+    ts.sys,
+    resolutionCache,
+  ).resolvedModule?.resolvedFileName
   const file =
     (resolved && program.getSourceFile(resolved)) ||
     program.getSourceFiles().find((source) => REACT_TYPES.test(source.fileName))

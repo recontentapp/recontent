@@ -63,6 +63,7 @@ export { renderGuideMarkdown } from './guides/markdown.js'
 export {
   closestMatches,
   parseThemeSpec,
+  patternMatchesComponentName,
   SEARCH_SCOPES,
   searchSnapshot,
   selectComponents,
@@ -115,6 +116,12 @@ export {
   type PatternValidationDiagnostic,
 } from './patterns/cross-check.js'
 export { formatAnatomySummary, renderPatternMarkdown } from './patterns/render.js'
+export {
+  hasOwnedAnatomyChildren,
+  resolveEffectiveAnatomyOwnedSeverity,
+  resolveEffectiveAnatomySeverity,
+  resolveEffectiveRuleSeverity,
+} from './patterns/rule-index.js'
 export { resolvePatterns } from './patterns/validate.js'
 export {
   PATTERN_CATEGORIES,

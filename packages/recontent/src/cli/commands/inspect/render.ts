@@ -18,6 +18,7 @@ import {
   typeClosure,
   code,
   inlineCode,
+  patternMatchesComponentName,
   deprecatedBullet,
   deprecationNotice,
   escapeText,
@@ -909,9 +910,7 @@ function patternsForComponents(
   const names = selected.map((c) => c.name)
 
   return allPatterns.filter((pattern) =>
-    pattern.relatedComponents.some((rc) =>
-      names.some((name) => rc === name || rc.startsWith(`${name}.`) || name.startsWith(`${rc}.`)),
-    ),
+    names.some((name) => patternMatchesComponentName(pattern, name)),
   )
 }
 

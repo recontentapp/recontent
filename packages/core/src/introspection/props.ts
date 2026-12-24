@@ -1260,9 +1260,16 @@ export function describeComponentForCheck(
 
   const propsTypes = collectCandidatePropsTypes(checker, candidate.matches, located)
   const byName = new Map<string, ts.Symbol[]>()
+  const inheritedSet = new Set<string>()
 
   for (const member of propsTypes) {
     for (const property of checker.getPropertiesOfType(member)) {
+      if (!checkedPropNames.has(property.name)) {
+        // Store unconstrained prop names compactly in `inherits` (avoids bloating `props[]` with 250+ React/DOM entries).
+        inheritedSet.add(property.name)
+        continue
+      }
+
       let list = byName.get(property.name)
 
       if (!list) {
@@ -1275,16 +1282,10 @@ export function describeComponentForCheck(
   }
 
   const props: PropInfo[] = []
-  const inheritedNames: string[] = []
+  const inheritedNames: string[] = [...inheritedSet]
   let picked: Set<string> | undefined
 
   for (const [name, symbols] of byName) {
-    if (!checkedPropNames.has(name)) {
-      // Store unconstrained prop names compactly in `inherits` (avoids bloating `props[]` with 250+ React/DOM entries).
-      inheritedNames.push(name)
-      continue
-    }
-
     let ownSymbols = symbols.filter((property) => {
       const propertyDeclaration = declarationOf(property)
 
@@ -1300,28 +1301,33 @@ export function describeComponentForCheck(
       continue
     }
 
-    // Deduplicate identical symbols across union branches (matching `describeMembers`)
-    let uniqueOwn = ownSymbols
+    // Resolve each union branch's instantiated type BEFORE deduplicating (matching `describeMembers`)
+    // so generic unions like `VariantProps<'info'> | VariantProps<'error'>` preserve distinct values.
+    const rawOwnTypes = ownSymbols.map((property) => ({
+      symbol: property,
+      type: checker.getTypeOfSymbolAtLocation(property, located),
+    }))
+    let ownTypes = rawOwnTypes
 
-    if (ownSymbols.length > 1) {
-      uniqueOwn = []
+    if (rawOwnTypes.length > 1) {
+      ownTypes = []
 
-      for (const sym of ownSymbols) {
-        const symDecl = declarationOf(sym)
-        const dup = uniqueOwn.some((prev) =>
-          symDecl !== undefined ? declarationOf(prev) === symDecl : prev === sym,
+      for (const item of rawOwnTypes) {
+        const itemDecl = declarationOf(item.symbol)
+        const dup = ownTypes.some(
+          (prev) =>
+            prev.type === item.type &&
+            (itemDecl !== undefined
+              ? declarationOf(prev.symbol) === itemDecl
+              : prev.symbol === item.symbol),
         )
 
         if (!dup) {
-          uniqueOwn.push(sym)
+          ownTypes.push(item)
         }
       }
     }
 
-    const ownTypes = uniqueOwn.map((property) => ({
-      symbol: property,
-      type: checker.getTypeOfSymbolAtLocation(property, located),
-    }))
     const literals = ownTypes.map(({ type: propType }) =>
       literalValues(checker, propType, analysis.literalValuesCache),
     )

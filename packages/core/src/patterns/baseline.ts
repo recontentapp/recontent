@@ -63,11 +63,7 @@ export function baselineKeyFile(key: string): string | undefined {
   return file ? decodeBaselineFile(file) : undefined
 }
 
-/**
- * Reads and validates a ratcheting baseline JSON file (`{ version: 1, violations: string[] }`).
- * Deduplicates keys so git merge-conflict resolutions are safe.
- */
-export function readBaseline(filePath: string): Set<string> {
+function readBaselineWithRaw(filePath: string): { keys: Set<string>; raw: string } {
   if (!fs.existsSync(filePath)) {
     throw new BaselineError(`Baseline file not found: "${filePath}".`)
   }
@@ -105,7 +101,15 @@ export function readBaseline(filePath: string): Set<string> {
     )
   }
 
-  return new Set((parsed as BaselineFile).violations)
+  return { keys: new Set((parsed as BaselineFile).violations), raw }
+}
+
+/**
+ * Reads and validates a ratcheting baseline JSON file (`{ version: 1, violations: string[] }`).
+ * Deduplicates keys so git merge-conflict resolutions are safe.
+ */
+export function readBaseline(filePath: string): Set<string> {
+  return readBaselineWithRaw(filePath).keys
 }
 
 function serializeBaseline(keys: Iterable<string>): { content: string; count: number } {
@@ -121,12 +125,7 @@ function serializeBaseline(keys: Iterable<string>): { content: string; count: nu
   }
 }
 
-/**
- * Writes a sorted, deduplicated baseline file with a trailing newline.
- */
-export function writeBaseline(filePath: string, keys: Iterable<string>): number {
-  const { content, count } = serializeBaseline(keys)
-
+function writeBaselineContent(filePath: string, content: string): void {
   try {
     fs.mkdirSync(path.dirname(filePath), { recursive: true })
     fs.writeFileSync(filePath, content, 'utf8')
@@ -135,6 +134,14 @@ export function writeBaseline(filePath: string, keys: Iterable<string>): number 
       `Could not write baseline file "${filePath}": ${error instanceof Error ? error.message : String(error)}`,
     )
   }
+}
+
+/**
+ * Writes a sorted, deduplicated baseline file with a trailing newline.
+ */
+export function writeBaseline(filePath: string, keys: Iterable<string>): number {
+  const { content, count } = serializeBaseline(keys)
+  writeBaselineContent(filePath, content)
 
   return count
 }
@@ -219,8 +226,9 @@ export function pruneBaseline(
   if (options?.existingKeys) {
     existing = options.existingKeys
   } else {
-    existing = readBaseline(filePath)
-    rawExisting = fs.readFileSync(filePath, 'utf8')
+    const loaded = readBaselineWithRaw(filePath)
+    existing = loaded.keys
+    rawExisting = loaded.raw
   }
 
   const isInScope = options?.isInScope
@@ -241,8 +249,12 @@ export function pruneBaseline(
   }
 
   if (removedCount === 0) {
-    if (rawExisting !== undefined && rawExisting !== serializeBaseline(kept).content) {
-      writeBaseline(filePath, kept)
+    if (rawExisting !== undefined) {
+      const { content } = serializeBaseline(kept)
+
+      if (rawExisting !== content) {
+        writeBaselineContent(filePath, content)
+      }
     }
 
     return {

@@ -600,6 +600,8 @@ export function compileFile(options: {
 
             if (canonical) {
               imports.dsNamed.set(localName, canonical)
+            } else {
+              imports.nonDsImports.add(localName)
             }
           } else if (localTarget !== undefined) {
             imports.localImports.set(localName, { file: localTarget, exportName: importedName })
@@ -793,35 +795,89 @@ export function compileFile(options: {
     }
   }
 
-  // Resolve deferred `Object.assign(Base, ...)` / `memo(Base)` aliases declared above `Base`
-  // or wrapping an imported DS / local component.
-  for (const alias of deferredAssignAliases) {
-    const target = rawDefs.get(alias.targetName)
+  // Resolve deferred `Object.assign(Base, ...)` / `memo(Base)` aliases transitively
+  // without cloning `rawDefs` entries (avoiding duplicate Pass 2 evaluation of `Base`).
+  const aliasByName = new Map<string, DeferredAssignAlias>()
 
-    if (target) {
-      rawDefs.set(alias.name, { ...target, name: alias.name, exported: alias.exported })
+  for (const alias of deferredAssignAliases) {
+    aliasByName.set(alias.name, alias)
+  }
+
+  const localDefAliases = new Map<string, string>()
+
+  function resolveAliasChain(startName: string): {
+    defTarget?: string
+    dsTarget?: string
+    localImportTarget?: { file: string; exportName: string }
+  } {
+    let cur = startName
+    const visited = new Set<string>()
+
+    while (!visited.has(cur)) {
+      visited.add(cur)
+
+      if (rawDefs.has(cur)) {
+        return { defTarget: cur }
+      }
+
+      const dsTarget = imports.dsNamed.get(cur)
+
+      if (dsTarget) {
+        return { dsTarget }
+      }
+
+      const localImportTarget = imports.localImports.get(cur)
+
+      if (localImportTarget) {
+        return { localImportTarget }
+      }
+
+      const nextAlias = aliasByName.get(cur)
+
+      if (!nextAlias) {
+        break
+      }
+
+      cur = nextAlias.targetName
+    }
+
+    return {}
+  }
+
+  for (const alias of deferredAssignAliases) {
+    const resolved = resolveAliasChain(alias.targetName)
+
+    if (resolved.defTarget) {
+      localDefAliases.set(alias.name, resolved.defTarget)
+
+      if (alias.exported) {
+        rawDefs.get(resolved.defTarget)!.exported = true
+      }
+
       continue
     }
 
-    const dsTarget = imports.dsNamed.get(alias.targetName)
-
-    if (dsTarget) {
-      imports.dsNamed.set(alias.name, dsTarget)
+    if (resolved.dsTarget) {
+      imports.dsNamed.set(alias.name, resolved.dsTarget)
       topLevelBindings.delete(alias.name)
       continue
     }
 
-    const localTarget = imports.localImports.get(alias.targetName)
-
-    if (localTarget) {
-      imports.localImports.set(alias.name, localTarget)
+    if (resolved.localImportTarget) {
+      imports.localImports.set(alias.name, resolved.localImportTarget)
       topLevelBindings.delete(alias.name)
     }
   }
 
-  // Mark hoisted exported functions/classes (`export default Page; function Page() {}`) as exported
+  // Canonicalize exported local aliases and mark hoisted exported functions/classes as exported
   for (const exp of exports.values()) {
     if (exp.kind === 'local') {
+      const canonical = localDefAliases.get(exp.localName)
+
+      if (canonical) {
+        exp.localName = canonical
+      }
+
       const def = rawDefs.get(exp.localName)
 
       if (def) {
@@ -851,7 +907,7 @@ export function compileFile(options: {
 
   const lineStarts = maybeLineStarts!
   const visitedJsxStarts = new Set<number>()
-  const compiledBodySpans: [number, number][] = []
+  const compiledParamNodes = new Set<AstNode>()
 
   function resolveTagIdentity(
     tagName: string,
@@ -873,8 +929,10 @@ export function compileFile(options: {
       return { kind: 'opaque-custom', name: tagName }
     }
 
-    if (rawDefs.has(rootIdent) && !subPath) {
-      return { kind: 'local-call', target: { kind: 'local-def', name: rootIdent } }
+    const canonicalLocalDef = localDefAliases.get(rootIdent) ?? rootIdent
+
+    if (rawDefs.has(canonicalLocalDef) && !subPath) {
+      return { kind: 'local-call', target: { kind: 'local-def', name: canonicalLocalDef } }
     }
 
     if (topLevelBindings.has(rootIdent)) {
@@ -968,27 +1026,91 @@ export function compileFile(options: {
     slotCtx.compiledPropDefaults.set(propName, compiled)
   }
 
-  function collectLocalJsxVarsAndHelpers(body: AstNode): {
-    vars: Map<string, LocalJsxVarEntry>
-    helperFns: Map<string, AstNode>
-  } {
+  function unwrapRenderHelperFn(init: AstNode | null | undefined): AstNode | undefined {
+    const expr = unwrapExpression(init)
+
+    if (!expr) {
+      return undefined
+    }
+
+    if (expr.type === 'ArrowFunctionExpression' || expr.type === 'FunctionExpression') {
+      return expr
+    }
+
+    if (
+      expr.type === 'CallExpression' &&
+      Array.isArray(expr.arguments) &&
+      expr.arguments.length > 0
+    ) {
+      const callee = expr.callee
+      const calleeName =
+        callee?.type === 'Identifier'
+          ? callee.name
+          : callee?.type === 'MemberExpression' && callee.property?.type === 'Identifier'
+            ? callee.property.name
+            : undefined
+
+      if (calleeName === 'useCallback') {
+        const arg0 = unwrapExpression(expr.arguments[0])
+
+        if (arg0?.type === 'ArrowFunctionExpression' || arg0?.type === 'FunctionExpression') {
+          return arg0
+        }
+      }
+    }
+
+    return undefined
+  }
+
+  function findVarEntry(
+    name: string,
+    ctx: LocalJsxVarContext | undefined,
+  ): LocalJsxVarEntry | undefined {
+    let cur = ctx
+
+    while (cur) {
+      const entry = cur.vars.get(name)
+
+      if (entry) {
+        return entry
+      }
+
+      cur = cur.parent
+    }
+
+    return undefined
+  }
+
+  /**
+   * Collects function-hoisted `FunctionDeclaration`s and `var` declarations across a function body,
+   * and records re-assignments into matching hoisted/block entries when walking blocks.
+   */
+  function collectBlockLocalJsxVars(
+    statements: readonly AstNode[],
+    hoistedVars: Map<string, LocalJsxVarEntry>,
+    hoistedHelpers: Map<string, AstNode>,
+    parentCtx: LocalJsxVarContext | undefined,
+  ): LocalJsxVarContext | undefined {
     const vars = new Map<string, LocalJsxVarEntry>()
     const helperFns = new Map<string, AstNode>()
 
-    walkStatements(body, (stmt) => {
+    for (const stmt of statements) {
+      if (!stmt || typeof stmt !== 'object') {
+        continue
+      }
+
       if (stmt.type === 'FunctionDeclaration') {
         if (stmt.id?.type === 'Identifier') {
           helperFns.set(stmt.id.name, stmt)
         }
 
-        return false
-      }
-
-      if (stmt.type === 'ClassDeclaration') {
-        return false
+        continue
       }
 
       if (stmt.type === 'VariableDeclaration') {
+        const targetVars = stmt.kind === 'var' ? hoistedVars : vars
+        const targetHelpers = stmt.kind === 'var' ? hoistedHelpers : helperFns
+
         for (const decl of stmt.declarations ?? []) {
           if (decl.id?.type !== 'Identifier') {
             continue
@@ -996,13 +1118,14 @@ export function compileFile(options: {
 
           const name: string = decl.id.name
           const init = unwrapExpression(decl.init)
+          const helperFn = unwrapRenderHelperFn(init)
 
-          if (init?.type === 'ArrowFunctionExpression' || init?.type === 'FunctionExpression') {
-            helperFns.set(name, init)
+          if (helperFn) {
+            targetHelpers.set(name, helperFn)
             continue
           }
 
-          let entry = vars.get(name)
+          let entry = targetVars.get(name)
 
           if (!entry) {
             entry = {
@@ -1010,7 +1133,7 @@ export function compileFile(options: {
               hasEmptyInitOrAssign: false,
               firstOffset: decl.start ?? stmt.start ?? 0,
             }
-            vars.set(name, entry)
+            targetVars.set(name, entry)
           }
 
           if (!init || isNullishLiteral(init)) {
@@ -1019,55 +1142,53 @@ export function compileFile(options: {
             entry.exprs.push(init)
           }
         }
+      }
+    }
 
-        return false
+    const blockCtx: LocalJsxVarContext | undefined =
+      vars.size > 0 || helperFns.size > 0
+        ? {
+            vars,
+            helperFns,
+            compiled: new Map(),
+            compiling: new Set(),
+            compilingHelpers: new Set(),
+            parent: parentCtx,
+          }
+        : parentCtx
+
+    // Record direct re-assignments to visible `let`/`var` entries in this block or outer scopes
+    for (const stmt of statements) {
+      if (stmt?.type !== 'ExpressionStatement') {
+        continue
       }
 
-      if (stmt.type === 'ExpressionStatement') {
-        const expr = unwrapExpression(stmt.expression)
+      const expr = unwrapExpression(stmt.expression)
 
-        if (
-          expr?.type === 'AssignmentExpression' &&
-          expr.operator === '=' &&
-          expr.left?.type === 'Identifier'
-        ) {
-          const entry = vars.get(expr.left.name)
+      if (
+        expr?.type === 'AssignmentExpression' &&
+        expr.operator === '=' &&
+        expr.left?.type === 'Identifier'
+      ) {
+        const entry = findVarEntry(expr.left.name, blockCtx)
 
-          if (entry) {
-            const rhs = unwrapExpression(expr.right)
+        if (entry) {
+          const rhs = unwrapExpression(expr.right)
 
-            if (!rhs || isNullishLiteral(rhs)) {
-              entry.hasEmptyInitOrAssign = true
-            } else if (
-              rhs.type !== 'ArrowFunctionExpression' &&
-              rhs.type !== 'FunctionExpression'
-            ) {
-              entry.exprs.push(rhs)
-            }
+          if (!rhs || isNullishLiteral(rhs)) {
+            entry.hasEmptyInitOrAssign = true
+          } else if (!unwrapRenderHelperFn(rhs)) {
+            entry.exprs.push(rhs)
           }
         }
-
-        return false
       }
+    }
 
-      return undefined
-    })
-
-    return { vars, helperFns }
+    return blockCtx
   }
 
   function hasLocalJsxVar(name: string, ctx: LocalJsxVarContext | undefined): boolean {
-    let cur = ctx
-
-    while (cur) {
-      if (cur.vars.has(name)) {
-        return true
-      }
-
-      cur = cur.parent
-    }
-
-    return false
+    return findVarEntry(name, ctx) !== undefined
   }
 
   function resolveLocalHelperFn(
@@ -1081,6 +1202,11 @@ export function compileFile(options: {
 
       if (fnNode) {
         return { fnNode, ownerCtx: cur }
+      }
+
+      // Stop if an inner scope shadows this name (variable, parameter, or mask frame)
+      if (cur.vars.has(name)) {
+        return undefined
       }
 
       cur = cur.parent
@@ -1257,7 +1383,9 @@ export function compileFile(options: {
     const ownBindings = collectFunctionLocalBindings(fnNode)
     const localBindings =
       outerLocalBindings && outerLocalBindings.size > 0
-        ? new Set([...outerLocalBindings, ...ownBindings])
+        ? ownBindings.size > 0
+          ? new Set([...outerLocalBindings, ...ownBindings])
+          : outerLocalBindings
         : ownBindings
     const slotCtx = useOwnSlotCtx
       ? buildCompileSlotContext(fnNode, localBindings, isClassRender)
@@ -1278,31 +1406,145 @@ export function compileFile(options: {
       }
     }
 
-    const { vars: ownVars, helperFns: ownHelpers } = collectLocalJsxVarsAndHelpers(body)
-    const localJsxVars: LocalJsxVarContext | undefined =
-      ownVars.size > 0 || ownHelpers.size > 0
-        ? {
-            vars: ownVars,
-            helperFns: ownHelpers,
-            compiled: new Map(),
-            compiling: new Set(),
-            compilingHelpers: new Set(),
-            parent: effectiveOuterJsxVars,
-          }
-        : effectiveOuterJsxVars
+    const hoistedVars = new Map<string, LocalJsxVarEntry>()
+    const hoistedHelpers = new Map<string, AstNode>()
+    const hoistedCtx: LocalJsxVarContext = {
+      vars: hoistedVars,
+      helperFns: hoistedHelpers,
+      compiled: new Map(),
+      compiling: new Set(),
+      compilingHelpers: new Set(),
+      parent: effectiveOuterJsxVars,
+    }
 
-    const returnBranches: IrNode[][] = []
-    let hasEmptyReturn = false
-    let branchLocOffset = fnNode.start ?? 0
-
+    // Pre-pass: collect nested `var` declarations and record assignments to them / outer vars
     walkStatements(body, (stmt) => {
       if (stmt.type === 'FunctionDeclaration' || stmt.type === 'ClassDeclaration') {
         return false
       }
 
+      if (stmt.type === 'VariableDeclaration' && stmt.kind === 'var') {
+        for (const decl of stmt.declarations ?? []) {
+          if (decl.id?.type !== 'Identifier') {
+            continue
+          }
+
+          const name: string = decl.id.name
+          const init = unwrapExpression(decl.init)
+          const helperFn = unwrapRenderHelperFn(init)
+
+          if (helperFn) {
+            hoistedHelpers.set(name, helperFn)
+            continue
+          }
+
+          let entry = hoistedVars.get(name)
+
+          if (!entry) {
+            entry = {
+              exprs: [],
+              hasEmptyInitOrAssign: false,
+              firstOffset: decl.start ?? stmt.start ?? 0,
+            }
+            hoistedVars.set(name, entry)
+          }
+
+          if (!init || isNullishLiteral(init)) {
+            entry.hasEmptyInitOrAssign = true
+          } else {
+            entry.exprs.push(init)
+          }
+        }
+
+        return false
+      }
+
+      return undefined
+    })
+
+    const returnBranches: IrNode[][] = []
+    let hasEmptyReturn = false
+    let branchLocOffset = fnNode.start ?? 0
+
+    function collectNestedAssignments(
+      stmt: AstNode | null | undefined,
+      scopeCtx: LocalJsxVarContext | undefined,
+    ): void {
+      if (!stmt || typeof stmt !== 'object') {
+        return
+      }
+
+      walkStatements(stmt, (inner) => {
+        if (inner.type === 'FunctionDeclaration' || inner.type === 'ClassDeclaration') {
+          return false
+        }
+
+        if (inner.type === 'ExpressionStatement') {
+          const expr = unwrapExpression(inner.expression)
+
+          if (
+            expr?.type === 'AssignmentExpression' &&
+            expr.operator === '=' &&
+            expr.left?.type === 'Identifier'
+          ) {
+            const entry = findVarEntry(expr.left.name, scopeCtx)
+
+            if (entry) {
+              const rhs = unwrapExpression(expr.right)
+
+              if (!rhs || isNullishLiteral(rhs)) {
+                entry.hasEmptyInitOrAssign = true
+              } else if (!unwrapRenderHelperFn(rhs) && !entry.exprs.includes(rhs)) {
+                entry.exprs.push(rhs)
+              }
+            }
+          }
+
+          return false
+        }
+
+        return undefined
+      })
+    }
+
+    function walkScopedStmt(
+      stmt: AstNode | null | undefined,
+      scopeCtx: LocalJsxVarContext | undefined,
+    ): void {
+      if (!stmt || typeof stmt !== 'object') {
+        return
+      }
+
+      if (stmt.type === 'FunctionDeclaration' || stmt.type === 'ClassDeclaration') {
+        return
+      }
+
+      if (stmt.type === 'BlockStatement') {
+        const stmts: readonly AstNode[] = stmt.body ?? []
+        const nextCtx = collectBlockLocalJsxVars(stmts, hoistedVars, hoistedHelpers, scopeCtx)
+
+        // Ensure assignments inside nested `if`/`else`/loops update `let` vars declared in this block
+        for (const s of stmts) {
+          if (
+            s &&
+            s.type !== 'VariableDeclaration' &&
+            s.type !== 'ExpressionStatement' &&
+            s.type !== 'ReturnStatement'
+          ) {
+            collectNestedAssignments(s, nextCtx)
+          }
+        }
+
+        for (const s of stmts) {
+          walkScopedStmt(s, nextCtx)
+        }
+
+        return
+      }
+
       if (stmt.type === 'ReturnStatement') {
         if (stmt.argument) {
-          const extracted = compileExpression(stmt.argument, localBindings, slotCtx, localJsxVars)
+          const extracted = compileExpression(stmt.argument, localBindings, slotCtx, scopeCtx)
 
           if (extracted.length > 0) {
             if (returnBranches.length === 0) {
@@ -1317,11 +1559,40 @@ export function compileFile(options: {
           hasEmptyReturn = true
         }
 
-        return false
+        return
       }
 
-      return undefined
-    })
+      if (stmt.type === 'IfStatement') {
+        walkScopedStmt(stmt.consequent, scopeCtx)
+        walkScopedStmt(stmt.alternate, scopeCtx)
+      } else if (stmt.type === 'SwitchStatement') {
+        for (const c of stmt.cases ?? []) {
+          const caseStmts: readonly AstNode[] = c.consequent ?? []
+          const caseCtx = collectBlockLocalJsxVars(caseStmts, hoistedVars, hoistedHelpers, scopeCtx)
+
+          for (const s of caseStmts) {
+            walkScopedStmt(s, caseCtx)
+          }
+        }
+      } else if (stmt.type === 'TryStatement') {
+        walkScopedStmt(stmt.block, scopeCtx)
+        walkScopedStmt(stmt.handler?.body, scopeCtx)
+        walkScopedStmt(stmt.finalizer, scopeCtx)
+      } else if (
+        stmt.type === 'LabeledStatement' ||
+        stmt.type === 'ForStatement' ||
+        stmt.type === 'ForInStatement' ||
+        stmt.type === 'ForOfStatement' ||
+        stmt.type === 'WhileStatement' ||
+        stmt.type === 'DoWhileStatement'
+      ) {
+        walkScopedStmt(stmt.body, scopeCtx)
+      }
+    }
+
+    const baseCtx =
+      hoistedVars.size > 0 || hoistedHelpers.size > 0 ? hoistedCtx : effectiveOuterJsxVars
+    walkScopedStmt(body, baseCtx)
 
     if (returnBranches.length === 0) {
       return { body: [], slotCtx }
@@ -1709,15 +1980,32 @@ export function compileFile(options: {
               rightNodes.length === 1 && rightNodes[0].kind === 'slot-ref'
                 ? [{ ...rightNodes[0], markDynamicIfEmpty: true }]
                 : rightNodes
+            const { guards, hasUnknownGuard } = classifyGuardConjuncts(inner.left)
 
             items.push({
               nodes: normalizedRight,
               isAndGuard: true,
-              guards: classifyGuardConjuncts(inner.left),
+              guards,
+              ...(hasUnknownGuard ? { hasUnknownGuard: true } : {}),
               sourceLoc: formatLoc(filePath, lineStarts, inner.start ?? 0),
             })
-          } else if (!isStaticNonJsxValue(inner.right)) {
-            hasDynamicChildren = true
+          } else {
+            const rightLit = getStaticLiteral(inner.right)
+
+            if (
+              (typeof rightLit === 'string' && rightLit.trim() !== '') ||
+              typeof rightLit === 'number'
+            ) {
+              hasDynamicText = true
+              hasDynamicChildren = true
+              const cleaned = String(rightLit).replaceAll(/\s+/g, ' ').trim()
+
+              if (cleaned) {
+                textChunks.push(cleaned)
+              }
+            } else if (!isStaticNonJsxValue(inner.right)) {
+              hasDynamicChildren = true
+            }
           }
 
           continue
@@ -1838,24 +2126,31 @@ export function compileFile(options: {
     for (const attr of opening?.attributes ?? []) {
       if (attr.type === 'JSXSpreadAttribute') {
         hasSpreadProps = true
-        // Explicit attributes declared before a spread can be overridden by the spread
-        explicitAttrNames.length = 0
-
-        for (const entry of jsxPropsByName.values()) {
-          entry.afterSpread = false
-        }
+        let isTrackedSpread = false
 
         if (slotCtx) {
           const spreadArg = unwrapExpression(attr.argument)
 
           if (slotCtx.isClassRender && isThisPropsExpr(spreadArg)) {
             spreadSources.push('props')
+            isTrackedSpread = true
           } else if (spreadArg?.type === 'Identifier') {
             if (spreadArg.name === slotCtx.propsParam) {
               spreadSources.push('props')
+              isTrackedSpread = true
             } else if (spreadArg.name === slotCtx.restParam) {
               spreadSources.push('rest')
+              isTrackedSpread = true
             }
+          }
+        }
+
+        if (isTrackedSpread) {
+          // Explicit attributes declared before a tracked spread can be overridden by the spread
+          explicitAttrNames.length = 0
+
+          for (const entry of jsxPropsByName.values()) {
+            entry.afterSpread = false
           }
         }
 
@@ -2178,8 +2473,8 @@ export function compileFile(options: {
       rawDef.isClassRender,
     )
 
-    if (typeof rawDef.fnNode.start === 'number' && typeof rawDef.fnNode.end === 'number') {
-      compiledBodySpans.push([rawDef.fnNode.start, rawDef.fnNode.end])
+    for (const param of rawDef.fnNode.params ?? []) {
+      compiledParamNodes.add(param)
     }
 
     defs.set(name, {
@@ -2195,19 +2490,7 @@ export function compileFile(options: {
     })
   }
 
-  function isInsideCompiledSpan(start: number, end: number): boolean {
-    for (let i = 0; i < compiledBodySpans.length; i++) {
-      const span = compiledBodySpans[i]
-
-      if (start >= span[0] && end <= span[1]) {
-        return true
-      }
-    }
-
-    return false
-  }
-
-  // Sweep any remaining unvisited JSX (module-level constants, non-component callbacks, etc.)
+  // Sweep any remaining unvisited JSX (module-level constants, non-component callbacks, handlers, etc.)
   const looseJsx: IrNode[] = []
 
   function sweepUnvisitedJsx(
@@ -2215,6 +2498,10 @@ export function compileFile(options: {
     localBindings: ReadonlySet<string>,
   ): void {
     if (!node || typeof node !== 'object') {
+      return
+    }
+
+    if (compiledParamNodes.has(node)) {
       return
     }
 
@@ -2229,14 +2516,6 @@ export function compileFile(options: {
     }
 
     if (nodeType.startsWith('TS') && !KEEP_TS_EXPR_TYPES.has(nodeType)) {
-      return
-    }
-
-    if (
-      typeof node.start === 'number' &&
-      typeof node.end === 'number' &&
-      isInsideCompiledSpan(node.start, node.end)
-    ) {
       return
     }
 

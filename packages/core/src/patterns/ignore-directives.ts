@@ -31,10 +31,9 @@ const DIRECTIVE_RE =
   /(?:^|\r?\n)[ \t]*(?:\*[ \t]*)?recontent-ignore-(next-line|line|file)(?=$|[\s,])([^\r\n]*)/g
 
 function parseDirectivePayload(rawTail: string): { rules: string[]; reason?: string } {
-  const firstLine = rawTail.split(/\r?\n/, 1)[0] ?? ''
-  const dashMatch = /(?:^|\s)--(?:\s|$)/.exec(firstLine)
-  const rulesPart = (dashMatch ? firstLine.slice(0, dashMatch.index) : firstLine).trim()
-  const reasonPart = dashMatch ? firstLine.slice(dashMatch.index + dashMatch[0].length).trim() : ''
+  const dashMatch = /(?:^|\s)--(?:\s|$)/.exec(rawTail)
+  const rulesPart = (dashMatch ? rawTail.slice(0, dashMatch.index) : rawTail).trim()
+  const reasonPart = dashMatch ? rawTail.slice(dashMatch.index + dashMatch[0].length).trim() : ''
 
   const rules = rulesPart
     ? rulesPart
@@ -64,7 +63,6 @@ export function parseIgnoreDirectivesFromComments(
   }
 
   let lineStarts: readonly number[] | undefined = precomputedLineStarts
-  let lines: string[] | undefined
   const directives: IgnoreDirective[] = []
 
   for (const comment of comments) {
@@ -104,11 +102,11 @@ export function parseIgnoreDirectivesFromComments(
         })
       } else {
         // `next-line`: targets the immediately following line; a blank line breaks `next-line`.
-        lines ??= code.split(/\r?\n/)
         const nextLine = endLine + 1
-        const nextLineText = lines[nextLine - 1]
+        const start = lineStarts[nextLine - 1]
+        const end = lineStarts[nextLine] ?? code.length
         const targetLine =
-          nextLineText !== undefined && nextLineText.trim() !== '' ? nextLine : undefined
+          start !== undefined && code.slice(start, end).trim() !== '' ? nextLine : undefined
 
         directives.push({
           file,
@@ -223,13 +221,19 @@ export function applyInlineIgnores(options: {
   findings: readonly ConformanceFinding[]
   directives: readonly IgnoreDirective[]
   knownRuleIds?: ReadonlySet<string>
+  /**
+   * Optional set of rule IDs (`patternId/ruleId` and bare `ruleId`) active in the current run.
+   * When provided (e.g. under `--pattern`/`--rule`), directives targeting inactive rules and
+   * wildcard directives are not reported as unused.
+   */
+  activeRuleIds?: ReadonlySet<string>
   reportUnused?: UnusedDirectiveLevel
 }): {
   activeFindings: ConformanceFinding[]
   suppressedCount: number
   unusedDirectiveFindings: ConformanceFinding[]
 } {
-  const { findings, directives, knownRuleIds, reportUnused = 'off' } = options
+  const { findings, directives, knownRuleIds, activeRuleIds, reportUnused = 'off' } = options
 
   if (directives.length === 0) {
     return {
@@ -386,7 +390,7 @@ export function applyInlineIgnores(options: {
       }
 
       if (directive.rules.length === 0) {
-        if (!usedWildcardDirectives.has(directive)) {
+        if (!activeRuleIds && !usedWildcardDirectives.has(directive)) {
           unusedDirectiveFindings.push({
             id: `unused-directive:${directive.file}:${directive.line}${idDisambig}`,
             baselineKey: `recontent/unused-disable-directive:${encodedFile}:${baseKeyBody}`,
@@ -402,7 +406,9 @@ export function applyInlineIgnores(options: {
         }
       } else {
         const usedRules = usedRulesByDirective.get(directive)
-        const unusedRules = directive.rules.filter((r) => !usedRules?.has(r))
+        const unusedRules = directive.rules.filter(
+          (r) => (!activeRuleIds || activeRuleIds.has(r)) && !usedRules?.has(r),
+        )
 
         if (unusedRules.length > 0) {
           const rulesSuffix = ` (${unusedRules.join(', ')})`

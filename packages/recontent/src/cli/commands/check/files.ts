@@ -1,7 +1,15 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { findGitRoot, isSameOrDescendant, safeRealpath, toPosix } from '../../utils/paths.js'
+import {
+  findGitRoot,
+  isCheckableFile,
+  isRelativeWithinRoot,
+  isSameOrDescendant,
+  relativeFromAnchor,
+  safeRealpath,
+  toPosix,
+} from '../../utils/paths.js'
 import {
   CompiledIgnoreMatcher,
   IgnoreRule,
@@ -14,12 +22,9 @@ import {
   pruneRulesForSubtree,
 } from './ignore.js'
 
-const CHECKABLE_FILE_RE = /\.(?:tsx|jsx|css|css\.ts)$/i
 const ALWAYS_SKIP_DIRS = new Set(['node_modules', '.git', '.recontent', 'dist', 'storybook-static'])
 
-export function isCheckableFile(filePath: string): boolean {
-  return CHECKABLE_FILE_RE.test(filePath)
-}
+export { isCheckableFile }
 
 export class CheckUsageError extends Error {
   constructor(message: string, options?: ErrorOptions) {
@@ -117,7 +122,11 @@ export function collectCheckFiles(options: {
   const gitignoreRulesCache = new Map<string, IgnoreRule[]>()
   const ancestorMatcherCache = new Map<
     string,
-    { matcher: CompiledIgnoreMatcher; loadedDirs: Set<string> }
+    { matcher: CompiledIgnoreMatcher; loadedDirs: Set<string>; topDir: string }
+  >()
+  const ancestorIgnoreStateCache = new Map<
+    string,
+    { parentGitignoreIgnored: boolean; parentConfigIgnored: boolean; ignored: boolean }
   >()
 
   function getCachedGitignoreRules(dir: string): IgnoreRule[] {
@@ -156,6 +165,7 @@ export function collectCheckFiles(options: {
   function loadAncestorGitignore(startDir: string): {
     matcher: CompiledIgnoreMatcher
     loadedDirs: Set<string>
+    topDir: string
   } {
     const cached = ancestorMatcherCache.get(startDir)
 
@@ -184,10 +194,61 @@ export function collectCheckFiles(options: {
       rules.push(...getCachedGitignoreRules(dir))
     }
 
-    const entry = { matcher: compileIgnoreMatcher(rules), loadedDirs }
+    const entry = { matcher: compileIgnoreMatcher(rules), loadedDirs, topDir }
     ancestorMatcherCache.set(startDir, entry)
 
     return entry
+  }
+
+  function evaluateAncestorDirState(
+    targetDir: string,
+    gitignoreMatcher: CompiledIgnoreMatcher,
+  ): { parentGitignoreIgnored: boolean; parentConfigIgnored: boolean; ignored: boolean } {
+    const cached = ancestorIgnoreStateCache.get(targetDir)
+
+    if (cached) {
+      return cached
+    }
+
+    let parentGitignoreIgnored = false
+    let parentConfigIgnored = false
+    let ignored = false
+
+    // Only evaluate directory segments strictly inside `anchorRoot` (never treat `anchorRoot`
+    // itself or directories above it — such as a gitignored scratch dir — as ignored).
+    if (
+      (!gitignoreMatcher.isEmpty || !fullConfigAndCliMatcher.isEmpty || hasDefaultExcluded) &&
+      targetDir !== anchorRoot &&
+      isSameOrDescendant(targetDir, anchorRoot)
+    ) {
+      for (const ancDir of collectAncestorChain(anchorRoot, targetDir)) {
+        if (ancDir === anchorRoot) {
+          continue
+        }
+
+        const ancRel = relativeFromAnchor(anchorRoot, ancDir)
+        const layer = evaluateIgnoreLayers({
+          gitignoreMatcher,
+          defaultExcludedDirs: dirPruneExcludedDirs,
+          configAndCliMatcher: fullConfigAndCliMatcher,
+          parentGitignoreIgnored,
+          parentConfigIgnored,
+          absPath: ancDir,
+          relFromAnchor: ancRel,
+          anchorRoot,
+          name: path.basename(ancDir),
+          isDir: true,
+        })
+        parentGitignoreIgnored = layer.gitignoreIgnored
+        parentConfigIgnored = layer.configIgnored || (!layer.gitignoreIgnored && layer.ignored)
+        ignored = layer.ignored
+      }
+    }
+
+    const state = { parentGitignoreIgnored, parentConfigIgnored, ignored }
+    ancestorIgnoreStateCache.set(targetDir, state)
+
+    return state
   }
 
   const configAndCliRules: IgnoreRule[] = [
@@ -393,7 +454,7 @@ export function collectCheckFiles(options: {
           nextParentConfigIgnored,
         )
       } else if (isFile) {
-        if (!CHECKABLE_FILE_RE.test(name)) {
+        if (!isCheckableFile(name)) {
           existingLocalFiles.add(relPosix)
           continue
         }
@@ -434,17 +495,12 @@ export function collectCheckFiles(options: {
       throw new CheckUsageError(`check: path "${raw}" not found (resolved to "${resolved}").`)
     }
 
-    const relFromAnchor = toPosix(path.relative(anchorRoot, resolved))
+    const relFromAnchor = relativeFromAnchor(anchorRoot, resolved)
 
     if (stat.isDirectory()) {
       let initialDirRel: string | null
 
-      if (
-        relFromAnchor === '' ||
-        relFromAnchor === '.' ||
-        relFromAnchor === '..' ||
-        relFromAnchor.startsWith('../')
-      ) {
+      if (!isRelativeWithinRoot(relFromAnchor)) {
         if (
           relFromAnchor === '' ||
           relFromAnchor === '.' ||
@@ -462,12 +518,23 @@ export function collectCheckFiles(options: {
       }
 
       const { matcher: rootGitignore, loadedDirs: rootLoaded } = loadAncestorGitignore(resolved)
+      const dirState = evaluateAncestorDirState(resolved, rootGitignore)
       const rootGitignoreMatcher = compileIgnoreMatcher(
         pruneRulesForSubtree(rootGitignore.rules, resolved),
       )
       const rootConfigMatcher = compileIgnoreMatcher(
         pruneRulesForSubtree(configAndCliRules, resolved),
       )
+
+      if (
+        dirState.ignored &&
+        !canNegatedRuleMatchInsideDir(rootGitignoreMatcher.rules, resolved) &&
+        !canNegatedRuleMatchInsideDir(rootConfigMatcher.rules, resolved)
+      ) {
+        ignoredDirCount += 1
+        continue
+      }
+
       walk(
         resolved,
         safeRealpath(resolved),
@@ -475,44 +542,19 @@ export function collectCheckFiles(options: {
         rootGitignoreMatcher,
         rootConfigMatcher,
         rootLoaded,
-        false,
-        false,
+        dirState.parentGitignoreIgnored,
+        dirState.parentConfigIgnored,
       )
     } else if (stat.isFile()) {
       scannedExactFiles.add(relFromAnchor)
 
-      if (CHECKABLE_FILE_RE.test(resolved)) {
+      if (isCheckableFile(resolved)) {
         const parentDir = path.dirname(resolved)
         const { matcher: fileGitignoreMatcher } = loadAncestorGitignore(parentDir)
-
-        let parentGitignoreIgnored = false
-        let parentConfigIgnored = false
-
-        if (!fileGitignoreMatcher.isEmpty || !fullConfigAndCliMatcher.isEmpty) {
-          if (isSameOrDescendant(parentDir, anchorRoot) && parentDir !== anchorRoot) {
-            for (const ancDir of collectAncestorChain(anchorRoot, parentDir)) {
-              if (ancDir === anchorRoot) {
-                continue
-              }
-
-              const ancRel = toPosix(path.relative(anchorRoot, ancDir))
-              const layer = evaluateIgnoreLayers({
-                gitignoreMatcher: fileGitignoreMatcher,
-                configAndCliMatcher: fullConfigAndCliMatcher,
-                parentGitignoreIgnored,
-                parentConfigIgnored,
-                absPath: ancDir,
-                relFromAnchor: ancRel,
-                anchorRoot,
-                name: path.basename(ancDir),
-                isDir: true,
-              })
-              parentGitignoreIgnored = layer.gitignoreIgnored
-              parentConfigIgnored =
-                layer.configIgnored || (!layer.gitignoreIgnored && layer.ignored)
-            }
-          }
-        }
+        const { parentGitignoreIgnored, parentConfigIgnored } = evaluateAncestorDirState(
+          parentDir,
+          fileGitignoreMatcher,
+        )
 
         const fileIgnored = evaluateIgnoreLayers({
           gitignoreMatcher: fileGitignoreMatcher,

@@ -90,6 +90,8 @@ function probeCandidate(
         return candidate
       }
     }
+
+    return undefined
   }
 
   for (const ext of extensions) {
@@ -105,7 +107,7 @@ function probeCandidate(
 
 function resolveRelativePosix(fromFile: string, specifier: string): string {
   const cleanSpec = stripQueryAndHash(specifier)
-  const fromParts = fromFile.replaceAll('\\', '/').split('/')
+  const fromParts = toPosix(fromFile).split('/')
   fromParts.pop()
 
   for (const seg of cleanSpec.split('/')) {
@@ -329,6 +331,7 @@ export function createImportResolver(options: {
     }
 
     const pathsBaseDir = tsconfig.pathsBaseDir ?? tsconfig.baseUrl ?? tsconfig.configDir
+    let unmatchedPathsResult: TsconfigResolveResult | undefined
 
     // 1. `paths` — check both `allFiles` and `existingLocalFiles` in target priority order
     if (tsconfig.paths) {
@@ -363,14 +366,14 @@ export function createImportResolver(options: {
           }
         }
 
-        return {
+        unmatchedPathsResult = {
           candidatePosixList: candidates,
           matchedAlias: true,
         }
       }
     }
 
-    // 2. `baseUrl`
+    // 2. `baseUrl` (also fallback when a `paths` pattern matched with no existing target files)
     if (tsconfig.baseUrl && !cleanSpec.startsWith('.')) {
       const absTarget = path.resolve(tsconfig.baseUrl, cleanSpec)
       const relPosix = toPosix(path.relative(cwd, absTarget))
@@ -400,7 +403,7 @@ export function createImportResolver(options: {
       }
     }
 
-    return { matchedAlias: false }
+    return unmatchedPathsResult ?? { matchedAlias: false }
   }
 
   function resolveSpecifierUncached(fromFile: string, specifier: string): ImportResolution {
@@ -462,14 +465,11 @@ export function createImportResolver(options: {
 
     // Subpath import under `dsSpecifiers` when introspection or snapshot components are known
     if (matchedPrefix) {
-      if (candidatePosixList?.some((c) => catalog.dsComponentDirToDefault.has(stripModuleExt(c)))) {
-        return { kind: 'ds' }
-      }
-
       const sub = cleanSpec.slice(matchedPrefix.length + 1)
 
       if (
-        !matchedAlias &&
+        !resolvedFile &&
+        !existingLocalFile &&
         catalog.dsSourceBasenameToComponents.size === 0 &&
         catalog.matchesDsSubpathByName(sub)
       ) {
@@ -499,7 +499,7 @@ export function createImportResolver(options: {
         return { kind: 'local-non-jsx', file: existingLocalFile }
       }
 
-      if (candidatePosixList) {
+      if (isRelative && candidatePosixList) {
         for (const c of candidatePosixList) {
           const foundLocal = probeExistingLocalFile(c)
 

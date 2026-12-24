@@ -4,7 +4,7 @@ import path from 'node:path'
 
 import { isBarrelModuleSource, isLazyNonJsxModule } from '@recontentapp/core/node'
 
-import { safeRealpath, toPosix } from '../../utils/paths.js'
+import { relativeFromAnchor, safeRealpath, toPosix } from '../../utils/paths.js'
 import { CheckUsageError, isCheckableFile } from './files.js'
 
 function firstGitErrorLine(error: unknown): string {
@@ -94,8 +94,7 @@ export function resolveAffectedSeeds(options: {
   if (explicitFiles !== undefined) {
     for (const raw of explicitFiles) {
       const abs = path.resolve(resolvedCwd, raw)
-      const rel = toPosix(path.relative(anchorRoot, abs))
-      seeds.add(rel)
+      seeds.add(relativeFromAnchor(anchorRoot, abs))
     }
   } else if (gitRef !== undefined) {
     const ref = gitRef || 'HEAD'
@@ -114,7 +113,7 @@ export function resolveAffectedSeeds(options: {
       try {
         gitRoot = safeRealpath(
           execFileSync('git', ['rev-parse', '--show-toplevel'], {
-            cwd: resolvedCwd,
+            cwd: anchorRoot,
             encoding: 'utf8',
             stdio: ['ignore', 'pipe', 'pipe'],
           }).trim(),
@@ -130,7 +129,16 @@ export function resolveAffectedSeeds(options: {
     try {
       const diffOut = execFileSync(
         'git',
-        ['diff', '--name-only', '-z', '--no-relative', '--end-of-options', ref, '--'],
+        [
+          'diff',
+          '--name-only',
+          '--no-renames',
+          '-z',
+          '--no-relative',
+          '--end-of-options',
+          ref,
+          '--',
+        ],
         {
           cwd: gitRoot,
           encoding: 'utf8',

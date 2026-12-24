@@ -64,10 +64,12 @@ export function compileTsConfigGlob(
   const lastSeg = clean.slice(clean.lastIndexOf('/') + 1)
   const looksLikeFilePattern =
     !hadTrailingSlash && lastSeg.includes('.') && lastSeg !== '.' && lastSeg !== '..'
-  const isTrailingSingleStar = !hadTrailingSlash && lastSeg.includes('*') && !lastSeg.includes('**')
+  const isTrailingSingleSegWildcard =
+    !hadTrailingSlash && (lastSeg.includes('*') || lastSeg.includes('?')) && !lastSeg.includes('**')
   const matchesSubtree =
+    mode === 'exclude' ||
     hadTrailingSlash ||
-    (!looksLikeFilePattern && (mode === 'exclude' || !isTrailingSingleStar)) ||
+    (!looksLikeFilePattern && !isTrailingSingleSegWildcard) ||
     (!hasGlob && Boolean(fs.statSync(clean, { throwIfNoEntry: false })?.isDirectory()))
 
   if (matchesSubtree && !clean.endsWith('**')) {

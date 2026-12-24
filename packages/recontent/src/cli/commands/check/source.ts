@@ -42,8 +42,7 @@ export function createEmptyDsIdentity(): DsIdentityState {
 
 function parseComponentImport(
   comp: ComponentInfo,
-  sourceBaseRoot?: string,
-  anchorRoot?: string,
+  rebasedSourceFilePath?: string,
 ): DsComponentImport {
   let specifier: string | undefined
   let exportName: string | undefined
@@ -63,20 +62,11 @@ function parseComponentImport(
     }
   }
 
-  let sourceFilePath: string | undefined
-
-  if (comp.sourceFilePath) {
-    sourceFilePath =
-      sourceBaseRoot && anchorRoot && sourceBaseRoot !== anchorRoot
-        ? toPosix(path.relative(anchorRoot, path.resolve(sourceBaseRoot, comp.sourceFilePath)))
-        : toPosix(comp.sourceFilePath)
-  }
-
   return {
     component: comp.name,
     ...(specifier ? { specifier } : {}),
     ...(exportName ? { exportName } : {}),
-    ...(sourceFilePath ? { sourceFilePath } : {}),
+    ...(rebasedSourceFilePath ? { sourceFilePath: rebasedSourceFilePath } : {}),
   }
 }
 
@@ -170,27 +160,20 @@ export function addSnapshotDsIdentity(options: {
 
   for (const comp of snapshot.components ?? []) {
     state.knownDsComponents.add(comp.name)
-    state.dsComponentImports.push(
-      parseComponentImport(
-        comp,
-        isSameRootLocalSnapshot ? snapshotProjectRoot : undefined,
-        isSameRootLocalSnapshot ? realAnchor : undefined,
-      ),
-    )
+    const rebased =
+      isSameRootLocalSnapshot && comp.sourceFilePath
+        ? rebaseFromSnapshot(comp.sourceFilePath)
+        : undefined
+    const parsed = parseComponentImport(comp, rebased)
+    state.dsComponentImports.push(parsed)
 
-    if (comp.sourceFilePath && isSameRootLocalSnapshot) {
-      const rebased = rebaseFromSnapshot(comp.sourceFilePath)
-
-      if (rebased) {
-        state.dsEntryFiles.add(rebased)
-        state.defaultExcludedFiles.add(rebased)
-      }
+    if (rebased) {
+      state.dsEntryFiles.add(rebased)
+      state.defaultExcludedFiles.add(rebased)
     }
 
-    const importMatch = comp.import ? /from\s+['"]([^'"]+)['"]/.exec(comp.import) : null
-
-    if (importMatch?.[1]) {
-      state.dsSpecifiers.add(importMatch[1])
+    if (parsed.specifier) {
+      state.dsSpecifiers.add(parsed.specifier)
     }
   }
 }
@@ -242,16 +225,19 @@ export function addIntrospectionDsIdentity(options: {
 
   for (const comp of components ?? []) {
     state.knownDsComponents.add(comp.name)
-    state.dsComponentImports.push(parseComponentImport(comp, realProjectRoot, realAnchor))
+    const relSource = comp.sourceFilePath
+      ? toPosix(
+          path.relative(
+            realAnchor,
+            safeRealpath(path.resolve(realProjectRoot, comp.sourceFilePath)),
+          ),
+        )
+      : undefined
+    const validRelSource = relSource && isRelativeWithinRoot(relSource) ? relSource : undefined
+    state.dsComponentImports.push(parseComponentImport(comp, validRelSource))
 
-    if (comp.sourceFilePath) {
-      const relSource = toPosix(
-        path.relative(realAnchor, safeRealpath(path.resolve(realProjectRoot, comp.sourceFilePath))),
-      )
-
-      if (isRelativeWithinRoot(relSource)) {
-        state.dsEntryFiles.add(relSource)
-      }
+    if (validRelSource) {
+      state.dsEntryFiles.add(validRelSource)
     }
   }
 

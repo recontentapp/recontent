@@ -2,8 +2,19 @@ import fs, { promises as fsp } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { LogLevel, Introspected, diagnoseRegistry, resolvePatterns } from '@recontentapp/core'
-import { loadConfig, loadIntrospection, loadProject } from '@recontentapp/core/node'
+import {
+  LogLevel,
+  Introspected,
+  diagnoseRegistry,
+  mergeExtendedPatterns,
+  resolvePatterns,
+} from '@recontentapp/core'
+import {
+  loadConfig,
+  loadIntrospection,
+  loadProject,
+  resolveExtendedProject,
+} from '@recontentapp/core/node'
 
 import {
   archiveRevision,
@@ -99,8 +110,11 @@ async function diffAgainstRevision(options: DiffOptions): Promise<void> {
   process.on('SIGTERM', onSignal)
 
   let baseConfig
+  let baseExtended
   let components: ComponentsDiff | undefined
   let componentsNote: string | undefined
+
+  const headExtended = headConfig.extends ? resolveExtendedProject(headProject) : undefined
 
   try {
     archiveRevision(gitRoot, rev, tmpDir)
@@ -113,21 +127,20 @@ async function diffAgainstRevision(options: DiffOptions): Promise<void> {
     // The archive holds no installed dependencies, which introspection needs to resolve types.
     linkNodeModules(canonicalGitRoot, tmpDir, path.dirname(canonicalConfigPath))
     baseConfig = await loadConfig(tmpConfigPath, { resolveFrom: configDir })
+    const baseProject = {
+      // The old revision's warnings are not actionable.
+      config: baseConfig,
+      logger,
+      configPath: tmpConfigPath,
+      root: path.dirname(tmpConfigPath),
+    }
+    baseExtended = baseConfig.extends ? resolveExtendedProject(baseProject) : undefined
 
     if (headConfig.introspection && !baseConfig.introspection) {
       componentsNote = `Components were not compared: ${rev} has no introspection configured.`
     } else if (baseConfig.introspection) {
       // A diff that silently dropped components would mislead, so a failure here fails the command.
-      const base = await loadIntrospection(
-        {
-          // The old revision's warnings are not actionable.
-          config: baseConfig,
-          logger,
-          configPath: tmpConfigPath,
-          root: path.dirname(tmpConfigPath),
-        },
-        {},
-      ).catch((error: unknown) => {
+      const base = await loadIntrospection(baseProject, {}).catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error)
         throw new Error(`Introspecting the components at ${rev} failed: ${message}`)
       })
@@ -154,9 +167,38 @@ async function diffAgainstRevision(options: DiffOptions): Promise<void> {
 
   let patterns: PatternsDiff | undefined
 
-  if (baseConfig.patterns || headConfig.patterns) {
-    const baseResolved = baseConfig.patterns ? resolvePatterns(baseConfig.patterns) : undefined
-    const headResolved = headConfig.patterns ? resolvePatterns(headConfig.patterns) : undefined
+  const baseHasPatterns = Boolean(
+    baseConfig.patterns ||
+    baseExtended?.snapshot.patterns?.length ||
+    baseExtended?.snapshot.patternConfig,
+  )
+  const headHasPatterns = Boolean(
+    headConfig.patterns ||
+    headExtended?.snapshot.patterns?.length ||
+    headExtended?.snapshot.patternConfig,
+  )
+
+  if (baseHasPatterns || headHasPatterns) {
+    const baseLocal = baseConfig.patterns ? resolvePatterns(baseConfig.patterns) : undefined
+    const headLocal = headConfig.patterns ? resolvePatterns(headConfig.patterns) : undefined
+    const baseResolved = baseExtended
+      ? mergeExtendedPatterns(
+          {
+            patterns: baseExtended.snapshot.patterns,
+            patternConfig: baseExtended.snapshot.patternConfig,
+          },
+          baseLocal,
+        )
+      : baseLocal
+    const headResolved = headExtended
+      ? mergeExtendedPatterns(
+          {
+            patterns: headExtended.snapshot.patterns,
+            patternConfig: headExtended.snapshot.patternConfig,
+          },
+          headLocal,
+        )
+      : headLocal
     patterns = diffPatterns(baseResolved?.patterns ?? [], headResolved?.patterns ?? [], {
       baseOverrides: baseResolved?.patternConfig?.overrides,
       headOverrides: headResolved?.patternConfig?.overrides,

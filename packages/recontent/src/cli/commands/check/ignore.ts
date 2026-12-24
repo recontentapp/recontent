@@ -3,7 +3,12 @@ import path from 'node:path'
 
 import { compileGlob } from '@recontentapp/core'
 
-import { isSameOrDescendant, toPosix } from '../../utils/paths.js'
+import {
+  isInsideDirSet,
+  isRelativeWithinRoot,
+  isSameOrDescendant,
+  toPosix,
+} from '../../utils/paths.js'
 
 export type IgnoreRule = {
   negated: boolean
@@ -194,7 +199,7 @@ function matchesRule(
     return false
   }
 
-  if (target === '' || target === '.' || target === '..' || target.startsWith('../')) {
+  if (!isRelativeWithinRoot(target)) {
     return false
   }
 
@@ -208,32 +213,7 @@ function matchesRule(
 }
 
 function matchesLiteralOrPrefix(target: string, literals: ReadonlySet<string>): boolean {
-  if (literals.has(target)) {
-    return true
-  }
-
-  let idx = target.indexOf('/')
-
-  while (idx !== -1) {
-    if (literals.has(target.slice(0, idx))) {
-      return true
-    }
-
-    idx = target.indexOf('/', idx + 1)
-  }
-
-  return false
-}
-
-function isInsideDefaultExcludedDir(
-  relFromAnchor: string,
-  defaultExcludedDirs: ReadonlySet<string> | undefined,
-): boolean {
-  if (!defaultExcludedDirs || defaultExcludedDirs.size === 0) {
-    return false
-  }
-
-  return matchesLiteralOrPrefix(relFromAnchor, defaultExcludedDirs)
+  return isInsideDirSet(target, literals)
 }
 
 function canRuleMatchInsideDir(rule: IgnoreRule, dir: string): boolean {
@@ -536,7 +516,7 @@ export function evaluateIgnoreLayers(options: {
     preConfigIgnored = true
   }
 
-  if (!preConfigIgnored && isInsideDefaultExcludedDir(relFromAnchor, defaultExcludedDirs)) {
+  if (!preConfigIgnored && isInsideDirSet(relFromAnchor, defaultExcludedDirs)) {
     preConfigIgnored = true
   }
 
@@ -550,16 +530,20 @@ export function evaluateIgnoreLayers(options: {
     isDir,
   )
 
-  // Track whether config/CLI rules themselves (or inherited parentConfigIgnored) ignore this path.
-  const configIgnored = evaluateMatcher(
-    configAndCliMatcher,
-    parentConfigIgnored,
-    absPath,
-    relFromAnchor,
-    anchorRoot,
-    name,
-    isDir,
-  )
+  // Track whether config/CLI rules themselves (or inherited parentConfigIgnored) ignore this directory.
+  const configIgnored = !isDir
+    ? false
+    : preConfigIgnored === parentConfigIgnored
+      ? finalIgnored
+      : evaluateMatcher(
+          configAndCliMatcher,
+          parentConfigIgnored,
+          absPath,
+          relFromAnchor,
+          anchorRoot,
+          name,
+          isDir,
+        )
 
   return { gitignoreIgnored, configIgnored, ignored: finalIgnored }
 }
@@ -568,7 +552,7 @@ export function collectAncestorChain(topDir: string, targetDir: string): string[
   const chain: string[] = [topDir]
   const rel = toPosix(path.relative(topDir, targetDir))
 
-  if (!rel || rel === '.' || rel === '..' || rel.startsWith('../')) {
+  if (!isRelativeWithinRoot(rel)) {
     return chain
   }
 

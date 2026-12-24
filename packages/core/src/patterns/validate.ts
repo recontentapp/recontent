@@ -230,6 +230,10 @@ function validateNodeSelector(value: unknown, fieldPath: string): string | undef
     return `${fieldPath}: selector must specify at least one of "component", "htmlTag", "props", "anyOf", "hasChildren", "hasTextChildren", or "style".`
   }
 
+  if (value.component !== undefined && value.htmlTag !== undefined) {
+    return `${fieldPath}: selector cannot specify both "component" and "htmlTag".`
+  }
+
   if (value.component !== undefined && !isNonEmptyStringOrStringArray(value.component)) {
     return `${fieldPath}.component: expected non-empty string or string[], got ${formatValueForDiagnostic(value.component)}.`
   }
@@ -279,6 +283,36 @@ function validateNodeSelector(value: unknown, fieldPath: string): string | undef
   return undefined
 }
 
+function validateCountConditionRange(value: unknown, fieldPath: string): string | undefined {
+  if (!isRecord(value)) {
+    return `${fieldPath}: expected an object, got ${formatValueForDiagnostic(value)}.`
+  }
+
+  const matchErr = validateNodeSelector(value.match, `${fieldPath}.match`)
+
+  if (matchErr) {
+    return matchErr
+  }
+
+  if (value.min === undefined && value.max === undefined) {
+    return `${fieldPath}: expected at least one of "min" or "max".`
+  }
+
+  if (value.min !== undefined && !isNonNegativeNumber(value.min)) {
+    return `${fieldPath}.min: expected non-negative number, got ${formatValueForDiagnostic(value.min)}.`
+  }
+
+  if (value.max !== undefined && !isNonNegativeNumber(value.max)) {
+    return `${fieldPath}.max: expected non-negative number, got ${formatValueForDiagnostic(value.max)}.`
+  }
+
+  if (value.min !== undefined && value.max !== undefined && value.min > value.max) {
+    return `${fieldPath}: min (${value.min}) must be <= max (${value.max}).`
+  }
+
+  return undefined
+}
+
 function validateRuleCondition(value: unknown, fieldPath: string): string | undefined {
   if (!isRecord(value)) {
     return `${fieldPath}: expected an object, got ${formatValueForDiagnostic(value)}.`
@@ -294,69 +328,24 @@ function validateRuleCondition(value: unknown, fieldPath: string): string | unde
   }
 
   if (value.siblings !== undefined) {
-    if (!isRecord(value.siblings)) {
-      return `${fieldPath}.siblings: expected an object, got ${formatValueForDiagnostic(value.siblings)}.`
-    }
+    const siblingsErr = validateCountConditionRange(value.siblings, `${fieldPath}.siblings`)
 
-    const matchErr = validateNodeSelector(value.siblings.match, `${fieldPath}.siblings.match`)
-
-    if (matchErr) {
-      return matchErr
-    }
-
-    if (value.siblings.min === undefined && value.siblings.max === undefined) {
-      return `${fieldPath}.siblings: expected at least one of "min" or "max".`
-    }
-
-    if (value.siblings.min !== undefined && !isNonNegativeNumber(value.siblings.min)) {
-      return `${fieldPath}.siblings.min: expected non-negative number, got ${formatValueForDiagnostic(value.siblings.min)}.`
-    }
-
-    if (value.siblings.max !== undefined && !isNonNegativeNumber(value.siblings.max)) {
-      return `${fieldPath}.siblings.max: expected non-negative number, got ${formatValueForDiagnostic(value.siblings.max)}.`
-    }
-
-    if (
-      value.siblings.min !== undefined &&
-      value.siblings.max !== undefined &&
-      value.siblings.min > value.siblings.max
-    ) {
-      return `${fieldPath}.siblings: min (${value.siblings.min}) must be <= max (${value.siblings.max}).`
+    if (siblingsErr) {
+      return siblingsErr
     }
   }
 
   if (value.descendants !== undefined) {
-    if (!isRecord(value.descendants)) {
-      return `${fieldPath}.descendants: expected an object, got ${formatValueForDiagnostic(value.descendants)}.`
+    const descendantsErr = validateCountConditionRange(
+      value.descendants,
+      `${fieldPath}.descendants`,
+    )
+
+    if (descendantsErr) {
+      return descendantsErr
     }
 
-    const matchErr = validateNodeSelector(value.descendants.match, `${fieldPath}.descendants.match`)
-
-    if (matchErr) {
-      return matchErr
-    }
-
-    if (value.descendants.min === undefined && value.descendants.max === undefined) {
-      return `${fieldPath}.descendants: expected at least one of "min" or "max".`
-    }
-
-    if (value.descendants.min !== undefined && !isNonNegativeNumber(value.descendants.min)) {
-      return `${fieldPath}.descendants.min: expected non-negative number, got ${formatValueForDiagnostic(value.descendants.min)}.`
-    }
-
-    if (value.descendants.max !== undefined && !isNonNegativeNumber(value.descendants.max)) {
-      return `${fieldPath}.descendants.max: expected non-negative number, got ${formatValueForDiagnostic(value.descendants.max)}.`
-    }
-
-    if (
-      value.descendants.min !== undefined &&
-      value.descendants.max !== undefined &&
-      value.descendants.min > value.descendants.max
-    ) {
-      return `${fieldPath}.descendants: min (${value.descendants.min}) must be <= max (${value.descendants.max}).`
-    }
-
-    if (value.descendants.stopAt !== undefined) {
+    if (isRecord(value.descendants) && value.descendants.stopAt !== undefined) {
       const stopErr = validateNodeSelector(
         value.descendants.stopAt,
         `${fieldPath}.descendants.stopAt`,
@@ -405,6 +394,26 @@ function validateInProp(value: unknown, fieldPath: string): string | undefined {
   return undefined
 }
 
+function validateDescendantAssertionFields(
+  assert: Record<string, unknown>,
+  ctx: string,
+  prefix: string,
+): string | undefined {
+  if (assert.stopAt !== undefined) {
+    const stopErr = validateNodeSelector(assert.stopAt, `${ctx} (${prefix}.assert.stopAt)`)
+
+    if (stopErr) {
+      return stopErr
+    }
+  }
+
+  if (assert.includeNestedScopes !== undefined && typeof assert.includeNestedScopes !== 'boolean') {
+    return `${ctx} (${prefix}.assert.includeNestedScopes): expected boolean, got ${formatValueForDiagnostic(assert.includeNestedScopes)}.`
+  }
+
+  return validateInProp(assert.inProp, `${ctx} (${prefix}.assert.inProp)`)
+}
+
 function validateRuleAssertion(
   rule: Record<string, unknown>,
   patternId: string,
@@ -427,22 +436,7 @@ function validateRuleAssertion(
         return `${ctx} (${prefix}.assert.max): expected non-negative number, got ${formatValueForDiagnostic(assert.max)}.`
       }
 
-      if (assert.stopAt !== undefined) {
-        const stopErr = validateNodeSelector(assert.stopAt, `${ctx} (${prefix}.assert.stopAt)`)
-
-        if (stopErr) {
-          return stopErr
-        }
-      }
-
-      if (
-        assert.includeNestedScopes !== undefined &&
-        typeof assert.includeNestedScopes !== 'boolean'
-      ) {
-        return `${ctx} (${prefix}.assert.includeNestedScopes): expected boolean, got ${formatValueForDiagnostic(assert.includeNestedScopes)}.`
-      }
-
-      return validateInProp(assert.inProp, `${ctx} (${prefix}.assert.inProp)`)
+      return validateDescendantAssertionFields(assert, ctx, prefix)
     }
     case 'minDescendants': {
       const matchErr = validateNodeSelector(assert.match, `${ctx} (${prefix}.assert.match)`)
@@ -455,22 +449,7 @@ function validateRuleAssertion(
         return `${ctx} (${prefix}.assert.min): expected non-negative number, got ${formatValueForDiagnostic(assert.min)}.`
       }
 
-      if (assert.stopAt !== undefined) {
-        const stopErr = validateNodeSelector(assert.stopAt, `${ctx} (${prefix}.assert.stopAt)`)
-
-        if (stopErr) {
-          return stopErr
-        }
-      }
-
-      if (
-        assert.includeNestedScopes !== undefined &&
-        typeof assert.includeNestedScopes !== 'boolean'
-      ) {
-        return `${ctx} (${prefix}.assert.includeNestedScopes): expected boolean, got ${formatValueForDiagnostic(assert.includeNestedScopes)}.`
-      }
-
-      return validateInProp(assert.inProp, `${ctx} (${prefix}.assert.inProp)`)
+      return validateDescendantAssertionFields(assert, ctx, prefix)
     }
     case 'requiresChild':
     case 'forbidsChild': {
@@ -504,22 +483,7 @@ function validateRuleAssertion(
         return matchErr
       }
 
-      if (assert.stopAt !== undefined) {
-        const stopErr = validateNodeSelector(assert.stopAt, `${ctx} (${prefix}.assert.stopAt)`)
-
-        if (stopErr) {
-          return stopErr
-        }
-      }
-
-      if (
-        assert.includeNestedScopes !== undefined &&
-        typeof assert.includeNestedScopes !== 'boolean'
-      ) {
-        return `${ctx} (${prefix}.assert.includeNestedScopes): expected boolean, got ${formatValueForDiagnostic(assert.includeNestedScopes)}.`
-      }
-
-      return validateInProp(assert.inProp, `${ctx} (${prefix}.assert.inProp)`)
+      return validateDescendantAssertionFields(assert, ctx, prefix)
     }
     case 'requiresAncestor':
     case 'forbidsAncestor': {
@@ -607,6 +571,10 @@ function validateRuleAssertion(
     case 'forbidsComponent': {
       if (assert.component === undefined && assert.match === undefined && rule.when === undefined) {
         return `${ctx} (${prefix}.assert): "forbidsComponent" requires "component", "match", or a "when" selector.`
+      }
+
+      if (assert.component !== undefined && assert.match !== undefined) {
+        return `${ctx} (${prefix}.assert): "forbidsComponent" cannot specify both "component" and "match".`
       }
 
       if (assert.component !== undefined && !isNonEmptyStringOrStringArray(assert.component)) {

@@ -1,10 +1,42 @@
+import { type ComponentInfo, type TypeInfo } from '../introspection/model.js'
 import {
   type PatternConfig,
   type PatternSpec,
   type ResolvedPatterns,
+  compareCodepoints,
   sortPatterns,
 } from '../patterns/model.js'
 import { Snapshot } from './types.js'
+
+function mergeNamedRecords<T>(
+  base: readonly T[] | undefined,
+  local: readonly T[] | undefined,
+  keyOf: (item: T) => string,
+): T[] | undefined {
+  if (!base && !local) {
+    return undefined
+  }
+
+  if (!local) {
+    return [...base!]
+  }
+
+  if (!base) {
+    return [...local]
+  }
+
+  const byKey = new Map<string, T>()
+
+  for (const item of base) {
+    byKey.set(keyOf(item), item)
+  }
+
+  for (const item of local) {
+    byKey.set(keyOf(item), item)
+  }
+
+  return [...byKey.values()].toSorted((a, b) => compareCodepoints(keyOf(a), keyOf(b)))
+}
 
 function unionStringArrays(
   base?: readonly string[],
@@ -181,19 +213,30 @@ export function mergeExtendedSnapshot(
       )
     : undefined
 
+  const effectiveThemeUsage = hasLocalThemes
+    ? local.themeUsage
+    : (local.themeUsage ?? extended.themeUsage)
+  const mergedComponents = mergeNamedRecords<ComponentInfo>(
+    extended.components,
+    local.components,
+    (c) => c.name,
+  )
+  const mergedTypes =
+    mergedComponents !== undefined
+      ? (mergeNamedRecords<TypeInfo>(extended.types, local.types, (t) => t.id) ?? [])
+      : undefined
+
   return {
     schemaVersion: local.schemaVersion,
     kind: 'snapshot',
     themes: hasLocalThemes ? local.themes : extended.themes,
     tokens: hasLocalTokens ? local.tokens : extended.tokens,
-    ...((local.themeUsage ?? extended.themeUsage)
-      ? { themeUsage: local.themeUsage ?? extended.themeUsage }
-      : {}),
+    ...(effectiveThemeUsage ? { themeUsage: effectiveThemeUsage } : {}),
     ...((local.notes ?? extended.notes) ? { notes: local.notes ?? extended.notes } : {}),
-    ...((local.components ?? extended.components)
+    ...(mergedComponents !== undefined
       ? {
-          components: local.components ?? extended.components,
-          types: local.components !== undefined ? (local.types ?? []) : (extended.types ?? []),
+          components: mergedComponents,
+          types: mergedTypes ?? [],
         }
       : {}),
     ...((local.guides ?? extended.guides) ? { guides: local.guides ?? extended.guides } : {}),

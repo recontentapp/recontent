@@ -913,5 +913,82 @@ describe('design.html guides', () => {
     const compSection = html.slice(compStart, html.indexOf('</section>', compStart))
     expect(compSection).toContain('<h4>Patterns</h4>')
     expect(compSection).toContain('data-goto="pattern-button-hierarchy"')
+
+    // 3-level compound components link both directions and preserve model.patterns order
+    const nestedHtml = renderCtx({
+      ...ctxFor(goldenConfig().config),
+      components: [
+        {
+          name: 'Dialog',
+          sourceFilePath: 'src/Dialog.tsx',
+          documented: true,
+          props: [],
+          inherits: [],
+          references: [],
+        },
+        {
+          name: 'Dialog.Header',
+          sourceFilePath: 'src/Dialog.tsx',
+          documented: true,
+          props: [],
+          inherits: [],
+          references: [],
+        },
+        {
+          name: 'Dialog.Header.Title',
+          sourceFilePath: 'src/Dialog.tsx',
+          documented: true,
+          props: [],
+          inherits: [],
+          references: [],
+        },
+      ],
+      patterns: [
+        {
+          schemaVersion: '1',
+          id: 'p-root',
+          name: 'Root Dialog Pattern',
+          category: 'overlay',
+          status: 'recommended',
+          description: 'Root pattern.',
+          relatedComponents: ['Dialog'],
+          rules: [],
+        },
+        {
+          schemaVersion: '1',
+          id: 'p-title',
+          name: 'Dialog Title Pattern',
+          category: 'overlay',
+          status: 'recommended',
+          description: 'Title pattern.',
+          relatedComponents: ['Dialog.Header.Title'],
+          rules: [],
+        },
+        {
+          schemaVersion: '1',
+          id: 'p-header',
+          name: 'Dialog Header Pattern',
+          category: 'overlay',
+          status: 'recommended',
+          description: 'Header pattern.',
+          relatedComponents: ['Dialog.Header'],
+          rules: [],
+        },
+      ],
+    })
+    const headerStart = nestedHtml.indexOf('id="c-Dialog-Header"')
+    const headerSection = nestedHtml.slice(
+      headerStart,
+      nestedHtml.indexOf('</section>', headerStart),
+    )
+    expect(headerSection.indexOf('data-goto="pattern-p-root"')).toBeLessThan(
+      headerSection.indexOf('data-goto="pattern-p-title"'),
+    )
+    expect(headerSection.indexOf('data-goto="pattern-p-title"')).toBeLessThan(
+      headerSection.indexOf('data-goto="pattern-p-header"'),
+    )
+    const titleStart = nestedHtml.indexOf('id="c-Dialog-Header-Title"')
+    const titleSection = nestedHtml.slice(titleStart, nestedHtml.indexOf('</section>', titleStart))
+    expect(titleSection).toContain('data-goto="pattern-p-header"')
   })
 })

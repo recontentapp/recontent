@@ -98,16 +98,31 @@ export function findTopLevelCycleRoots(
   }
 
   const prodNodes = new Set<string>()
+  const queue: string[] = []
 
-  for (const [importer, targets] of importEdges) {
-    if (isTestOrStoryFile(importer)) {
+  for (const importer of importEdges.keys()) {
+    if (isTestOrStoryFile(importer) || !/\.(?:tsx|jsx)$/i.test(importer)) {
       continue
     }
 
-    prodNodes.add(importer)
+    if (!prodNodes.has(importer)) {
+      prodNodes.add(importer)
+      queue.push(importer)
+    }
+  }
+
+  for (let i = 0; i < queue.length; i++) {
+    const targets = importEdges.get(queue[i])
+
+    if (!targets) {
+      continue
+    }
 
     for (const t of targets) {
-      prodNodes.add(t)
+      if (!prodNodes.has(t)) {
+        prodNodes.add(t)
+        queue.push(t)
+      }
     }
   }
 
@@ -175,8 +190,10 @@ export function findTopLevelCycleRoots(
 
   const hasExternalImporter = new Uint8Array(sccs.length)
 
-  for (const [importer, targets] of importEdges) {
-    if (isTestOrStoryFile(importer)) {
+  for (const importer of prodNodes) {
+    const targets = importEdges.get(importer)
+
+    if (!targets) {
       continue
     }
 
