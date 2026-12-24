@@ -1,0 +1,751 @@
+import {
+  AstNode,
+  DeferredAssignAlias,
+  RawComponentDef,
+  collectDeclarationDefs,
+  isNullishLiteral,
+  unwrapComponentInit,
+  unwrapExpression,
+} from './ast-helpers.js'
+import {
+  ExtractionDiagnostics,
+  FileExportEntry,
+  FileImportInfo,
+  IrLocalTarget,
+  LocalJsxVarContext,
+  LocalJsxVarEntry,
+} from './ir-types.js'
+import { type ImportResolution, type ImportResolver } from './resolve-imports.js'
+
+export type IndexedModule = {
+  imports: FileImportInfo
+  rawDefs: Map<string, RawComponentDef>
+  localDefAliases: Map<string, string>
+  exports: Map<string, FileExportEntry>
+  starReexports: string[]
+  dsStarReexports: string[]
+  topLevelBindings: Set<string>
+  topLevelConstExprs: Map<string, AstNode>
+}
+
+export function indexModuleDeclarations(options: {
+  filePath: string
+  program: AstNode
+  resolver: ImportResolver
+  onNonJsxLocal?: (file: string) => boolean
+  shouldRecordNonJsxEdge?: (file: string) => boolean
+  importEdges: Map<string, Set<string>>
+  diagnostics: ExtractionDiagnostics
+}): IndexedModule {
+  const {
+    filePath,
+    program,
+    resolver,
+    onNonJsxLocal,
+    shouldRecordNonJsxEdge,
+    importEdges,
+    diagnostics,
+  } = options
+  const imports: FileImportInfo = {
+    dsNamed: new Map(),
+    dsNamespaces: new Set(),
+    localImports: new Map(),
+    localNamespaces: new Map(),
+    nonDsImports: new Set(),
+  }
+  const rawDefs = new Map<string, RawComponentDef>()
+  const deferredAssignAliases: DeferredAssignAlias[] = []
+  const exports = new Map<string, FileExportEntry>()
+  const starReexports: string[] = []
+  const dsStarReexports: string[] = []
+  const topLevelBindings = new Set<string>()
+  const topLevelConstExprs = new Map<string, AstNode>()
+  let fileEdges = importEdges.get(filePath)
+
+  function recordLocalEdge(targetFile: string): void {
+    if (!fileEdges) {
+      fileEdges = new Set()
+      importEdges.set(filePath, fileEdges)
+    }
+
+    fileEdges.add(targetFile)
+  }
+
+  function resolveLocalModule(res: ImportResolution): string | undefined {
+    if (res.kind === 'local') {
+      return res.file
+    }
+
+    if (res.kind === 'local-non-jsx' && res.file) {
+      if (onNonJsxLocal?.(res.file)) {
+        return res.file
+      }
+
+      if (shouldRecordNonJsxEdge?.(res.file)) {
+        recordLocalEdge(res.file)
+      }
+    }
+
+    return undefined
+  }
+
+  function indexDeclaration(decl: AstNode, exported: boolean): string[] {
+    if (decl.type === 'VariableDeclaration' && decl.kind === 'const') {
+      for (const vd of decl.declarations ?? []) {
+        if (vd.id?.type === 'Identifier' && vd.init) {
+          const unwrapped = unwrapExpression(vd.init)
+
+          if (unwrapped?.type === 'ObjectExpression' || unwrapped?.type === 'ArrayExpression') {
+            topLevelConstExprs.set(vd.id.name, unwrapped)
+          }
+        }
+      }
+    }
+
+    return collectDeclarationDefs(decl, exported, rawDefs, topLevelBindings, deferredAssignAliases)
+  }
+
+  for (const stmt of program.body) {
+    if (stmt.type === 'ImportDeclaration') {
+      if (stmt.importKind === 'type') {
+        continue
+      }
+
+      const specifier: string = stmt.source?.value ?? ''
+
+      if (!specifier) {
+        continue
+      }
+
+      const res = resolver.resolveSpecifier(filePath, specifier)
+      const localTarget = resolveLocalModule(res)
+
+      if (localTarget !== undefined) {
+        recordLocalEdge(localTarget)
+      } else if (res.kind === 'unresolved-local') {
+        diagnostics.unresolvedImports.push({ file: filePath, specifier })
+      }
+
+      for (const spec of stmt.specifiers ?? []) {
+        if (spec.importKind === 'type') {
+          continue
+        }
+
+        const localName: string = spec.local?.name
+
+        if (!localName) {
+          continue
+        }
+
+        if (spec.type === 'ImportNamespaceSpecifier') {
+          if (res.kind === 'ds') {
+            imports.dsNamespaces.add(localName)
+          } else if (localTarget !== undefined) {
+            imports.localNamespaces.set(localName, localTarget)
+          } else {
+            imports.nonDsImports.add(localName)
+          }
+        } else if (spec.type === 'ImportDefaultSpecifier') {
+          if (res.kind === 'ds') {
+            imports.dsNamed.set(
+              localName,
+              resolver.resolveDsDefaultName(filePath, specifier, localName),
+            )
+          } else if (localTarget !== undefined) {
+            imports.localImports.set(localName, { file: localTarget, exportName: 'default' })
+          } else {
+            imports.nonDsImports.add(localName)
+          }
+        } else if (spec.type === 'ImportSpecifier') {
+          const importedName: string =
+            spec.imported?.type === 'Identifier'
+              ? spec.imported.name
+              : String(spec.imported?.value ?? '')
+
+          if (res.kind === 'ds') {
+            const canonical = resolver.resolveDsNamedName(filePath, specifier, importedName)
+
+            if (canonical) {
+              imports.dsNamed.set(localName, canonical)
+            } else {
+              imports.nonDsImports.add(localName)
+            }
+          } else if (localTarget !== undefined) {
+            imports.localImports.set(localName, { file: localTarget, exportName: importedName })
+          } else {
+            imports.nonDsImports.add(localName)
+          }
+        }
+      }
+
+      continue
+    }
+
+    if (stmt.type === 'ExportNamedDeclaration') {
+      if (stmt.exportKind === 'type') {
+        continue
+      }
+
+      if (stmt.declaration) {
+        const names = indexDeclaration(stmt.declaration, true)
+
+        for (const name of names) {
+          exports.set(name, { kind: 'local', localName: name })
+        }
+      } else if (stmt.source?.value) {
+        const specifier: string = stmt.source.value
+        const res = resolver.resolveSpecifier(filePath, specifier)
+        const localTarget = resolveLocalModule(res)
+
+        if (localTarget !== undefined) {
+          recordLocalEdge(localTarget)
+
+          for (const spec of stmt.specifiers ?? []) {
+            if (spec.exportKind === 'type') {
+              continue
+            }
+
+            const localName: string =
+              spec.local?.type === 'Identifier' ? spec.local.name : String(spec.local?.value ?? '')
+            const exportedName: string =
+              spec.exported?.type === 'Identifier'
+                ? spec.exported.name
+                : String(spec.exported?.value ?? '')
+
+            if (exportedName) {
+              exports.set(exportedName, {
+                kind: 'reexport',
+                file: localTarget,
+                exportName: localName,
+              })
+            }
+          }
+        } else if (res.kind === 'ds') {
+          for (const spec of stmt.specifiers ?? []) {
+            if (spec.exportKind === 'type') {
+              continue
+            }
+
+            const localName: string =
+              spec.local?.type === 'Identifier' ? spec.local.name : String(spec.local?.value ?? '')
+            const exportedName: string =
+              spec.exported?.type === 'Identifier'
+                ? spec.exported.name
+                : String(spec.exported?.value ?? '')
+
+            if (!exportedName || !localName) {
+              continue
+            }
+
+            const canonical =
+              localName === 'default'
+                ? resolver.resolveDsDefaultName(filePath, specifier, exportedName)
+                : resolver.resolveDsNamedName(filePath, specifier, localName)
+
+            if (canonical) {
+              exports.set(exportedName, { kind: 'ds', component: canonical })
+            }
+          }
+        } else if (res.kind === 'unresolved-local') {
+          diagnostics.unresolvedImports.push({ file: filePath, specifier })
+        }
+      } else {
+        for (const spec of stmt.specifiers ?? []) {
+          if (spec.exportKind === 'type') {
+            continue
+          }
+
+          const localName: string =
+            spec.local?.type === 'Identifier' ? spec.local.name : String(spec.local?.value ?? '')
+          const exportedName: string =
+            spec.exported?.type === 'Identifier'
+              ? spec.exported.name
+              : String(spec.exported?.value ?? '')
+
+          if (exportedName && localName) {
+            exports.set(exportedName, { kind: 'local', localName })
+            const existingDef = rawDefs.get(localName)
+
+            if (existingDef) {
+              existingDef.exported = true
+            }
+          }
+        }
+      }
+
+      continue
+    }
+
+    if (stmt.type === 'ExportDefaultDeclaration') {
+      const decl = unwrapExpression(stmt.declaration)
+
+      if (decl?.type === 'Identifier') {
+        exports.set('default', { kind: 'local', localName: decl.name })
+        const existingDef = rawDefs.get(decl.name)
+
+        if (existingDef) {
+          existingDef.exported = true
+        }
+      } else if (decl?.type === 'FunctionDeclaration' || decl?.type === 'ClassDeclaration') {
+        const names = indexDeclaration(decl, true)
+
+        if (names[0]) {
+          exports.set('default', { kind: 'local', localName: names[0] })
+        }
+      } else {
+        const unwrapped = unwrapComponentInit(decl)
+
+        if (unwrapped?.kind === 'fn') {
+          rawDefs.set('__default__', {
+            name: '__default__',
+            fnNode: unwrapped.fnNode,
+            ...(unwrapped.isClassRender ? { isClassRender: true } : {}),
+            exported: true,
+          })
+          exports.set('default', { kind: 'local', localName: '__default__' })
+        } else if (unwrapped?.kind === 'alias') {
+          exports.set('default', { kind: 'local', localName: unwrapped.targetName })
+          const existingDef = rawDefs.get(unwrapped.targetName)
+
+          if (existingDef) {
+            existingDef.exported = true
+          }
+        }
+      }
+
+      continue
+    }
+
+    if (stmt.type === 'ExportAllDeclaration') {
+      if (stmt.exportKind === 'type') {
+        continue
+      }
+
+      if (stmt.source?.value) {
+        const specifier: string = stmt.source.value
+        const res = resolver.resolveSpecifier(filePath, specifier)
+        const localTarget = resolveLocalModule(res)
+        const exportedName: string = stmt.exported
+          ? stmt.exported.type === 'Identifier'
+            ? stmt.exported.name
+            : String(stmt.exported.value ?? '')
+          : ''
+
+        if (localTarget !== undefined) {
+          recordLocalEdge(localTarget)
+
+          if (exportedName) {
+            exports.set(exportedName, { kind: 'reexport-ns', file: localTarget })
+          } else {
+            starReexports.push(localTarget)
+          }
+        } else if (res.kind === 'ds') {
+          if (exportedName) {
+            exports.set(exportedName, { kind: 'ds-namespace' })
+          } else {
+            dsStarReexports.push(specifier)
+          }
+        } else if (res.kind === 'unresolved-local') {
+          diagnostics.unresolvedImports.push({ file: filePath, specifier })
+        }
+      }
+
+      continue
+    }
+
+    if (
+      stmt.type === 'FunctionDeclaration' ||
+      stmt.type === 'ClassDeclaration' ||
+      stmt.type === 'VariableDeclaration'
+    ) {
+      indexDeclaration(stmt, false)
+    }
+  }
+
+  // Resolve deferred `Object.assign(Base, ...)` / `memo(Base)` aliases transitively
+  // without cloning `rawDefs` entries (avoiding duplicate Pass 2 evaluation of `Base`).
+  const aliasByName = new Map<string, DeferredAssignAlias>()
+
+  for (const alias of deferredAssignAliases) {
+    aliasByName.set(alias.name, alias)
+  }
+
+  const localDefAliases = new Map<string, string>()
+
+  function resolveAliasChain(startName: string): {
+    defTarget?: string
+    dsTarget?: string
+    localImportTarget?: { file: string; exportName: string }
+  } {
+    let cur = startName
+    const visited = new Set<string>()
+
+    while (!visited.has(cur)) {
+      visited.add(cur)
+
+      if (rawDefs.has(cur)) {
+        return { defTarget: cur }
+      }
+
+      const dsTarget = imports.dsNamed.get(cur)
+
+      if (dsTarget) {
+        return { dsTarget }
+      }
+
+      const localImportTarget = imports.localImports.get(cur)
+
+      if (localImportTarget) {
+        return { localImportTarget }
+      }
+
+      const nextAlias = aliasByName.get(cur)
+
+      if (!nextAlias) {
+        break
+      }
+
+      cur = nextAlias.targetName
+    }
+
+    return {}
+  }
+
+  for (const alias of deferredAssignAliases) {
+    const resolved = resolveAliasChain(alias.targetName)
+
+    if (resolved.defTarget) {
+      localDefAliases.set(alias.name, resolved.defTarget)
+
+      if (alias.exported) {
+        rawDefs.get(resolved.defTarget)!.exported = true
+      }
+
+      continue
+    }
+
+    if (resolved.dsTarget) {
+      imports.dsNamed.set(alias.name, resolved.dsTarget)
+      topLevelBindings.delete(alias.name)
+      continue
+    }
+
+    if (resolved.localImportTarget) {
+      imports.localImports.set(alias.name, resolved.localImportTarget)
+      topLevelBindings.delete(alias.name)
+    }
+  }
+
+  // Canonicalize exported local aliases and mark hoisted exported functions/classes as exported
+  for (const exp of exports.values()) {
+    if (exp.kind === 'local') {
+      const canonical = localDefAliases.get(exp.localName)
+
+      if (canonical) {
+        exp.localName = canonical
+      }
+
+      const def = rawDefs.get(exp.localName)
+
+      if (def) {
+        def.exported = true
+      }
+    }
+  }
+
+  return {
+    imports,
+    rawDefs,
+    localDefAliases,
+    exports,
+    starReexports,
+    dsStarReexports,
+    topLevelBindings,
+    topLevelConstExprs,
+  }
+}
+
+export type TagIdentityContext = {
+  imports: FileImportInfo
+  rawDefs: Map<string, RawComponentDef>
+  localDefAliases: Map<string, string>
+  topLevelBindings: Set<string>
+  knownDsSet: ReadonlySet<string>
+  allowBareKnownComponents: boolean
+}
+
+export function resolveTagIdentity(
+  ctx: TagIdentityContext,
+  tagName: string,
+  localBindings: ReadonlySet<string>,
+):
+  | { kind: 'html'; tag: string }
+  | { kind: 'ds'; component: string }
+  | { kind: 'local-call'; target: IrLocalTarget }
+  | { kind: 'opaque-custom'; name: string } {
+  const {
+    imports,
+    rawDefs,
+    localDefAliases,
+    topLevelBindings,
+    knownDsSet,
+    allowBareKnownComponents,
+  } = ctx
+
+  if (/^[a-z]/.test(tagName) && !tagName.includes('.')) {
+    return { kind: 'html', tag: tagName }
+  }
+
+  const dotIdx = tagName.indexOf('.')
+  const rootIdent = dotIdx >= 0 ? tagName.slice(0, dotIdx) : tagName
+  const subPath = dotIdx >= 0 ? tagName.slice(dotIdx + 1) : undefined
+
+  if (localBindings.has(rootIdent)) {
+    return { kind: 'opaque-custom', name: tagName }
+  }
+
+  const canonicalLocalDef = localDefAliases.get(rootIdent) ?? rootIdent
+
+  if (rawDefs.has(canonicalLocalDef) && !subPath) {
+    return { kind: 'local-call', target: { kind: 'local-def', name: canonicalLocalDef } }
+  }
+
+  if (topLevelBindings.has(rootIdent)) {
+    return { kind: 'opaque-custom', name: tagName }
+  }
+
+  if (subPath && imports.dsNamespaces.has(rootIdent)) {
+    return { kind: 'ds', component: subPath }
+  }
+
+  const dsCanonical = imports.dsNamed.get(rootIdent)
+
+  if (dsCanonical) {
+    return {
+      kind: 'ds',
+      component: subPath ? `${dsCanonical}.${subPath}` : dsCanonical,
+    }
+  }
+
+  const localImport = imports.localImports.get(rootIdent)
+
+  if (localImport) {
+    return {
+      kind: 'local-call',
+      target: {
+        kind: 'local-import',
+        file: localImport.file,
+        exportName: localImport.exportName,
+        ...(subPath ? { subPath } : {}),
+      },
+    }
+  }
+
+  if (subPath && imports.localNamespaces.has(rootIdent)) {
+    const targetFile = imports.localNamespaces.get(rootIdent)!
+
+    return {
+      kind: 'local-call',
+      target: { kind: 'local-ns', file: targetFile, exportName: subPath },
+    }
+  }
+
+  if (imports.nonDsImports.has(rootIdent)) {
+    return { kind: 'opaque-custom', name: tagName }
+  }
+
+  if (allowBareKnownComponents && knownDsSet.has(tagName)) {
+    return { kind: 'ds', component: tagName }
+  }
+
+  return { kind: 'opaque-custom', name: tagName }
+}
+
+export function unwrapRenderHelperFn(init: AstNode | null | undefined): AstNode | undefined {
+  const expr = unwrapExpression(init)
+
+  if (!expr) {
+    return undefined
+  }
+
+  if (expr.type === 'ArrowFunctionExpression' || expr.type === 'FunctionExpression') {
+    return expr
+  }
+
+  if (
+    expr.type === 'CallExpression' &&
+    Array.isArray(expr.arguments) &&
+    expr.arguments.length > 0
+  ) {
+    const callee = expr.callee
+    const calleeName =
+      callee?.type === 'Identifier'
+        ? callee.name
+        : callee?.type === 'MemberExpression' && callee.property?.type === 'Identifier'
+          ? callee.property.name
+          : undefined
+
+    if (calleeName === 'useCallback') {
+      const arg0 = unwrapExpression(expr.arguments[0])
+
+      if (arg0?.type === 'ArrowFunctionExpression' || arg0?.type === 'FunctionExpression') {
+        return arg0
+      }
+    }
+  }
+
+  return undefined
+}
+
+export function findVarEntry(
+  name: string,
+  ctx: LocalJsxVarContext | undefined,
+): LocalJsxVarEntry | undefined {
+  let cur = ctx
+
+  while (cur) {
+    const entry = cur.vars.get(name)
+
+    if (entry) {
+      return entry
+    }
+
+    cur = cur.parent
+  }
+
+  return undefined
+}
+
+/**
+ * Collects function-hoisted `FunctionDeclaration`s and `var` declarations across a function body,
+ * and records re-assignments into matching hoisted/block entries when walking blocks.
+ */
+export function collectBlockLocalJsxVars(
+  statements: readonly AstNode[],
+  hoistedVars: Map<string, LocalJsxVarEntry>,
+  hoistedHelpers: Map<string, AstNode>,
+  parentCtx: LocalJsxVarContext | undefined,
+): LocalJsxVarContext | undefined {
+  const vars = new Map<string, LocalJsxVarEntry>()
+  const helperFns = new Map<string, AstNode>()
+
+  for (const stmt of statements) {
+    if (!stmt || typeof stmt !== 'object') {
+      continue
+    }
+
+    if (stmt.type === 'FunctionDeclaration') {
+      if (stmt.id?.type === 'Identifier') {
+        helperFns.set(stmt.id.name, stmt)
+      }
+
+      continue
+    }
+
+    if (stmt.type === 'VariableDeclaration') {
+      const targetVars = stmt.kind === 'var' ? hoistedVars : vars
+      const targetHelpers = stmt.kind === 'var' ? hoistedHelpers : helperFns
+
+      for (const decl of stmt.declarations ?? []) {
+        if (decl.id?.type !== 'Identifier') {
+          continue
+        }
+
+        const name: string = decl.id.name
+        const init = unwrapExpression(decl.init)
+        const helperFn = unwrapRenderHelperFn(init)
+
+        if (helperFn) {
+          targetHelpers.set(name, helperFn)
+          continue
+        }
+
+        let entry = targetVars.get(name)
+
+        if (!entry) {
+          entry = {
+            exprs: [],
+            hasEmptyInitOrAssign: false,
+            firstOffset: decl.start ?? stmt.start ?? 0,
+          }
+          targetVars.set(name, entry)
+        }
+
+        if (!init || isNullishLiteral(init)) {
+          entry.hasEmptyInitOrAssign = true
+        } else {
+          entry.exprs.push(init)
+        }
+      }
+    }
+  }
+
+  const blockCtx: LocalJsxVarContext | undefined =
+    vars.size > 0 || helperFns.size > 0
+      ? {
+          vars,
+          helperFns,
+          compiled: new Map(),
+          compiling: new Set(),
+          compilingHelpers: new Set(),
+          parent: parentCtx,
+        }
+      : parentCtx
+
+  // Record direct re-assignments to visible `let`/`var` entries in this block or outer scopes
+  for (const stmt of statements) {
+    if (stmt?.type !== 'ExpressionStatement') {
+      continue
+    }
+
+    const expr = unwrapExpression(stmt.expression)
+
+    if (
+      expr?.type === 'AssignmentExpression' &&
+      expr.operator === '=' &&
+      expr.left?.type === 'Identifier'
+    ) {
+      const entry = findVarEntry(expr.left.name, blockCtx)
+
+      if (entry) {
+        const rhs = unwrapExpression(expr.right)
+
+        if (!rhs || isNullishLiteral(rhs)) {
+          entry.hasEmptyInitOrAssign = true
+        } else if (!unwrapRenderHelperFn(rhs)) {
+          entry.exprs.push(rhs)
+        }
+      }
+    }
+  }
+
+  return blockCtx
+}
+
+export function hasLocalJsxVar(name: string, ctx: LocalJsxVarContext | undefined): boolean {
+  return findVarEntry(name, ctx) !== undefined
+}
+
+export function resolveLocalHelperFn(
+  name: string,
+  ctx: LocalJsxVarContext | undefined,
+): { fnNode: AstNode; ownerCtx: LocalJsxVarContext } | undefined {
+  let cur = ctx
+
+  while (cur) {
+    const fnNode = cur.helperFns.get(name)
+
+    if (fnNode) {
+      return { fnNode, ownerCtx: cur }
+    }
+
+    // Stop if an inner scope shadows this name (variable, parameter, or mask frame)
+    if (cur.vars.has(name)) {
+      return undefined
+    }
+
+    cur = cur.parent
+  }
+
+  return undefined
+}

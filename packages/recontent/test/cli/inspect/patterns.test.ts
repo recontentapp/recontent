@@ -5,7 +5,7 @@ import {
   renderComponents,
   renderPatterns,
   renderSearch,
-} from '../../../src/cli/commands/inspect/render.js'
+} from '../../../src/cli/commands/inspect/render/index.js'
 
 const dialogPattern: PatternSpec = definePattern({
   id: 'confirm-dialog',

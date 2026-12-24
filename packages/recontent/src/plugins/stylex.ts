@@ -48,17 +48,17 @@ import {
 } from '../ts-source.js'
 import { outputPlugin } from './factory.js'
 import {
-  themeNameDiagnostics,
-  validateIdentifierGuards,
-  validateThemeNames,
-} from './shared/theme-source.js'
-import {
   capitalize,
   entryPath,
   scaleDocComment,
   scaleExportsForConfig,
   ScaleExport,
-} from './shared/ts-source.js'
+} from './shared/theme-module.js'
+import {
+  themeNameDiagnostics,
+  validateIdentifierGuards,
+  validateThemeNames,
+} from './shared/theme-source.js'
 
 function sanitizeSegment(segment: string): string {
   return segment.replaceAll(/[^a-zA-Z0-9]/g, '')

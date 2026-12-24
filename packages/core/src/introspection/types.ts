@@ -8,16 +8,16 @@ import ts from 'typescript'
 import { resolveAlias, Analysis, TypeDeclaration, TypeStore } from './analysis.js'
 import { jsDoc } from './jsdoc.js'
 import { ComponentInfo, TypeInfo, TypeParameterInfo } from './model.js'
+import { describeMembers } from './props.js'
 import {
   declaredTypeNode,
-  describeMembers,
   hasInstantiatedTypeParam,
   inSourceOrder,
   isExternal,
   literalValues,
   oneLine,
   printer,
-} from './props.js'
+} from './type-text.js'
 
 export function createTypeStore(root: string): TypeStore {
   return { root, ids: new Map(), types: [], declarers: new Map() }

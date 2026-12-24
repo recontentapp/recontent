@@ -1,0 +1,59 @@
+import { Command, Option } from 'commander'
+
+import { CliContext, NO_CACHE_HELP } from '../../context.js'
+import { DIFF_FORMATS, DiffFormat, formatDiffError } from './format.js'
+import { runDiff } from './index.js'
+
+export function registerDiffCommand(program: Command, cli: CliContext): void {
+  program
+    .command('diff [rev]')
+    .description(
+      "Compare the config's tokens and, when introspection is configured, components and types against a previous git revision (default HEAD)",
+    )
+    .addHelpText(
+      'after',
+      '\nThe revision must be an ancestor of HEAD: diffing loads and executes its config, so an ' +
+        'unmerged branch or third-party-writable ref is rejected. Merge or rebase first.',
+    )
+    .option(
+      '--fail-on-breaking',
+      'Exit with code 1 on a breaking change: tokens or themes removed, tokens renamed or retyped, components or types removed, props removed, made required or narrowed',
+    )
+    .addOption(
+      new Option('--format <format>', 'Output format').choices(DIFF_FORMATS).default('markdown'),
+    )
+    .option('--no-cache', NO_CACHE_HELP)
+    .action(
+      async (
+        rev: string | undefined,
+        options: { failOnBreaking?: boolean; format: DiffFormat; cache: boolean },
+      ) => {
+        let globals: ReturnType<CliContext['resolveGlobalOptions']>
+
+        try {
+          globals = cli.resolveGlobalOptions()
+        } catch (error) {
+          if (options.format !== 'json') {
+            throw error
+          }
+
+          cli.reportFatalError(error)
+          console.log(formatDiffError(error instanceof Error ? error.message : String(error)))
+          process.exitCode = 1
+
+          return
+        }
+
+        const { cwd, configPath, logLevel } = globals
+        await runDiff({
+          cwd,
+          configPath,
+          logLevel,
+          rev,
+          failOnBreaking: options.failOnBreaking,
+          format: options.format,
+          cache: cli.cacheOption(options),
+        })
+      },
+    )
+}

@@ -1,7 +1,7 @@
 import { NormalizedGuidesConfig } from '../guides/model.js'
 import { NormalizedIntrospectionConfig } from '../introspection/model.js'
 import { LogLevel } from '../logger.js'
-import { NormalizedPatternsConfig } from '../patterns/model.js'
+import { NormalizedPatternsConfig } from '../patterns/spec/model.js'
 import { RecontentPlugin } from '../plugins/types.js'
 import { ThemeAxis, TokenDiagnostic, TokenGroups, TokenRegistry } from '../token-model/registry.js'
 

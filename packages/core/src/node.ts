@@ -2,6 +2,7 @@
 
 export {
   ConfigLoadError,
+  DISCOVERABLE_CONFIG_NAMES,
   discoverConfigPath,
   findConfigInDirectory,
   loadConfig,
@@ -25,14 +26,14 @@ export {
   type ExtractCompositionTreeOptions,
   type ExtractionDiagnostics,
   type ExtractionResult,
-} from './patterns/extract-tsx.js'
-export { isBarrelModuleSource, isLazyNonJsxModule } from './patterns/scan-imports.js'
+} from './patterns/extract/extract-tsx.js'
+export { isBarrelModuleSource, isLazyNonJsxModule } from './patterns/extract/scan-imports.js'
 export {
   loadImportEdgeCache,
   type FileImportScan,
   type ImportEdgeCache,
-} from './patterns/import-edge-cache.js'
-export { type DsComponentImport, type DsImportRoot } from './patterns/resolve-imports.js'
+} from './patterns/extract/import-edge-cache.js'
+export { type DsComponentImport, type DsImportRoot } from './patterns/extract/resolve-imports.js'
 export { type IntrospectionWarning } from './introspection/analysis.js'
 export { introspect, watchableFiles, type IntrospectionResult } from './introspection/index.js'
 

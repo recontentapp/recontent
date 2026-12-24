@@ -136,12 +136,12 @@ export function resolveConfigPath(configArg: string, options?: { cwd?: string })
   return path.resolve(options?.cwd ?? process.cwd(), configArg)
 }
 
-const DISCOVERABLE_CONFIG_NAMES = [
+export const DISCOVERABLE_CONFIG_NAMES = [
   'recontent.config.ts',
   'recontent.config.mts',
   'recontent.config.js',
   'recontent.config.mjs',
-]
+] as const
 
 /** Looks for a `recontent.config.{ts,mts,js,mjs}` file in `directory` only (no upward walk). */
 export function findConfigInDirectory(directory: string): string | undefined {

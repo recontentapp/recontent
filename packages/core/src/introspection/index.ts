@@ -4,7 +4,6 @@ import { performance } from 'node:perf_hooks'
 import ts from 'typescript'
 
 import { Logger } from '../logger.js'
-import type { PatternPropRequirements } from '../patterns/cross-check.js'
 import { Analysis, IntrospectionWarning } from './analysis.js'
 import { findComponents, findReactNode } from './components.js'
 import { createImportResolver } from './imports.js'
@@ -14,6 +13,7 @@ import {
   Documentation,
   IntrospectionConfigInput,
   NormalizedIntrospectionConfig,
+  type PatternPropRequirements,
   TypeInfo,
 } from './model.js'
 import { createIntrospectionProgram, resolveInputs } from './program.js'

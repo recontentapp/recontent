@@ -27,13 +27,13 @@ import {
   SourceValue,
 } from '../ts-source.js'
 import { outputPlugin } from './factory.js'
+import { entryPath, generateThemeModule, scaleExportsForConfig } from './shared/theme-module.js'
 import {
   generateThemeSource,
   themeNameDiagnostics,
   MemberLookup,
   ThemeTargetSpec,
 } from './shared/theme-source.js'
-import { entryPath, generateThemeModule, scaleExportsForConfig } from './shared/ts-source.js'
 
 function scalarSourceValue(type: TokenType, value: TokenTypeMap[TokenType]): SourceValue {
   switch (type) {

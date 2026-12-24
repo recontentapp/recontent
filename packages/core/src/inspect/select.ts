@@ -1,7 +1,7 @@
 import { closestMatches } from '../closest-matches.js'
 import { GuideInfo } from '../guides/model.js'
 import { ComponentInfo, TypeInfo } from '../introspection/model.js'
-import { PATTERN_CATEGORIES, PATTERN_STATUSES, PatternSpec } from '../patterns/model.js'
+import { PATTERN_CATEGORIES, PATTERN_STATUSES, PatternSpec } from '../patterns/spec/model.js'
 import { DocToken, SnapshotThemeAxis } from '../snapshot/doc-token.js'
 import { TokenLayer } from '../token-model/model.js'
 import { TokenType } from '../token-model/values.js'

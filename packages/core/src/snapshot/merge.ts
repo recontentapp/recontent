@@ -5,7 +5,7 @@ import {
   type ResolvedPatterns,
   compareCodepoints,
   sortPatterns,
-} from '../patterns/model.js'
+} from '../patterns/spec/model.js'
 import { Snapshot } from './types.js'
 
 function mergeNamedRecords<T>(

@@ -1,7 +1,7 @@
 import { GuideInfo } from '../guides/model.js'
 import { ComponentInfo, TypeInfo } from '../introspection/model.js'
 import { Logger } from '../logger.js'
-import { PatternConfig, PatternSpec } from '../patterns/model.js'
+import { PatternConfig, PatternSpec } from '../patterns/spec/model.js'
 import { TokenGroups, TokenRegistry, ThemeAxis } from '../token-model/registry.js'
 
 /** A file a plugin wants written. `path` is relative to the project root — the
@@ -11,6 +11,21 @@ export type EmittedFile = {
   content: string
   writeMode?: 'always' | 'once'
 }
+
+/** Structural subset of `Config`/`PluginContext` every generator needs. Both
+ *  types are assignable to this, so generators work unchanged whether called
+ *  from a legacy `Config` or from a plugin's `PluginContext`. */
+export type GeneratorContext = {
+  registry: TokenRegistry
+  /** Absent when only a registry is at hand, e.g. when building a snapshot. */
+  groups?: TokenGroups
+  themes: ThemeAxis[]
+  logger?: Logger
+  annotations?: ResolvedAnnotations
+}
+
+/** A file a generator produces, named relative to the plugin's `outDir`. */
+export type OutputFile = { filename: string; content: string; writeMode?: 'always' | 'once' }
 
 export type TokenUsage = {
   /** Short target identifier, e.g. `"tailwind"`, `"stylex"`, `"vanilla-extract"`, `"ts"`, `"swift"`. */

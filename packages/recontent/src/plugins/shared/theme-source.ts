@@ -29,7 +29,7 @@ import {
   SourceTree,
   SourceValue,
 } from '../../ts-source.js'
-import { capitalize, entryPath, scaleExportsForConfig, ScaleExport } from './ts-source.js'
+import { capitalize, entryPath, scaleExportsForConfig, ScaleExport } from './theme-module.js'
 
 type LossReporter = (tokenPath: string[], message: string) => void
 

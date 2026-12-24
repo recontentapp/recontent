@@ -9,7 +9,7 @@ import {
   renderTokens,
   renderTypes,
   sharedDeclarations,
-} from '../../../src/cli/commands/inspect/render.js'
+} from '../../../src/cli/commands/inspect/render/index.js'
 import { component, prop, token, typeInfo } from '../../helpers/inspect-model.js'
 
 describe('renderComponents', () => {

@@ -1,0 +1,132 @@
+import { ThemeAxis, TokenGroups, TokenRegistry } from '../token-model/registry.js'
+import {
+  PluginAnnotationContext,
+  RecontentPlugin,
+  ResolvedAnnotations,
+  ThemeUsage,
+  TokenUsage,
+} from './types.js'
+
+function sortForAnnotations(plugins: readonly RecontentPlugin[]): RecontentPlugin[] {
+  const pre: RecontentPlugin[] = []
+  const normal: RecontentPlugin[] = []
+  const post: RecontentPlugin[] = []
+
+  for (const plugin of plugins) {
+    if (plugin.enforce === 'pre') {
+      pre.push(plugin)
+    } else if (plugin.enforce === 'post') {
+      post.push(plugin)
+    } else {
+      normal.push(plugin)
+    }
+  }
+
+  return [...pre, ...normal, ...post]
+}
+
+export function emptyAnnotations(): ResolvedAnnotations {
+  return { tokens: {}, themes: [], notes: [] }
+}
+
+export function formatCssPrefixConflict(
+  conflict: readonly { plugin: string; prefix: string }[],
+): string {
+  const detail = conflict.map(({ plugin, prefix }) => `${plugin} ("${prefix}")`).join(', ')
+
+  return `Conflicting CSS variable prefixes configured across plugins: ${detail}. Use the same prefix across plugins.`
+}
+
+/**
+ * Collects pure `annotate()` metadata from every configured plugin.
+ * Shared by `runPlugins`, `recontent inspect`, and `recontent mcp`.
+ */
+export function collectPluginAnnotations(
+  config: {
+    registry: TokenRegistry
+    groups: TokenGroups
+    themes: ThemeAxis[]
+    plugins: readonly RecontentPlugin[]
+  },
+  root = '',
+): ResolvedAnnotations {
+  const ctx: PluginAnnotationContext = {
+    registry: config.registry,
+    groups: config.groups,
+    themes: config.themes,
+    root,
+  }
+
+  const prefixes: { plugin: string; prefix: string }[] = []
+  const tokens: Record<string, TokenUsage[]> = {}
+  const tokenSeen = new Map<string, Set<string>>()
+  const themes: ThemeUsage[] = []
+  const notes: string[] = []
+  const noteSeen = new Set<string>()
+
+  for (const plugin of sortForAnnotations(config.plugins)) {
+    if (!plugin.annotate) {
+      continue
+    }
+
+    const annotation = plugin.annotate(ctx)
+
+    if (!annotation) {
+      continue
+    }
+
+    if (annotation.cssPrefix !== undefined && annotation.cssPrefix !== '') {
+      prefixes.push({ plugin: plugin.name, prefix: annotation.cssPrefix })
+    }
+
+    if (annotation.tokens) {
+      for (const [tokenPath, usages] of Object.entries(annotation.tokens)) {
+        if (!usages.length) {
+          continue
+        }
+
+        let seen = tokenSeen.get(tokenPath)
+
+        if (!seen) {
+          seen = new Set()
+          tokenSeen.set(tokenPath, seen)
+        }
+
+        const list = (tokens[tokenPath] ??= [])
+
+        for (const usage of usages) {
+          const dedupKey = `${usage.target}\0${usage.syntax}`
+
+          if (!seen.has(dedupKey)) {
+            seen.add(dedupKey)
+            list.push(usage)
+          }
+        }
+      }
+    }
+
+    if (annotation.themes && Object.keys(annotation.themes.contexts).length > 0) {
+      themes.push(annotation.themes)
+    }
+
+    if (annotation.notes) {
+      for (const note of annotation.notes) {
+        if (note && !noteSeen.has(note)) {
+          noteSeen.add(note)
+          notes.push(note)
+        }
+      }
+    }
+  }
+
+  const distinctPrefixes = new Set(prefixes.map((entry) => entry.prefix))
+  const cssPrefix = prefixes[0]?.prefix
+
+  return {
+    ...(cssPrefix !== undefined ? { cssPrefix } : {}),
+    ...(distinctPrefixes.size > 1 ? { cssPrefixConflict: prefixes } : {}),
+    tokens,
+    themes,
+    notes,
+  }
+}

@@ -17,7 +17,7 @@ export {
   type ContrastPairResult,
   type ContrastRule,
   type ResolvedContrastColor,
-} from './color/contrast-rules.js'
+} from './token-model/contrast-rules.js'
 export {
   colorLuminance,
   fitOklchToSrgb,
@@ -97,33 +97,33 @@ export {
   type UntypedPatternRuleInput,
   type UntypedRuleConditionInput,
   type UntypedSingleRulePatternInput,
-} from './patterns/authoring.js'
+} from './patterns/spec/authoring.js'
 export {
   evaluatePatterns,
   sortFindings,
   type EvaluatePatternsOptions,
-} from './patterns/evaluate.js'
-export { compileGlob } from './patterns/glob.js'
+} from './patterns/evaluate/index.js'
+export { compileGlob } from './patterns/spec/glob.js'
 export {
   applyInlineIgnores,
   type IgnoreDirective,
   type IgnoreDirectiveKind,
   type UnusedDirectiveLevel,
-} from './patterns/ignore-directives.js'
+} from './patterns/evaluate/ignore-directives.js'
 export {
   collectPatternPropRequirements,
   validatePatternsAgainstComponents,
   type PatternPropRequirements,
   type PatternValidationDiagnostic,
-} from './patterns/cross-check.js'
-export { formatAnatomySummary, renderPatternMarkdown } from './patterns/render.js'
+} from './patterns/spec/cross-check.js'
+export { formatAnatomySummary, renderPatternMarkdown } from './patterns/spec/render.js'
 export {
   hasOwnedAnatomyChildren,
   resolveEffectiveAnatomyOwnedSeverity,
   resolveEffectiveAnatomySeverity,
   resolveEffectiveRuleSeverity,
-} from './patterns/rule-index.js'
-export { resolvePatterns } from './patterns/validate.js'
+} from './patterns/evaluate/rule-index.js'
+export { resolvePatterns } from './patterns/spec/validate.js'
 export {
   PATTERN_CATEGORIES,
   PATTERN_STATUSES,
@@ -153,7 +153,7 @@ export {
   type RelatedLocation,
   type ResolvedPatterns,
   type RuleCondition,
-} from './patterns/model.js'
+} from './patterns/spec/model.js'
 export { mergeExtendedPatterns, mergeExtendedSnapshot } from './snapshot/merge.js'
 
 export {
@@ -190,10 +190,11 @@ export {
   collectPluginAnnotations,
   emptyAnnotations,
   formatCssPrefixConflict,
-} from './plugins/shared/annotations.js'
-export type { GeneratorContext, OutputFile } from './plugins/shared/context.js'
+} from './plugins/annotations.js'
 export type {
   EmittedFile,
+  GeneratorContext,
+  OutputFile,
   PluginAnnotation,
   PluginAnnotationContext,
   PluginContext,

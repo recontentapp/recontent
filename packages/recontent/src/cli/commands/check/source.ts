@@ -8,7 +8,7 @@ import {
   PatternSpec,
   Snapshot,
 } from '@recontentapp/core'
-import { DsComponentImport, DsImportRoot } from '@recontentapp/core/node'
+import { DISCOVERABLE_CONFIG_NAMES, DsComponentImport, DsImportRoot } from '@recontentapp/core/node'
 
 import { collectDefaultDsExcludes } from '../../utils/ds-excludes.js'
 import {
@@ -70,13 +70,7 @@ function parseComponentImport(
   }
 }
 
-const CONFIG_FILENAMES = [
-  'recontent.config.ts',
-  'recontent.config.mts',
-  'recontent.config.js',
-  'recontent.config.mjs',
-  'package.json',
-]
+const CONFIG_FILENAMES = [...DISCOVERABLE_CONFIG_NAMES, 'package.json']
 
 /**
  * Finds the project root that owns a local snapshot file (nearest ancestor directory

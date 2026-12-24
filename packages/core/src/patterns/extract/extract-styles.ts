@@ -1,0 +1,938 @@
+import { buildLineStarts } from '../evaluate/line-index.js'
+import {
+  CompositionNode,
+  CssVarReference,
+  InlineStyleOccurrence,
+  InlineStyleProperty,
+} from '../spec/model.js'
+import {
+  AstNode,
+  formatLoc,
+  getPropertyKeyName,
+  getStaticLiteral,
+  isNullishLiteral,
+  unwrapExpression,
+  walkAstChildren,
+  walkStatements,
+} from './ast-helpers.js'
+
+/** Standard W3C CSS Color Level 4 named colors (excluding `transparent`, `currentcolor`, `inherit`). */
+const CSS_NAMED_COLORS = new Set([
+  'aliceblue',
+  'antiquewhite',
+  'aqua',
+  'aquamarine',
+  'azure',
+  'beige',
+  'bisque',
+  'black',
+  'blanchedalmond',
+  'blue',
+  'blueviolet',
+  'brown',
+  'burlywood',
+  'cadetblue',
+  'chartreuse',
+  'chocolate',
+  'coral',
+  'cornflowerblue',
+  'cornsilk',
+  'crimson',
+  'cyan',
+  'darkblue',
+  'darkcyan',
+  'darkgoldenrod',
+  'darkgray',
+  'darkgreen',
+  'darkgrey',
+  'darkkhaki',
+  'darkmagenta',
+  'darkolivegreen',
+  'darkorange',
+  'darkorchid',
+  'darkred',
+  'darksalmon',
+  'darkseagreen',
+  'darkslateblue',
+  'darkslategray',
+  'darkslategrey',
+  'darkturquoise',
+  'darkviolet',
+  'deeppink',
+  'deepskyblue',
+  'dimgray',
+  'dimgrey',
+  'dodgerblue',
+  'firebrick',
+  'floralwhite',
+  'forestgreen',
+  'fuchsia',
+  'gainsboro',
+  'ghostwhite',
+  'gold',
+  'goldenrod',
+  'gray',
+  'green',
+  'greenyellow',
+  'grey',
+  'honeydew',
+  'hotpink',
+  'indianred',
+  'indigo',
+  'ivory',
+  'khaki',
+  'lavender',
+  'lavenderblush',
+  'lawngreen',
+  'lemonchiffon',
+  'lightblue',
+  'lightcoral',
+  'lightcyan',
+  'lightgoldenrodyellow',
+  'lightgray',
+  'lightgreen',
+  'lightgrey',
+  'lightpink',
+  'lightsalmon',
+  'lightseagreen',
+  'lightskyblue',
+  'lightslategray',
+  'lightslategrey',
+  'lightsteelblue',
+  'lightyellow',
+  'lime',
+  'limegreen',
+  'linen',
+  'magenta',
+  'maroon',
+  'mediumaquamarine',
+  'mediumblue',
+  'mediumorchid',
+  'mediumpurple',
+  'mediumseagreen',
+  'mediumslateblue',
+  'mediumspringgreen',
+  'mediumturquoise',
+  'mediumvioletred',
+  'midnightblue',
+  'mintcream',
+  'mistyrose',
+  'moccasin',
+  'navajowhite',
+  'navy',
+  'oldlace',
+  'olive',
+  'olivedrab',
+  'orange',
+  'orangered',
+  'orchid',
+  'palegoldenrod',
+  'palegreen',
+  'paleturquoise',
+  'palevioletred',
+  'papayawhip',
+  'peachpuff',
+  'peru',
+  'pink',
+  'plum',
+  'powderblue',
+  'purple',
+  'rebeccapurple',
+  'red',
+  'rosybrown',
+  'royalblue',
+  'saddlebrown',
+  'salmon',
+  'sandybrown',
+  'seagreen',
+  'seashell',
+  'sienna',
+  'silver',
+  'skyblue',
+  'slateblue',
+  'slategray',
+  'slategrey',
+  'snow',
+  'springgreen',
+  'steelblue',
+  'tan',
+  'teal',
+  'thistle',
+  'tomato',
+  'turquoise',
+  'violet',
+  'wheat',
+  'white',
+  'whitesmoke',
+  'yellow',
+  'yellowgreen',
+])
+
+const COLOR_FUNC_OR_HEX_RE =
+  /(?:#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color)\s*\()/i
+const CSS_URL_CALL_RE = /\burl\s*\([^)]*\)/gi
+const CSS_WORD_TOKEN_RE = /[a-zA-Z0-9_-]+/g
+const NON_ZERO_LEN_RE = /(?:^|[\s,(/])-?(?:[1-9]\d*(?:\.\d+)?|0?\.\d+)(?:px|rem|em)\b/i
+const NON_ZERO_NUM_RE = /^-?(?:[1-9]\d*(?:\.\d+)?|0?\.\d+)$/
+
+const COLOR_PROP_KEY_RE =
+  /^(?:color|fill|stroke|outline|outlineColor|outline-color|border(?:(?:Top|Right|Bottom|Left|Inline|InlineStart|InlineEnd|Block|BlockStart|BlockEnd)?(?:Color)?|(?:-(?:top|right|bottom|left|inline|inline-start|inline-end|block|block-start|block-end))?(?:-color)?))$/
+const BG_PROP_KEY_RE = /^(?:background|backgroundColor|background-color)$/
+const SPACING_PROP_KEY_RE =
+  /^(?:(?:padding|margin)(?:(?:Top|Right|Bottom|Left|Inline|InlineStart|InlineEnd|Block|BlockStart|BlockEnd)|(?:-(?:top|right|bottom|left|inline|inline-start|inline-end|block|block-start|block-end)))?|gap|rowGap|columnGap|row-gap|column-gap)$/
+const RADIUS_PROP_KEY_RE =
+  /^(?:border(?:TopLeft|TopRight|BottomLeft|BottomRight|StartStart|StartEnd|EndStart|EndEnd)?Radius|border(?:-(?:top-left|top-right|bottom-left|bottom-right|start-start|start-end|end-start|end-end))?-radius)$/
+const TYPOGRAPHY_PROP_KEY_RE =
+  /^(?:fontSize|font-size|fontFamily|font-family|fontWeight|font-weight|lineHeight|line-height|letterSpacing|letter-spacing|font)$/
+const SHADOW_PROP_KEY_RE = /^(?:boxShadow|box-shadow|textShadow|text-shadow)$/
+const BORDER_PROP_KEY_RE =
+  /^(?:border(?:(?:Top|Right|Bottom|Left|Inline|InlineStart|InlineEnd|Block|BlockStart|BlockEnd)?Width|(?:Top|Right|Bottom|Left|Inline|InlineStart|InlineEnd|Block|BlockStart|BlockEnd))?|border(?:-(?:top|right|bottom|left|inline|inline-start|inline-end|block|block-start|block-end))?(?:-width)?|outlineWidth|outline-width)$/
+
+const TW_COLOR_RE =
+  /\b(?:text|border|ring|outline|fill|stroke|accent|caret|decoration|divide)-\[(?:#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color)\([^)]+\))\]/gi
+const TW_BG_RE =
+  /\bbg-\[(?:#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color)\([^)]+\))\]/gi
+const TW_SPACING_RE =
+  /\b(?:p|px|py|pt|pr|pb|pl|ps|pe|m|mx|my|mt|mr|mb|ml|ms|me|gap|gap-x|gap-y|space-x|space-y|w|h|min-w|max-w|min-h|max-h)-\[-?(?:[1-9]\d*(?:\.\d+)?|0?\.\d+)(?:px|rem|em)\]/gi
+const TW_RADIUS_RE = /\brounded(?:-[a-z]+)?-\[(?:[1-9]\d*(?:\.\d+)?|0?\.\d+)(?:px|rem|em)\]/gi
+const TW_TYPOGRAPHY_RE =
+  /\b(?:text|leading|tracking)-\[(?:[1-9]\d*(?:\.\d+)?|0?\.\d+)(?:px|rem|em)\]/gi
+const TW_SHADOW_RE = /\bshadow-\[[^\]]+\]/gi
+const TW_BORDER_RE = /\bborder(?:-[trblxyse])?-\[(?:[1-9]\d*(?:\.\d+)?|0?\.\d+)(?:px|rem|em)\]/gi
+
+const TW_PATTERNS: readonly [InlineStyleProperty, RegExp][] = [
+  ['color', TW_COLOR_RE],
+  ['background', TW_BG_RE],
+  ['spacing', TW_SPACING_RE],
+  ['radius', TW_RADIUS_RE],
+  ['typography', TW_TYPOGRAPHY_RE],
+  ['shadow', TW_SHADOW_RE],
+  ['border', TW_BORDER_RE],
+]
+
+const CSS_VAR_CALL_RE = /var\(\s*(--[a-zA-Z0-9_-]+)/gi
+const VANILLA_EXTRACT_CALLEES = new Set(['style', 'styleVariants', 'globalStyle', 'recipe'])
+
+function extractCssVarRefs(
+  val: string,
+  property: string | undefined,
+  sourceLoc: string | undefined,
+): CssVarReference[] {
+  if (!val.includes('--')) {
+    return []
+  }
+
+  const refs: CssVarReference[] = []
+  CSS_VAR_CALL_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+
+  while ((match = CSS_VAR_CALL_RE.exec(val)) !== null) {
+    refs.push({
+      name: match[1],
+      ...(property !== undefined ? { property } : {}),
+      ...(sourceLoc !== undefined ? { sourceLoc } : {}),
+    })
+  }
+
+  return refs
+}
+
+function isCssPropStartCode(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 45 // A-Z, a-z, -
+}
+
+function isCssIdentCode(code: number): boolean {
+  return isCssPropStartCode(code) || (code >= 48 && code <= 57) || code === 95 // 0-9, _
+}
+
+function stripCssVarCalls(val: string): string {
+  if (!/var\s*\(/i.test(val)) {
+    return val
+  }
+
+  let out = ''
+  let chunkStart = 0
+  let i = 0
+
+  while (i < val.length) {
+    if (
+      (i === 0 || !isCssIdentCode(val.charCodeAt(i - 1))) &&
+      val.slice(i, i + 4).toLowerCase() === 'var('
+    ) {
+      let j = i + 4
+
+      while (j < val.length && /\s/.test(val[j])) {
+        j++
+      }
+
+      if (val[j] === '-' && val[j + 1] === '-') {
+        let depth = 1
+        j += 2
+
+        while (j < val.length && depth > 0) {
+          if (val[j] === '(') {
+            depth++
+          } else if (val[j] === ')') {
+            depth--
+          }
+
+          j++
+        }
+
+        out += val.slice(chunkStart, i)
+        out += ' '
+        i = j
+        chunkStart = i
+        continue
+      }
+    }
+
+    i++
+  }
+
+  if (chunkStart === 0) {
+    return val
+  }
+
+  if (chunkStart < val.length) {
+    out += val.slice(chunkStart)
+  }
+
+  return out
+}
+
+function hasHardcodedColor(stripped: string): boolean {
+  if (!stripped) {
+    return false
+  }
+
+  // Strip `url(...)` contents so file paths like `url(/images/red.png)` aren't tokenized as named colors.
+  const withoutUrls = stripped.includes('(') ? stripped.replaceAll(CSS_URL_CALL_RE, ' ') : stripped
+
+  if (COLOR_FUNC_OR_HEX_RE.test(withoutUrls)) {
+    return true
+  }
+
+  CSS_WORD_TOKEN_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+
+  while ((match = CSS_WORD_TOKEN_RE.exec(withoutUrls)) !== null) {
+    if (CSS_NAMED_COLORS.has(match[0].toLowerCase())) {
+      return true
+    }
+  }
+
+  return false
+}
+
+export function detectTailwindArbitraryOccurrences(
+  className: string,
+  baseOffset: number,
+  filePath: string,
+  lineStarts: readonly number[],
+): InlineStyleOccurrence[] {
+  if (!className.includes('-[')) {
+    return []
+  }
+
+  const occurrences: InlineStyleOccurrence[] = []
+
+  for (const [category, re] of TW_PATTERNS) {
+    re.lastIndex = 0
+    let match: RegExpExecArray | null
+
+    while ((match = re.exec(className)) !== null) {
+      occurrences.push({
+        category,
+        property: match[0],
+        sourceLoc: formatLoc(filePath, lineStarts, baseOffset + match.index),
+      })
+    }
+  }
+
+  return occurrences
+}
+
+function classifyStylePropValues(key: string, val: string | number): InlineStyleProperty[] {
+  const categories: InlineStyleProperty[] = []
+
+  if (typeof val === 'string') {
+    const stripped = stripCssVarCalls(val)
+      .replace(/\s*!important\s*$/i, '')
+      .trim()
+
+    if (!stripped) {
+      return categories
+    }
+
+    if (COLOR_PROP_KEY_RE.test(key) && hasHardcodedColor(stripped)) {
+      categories.push('color')
+    }
+
+    if (BG_PROP_KEY_RE.test(key) && hasHardcodedColor(stripped)) {
+      categories.push('background')
+    }
+
+    if (
+      SPACING_PROP_KEY_RE.test(key) &&
+      (NON_ZERO_LEN_RE.test(stripped) || NON_ZERO_NUM_RE.test(stripped))
+    ) {
+      categories.push('spacing')
+    }
+
+    if (
+      RADIUS_PROP_KEY_RE.test(key) &&
+      (NON_ZERO_LEN_RE.test(stripped) || NON_ZERO_NUM_RE.test(stripped))
+    ) {
+      categories.push('radius')
+    }
+
+    if (
+      SHADOW_PROP_KEY_RE.test(key) &&
+      !/^(?:none|inherit|initial|unset|revert)$/i.test(stripped)
+    ) {
+      categories.push('shadow')
+    }
+
+    if (TYPOGRAPHY_PROP_KEY_RE.test(key)) {
+      if (
+        /^(?:fontFamily|font-family|font)$/i.test(key) &&
+        !/^(?:inherit|initial|unset|revert)$/i.test(stripped)
+      ) {
+        categories.push('typography')
+      } else if (NON_ZERO_LEN_RE.test(stripped) || NON_ZERO_NUM_RE.test(stripped)) {
+        categories.push('typography')
+      }
+    }
+
+    if (
+      BORDER_PROP_KEY_RE.test(key) &&
+      (NON_ZERO_LEN_RE.test(stripped) || NON_ZERO_NUM_RE.test(stripped))
+    ) {
+      categories.push('border')
+    }
+
+    return categories
+  }
+
+  // Numeric literal (React / vanilla-extract treats non-zero numbers as px)
+  if (val === 0) {
+    return categories
+  }
+
+  if (SPACING_PROP_KEY_RE.test(key)) {
+    categories.push('spacing')
+  }
+
+  if (RADIUS_PROP_KEY_RE.test(key)) {
+    categories.push('radius')
+  }
+
+  if (TYPOGRAPHY_PROP_KEY_RE.test(key)) {
+    categories.push('typography')
+  }
+
+  if (BORDER_PROP_KEY_RE.test(key)) {
+    categories.push('border')
+  }
+
+  return categories
+}
+
+/**
+ * Extracts static string/number literals from a style property value expression,
+ * including `ConditionalExpression` and `LogicalExpression` (`&&`, `||`, `??`).
+ */
+function extractStaticStyleLiterals(node: AstNode | null | undefined): (string | number)[] {
+  const expr = unwrapExpression(node)
+
+  if (!expr) {
+    return []
+  }
+
+  const lit = getStaticLiteral(expr)
+
+  if (typeof lit === 'string' || typeof lit === 'number') {
+    return [lit]
+  }
+
+  if (expr.type === 'ConditionalExpression') {
+    const leftNullish = isNullishLiteral(expr.consequent)
+    const leftLits = leftNullish ? [] : extractStaticStyleLiterals(expr.consequent)
+
+    if (!leftNullish && leftLits.length === 0) {
+      return []
+    }
+
+    const rightNullish = isNullishLiteral(expr.alternate)
+    const rightLits = rightNullish ? [] : extractStaticStyleLiterals(expr.alternate)
+
+    if (!rightNullish && rightLits.length === 0) {
+      return []
+    }
+
+    return [...leftLits, ...rightLits]
+  }
+
+  if (expr.type === 'LogicalExpression') {
+    if (expr.operator === '&&') {
+      return extractStaticStyleLiterals(expr.right)
+    }
+
+    if (expr.operator === '||' || expr.operator === '??') {
+      return [...extractStaticStyleLiterals(expr.left), ...extractStaticStyleLiterals(expr.right)]
+    }
+  }
+
+  return []
+}
+
+function classifyStylePropertyEntry(
+  key: string,
+  lits: readonly (string | number)[],
+  sourceLoc: string,
+): {
+  matchedByCategory: Map<InlineStyleProperty, string[]>
+  cssVarReferences: CssVarReference[]
+} {
+  const matchedByCategory = new Map<InlineStyleProperty, string[]>()
+  const cssVarReferences: CssVarReference[] = []
+
+  for (const lit of lits) {
+    if (typeof lit === 'string') {
+      cssVarReferences.push(...extractCssVarRefs(lit, key, sourceLoc))
+    }
+
+    const categories = classifyStylePropValues(key, lit)
+
+    if (categories.length > 0) {
+      const str = String(lit)
+
+      for (const cat of categories) {
+        let values = matchedByCategory.get(cat)
+
+        if (!values) {
+          values = []
+          matchedByCategory.set(cat, values)
+        }
+
+        if (!values.includes(str)) {
+          values.push(str)
+        }
+      }
+    }
+  }
+
+  return { matchedByCategory, cssVarReferences }
+}
+
+export function detectStyleMetaFromStyleExpr(
+  rawExpr: AstNode | null | undefined,
+  filePath: string,
+  lineStarts: readonly number[],
+): {
+  occurrences: InlineStyleOccurrence[]
+  cssVarReferences: CssVarReference[]
+  styleProps: Record<string, string | number>
+} {
+  const occurrences: InlineStyleOccurrence[] = []
+  const cssVarReferences: CssVarReference[] = []
+  const styleProps: Record<string, string | number> = {}
+
+  function collectFromExpr(node: AstNode | null | undefined, isConditionalBranch: boolean): void {
+    const expr = unwrapExpression(node)
+
+    if (!expr) {
+      return
+    }
+
+    if (expr.type === 'ConditionalExpression') {
+      collectFromExpr(expr.consequent, true)
+      collectFromExpr(expr.alternate, true)
+
+      return
+    }
+
+    if (expr.type === 'LogicalExpression') {
+      if (expr.operator === '&&') {
+        collectFromExpr(expr.right, true)
+      } else if (expr.operator === '||' || expr.operator === '??') {
+        collectFromExpr(expr.left, true)
+        collectFromExpr(expr.right, true)
+      }
+
+      return
+    }
+
+    if (expr.type !== 'ObjectExpression' || !Array.isArray(expr.properties)) {
+      return
+    }
+
+    for (const prop of expr.properties) {
+      if (prop.type === 'SpreadElement') {
+        collectFromExpr(prop.argument, true)
+        continue
+      }
+
+      if (prop.type !== 'Property') {
+        continue
+      }
+
+      const key = getPropertyKeyName(prop)
+
+      if (!key) {
+        continue
+      }
+
+      const lits = extractStaticStyleLiterals(prop.value)
+
+      if (lits.length === 0) {
+        continue
+      }
+
+      if (!isConditionalBranch && lits.length === 1) {
+        styleProps[key] = lits[0]
+      }
+
+      const sourceLoc = formatLoc(filePath, lineStarts, prop.start ?? prop.value?.start ?? 0)
+      const classified = classifyStylePropertyEntry(key, lits, sourceLoc)
+      cssVarReferences.push(...classified.cssVarReferences)
+
+      for (const [category, values] of classified.matchedByCategory) {
+        occurrences.push({
+          category,
+          property: key,
+          value: values.join(' | '),
+          sourceLoc,
+        })
+      }
+    }
+  }
+
+  collectFromExpr(rawExpr, false)
+
+  return { occurrences, cssVarReferences, styleProps }
+}
+
+export function extractCssNodes(filePath: string, css: string): CompositionNode[] {
+  const lineStarts = buildLineStarts(css)
+  const nodes: CompositionNode[] = []
+  let i = 0
+  const len = css.length
+
+  while (i < len) {
+    // Skip comments without disturbing offsets
+    if (css[i] === '/' && css[i + 1] === '*') {
+      const end = css.indexOf('*/', i + 2)
+      i = end === -1 ? len : end + 2
+      continue
+    }
+
+    // Skip strings
+    if (css[i] === '"' || css[i] === "'") {
+      const q = css[i++]
+
+      while (i < len && css[i] !== q) {
+        if (css[i] === '\\') {
+          i++
+        }
+
+        i++
+      }
+
+      i++
+      continue
+    }
+
+    // Look for property declaration `prop: value;` inside blocks
+    if (isCssPropStartCode(css.charCodeAt(i))) {
+      const propStart = i
+
+      while (i < len && isCssIdentCode(css.charCodeAt(i))) {
+        i++
+      }
+
+      const propName = css.slice(propStart, i).toLowerCase()
+      let ws = i
+
+      while (ws < len && (css[ws] === ' ' || css[ws] === '\t')) {
+        ws++
+      }
+
+      if (css[ws] === ':' && !propName.startsWith('--')) {
+        let valPos = ws + 1
+        let hasOpenBrace = false
+        let parenDepth = 0
+
+        while (valPos < len && (parenDepth > 0 || (css[valPos] !== ';' && css[valPos] !== '}'))) {
+          const ch = css[valPos]
+
+          if (ch === '"' || ch === "'") {
+            const quote = ch
+            valPos++
+
+            while (valPos < len) {
+              if (css[valPos] === '\\') {
+                valPos += 2
+                continue
+              }
+
+              if (css[valPos] === quote) {
+                valPos++
+                break
+              }
+
+              valPos++
+            }
+
+            continue
+          }
+
+          if (ch === '(') {
+            parenDepth++
+            valPos++
+            continue
+          }
+
+          if (ch === ')' && parenDepth > 0) {
+            parenDepth--
+            valPos++
+            continue
+          }
+
+          if (ch === '{' && parenDepth === 0) {
+            hasOpenBrace = true
+            break
+          }
+
+          if (ch === '/' && css[valPos + 1] === '*') {
+            const end = css.indexOf('*/', valPos + 2)
+            valPos = end === -1 ? len : end + 2
+            continue
+          }
+
+          valPos++
+        }
+
+        if (!hasOpenBrace) {
+          const sliceVal = css.slice(ws + 1, valPos)
+          const rawVal = (
+            sliceVal.includes('/*') ? sliceVal.replaceAll(/\/\*[\s\S]*?\*\//g, '') : sliceVal
+          ).trim()
+          const categories = classifyStylePropValues(propName, rawVal)
+          const sourceLoc = formatLoc(filePath, lineStarts, propStart)
+          const cssVarReferences = extractCssVarRefs(rawVal, propName, sourceLoc)
+
+          if (categories.length > 0 || cssVarReferences.length > 0) {
+            nodes.push({
+              kind: 'html',
+              tag: 'style',
+              ...(categories.length > 0
+                ? {
+                    inlineStyleProperties: categories,
+                    inlineStyleOccurrences: categories.map((category) => ({
+                      category,
+                      property: propName,
+                      value: rawVal,
+                      sourceLoc,
+                    })),
+                  }
+                : {}),
+              ...(cssVarReferences.length > 0 ? { cssVarReferences } : {}),
+              styleSignature: `${propName}:${rawVal}`,
+              sourceLoc,
+              children: [],
+            })
+          }
+
+          i = valPos + 1
+          continue
+        }
+      }
+
+      continue
+    }
+
+    i++
+  }
+
+  return nodes
+}
+
+export function extractVanillaExtractNodes(
+  filePath: string,
+  code: string,
+  program: AstNode,
+): CompositionNode[] {
+  const lineStarts = buildLineStarts(code)
+  const nodes: CompositionNode[] = []
+
+  function walkStyleObject(rawObj: AstNode | null | undefined): void {
+    const obj = unwrapExpression(rawObj)
+
+    if (!obj || typeof obj !== 'object') {
+      return
+    }
+
+    if (obj.type === 'ArrayExpression' && Array.isArray(obj.elements)) {
+      for (const el of obj.elements) {
+        walkStyleObject(el)
+      }
+
+      return
+    }
+
+    if (obj.type === 'CallExpression' && Array.isArray(obj.arguments)) {
+      for (const arg of obj.arguments) {
+        walkStyleObject(arg)
+      }
+
+      return
+    }
+
+    if (obj.type === 'ConditionalExpression') {
+      walkStyleObject(obj.consequent)
+      walkStyleObject(obj.alternate)
+
+      return
+    }
+
+    if (obj.type === 'LogicalExpression') {
+      if (obj.operator === '&&') {
+        walkStyleObject(obj.right)
+      } else if (obj.operator === '||' || obj.operator === '??') {
+        walkStyleObject(obj.left)
+        walkStyleObject(obj.right)
+      }
+
+      return
+    }
+
+    // Descend into `styleVariants(map, (val) => ({ ... }))` callback bodies
+    if (obj.type === 'ArrowFunctionExpression' || obj.type === 'FunctionExpression') {
+      if (obj.body?.type === 'BlockStatement') {
+        walkStatements(obj.body, (stmt) => {
+          if (stmt.type === 'FunctionDeclaration' || stmt.type === 'ClassDeclaration') {
+            return false
+          }
+
+          if (stmt.type === 'ReturnStatement') {
+            walkStyleObject(stmt.argument)
+
+            return false
+          }
+
+          return undefined
+        })
+      } else {
+        walkStyleObject(obj.body)
+      }
+
+      return
+    }
+
+    if (obj.type !== 'ObjectExpression' || !Array.isArray(obj.properties)) {
+      return
+    }
+
+    for (const prop of obj.properties) {
+      if (prop.type === 'SpreadElement') {
+        walkStyleObject(prop.argument)
+        continue
+      }
+
+      if (prop.type !== 'Property') {
+        continue
+      }
+
+      const key = getPropertyKeyName(prop)
+      const val = unwrapExpression(prop.value)
+
+      if (!key || !val) {
+        continue
+      }
+
+      if (
+        val.type === 'ObjectExpression' ||
+        val.type === 'ArrayExpression' ||
+        val.type === 'CallExpression'
+      ) {
+        walkStyleObject(val)
+        continue
+      }
+
+      const lits = extractStaticStyleLiterals(val)
+
+      if (lits.length === 0) {
+        if (val.type === 'ConditionalExpression' || val.type === 'LogicalExpression') {
+          walkStyleObject(val)
+        }
+
+        continue
+      }
+
+      const sourceLoc = formatLoc(filePath, lineStarts, prop.start ?? val.start ?? 0)
+      const { matchedByCategory, cssVarReferences } = classifyStylePropertyEntry(
+        key,
+        lits,
+        sourceLoc,
+      )
+
+      if (matchedByCategory.size > 0 || cssVarReferences.length > 0) {
+        const categories = [...matchedByCategory.keys()]
+        const firstValues = categories.length > 0 ? matchedByCategory.get(categories[0])! : []
+        const displayVal =
+          firstValues.length > 0 ? firstValues.join(' | ') : lits.map(String).join(' | ')
+        nodes.push({
+          kind: 'html',
+          tag: 'style',
+          ...(categories.length > 0
+            ? {
+                inlineStyleProperties: categories,
+                inlineStyleOccurrences: categories.map((category) => ({
+                  category,
+                  property: key,
+                  value: matchedByCategory.get(category)!.join(' | '),
+                  sourceLoc,
+                })),
+              }
+            : {}),
+          ...(cssVarReferences.length > 0 ? { cssVarReferences } : {}),
+          styleSignature: `${key}:${displayVal}`,
+          sourceLoc,
+          children: [],
+        })
+      }
+    }
+  }
+
+  function visitAst(node: AstNode | null | undefined): void {
+    if (!node || typeof node !== 'object') {
+      return
+    }
+
+    if (node.type === 'CallExpression') {
+      const callee = node.callee
+      const calleeName =
+        callee?.type === 'Identifier'
+          ? callee.name
+          : callee?.type === 'MemberExpression' && callee.property?.type === 'Identifier'
+            ? callee.property.name
+            : undefined
+
+      if (calleeName && VANILLA_EXTRACT_CALLEES.has(calleeName) && Array.isArray(node.arguments)) {
+        for (const arg of node.arguments) {
+          walkStyleObject(arg)
+        }
+
+        return
+      }
+    }
+
+    walkAstChildren(node, visitAst)
+  }
+
+  visitAst(program)
+
+  return nodes
+}

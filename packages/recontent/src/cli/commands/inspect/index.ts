@@ -48,7 +48,7 @@ import {
   sharedDeclarations,
   Format,
   InspectError,
-} from './render.js'
+} from './render/index.js'
 
 export type InspectTarget =
   | { kind: 'overview' }

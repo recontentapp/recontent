@@ -1,0 +1,155 @@
+import path from 'node:path'
+
+import { ConformanceFinding } from '@recontentapp/core'
+import { ExtractionDiagnostics } from '@recontentapp/core/node'
+
+import { toPosix } from '../../utils/paths.js'
+
+export type CheckFormat = 'text' | 'summary' | 'json' | 'sarif'
+export const CHECK_FORMATS: CheckFormat[] = ['text', 'summary', 'json', 'sarif']
+
+export type CheckFailOn = 'error' | 'warning'
+export const CHECK_FAIL_ON: CheckFailOn[] = ['error', 'warning']
+
+export type CheckPhaseTimings = {
+  configMs: number
+  introspectionMs?: number
+  introspectionCached?: boolean
+  affectedMs?: number
+  collectMs: number
+  cacheMs?: number
+  extractMs: number
+  evaluateMs: number
+}
+
+export type CheckStatsPayload = {
+  filesCollected: number
+  filesAffected?: number
+  filesIgnored: number
+  dirsIgnored: number
+  skippedDotDirs?: string[]
+  timings?: CheckPhaseTimings
+} & ExtractionDiagnostics
+
+export function parseSourceLoc(sourceLoc?: string): { file?: string; line?: number; col?: number } {
+  if (!sourceLoc) {
+    return {}
+  }
+
+  const lineColMatch = /:(\d+):(\d+)$/.exec(sourceLoc)
+
+  if (lineColMatch) {
+    const file = sourceLoc.slice(0, lineColMatch.index)
+    const line = Number(lineColMatch[1])
+    const col = Number(lineColMatch[2])
+
+    return {
+      file,
+      ...(Number.isFinite(line) ? { line } : {}),
+      ...(Number.isFinite(col) ? { col } : {}),
+    }
+  }
+
+  const lineMatch = /:(\d+)$/.exec(sourceLoc)
+
+  if (lineMatch) {
+    const file = sourceLoc.slice(0, lineMatch.index)
+    const line = Number(lineMatch[1])
+
+    return {
+      file,
+      ...(Number.isFinite(line) ? { line } : {}),
+    }
+  }
+
+  return { file: sourceLoc }
+}
+
+function rebaseFilePath(file: string, fromRoot: string, toRoot: string): string {
+  if (fromRoot === toRoot) {
+    return file
+  }
+
+  return toPosix(path.relative(toRoot, path.resolve(fromRoot, file)))
+}
+
+function rebaseSourceLoc(sourceLoc: string, fromRoot: string, toRoot: string): string {
+  if (fromRoot === toRoot) {
+    return sourceLoc
+  }
+
+  const loc = parseSourceLoc(sourceLoc)
+
+  if (!loc.file) {
+    return sourceLoc
+  }
+
+  const file = rebaseFilePath(loc.file, fromRoot, toRoot)
+
+  if (loc.line !== undefined && loc.col !== undefined) {
+    return `${file}:${loc.line}:${loc.col}`
+  }
+
+  if (loc.line !== undefined) {
+    return `${file}:${loc.line}`
+  }
+
+  return file
+}
+
+function rebaseCallChain(chain: string, fromRoot: string, toRoot: string): string {
+  if (fromRoot === toRoot) {
+    return chain
+  }
+
+  return chain
+    .split(' -> ')
+    .map((hop) => rebaseSourceLoc(hop, fromRoot, toRoot))
+    .join(' -> ')
+}
+
+export function rebaseFindingPaths(
+  finding: ConformanceFinding,
+  fromRoot: string,
+  toRoot: string,
+): ConformanceFinding {
+  if (fromRoot === toRoot) {
+    return finding
+  }
+
+  const sourceLoc = finding.sourceLoc
+    ? rebaseSourceLoc(finding.sourceLoc, fromRoot, toRoot)
+    : undefined
+  const file = finding.file ? rebaseFilePath(finding.file, fromRoot, toRoot) : undefined
+  const callSiteLoc = finding.callSiteLoc
+    ? rebaseCallChain(finding.callSiteLoc, fromRoot, toRoot)
+    : undefined
+  const callSiteLocs = finding.callSiteLocs?.map((c) => rebaseCallChain(c, fromRoot, toRoot))
+  const relatedLocations = finding.relatedLocations?.map((r) => ({
+    ...r,
+    sourceLoc: rebaseSourceLoc(r.sourceLoc, fromRoot, toRoot),
+  }))
+
+  return {
+    ...finding,
+    ...(file !== undefined ? { file } : {}),
+    ...(sourceLoc !== undefined ? { sourceLoc } : {}),
+    ...(callSiteLoc !== undefined ? { callSiteLoc } : {}),
+    ...(callSiteLocs !== undefined ? { callSiteLocs } : {}),
+    ...(relatedLocations !== undefined ? { relatedLocations } : {}),
+  }
+}
+
+export function formatCheckErrorJson(message: string): string {
+  return JSON.stringify({ kind: 'error', errors: [{ message }] }, null, 2)
+}
+
+export function emitCheckError(format: CheckFormat, message: string, exitCode = 2): void {
+  process.stderr.write(`error: ${message}\n`)
+
+  if (format === 'json') {
+    process.stdout.write(`${formatCheckErrorJson(message)}\n`)
+  }
+
+  process.exitCode = exitCode
+}

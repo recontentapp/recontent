@@ -43,6 +43,13 @@ export type NormalizedIntrospectionConfig = {
   exclude?: string[]
 }
 
+export type PatternPropRequirements = {
+  /** Exact component name -> sorted unique prop names constrained on it across patterns. */
+  exact: Record<string, string[]>
+  /** Wildcard prefix (e.g. `"Button"` for `"Button.*"`) -> sorted unique prop names constrained on it. */
+  prefixes: Record<string, string[]>
+}
+
 export type ExampleInfo = {
   /** From `<caption>…</caption>` in the `@example` tag. */
   title?: string

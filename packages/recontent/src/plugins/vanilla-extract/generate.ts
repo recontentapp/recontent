@@ -24,13 +24,13 @@ import {
   setTreeValue,
   SourceTree,
 } from '../../ts-source.js'
-import { validateIdentifierGuards } from '../shared/theme-source.js'
 import {
   entryPath,
   generateScaleExports,
   scaleExportsForConfig,
   ScaleExport,
-} from '../shared/ts-source.js'
+} from '../shared/theme-module.js'
+import { validateIdentifierGuards } from '../shared/theme-source.js'
 
 function variableReference(entry: TokenEntry): string {
   return propertyAccess('vars', [entry.layer, ...entryPath(entry)])

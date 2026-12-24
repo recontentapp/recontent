@@ -18,6 +18,8 @@ import {
   RecontentPlugin,
 } from '@recontentapp/core'
 
+import { escapeString, SourceTree, SourceValue } from '../ts-source.js'
+import { outputPlugin } from './factory.js'
 import {
   serializeColorNative,
   serializeCubicBezierNative,
@@ -26,16 +28,14 @@ import {
   serializeFontFamilyNative,
   serializeFontWeightNative,
   serializeStrokeStyleNative,
-} from '../serialize/native.js'
-import { escapeString, SourceTree, SourceValue } from '../ts-source.js'
-import { outputPlugin } from './factory.js'
+} from './shared/native-values.js'
+import { generateThemeModule, scaleExportsForConfig } from './shared/theme-module.js'
 import {
   generateThemeSource,
   themeNameDiagnostics,
   MemberLookup,
   ThemeTargetSpec,
 } from './shared/theme-source.js'
-import { generateThemeModule, scaleExportsForConfig } from './shared/ts-source.js'
 import { annotateThemeTarget } from './typescript.js'
 
 const DEFAULT_ROOT_FONT_SIZE = 16

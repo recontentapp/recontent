@@ -9,8 +9,8 @@ import {
 
 import { propertyAccess } from '../../ts-source.js'
 import { outputPlugin } from '../factory.js'
+import { entryPath } from '../shared/theme-module.js'
 import { themeNameDiagnostics } from '../shared/theme-source.js'
-import { entryPath } from '../shared/ts-source.js'
 import {
   generateVanillaExtractFiles,
   VANILLA_EXTRACT_RESERVED_EXPORTS,

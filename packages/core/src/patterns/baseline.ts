@@ -1,8 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { decodeBaselineFile, encodeBaselineFile } from './baseline-key.js'
-import { ConformanceFinding, compareCodepoints } from './model.js'
+import { decodeBaselineFile, encodeBaselineFile } from './evaluate/baseline-key.js'
+import { ConformanceFinding, compareCodepoints } from './spec/model.js'
 
 export type BaselineFile = {
   version: 1
