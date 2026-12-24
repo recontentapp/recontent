@@ -13,6 +13,7 @@ import {
   PropConstraint,
 } from './model.js'
 import {
+  CompiledAncestorQuery,
   CompiledCondition,
   CompiledSelector,
   compileCondition,
@@ -28,7 +29,7 @@ export type CompiledRule = {
   when?: CompiledSelector
   condition?: CompiledCondition
   match?: CompiledSelector
-  matchAncestorIdx?: number
+  matchAncestorQueryIdx?: number
   stopAt?: CompiledSelector
   inProp?: Set<string>
   orderSelectors?: CompiledSelector[]
@@ -41,6 +42,7 @@ export type CompiledRule = {
 export type RuleIndex = {
   totalRules: number
   rulesByComponent: Map<string, CompiledRule[]>
+  wildcardRulesByRoot: Map<string, CompiledRule[]>
   wildcardComponentRules: CompiledRule[]
   rulesByHtmlTag: Map<string, CompiledRule[]>
   globalDsRules: CompiledRule[]
@@ -51,9 +53,12 @@ export type RuleIndex = {
   rootSiblingOrderRules: CompiledRule[]
   rootUniquePropRules: CompiledRule[]
   anatomyByComponent: Map<string, { pattern: PatternSpec; compiled: CompiledAnatomyNode }[]>
+  wildcardAnatomyByRoot: Map<string, { pattern: PatternSpec; compiled: CompiledAnatomyNode }[]>
   wildcardAnatomy: { pattern: PatternSpec; compiled: CompiledAnatomyNode }[]
   ancestorSelectors: CompiledSelector[]
+  ancestorQueries: CompiledAncestorQuery[]
   ancestorByComponent: Map<string, number[]>
+  ancestorWildcardByRoot: Map<string, number[]>
   ancestorByHtmlTag: Map<string, number[]>
   ancestorFallbackIndices: number[]
   parentSelectors: CompiledSelector[]
@@ -141,18 +146,29 @@ export function resolveEffectiveAnatomyOwnedSeverity(
   return resolveEffectiveRuleSeverity(overrides, pattern.id, 'anatomy-owned', ownedBase)
 }
 
+function rootComponentSegment(name: string): string {
+  const dotIdx = name.indexOf('.')
+
+  return dotIdx === -1 ? name : name.slice(0, dotIdx)
+}
+
 type SelectorBucketClassification =
   | { kind: 'exact-components'; components: Set<string> }
-  | { kind: 'wildcard-components' }
+  | { kind: 'wildcard-components'; wildcardRoots: Set<string> }
   | { kind: 'html-tags'; tags: Set<string> }
-  | { kind: 'mixed'; components: Set<string>; hasWildcard: boolean; tags: Set<string> }
+  | {
+      kind: 'mixed'
+      components: Set<string>
+      wildcardRoots?: Set<string>
+      tags: Set<string>
+    }
   | { kind: 'global' }
 
 function classifySelectorForIndexing(sel: CompiledSelector): SelectorBucketClassification {
   if (sel.anyOf && sel.anyOf.length > 0 && !sel.hasComponentFilter && !sel.hasHtmlFilter) {
     const components = new Set<string>()
+    const wildcardRoots = new Set<string>()
     const tags = new Set<string>()
-    let hasWildcard = false
 
     for (const sub of sel.anyOf) {
       const subClass = classifySelectorForIndexing(sub)
@@ -166,7 +182,9 @@ function classifySelectorForIndexing(sel: CompiledSelector): SelectorBucketClass
           components.add(c)
         }
       } else if (subClass.kind === 'wildcard-components') {
-        hasWildcard = true
+        for (const r of subClass.wildcardRoots) {
+          wildcardRoots.add(r)
+        }
       } else if (subClass.kind === 'html-tags') {
         for (const t of subClass.tags) {
           tags.add(t)
@@ -180,28 +198,56 @@ function classifySelectorForIndexing(sel: CompiledSelector): SelectorBucketClass
           tags.add(t)
         }
 
-        if (subClass.hasWildcard) {
-          hasWildcard = true
+        if (subClass.wildcardRoots) {
+          for (const r of subClass.wildcardRoots) {
+            wildcardRoots.add(r)
+          }
         }
       }
     }
 
     if (tags.size === 0) {
-      return hasWildcard
-        ? { kind: 'wildcard-components' }
-        : { kind: 'exact-components', components }
+      if (wildcardRoots.size > 0) {
+        for (const c of components) {
+          wildcardRoots.add(rootComponentSegment(c))
+        }
+
+        return { kind: 'wildcard-components', wildcardRoots }
+      }
+
+      return { kind: 'exact-components', components }
     }
 
-    if (components.size === 0 && !hasWildcard) {
+    if (components.size === 0 && wildcardRoots.size === 0) {
       return { kind: 'html-tags', tags }
     }
 
-    return { kind: 'mixed', components, hasWildcard, tags }
+    if (wildcardRoots.size > 0) {
+      for (const c of components) {
+        wildcardRoots.add(rootComponentSegment(c))
+      }
+
+      return { kind: 'mixed', components: new Set(), wildcardRoots, tags }
+    }
+
+    return { kind: 'mixed', components, tags }
   }
 
   if (sel.hasComponentFilter) {
     if (sel.wildcardPrefixes) {
-      return { kind: 'wildcard-components' }
+      const wildcardRoots = new Set<string>()
+
+      for (const wp of sel.wildcardPrefixes) {
+        wildcardRoots.add(rootComponentSegment(wp))
+      }
+
+      if (sel.exactComponents) {
+        for (const c of sel.exactComponents) {
+          wildcardRoots.add(rootComponentSegment(c))
+        }
+      }
+
+      return { kind: 'wildcard-components', wildcardRoots }
     }
 
     if (sel.exactComponents) {
@@ -220,6 +266,7 @@ export function compileRulesIndex(
 ): RuleIndex {
   let totalRules = 0
   const rulesByComponent = new Map<string, CompiledRule[]>()
+  const wildcardRulesByRoot = new Map<string, CompiledRule[]>()
   const wildcardComponentRules: CompiledRule[] = []
   const rulesByHtmlTag = new Map<string, CompiledRule[]>()
   const globalDsRules: CompiledRule[] = []
@@ -233,9 +280,15 @@ export function compileRulesIndex(
     string,
     { pattern: PatternSpec; compiled: CompiledAnatomyNode }[]
   >()
+  const wildcardAnatomyByRoot = new Map<
+    string,
+    { pattern: PatternSpec; compiled: CompiledAnatomyNode }[]
+  >()
   const wildcardAnatomy: { pattern: PatternSpec; compiled: CompiledAnatomyNode }[] = []
   const ancestorSelectors: CompiledSelector[] = []
+  const ancestorQueries: CompiledAncestorQuery[] = []
   const ancestorByComponent = new Map<string, number[]>()
+  const ancestorWildcardByRoot = new Map<string, number[]>()
   const ancestorByHtmlTag = new Map<string, number[]>()
   const ancestorFallbackIndices: number[] = []
   const parentSelectors: CompiledSelector[] = []
@@ -261,13 +314,27 @@ export function compileRulesIndex(
       for (const comp of cls.components) {
         addIndexToBucket(ancestorByComponent, comp, idx)
       }
+    } else if (cls.kind === 'wildcard-components') {
+      if (cls.wildcardRoots.size > 0) {
+        for (const root of cls.wildcardRoots) {
+          addIndexToBucket(ancestorWildcardByRoot, root, idx)
+        }
+      } else {
+        ancestorFallbackIndices.push(idx)
+      }
     } else if (cls.kind === 'html-tags') {
       for (const tag of cls.tags) {
         addIndexToBucket(ancestorByHtmlTag, tag, idx)
       }
-    } else if (cls.kind === 'mixed' && !cls.hasWildcard) {
-      for (const comp of cls.components) {
-        addIndexToBucket(ancestorByComponent, comp, idx)
+    } else if (cls.kind === 'mixed') {
+      if (cls.wildcardRoots && cls.wildcardRoots.size > 0) {
+        for (const root of cls.wildcardRoots) {
+          addIndexToBucket(ancestorWildcardByRoot, root, idx)
+        }
+      } else {
+        for (const comp of cls.components) {
+          addIndexToBucket(ancestorByComponent, comp, idx)
+        }
       }
 
       for (const tag of cls.tags) {
@@ -276,6 +343,14 @@ export function compileRulesIndex(
     } else {
       ancestorFallbackIndices.push(idx)
     }
+
+    return idx
+  }
+
+  function registerAncestorQuery(match: CompiledSelector, stopAt?: CompiledSelector): number {
+    const matchIdx = registerAncestorSelector(match)
+    const idx = ancestorQueries.length
+    ancestorQueries.push({ match, matchIdx, ...(stopAt ? { stopAt } : {}) })
 
     return idx
   }
@@ -299,14 +374,22 @@ export function compileRulesIndex(
         addToBucket(rulesByComponent, comp, compiled)
       }
     } else if (cls.kind === 'wildcard-components') {
-      wildcardComponentRules.push(compiled)
+      if (cls.wildcardRoots.size > 0) {
+        for (const root of cls.wildcardRoots) {
+          addToBucket(wildcardRulesByRoot, root, compiled)
+        }
+      } else {
+        wildcardComponentRules.push(compiled)
+      }
     } else if (cls.kind === 'html-tags') {
       for (const tag of cls.tags) {
         addToBucket(rulesByHtmlTag, tag, compiled)
       }
     } else if (cls.kind === 'mixed') {
-      if (cls.hasWildcard) {
-        wildcardComponentRules.push(compiled)
+      if (cls.wildcardRoots && cls.wildcardRoots.size > 0) {
+        for (const root of cls.wildcardRoots) {
+          addToBucket(wildcardRulesByRoot, root, compiled)
+        }
       } else {
         for (const comp of cls.components) {
           addToBucket(rulesByComponent, comp, compiled)
@@ -343,7 +426,7 @@ export function compileRulesIndex(
         patternOverride === 'off' && effectiveAnatomySeverity === 'off' && ownedSeverity === 'off'
 
       if (!skipWholeAnatomy) {
-        const compiled = compileAnatomyNode(pattern.anatomy, registerAncestorSelector, true)
+        const compiled = compileAnatomyNode(pattern.anatomy, registerAncestorQuery, true)
         compiled.enforceSeverity =
           effectiveAnatomySeverity === 'off' ? undefined : effectiveAnatomySeverity
 
@@ -354,7 +437,32 @@ export function compileRulesIndex(
         const entry = { pattern, compiled }
 
         if (compiled.selector.wildcardPrefixes) {
-          wildcardAnatomy.push(entry)
+          const roots = new Set<string>()
+
+          for (const wp of compiled.selector.wildcardPrefixes) {
+            roots.add(rootComponentSegment(wp))
+          }
+
+          if (compiled.selector.exactComponents) {
+            for (const comp of compiled.selector.exactComponents) {
+              roots.add(rootComponentSegment(comp))
+            }
+          }
+
+          if (roots.size > 0) {
+            for (const root of roots) {
+              let bucket = wildcardAnatomyByRoot.get(root)
+
+              if (!bucket) {
+                bucket = []
+                wildcardAnatomyByRoot.set(root, bucket)
+              }
+
+              bucket.push(entry)
+            }
+          } else {
+            wildcardAnatomy.push(entry)
+          }
         } else if (compiled.selector.exactComponents) {
           for (const comp of compiled.selector.exactComponents) {
             let bucket = anatomyByComponent.get(comp)
@@ -391,7 +499,8 @@ export function compileRulesIndex(
                   ...(childNode.props ? { props: childNode.props } : {}),
                 })
                 const parentMatch = compileSelector({ component: parentNode.component })
-                const matchAncestorIdx = registerAncestorSelector(parentMatch)
+                const childStopAt = childNode.stopAt ? compileSelector(childNode.stopAt) : undefined
+                const matchAncestorQueryIdx = registerAncestorQuery(parentMatch, childStopAt)
                 const syntheticRule: PatternRule = {
                   id: 'anatomy-owned',
                   severity: effectiveOwnedSeverity,
@@ -404,7 +513,11 @@ export function compileRulesIndex(
                     component: childNode.component,
                     ...(childNode.props ? { props: childNode.props } : {}),
                   },
-                  assert: { kind: 'requiresAncestor', match: { component: parentNode.component } },
+                  assert: {
+                    kind: 'requiresAncestor',
+                    match: { component: parentNode.component },
+                    ...(childNode.stopAt ? { stopAt: childNode.stopAt } : {}),
+                  },
                 }
                 indexBySelector(childWhen, {
                   pattern,
@@ -412,7 +525,8 @@ export function compileRulesIndex(
                   severity: effectiveOwnedSeverity,
                   when: childWhen,
                   match: parentMatch,
-                  matchAncestorIdx,
+                  matchAncestorQueryIdx,
+                  ...(childStopAt ? { stopAt: childStopAt } : {}),
                 })
               }
 
@@ -438,11 +552,11 @@ export function compileRulesIndex(
       }
 
       const when = rule.when ? compileSelector(rule.when) : undefined
-      const condition = compileCondition(rule.condition, registerAncestorSelector)
+      const condition = compileCondition(rule.condition, registerAncestorQuery)
       const assertion = rule.assert
 
       let match: CompiledSelector | undefined
-      let matchAncestorIdx: number | undefined
+      let matchAncestorQueryIdx: number | undefined
       let stopAt: CompiledSelector | undefined
       let inProp: Set<string> | undefined
       let orderSelectors: CompiledSelector[] | undefined
@@ -480,7 +594,8 @@ export function compileRulesIndex(
         case 'requiresAncestor':
         case 'forbidsAncestor': {
           match = compileSelector(assertion.match)
-          matchAncestorIdx = registerAncestorSelector(match)
+          stopAt = assertion.stopAt ? compileSelector(assertion.stopAt) : undefined
+          matchAncestorQueryIdx = registerAncestorQuery(match, stopAt)
           break
         }
         case 'requiresParent':
@@ -537,7 +652,7 @@ export function compileRulesIndex(
         when,
         condition,
         match,
-        matchAncestorIdx,
+        matchAncestorQueryIdx,
         stopAt,
         ...(inProp ? { inProp } : {}),
         ...(orderSelectors ? { orderSelectors } : {}),
@@ -593,6 +708,7 @@ export function compileRulesIndex(
   return {
     totalRules,
     rulesByComponent,
+    wildcardRulesByRoot,
     wildcardComponentRules,
     rulesByHtmlTag,
     globalDsRules,
@@ -603,9 +719,12 @@ export function compileRulesIndex(
     rootSiblingOrderRules,
     rootUniquePropRules,
     anatomyByComponent,
+    wildcardAnatomyByRoot,
     wildcardAnatomy,
     ancestorSelectors,
+    ancestorQueries,
     ancestorByComponent,
+    ancestorWildcardByRoot,
     ancestorByHtmlTag,
     ancestorFallbackIndices,
     parentSelectors,

@@ -1,6 +1,8 @@
-/* oxlint-disable typescript/no-explicit-any, typescript/no-generated-empty-object-type */
+/* oxlint-disable typescript/no-explicit-any */
 import {
-  ChildMatchDepth,
+  AnatomyMatchDepth,
+  AncestorCondition,
+  AncestorConditionBase,
   InlineStyleProperty,
   NodeSelector,
   PatternCategory,
@@ -15,6 +17,7 @@ import {
   PropConstraint,
   RuleCondition,
   deriveRelatedComponents,
+  isAncestorConditionObject,
 } from './model.js'
 
 /** Static properties on React/JS components that are NOT subcomponents. */
@@ -98,7 +101,7 @@ type TopLevelComponentKey<DS> = {
       : never
 }[keyof DS & string]
 
-type SubcomponentEntries<
+type SubcomponentNames<
   T,
   Prefix extends string,
   Depth extends unknown[] = [],
@@ -108,44 +111,44 @@ type SubcomponentEntries<
       [Sub in Exclude<keyof T & string, IgnoredStaticKey>]: string extends Sub
         ? never
         : IsComponentLike<T[Sub]> extends true
-          ? | { [P in `${Prefix}.${Sub}`]: ExtractProps<T[Sub]> }
-            | SubcomponentEntries<T[Sub], `${Prefix}.${Sub}`, [...Depth, unknown]>
+          ? `${Prefix}.${Sub}` | SubcomponentNames<T[Sub], `${Prefix}.${Sub}`, [...Depth, unknown]>
           : IsPlainNamespaceObject<T[Sub]> extends true
-            ? SubcomponentEntries<T[Sub], `${Prefix}.${Sub}`, [...Depth, unknown]>
+            ? SubcomponentNames<T[Sub], `${Prefix}.${Sub}`, [...Depth, unknown]>
             : never
     }[Exclude<keyof T & string, IgnoredStaticKey>]
 
-type DottedSubcomponentMap<DS> = {
+type DottedComponentNames<DS> = {
   [K in keyof DS & string]: string extends K
     ? never
     : IsComponentLike<DS[K]> extends true
-      ? SubcomponentEntries<DS[K], K>
+      ? SubcomponentNames<DS[K], K>
       : IsPlainNamespaceObject<DS[K]> extends true
-        ? SubcomponentEntries<DS[K], K>
+        ? SubcomponentNames<DS[K], K>
         : never
 }[keyof DS & string]
 
-type UnionToIntersection<U> = (U extends any ? (k: U) => void : never) extends (k: infer I) => void
-  ? I
-  : never
+type LookupComponent<T, Path extends string> = Path extends `${infer Head}.${infer Rest}`
+  ? Head extends keyof T
+    ? LookupComponent<T[Head], Rest>
+    : never
+  : Path extends keyof T
+    ? T[Path]
+    : never
 
-type TopLevelPropsMap<DS> = {
-  [K in TopLevelComponentKey<DS>]: ExtractProps<DS[K]>
-}
-
-type ComponentPropsMap<DS> = TopLevelPropsMap<DS> &
-  ([DottedSubcomponentMap<DS>] extends [never]
-    ? Record<never, never>
-    : UnionToIntersection<DottedSubcomponentMap<DS>>)
+type ComponentPropsOf<DS, Name extends string> =
+  LookupComponent<DS, Name> extends infer C
+    ? [C] extends [never]
+      ? Record<string, unknown>
+      : ExtractProps<C>
+    : Record<string, unknown>
 
 type DottedParents<K extends string> = K extends `${infer Head}.${infer Tail}`
   ? Head | `${Head}.${DottedParents<Tail>}`
   : never
 
-type ExactComponentName<DS> = keyof ComponentPropsMap<DS> & string
+type ExactComponentName<DS> = TopLevelComponentKey<DS> | DottedComponentNames<DS>
 
-type WildcardComponentName<DS> =
-  `${ExactComponentName<DS> | DottedParents<ExactComponentName<DS>>}.*`
+type WildcardComponentName<DS> = `${DottedParents<ExactComponentName<DS>>}.*`
 
 export type DSComponentName<DS> = ExactComponentName<DS> | WildcardComponentName<DS>
 
@@ -157,14 +160,73 @@ type IsSingleExactComponent<DS, C> = [C] extends [ExactComponentName<DS>]
     : true
   : false
 
-type PrimitiveValue<V> =
-  Exclude<V, undefined | null> extends infer U
-    ? U extends string | number | boolean
-      ? U
-      : string | number | boolean
+type PrimitiveValue<V> = [Exclude<V, undefined | null>] extends [never]
+  ? string | number | boolean
+  : [Exclude<V, undefined | null>] extends [string | number | boolean]
+    ? Exclude<V, undefined | null>
     : string | number | boolean
 
-export type PropConstraintInput<V = string | number | boolean> =
+type ExtractArrayElement<V> = [Exclude<V, undefined | null>] extends [string | number | boolean]
+  ? never
+  : Exclude<V, undefined | null> extends infer U
+    ? U extends readonly (infer E)[]
+      ? E
+      : never
+    : never
+
+type ExtractPlainObject<V> = [Exclude<V, undefined | null>] extends [string | number | boolean]
+  ? never
+  : Exclude<V, undefined | null> extends infer U
+    ? U extends
+        | string
+        | number
+        | boolean
+        | bigint
+        | symbol
+        | readonly unknown[]
+        | Date
+        | RegExp
+        | Map<any, any>
+        | Set<any>
+        | WeakMap<any, any>
+        | WeakSet<any>
+        | Promise<any>
+        | ((...args: any[]) => any)
+        | (abstract new (...args: any[]) => any)
+      ? never
+      : U extends Record<string, any>
+        ? U
+        : never
+    : never
+
+type ObjectConstraintInput<V, Depth extends unknown[]> = Depth['length'] extends 3
+  ? never
+  : unknown extends V
+    ? {
+        readonly object: Readonly<Record<string, PropConstraintInput<unknown, [...Depth, unknown]>>>
+      }
+    : [ExtractPlainObject<V>] extends [never]
+      ? never
+      : {
+          readonly object: {
+            readonly [K in keyof ExtractPlainObject<V>]?: PropConstraintInput<
+              ExtractPlainObject<V>[K],
+              [...Depth, unknown]
+            >
+          }
+        }
+
+type ArrayConstraintInput<V, Depth extends unknown[]> = Depth['length'] extends 3
+  ? never
+  : unknown extends V
+    ? | { readonly every: PropConstraintInput<unknown, [...Depth, unknown]> }
+      | { readonly some: PropConstraintInput<unknown, [...Depth, unknown]> }
+    : [ExtractArrayElement<V>] extends [never]
+      ? never
+      : | { readonly every: PropConstraintInput<ExtractArrayElement<V>, [...Depth, unknown]> }
+        | { readonly some: PropConstraintInput<ExtractArrayElement<V>, [...Depth, unknown]> }
+
+export type PropConstraintInput<V = unknown, Depth extends unknown[] = []> =
   | PrimitiveValue<V>
   | readonly PrimitiveValue<V>[]
   | { readonly eq: PrimitiveValue<V> }
@@ -174,12 +236,8 @@ export type PropConstraintInput<V = string | number | boolean> =
   | { readonly present: true }
   | { readonly absent: true }
   | { readonly not: PrimitiveValue<V> }
-
-type PropsForSelector<DS, Sel> = [Sel] extends [ExactComponentName<DS>]
-  ? {
-      [P in keyof ComponentPropsMap<DS>[Sel]]?: PropConstraintInput<ComponentPropsMap<DS>[Sel][P]>
-    }
-  : Record<string, PropConstraintInput>
+  | ObjectConstraintInput<V, Depth>
+  | ArrayConstraintInput<V, Depth>
 
 export type TypedPatternConfigInput<DS> =
   | readonly PatternSpec[]
@@ -213,11 +271,13 @@ type ValidatePropsFor<DS, Comp, P> = P extends undefined
   ? undefined
   : IsSingleExactComponent<DS, Comp> extends true
     ? Comp extends ExactComponentName<DS>
-      ? {
-          [K in keyof P]: K extends keyof ComponentPropsMap<DS>[Comp]
-            ? PropConstraintInput<ComponentPropsMap<DS>[Comp][K]>
-            : never
-        } & PropsForSelector<DS, Comp>
+      ? ComponentPropsOf<DS, Comp> extends infer Props
+        ? {
+            [K in keyof P]: K extends keyof Props ? PropConstraintInput<Props[K]> : never
+          } & {
+            [K in Exclude<keyof Props, keyof P>]?: PropConstraintInput<Props[K]>
+          }
+        : Record<string, PropConstraintInput>
       : Record<string, PropConstraintInput>
     : Record<string, PropConstraintInput>
 
@@ -265,14 +325,24 @@ type ValidatePatternNode<DS, N> = N extends undefined
             ? ValidatePropsFor<DS, C, N[K]>
             : K extends 'when'
               ? ValidateCondition<DS, N[K]>
-              : K extends 'children'
-                ? Exclude<N[K], undefined> extends readonly unknown[]
-                  ? | MapPatternNodes<DS, Exclude<N[K], undefined>>
-                    | (undefined extends N[K] ? undefined : never)
+              : K extends 'stopAt'
+                ? ValidateSelector<DS, N[K]>
+                : K extends 'children'
+                  ? Exclude<N[K], undefined> extends readonly unknown[]
+                    ? | MapPatternNodes<DS, Exclude<N[K], undefined>>
+                      | (undefined extends N[K] ? undefined : never)
+                    : N[K]
                   : N[K]
-                : N[K]
       }
     : N
+
+type ValidateAncestorCondition<DS, A> = A extends undefined
+  ? undefined
+  : A extends { match: unknown }
+    ? {
+        [AK in keyof A]: AK extends 'match' | 'stopAt' ? ValidateSelector<DS, A[AK]> : A[AK]
+      }
+    : ValidateSelector<DS, A>
 
 type ValidateCondition<DS, Cond> = Cond extends undefined
   ? undefined
@@ -288,7 +358,7 @@ type ValidateCondition<DS, Cond> = Cond extends undefined
                 : Cond[K][DK]
             }
           : K extends 'ancestor' | 'notAncestor'
-            ? ValidateSelector<DS, Cond[K]>
+            ? ValidateAncestorCondition<DS, Cond[K]>
             : Cond[K]
     }
 
@@ -303,7 +373,7 @@ type ExtractWhenComponent<W> = W extends string
 type ValidateUniquePropName<DS, Comp, Prop> =
   IsSingleExactComponent<DS, Comp> extends true
     ? Comp extends ExactComponentName<DS>
-      ? keyof ComponentPropsMap<DS>[Comp] & string
+      ? keyof ComponentPropsOf<DS, Comp> & string
       : Prop
     : Prop
 
@@ -412,18 +482,22 @@ export type UntypedPatternNodeInput = {
   component: string | readonly string[]
   props?: Record<string, PropConstraintInput>
   cardinality?: '1' | '0..1' | '1..*' | '0..*' | { min?: number; max?: number }
+  allowConditional?: boolean
   order?: 'strict' | 'any'
   strictSlots?: boolean
   when?: UntypedRuleConditionInput
   ownedByParent?: boolean
   prop?: string
-  depth?: ChildMatchDepth
+  depth?: AnatomyMatchDepth
+  stopAt?: UntypedNodeSelectorInput
   message?: string
   suggestion?: string
   enforce?: boolean | 'info' | 'warning' | 'error'
   description?: string
   children?: readonly UntypedPatternNodeInput[]
 }
+
+export type UntypedAncestorConditionInput = AncestorConditionBase<UntypedNodeSelectorInput>
 
 export type UntypedRuleConditionInput = {
   siblings?: { match: UntypedNodeSelectorInput; min?: number; max?: number }
@@ -433,8 +507,8 @@ export type UntypedRuleConditionInput = {
     max?: number
     stopAt?: UntypedNodeSelectorInput
   }
-  ancestor?: UntypedNodeSelectorInput
-  notAncestor?: UntypedNodeSelectorInput
+  ancestor?: UntypedAncestorConditionInput
+  notAncestor?: UntypedAncestorConditionInput
 }
 
 export type UntypedPatternRuleAssertionInput = PatternRuleAssertionBase<
@@ -511,6 +585,22 @@ function normalizePropConstraint(input: PropConstraintInput): PropConstraint {
 
   if (Array.isArray(input)) {
     return { oneOf: [...input] }
+  }
+
+  if (input && typeof input === 'object') {
+    if ('object' in input && input.object !== undefined) {
+      return {
+        object: normalizeProps(input.object) ?? {},
+      }
+    }
+
+    if ('every' in input && input.every !== undefined) {
+      return { every: normalizePropConstraint(input.every as PropConstraintInput) }
+    }
+
+    if ('some' in input && input.some !== undefined) {
+      return { some: normalizePropConstraint(input.some as PropConstraintInput) }
+    }
   }
 
   return input as PropConstraint
@@ -604,18 +694,21 @@ function normalizePatternNode(node: UntypedPatternNodeInput | undefined): Patter
 
   const props = normalizeProps(node.props)
   const when = normalizeCondition(node.when)
+  const stopAt = normalizeSelector(node.stopAt)
 
   return {
     ...(node.slot !== undefined ? { slot: node.slot } : {}),
     component: Array.isArray(node.component) ? [...node.component] : (node.component as string),
     ...(props !== undefined ? { props } : {}),
     ...(node.cardinality !== undefined ? { cardinality: node.cardinality } : {}),
+    ...(node.allowConditional !== undefined ? { allowConditional: node.allowConditional } : {}),
     ...(node.order !== undefined ? { order: node.order } : {}),
     ...(node.strictSlots !== undefined ? { strictSlots: node.strictSlots } : {}),
     ...(when !== undefined ? { when } : {}),
     ...(node.ownedByParent !== undefined ? { ownedByParent: node.ownedByParent } : {}),
     ...(node.prop !== undefined ? { prop: node.prop } : {}),
     ...(node.depth !== undefined ? { depth: node.depth } : {}),
+    ...(stopAt !== undefined ? { stopAt } : {}),
     ...(node.message !== undefined ? { message: node.message } : {}),
     ...(node.suggestion !== undefined ? { suggestion: node.suggestion } : {}),
     ...(node.enforce !== undefined ? { enforce: node.enforce } : {}),
@@ -628,6 +721,33 @@ function normalizePatternNode(node: UntypedPatternNodeInput | undefined): Patter
         }
       : {}),
   }
+}
+
+function normalizeAncestorCondition(
+  input: UntypedAncestorConditionInput | undefined,
+): AncestorCondition | undefined {
+  if (input === undefined) {
+    return undefined
+  }
+
+  if (isAncestorConditionObject(input)) {
+    return {
+      match: normalizeSelector(input.match)!,
+      ...(input.stopAt !== undefined ? { stopAt: normalizeSelector(input.stopAt) } : {}),
+    }
+  }
+
+  if (
+    typeof input === 'object' &&
+    input !== null &&
+    !Array.isArray(input) &&
+    'stopAt' in input &&
+    !('match' in input)
+  ) {
+    return input as unknown as AncestorCondition
+  }
+
+  return normalizeSelector(input)
 }
 
 function normalizeCondition(
@@ -678,10 +798,10 @@ function normalizeCondition(
         }
       : {}),
     ...(condition.ancestor !== undefined
-      ? { ancestor: normalizeSelector(condition.ancestor) }
+      ? { ancestor: normalizeAncestorCondition(condition.ancestor) }
       : {}),
     ...(condition.notAncestor !== undefined
-      ? { notAncestor: normalizeSelector(condition.notAncestor) }
+      ? { notAncestor: normalizeAncestorCondition(condition.notAncestor) }
       : {}),
   }
 }
@@ -782,6 +902,7 @@ function normalizeAssertion(assertion: UntypedPatternRuleAssertionInput): Patter
       return {
         kind: 'requiresAncestor',
         match: normalizeSelector(assertion.match)!,
+        ...(assertion.stopAt !== undefined ? { stopAt: normalizeSelector(assertion.stopAt) } : {}),
       }
     }
     case 'requiresParent': {
@@ -795,6 +916,7 @@ function normalizeAssertion(assertion: UntypedPatternRuleAssertionInput): Patter
       return {
         kind: 'forbidsAncestor',
         match: normalizeSelector(assertion.match)!,
+        ...(assertion.stopAt !== undefined ? { stopAt: normalizeSelector(assertion.stopAt) } : {}),
       }
     }
     case 'forbidsParent': {
@@ -920,6 +1042,22 @@ function formatConstraintBrief(key: string, v: PropConstraint): string {
 
   if ('absent' in v) {
     return `without ${key}`
+  }
+
+  if ('object' in v && v.object && typeof v.object === 'object') {
+    const inner = Object.entries(v.object)
+      .map(([k, sub]) => formatConstraintBrief(k, sub))
+      .join(', ')
+
+    return `${key}={${inner}}`
+  }
+
+  if ('every' in v) {
+    return `every ${formatConstraintBrief(key, v.every)}`
+  }
+
+  if ('some' in v) {
+    return `some ${formatConstraintBrief(key, v.some)}`
   }
 
   return key

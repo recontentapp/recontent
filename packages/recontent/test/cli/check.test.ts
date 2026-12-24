@@ -292,20 +292,20 @@ export default defineConfig({
     expect(maxWarnRes.status).toBe(1)
     expect(maxWarnRes.stdout).not.toContain('--> src/Legacy.tsx')
 
-    // 5. --report-unused-disable-directives error fails on UnusedIgnore.tsx
+    // 5. --report-unused-ignore-directives error fails on UnusedIgnore.tsx
     const unusedRes = runCli(
       [
         'check',
         'src/UnusedIgnore.tsx',
         '--from',
         'recontent.json',
-        '--report-unused-disable-directives',
+        '--report-unused-ignore-directives',
         'error',
       ],
       { cwd: dir },
     )
     expect(unusedRes.status).toBe(1)
-    expect(unusedRes.stdout).toContain('unused-disable-directive')
+    expect(unusedRes.stdout).toContain('unused-ignore-directive')
 
     // 6. Full ratcheting baseline lifecycle (including --format json for write/prune)
     const writeJsonRes = runCli(
@@ -465,14 +465,17 @@ export default defineConfig({
     // Existing .ts import is NOT reported as unresolved
     expect(textRes.stderr).not.toContain('Unresolved local imports')
 
-    // 2. SARIF emits relatedLocations for every grouped call site
+    // 2. SARIF emits relatedLocations for the offending descendant plus every grouped call site
     const sarifRes = runCli(['check', 'src', '--from', 'recontent.json', '--format', 'sarif'], {
       cwd: dir,
     })
     expect(sarifRes.status).toBe(1)
     const sarif = JSON.parse(sarifRes.stdout)
     expect(sarif.runs[0].results).toHaveLength(1)
-    expect(sarif.runs[0].results[0].relatedLocations).toHaveLength(2)
+    expect(sarif.runs[0].results[0].relatedLocations).toHaveLength(3)
+    expect(sarif.runs[0].results[0].relatedLocations[0].message.text).toBe(
+      'forbidden descendant <Dialog>',
+    )
 
     // 3. --affected-files does NOT blame CallerB for SharedDialog's self-contained bug,
     //    but DOES report findings in unchanged helpers that depend on CallerB's context/slots.
@@ -1296,6 +1299,14 @@ export const X = () => <Button><Button /></Button>
     const parsedStats = JSON.parse(jsonStats.stdout)
     expect(parsedStats.stats.filesIgnored).toBe(0)
     expect(parsedStats.stats.dirsIgnored).toBe(1)
+    expect(parsedStats.stats.timings).toEqual(
+      expect.objectContaining({
+        introspectionMs: expect.any(Number),
+        collectMs: expect.any(Number),
+        extractMs: expect.any(Number),
+        evaluateMs: expect.any(Number),
+      }),
+    )
 
     const summaryStats = runCli(['check', '--format', 'summary'], { cwd: dir })
     expect(summaryStats.status).toBe(0)
@@ -1320,13 +1331,13 @@ export const X = () => <Button><Button /></Button>
     const cssText = runCli(['check', 'src/only.css'], { cwd: dir })
     expect(cssText.stdout).not.toContain('DS coverage')
 
-    // 4. --report-unused-disable-directives accepts "off"|"warning"|"error", rejects "warn",
+    // 4. --report-unused-ignore-directives accepts "off"|"warning"|"error", rejects "warn",
     // and treats a following path on disk as a positional path instead of failing
     const unusedWarning = runCli(
       [
         'check',
         'src/UnrelatedDs.tsx',
-        '--report-unused-disable-directives',
+        '--report-unused-ignore-directives',
         'warning',
         '--format',
         'json',
@@ -1337,32 +1348,34 @@ export const X = () => <Button><Button /></Button>
     const unusedPayload = JSON.parse(unusedWarning.stdout)
     expect(unusedPayload.findings).toHaveLength(1)
     expect(unusedPayload.findings[0].severity).toBe('warning')
-    expect(unusedPayload.findings[0].ruleId).toBe('unused-disable-directive')
+    expect(unusedPayload.findings[0].ruleId).toBe('unused-ignore-directive')
+    expect(typeof unusedPayload.findings[0].line).toBe('number')
+    expect(typeof unusedPayload.findings[0].column).toBe('number')
     expect(unusedPayload.findings[0].selector).toBeUndefined()
 
     const unusedWithTrailingPath = runCli(
-      ['check', '--report-unused-disable-directives', 'src/UnrelatedDs.tsx'],
+      ['check', '--report-unused-ignore-directives', 'src/UnrelatedDs.tsx'],
       { cwd: dir },
     )
     expect(unusedWithTrailingPath.status).toBe(0)
-    expect(unusedWithTrailingPath.stdout).toContain('unused-disable-directive')
+    expect(unusedWithTrailingPath.stdout).toContain('unused-ignore-directive')
 
     const unusedExplicitEqualsPath = runCli(
-      ['check', '--report-unused-disable-directives=src/UnrelatedDs.tsx'],
+      ['check', '--report-unused-ignore-directives=src/UnrelatedDs.tsx'],
       { cwd: dir },
     )
     expect(unusedExplicitEqualsPath.status).toBe(2)
     expect(unusedExplicitEqualsPath.stderr).toContain('"off", "warning", or "error"')
 
     const unusedWarnRejected = runCli(
-      ['check', 'src/UnrelatedDs.tsx', '--report-unused-disable-directives', 'warn'],
+      ['check', 'src/UnrelatedDs.tsx', '--report-unused-ignore-directives', 'warn'],
       { cwd: dir },
     )
     expect(unusedWarnRejected.status).toBe(2)
     expect(unusedWarnRejected.stderr).toContain('"off", "warning", or "error"')
 
     const unusedInvalid = runCli(
-      ['check', 'src/UnrelatedDs.tsx', '--report-unused-disable-directives', 'bogus'],
+      ['check', 'src/UnrelatedDs.tsx', '--report-unused-ignore-directives', 'bogus'],
       { cwd: dir },
     )
     expect(unusedInvalid.status).toBe(2)
@@ -2210,6 +2223,7 @@ export default defineConfig({
     )
 
     // 5. --from with --affected-files --no-cache works and does NOT write .recontent/import-edges.json
+    fs.rmSync(path.join(appDir, '.recontent'), { recursive: true, force: true })
     const fromNoCacheAffected = runCli(
       [
         'check',
@@ -2782,7 +2796,7 @@ export function Page() {
     // DsButton + Dialog.Header = 2 DS nodes; LocalButton = 1 custom node (inlined div -> transparent layout)
     expect(fullJson.coverageBreakdown.ds).toBe(2)
 
-    // 4. --report-unused-disable-directives with --pattern does not falsely flag directives for unselected rules
+    // 4. --report-unused-ignore-directives with --pattern does not falsely flag directives for unselected rules
     const scopedUnused = runCli(
       [
         'check',
@@ -2790,7 +2804,7 @@ export function Page() {
         snapPath,
         '--pattern',
         'dialog',
-        '--report-unused-disable-directives',
+        '--report-unused-ignore-directives',
         'error',
         '--format',
         'json',
@@ -2800,15 +2814,258 @@ export function Page() {
     const scopedUnusedJson = JSON.parse(scopedUnused.stdout)
     expect(
       scopedUnusedJson.findings.some(
-        (f: { ruleId: string }) => f.ruleId === 'unused-disable-directive',
+        (f: { ruleId: string }) => f.ruleId === 'unused-ignore-directive',
       ),
     ).toBe(false)
 
     // 5. Empty string flag arguments exit 2 instead of being treated as positional cwd path
     const emptyUnused = runCli(
-      ['check', '--from', snapPath, '--report-unused-disable-directives', ''],
+      ['check', '--from', snapPath, '--report-unused-ignore-directives', ''],
       { cwd: appDir },
     )
     expect(emptyUnused.status).toBe(2)
+
+    // 6. --help documents --report-unused-ignore-directives and positional [paths...] vs --affected-files
+    const helpRes = runCli(['check', '--help'], { cwd: appDir })
+    expect(helpRes.status).toBe(0)
+    expect(helpRes.stdout).toContain('--report-unused-ignore-directives')
+    expect(helpRes.stdout).toContain('Positional [paths...]')
+    expect(helpRes.stdout).toContain('--affected-files <file>')
+  })
+
+  test('summary timings show (cold)/(cached) introspection + Inlined nodes, and full check warms import-edges cache for --affected', () => {
+    const dir = makeScratchDir('check-summary-warm-cache')
+    fs.mkdirSync(path.join(dir, 'ui'), { recursive: true })
+    fs.mkdirSync(path.join(dir, 'src'), { recursive: true })
+    fs.writeFileSync(
+      path.join(dir, 'tsconfig.json'),
+      JSON.stringify({
+        compilerOptions: {
+          target: 'ES2022',
+          module: 'ESNext',
+          moduleResolution: 'Bundler',
+          jsx: 'react-jsx',
+          strict: true,
+        },
+        include: ['ui', 'src'],
+      }),
+    )
+    fs.writeFileSync(
+      path.join(dir, 'ui/index.ts'),
+      'export function Button(_props: { variant?: "primary" | "secondary" }) { return null }\n',
+    )
+    fs.writeFileSync(
+      path.join(dir, 'recontent.config.ts'),
+      [
+        "import { defineConfig, definePattern } from 'recontent'",
+        'export default defineConfig({',
+        '  introspection: {',
+        "    entry: 'ui/index.ts',",
+        "    importPath: 'ui',",
+        '  },',
+        '  patterns: [',
+        "    definePattern({ id: 'no-raw', assert: { kind: 'noRawHtml', tags: ['button'] } }),",
+        '  ],',
+        '})',
+      ].join('\n'),
+    )
+    fs.writeFileSync(
+      path.join(dir, 'src/Helper.tsx'),
+      "import { Button } from '../ui'\nexport function Helper() { return <Button variant='primary' /> }\n",
+    )
+    fs.writeFileSync(
+      path.join(dir, 'src/Page.tsx'),
+      "import { Helper } from './Helper'\nexport function Page() { return <Helper /> }\n",
+    )
+
+    function git(args: string[]): Buffer {
+      return execFileSync('git', ['-c', 'commit.gpgsign=false', ...args], {
+        cwd: dir,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: 'Test',
+          GIT_AUTHOR_EMAIL: 'test@example.com',
+          GIT_COMMITTER_NAME: 'Test',
+          GIT_COMMITTER_EMAIL: 'test@example.com',
+        },
+      })
+    }
+
+    git(['init'])
+    git(['add', '.'])
+    git(['commit', '-m', 'init'])
+
+    // First full run: introspection (cold), Inlined nodes reported, warms .recontent/import-edges.json
+    const coldSummary = runCli(['check', '--format', 'summary'], { cwd: dir })
+    expect(coldSummary.status).toBe(0)
+    expect(coldSummary.stdout).toMatch(
+      /Timings: config [0-9.]+(?:ms|s), introspection [0-9.]+(?:ms|s) \(cold\), collect [0-9.]+(?:ms|s), cache [0-9.]+(?:ms|s), extract [0-9.]+(?:ms|s), evaluate [0-9.]+(?:ms|s)/,
+    )
+    expect(coldSummary.stdout).toMatch(/Inlined nodes: \d+ \/ 1,000,000/)
+    expect(coldSummary.stdout).toContain('DS coverage: 100%')
+
+    const edgeCachePath = path.join(dir, '.recontent', 'import-edges.json')
+    expect(fs.existsSync(edgeCachePath)).toBe(true)
+    const warmedCache = JSON.parse(fs.readFileSync(edgeCachePath, 'utf8'))
+    expect(warmedCache.format).toBe(5)
+    expect(Object.keys(warmedCache.entries)).toEqual(
+      expect.arrayContaining(['src/Helper.tsx', 'src/Page.tsx']),
+    )
+
+    // Second full run: introspection (cached)
+    const warmSummary = runCli(['check', '--format', 'summary'], { cwd: dir })
+    expect(warmSummary.status).toBe(0)
+    expect(warmSummary.stdout).toMatch(
+      /Timings: config [0-9.]+(?:ms|s), introspection [0-9.]+(?:ms|s) \(cached\),/,
+    )
+
+    // Subsequent --affected run reuses warmed cache and catches transitive violation in Page.tsx
+    fs.writeFileSync(
+      path.join(dir, 'src/Helper.tsx'),
+      "import { Button } from '../ui'\nexport function Helper() { return <button><Button /></button> }\n",
+    )
+    const affectedRes = runCli(['check', '--affected', '--format', 'json', '--stats'], { cwd: dir })
+    expect(affectedRes.status).toBe(0)
+    const affectedJson = JSON.parse(affectedRes.stdout)
+    expect(affectedJson.findings).toHaveLength(1)
+    expect(affectedJson.findings[0].file).toBe('src/Helper.tsx')
+    expect(affectedJson.findings[0].line).toBe(2)
+    expect(typeof affectedJson.findings[0].column).toBe('number')
+    expect(typeof affectedJson.stats.timings.configMs).toBe('number')
+    expect(typeof affectedJson.stats.timings.affectedMs).toBe('number')
+    expect(typeof affectedJson.stats.timings.cacheMs).toBe('number')
+  })
+
+  test('field-test feedback CLI contracts: anatomy-owned ignore validation, monorepo --affected scoping, single-file cache skip, and relatedLocations output', () => {
+    const repoRoot = makeScratchDir('check-monorepo-feedback')
+    const webDir = path.join(repoRoot, 'apps/web')
+    const otherDir = path.join(repoRoot, 'apps/other')
+    const sharedDir = path.join(repoRoot, 'packages/patterns')
+    fs.mkdirSync(path.join(webDir, 'src'), { recursive: true })
+    fs.mkdirSync(path.join(otherDir, 'src'), { recursive: true })
+    fs.mkdirSync(sharedDir, { recursive: true })
+
+    fs.writeFileSync(
+      path.join(sharedDir, 'rules.ts'),
+      [
+        "import { definePattern } from 'recontent'",
+        'export const sharedPatterns = [',
+        '  definePattern({',
+        "    id: 'modal-dialog',",
+        '    anatomy: {',
+        "      component: 'Modal',",
+        '      enforce: true,',
+        "      children: [{ component: 'Modal.Header', cardinality: '1' }],",
+        '    },',
+        '    rules: [',
+        '      {',
+        "        id: 'no-overflow-hidden',",
+        "        severity: 'error',",
+        "        when: 'DataGrid',",
+        '        assert: {',
+        "          kind: 'forbidsAncestor',",
+        "          match: { component: 'Box', props: { overflow: 'hidden' } },",
+        '        },',
+        "        message: 'DataGrid cannot be inside overflow=hidden Box.',",
+        '      },',
+        '    ],',
+        '  }),',
+        ']',
+      ].join('\n'),
+    )
+
+    fs.writeFileSync(
+      path.join(webDir, 'recontent.config.ts'),
+      [
+        "import { defineConfig } from 'recontent'",
+        "import { sharedPatterns } from '../../packages/patterns/rules.ts'",
+        'export default defineConfig({',
+        '  patterns: sharedPatterns,',
+        '})',
+      ].join('\n'),
+    )
+
+    fs.writeFileSync(
+      path.join(webDir, 'src/Grid.tsx'),
+      [
+        "import { Box, DataGrid } from 'design-system'",
+        'export function Grid() {',
+        '  // recontent-ignore-next-line modal-dialog/anatomy-owned',
+        '  return <Box overflow="hidden"><DataGrid /></Box>',
+        '}',
+      ].join('\n'),
+    )
+    fs.writeFileSync(
+      path.join(otherDir, 'src/Unrelated.tsx'),
+      'export const Unrelated = () => <div />\n',
+    )
+
+    function git(args: string[]): Buffer {
+      return execFileSync('git', ['-c', 'commit.gpgsign=false', ...args], {
+        cwd: repoRoot,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: 'Test',
+          GIT_AUTHOR_EMAIL: 'test@example.com',
+          GIT_COMMITTER_NAME: 'Test',
+          GIT_COMMITTER_EMAIL: 'test@example.com',
+        },
+      })
+    }
+
+    git(['init'])
+    git(['add', '.'])
+    git(['commit', '-m', 'init'])
+
+    // 1. Single positional file check without --affected skips import-edges.json cache,
+    //    reports offending ancestor in text/SARIF, and rejects anatomy-owned ignore on pattern without ownedByParent.
+    const singleFileText = runCli(
+      ['check', 'src/Grid.tsx', '--report-unused-ignore-directives', 'warning'],
+      { cwd: webDir },
+    )
+    expect(singleFileText.status).toBe(1)
+    expect(singleFileText.stdout).toContain('note: offending ancestor <Box> at src/Grid.tsx:4:')
+    expect(singleFileText.stdout).toContain(
+      'Unknown rule(s) in recontent-ignore-next-line directive: modal-dialog/anatomy-owned',
+    )
+    expect(fs.existsSync(path.join(webDir, '.recontent', 'import-edges.json'))).toBe(false)
+
+    const singleFileJson = runCli(['check', 'src/Grid.tsx', '--format', 'json', '--stats'], {
+      cwd: webDir,
+    })
+    expect(singleFileJson.status).toBe(1)
+    const parsedSingle = JSON.parse(singleFileJson.stdout)
+    expect(parsedSingle.stats.timings.cacheMs).toBeUndefined()
+    expect(parsedSingle.findings[0].relatedLocations).toEqual([
+      expect.objectContaining({
+        message: 'offending ancestor <Box>',
+        sourceLoc: expect.stringContaining('src/Grid.tsx:4:'),
+      }),
+    ])
+
+    const singleFileSarif = runCli(['check', 'src/Grid.tsx', '--format', 'sarif'], { cwd: webDir })
+    expect(singleFileSarif.status).toBe(1)
+    const parsedSarif = JSON.parse(singleFileSarif.stdout)
+    expect(parsedSarif.runs[0].results[0].relatedLocations[0].message.text).toBe(
+      'offending ancestor <Box>',
+    )
+
+    // 2. --affected inside apps/web ignores dirty files in sibling monorepo packages
+    fs.writeFileSync(
+      path.join(otherDir, 'src/Unrelated.tsx'),
+      'export const Unrelated = () => <span>changed</span>\n',
+    )
+    const siblingDirtyRes = runCli(['check', '--affected', '--format', 'json'], { cwd: webDir })
+    expect(siblingDirtyRes.status).toBe(0)
+    expect(JSON.parse(siblingDirtyRes.stdout).findings).toHaveLength(0)
+
+    // 3. Modifying an out-of-anchor imported pattern file still triggers full check under --affected
+    fs.appendFileSync(path.join(sharedDir, 'rules.ts'), '\n// trigger pattern change\n')
+    const patternDirtyRes = runCli(['check', '--affected', '--format', 'json'], { cwd: webDir })
+    expect(patternDirtyRes.status).toBe(1)
+    expect(patternDirtyRes.stderr).toContain('pattern or config changed')
+    expect(JSON.parse(patternDirtyRes.stdout).findings).toHaveLength(1)
   })
 })

@@ -721,7 +721,7 @@ program
     'Exit 1 when the baseline contains stale entries (requires --baseline)',
   )
   .option(
-    '--report-unused-disable-directives [level]',
+    '--report-unused-ignore-directives [level]',
     'Report unused or unknown recontent-ignore directives (off, warning, or error; default: warning when flag is present)',
   )
   .option(
@@ -753,6 +753,9 @@ Examples:
   recontent check --affected                      Check only files changed since HEAD and dependents
   recontent check --from @acme/ds --format sarif  Check against a published snapshot and emit SARIF
 
+Positional [paths...] check only the given files in isolation without cross-file caller context;
+use --affected-files <file> to evaluate the full import graph so ancestor/caller rules stay accurate.
+
 Introspected design system source directories are excluded automatically. On existing apps, add
 starter exclusions in \`recontent.config.ts\` so test fixtures and stories don't dominate findings:
   patterns: definePatterns({
@@ -781,7 +784,7 @@ Exit codes: 0 clean, 1 violations or pattern validation errors, 2 usage/config/p
         writeBaseline?: string
         pruneBaseline?: string
         failOnStaleBaseline?: boolean
-        reportUnusedDisableDirectives?: boolean | string
+        reportUnusedIgnoreDirectives?: boolean | string
         affected?: boolean | string
         affectedFiles?: string[]
         stats?: boolean
@@ -831,18 +834,18 @@ Exit codes: 0 clean, 1 violations or pattern validation errors, 2 usage/config/p
       let reportUnused: 'off' | 'warning' | 'error' | undefined
       let targetPaths = paths
 
-      if (options.reportUnusedDisableDirectives !== undefined) {
+      if (options.reportUnusedIgnoreDirectives !== undefined) {
         const raw =
-          options.reportUnusedDisableDirectives === true
+          options.reportUnusedIgnoreDirectives === true
             ? 'warning'
-            : options.reportUnusedDisableDirectives
+            : options.reportUnusedIgnoreDirectives
 
         if (raw === 'off' || raw === 'warning' || raw === 'error') {
           reportUnused = raw
         } else if (
           typeof raw === 'string' &&
           raw.length > 0 &&
-          !argv.includes(`--report-unused-disable-directives=${raw}`) &&
+          !argv.includes(`--report-unused-ignore-directives=${raw}`) &&
           fs.existsSync(path.resolve(source.cwd, raw))
         ) {
           // Commander parses optional `[level]` greedily and can consume a following positional path.
@@ -851,7 +854,7 @@ Exit codes: 0 clean, 1 violations or pattern validation errors, 2 usage/config/p
         } else {
           emitCheckError(
             options.format,
-            `--report-unused-disable-directives must be "off", "warning", or "error", got "${raw}".`,
+            `--report-unused-ignore-directives must be "off", "warning", or "error", got "${raw}".`,
             2,
           )
 
@@ -897,7 +900,7 @@ Exit codes: 0 clean, 1 violations or pattern validation errors, 2 usage/config/p
         writeBaseline: options.writeBaseline,
         pruneBaseline: options.pruneBaseline,
         failOnStaleBaseline: options.failOnStaleBaseline,
-        reportUnusedDisableDirectives: reportUnused,
+        reportUnusedIgnoreDirectives: reportUnused,
         affected,
         affectedFiles: options.affectedFiles,
         stats: options.stats,

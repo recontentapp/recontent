@@ -1112,5 +1112,74 @@ describe('F. JSDoc', () => {
         fs.rmSync(tempRoot, { recursive: true, force: true })
       }
     }, 60_000)
+
+    test('includes ambient .d.ts files from tsconfig while skipping pure module .d.ts files', async () => {
+      const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'recontent-ambient-dts-'))
+
+      try {
+        fs.mkdirSync(path.join(tempRoot, 'types'), { recursive: true })
+        fs.mkdirSync(path.join(tempRoot, 'src'), { recursive: true })
+        fs.writeFileSync(
+          path.join(tempRoot, 'types/ambient.d.ts'),
+          'type GlobalAttrs<T> = { id?: string; role?: string; _el?: T }\n',
+        )
+        fs.writeFileSync(
+          path.join(tempRoot, 'src/Button.module.css.d.ts'),
+          'declare const styles: { readonly root: string }\nexport default styles\n',
+        )
+        fs.writeFileSync(
+          path.join(tempRoot, 'src/Icon.tsx'),
+          [
+            "import type { ReactNode } from 'react'",
+            "export interface IconProps extends Omit<GlobalAttrs<SVGElement>, 'role'> {",
+            "  name: 'check' | 'close'",
+            '}',
+            'export function Icon(_props: IconProps): ReactNode { return null }',
+          ].join('\n'),
+        )
+        fs.writeFileSync(
+          path.join(tempRoot, 'tsconfig.json'),
+          JSON.stringify({
+            compilerOptions: {
+              jsx: 'react-jsx',
+              module: 'ESNext',
+              moduleResolution: 'Bundler',
+              strict: true,
+              typeRoots: [path.resolve(root, '../../..', 'node_modules/@types')],
+            },
+            include: ['types/**/*.d.ts', 'src'],
+          }),
+        )
+
+        const project = {
+          root: tempRoot,
+          configPath: path.join(tempRoot, 'recontent.config.ts'),
+          logger,
+          config: defineConfig({
+            introspection: { entry: './src/Icon.tsx', importPath: '@acme/ui' },
+          }),
+        }
+
+        const fullResult = introspect({
+          config: { entry: './src/Icon.tsx', importPath: '@acme/ui' },
+          root: tempRoot,
+          logger,
+        })
+        const iconFull = fullResult.components.find((c) => c.name === 'Icon')!
+        expect(iconFull.props.find((p) => p.name === 'name')?.values).toEqual(['check', 'close'])
+        expect(iconFull.props.some((p) => p.name === 'id')).toBe(true)
+        expect(fullResult.files).toContain(path.join(tempRoot, 'types/ambient.d.ts'))
+        expect(fullResult.files).not.toContain(path.join(tempRoot, 'src/Button.module.css.d.ts'))
+
+        const checkResult = await loadIntrospection(project, {
+          checkOnly: { props: { exact: { Icon: ['name', 'id'] }, prefixes: {} } },
+        })
+        const iconCheck = checkResult.introspection.components.find((c) => c.name === 'Icon')!
+        expect(iconCheck.props.find((p) => p.name === 'name')?.values).toEqual(['check', 'close'])
+        expect(iconCheck.props.some((p) => p.name === 'id')).toBe(true)
+      } finally {
+        fs.rmSync(tempRoot, { recursive: true, force: true })
+      }
+    }, 60_000)
   })
 })

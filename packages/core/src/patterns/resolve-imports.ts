@@ -10,7 +10,11 @@ import {
   stripQueryAndHash,
   toPosix,
 } from './ds-identity.js'
-import { CachedTsconfig, loadNearestTsconfig, matchTsconfigPaths } from './tsconfig-paths.js'
+import {
+  CachedTsconfig,
+  loadNearestTsconfig,
+  matchCompiledTsconfigPaths,
+} from './tsconfig-paths.js'
 
 export type { DsComponentImport, DsImportRoot } from './ds-identity.js'
 
@@ -156,7 +160,10 @@ export function createImportResolver(options: {
   const tsconfigDirCache = new Map<string, CachedTsconfig | null>()
   const parsedTsconfigByPath = new Map<string, CachedTsconfig | null>()
   const dirEntriesCache = new Map<string, { all: Set<string>; files: Set<string> } | null>()
+  const nearestNodeModulesCache = new Map<string, string>()
+  const bucketKeyByRelDir = new Map<string, string>()
   const specifierCacheByDir = new Map<string, Map<string, ImportResolution>>()
+  const nonRelativeSpecifierCache = new Map<string, Map<string, ImportResolution>>()
 
   type TsconfigResolveResult = {
     resolvedFile?: string
@@ -164,7 +171,47 @@ export function createImportResolver(options: {
     candidatePosixList?: string[]
     matchedAlias: boolean
   }
-  const tsconfigResolveCacheByDir = new Map<string, Map<string, TsconfigResolveResult>>()
+  const nonRelativeTsconfigCache = new Map<string, Map<string, TsconfigResolveResult>>()
+
+  function findNearestNodeModulesDir(absDir: string): string {
+    const visited: string[] = []
+    let current = absDir
+
+    while (true) {
+      const hit = nearestNodeModulesCache.get(current)
+
+      if (hit !== undefined) {
+        for (const v of visited) {
+          nearestNodeModulesCache.set(v, hit)
+        }
+
+        return hit
+      }
+
+      visited.push(current)
+      const nmDir = path.join(current, 'node_modules')
+
+      if (readDirEntriesCached(nmDir) !== null) {
+        for (const v of visited) {
+          nearestNodeModulesCache.set(v, current)
+        }
+
+        return current
+      }
+
+      const parent = path.dirname(current)
+
+      if (parent === current) {
+        for (const v of visited) {
+          nearestNodeModulesCache.set(v, '')
+        }
+
+        return ''
+      }
+
+      current = parent
+    }
+  }
 
   function readDirEntriesCached(dirPath: string): { all: Set<string>; files: Set<string> } | null {
     let cached = dirEntriesCache.get(dirPath)
@@ -294,39 +341,37 @@ export function createImportResolver(options: {
       return { matchedAlias: false }
     }
 
-    const fromDir = path.posix.dirname(toPosix(fromFile))
-    let dirCache = tsconfigResolveCacheByDir.get(fromDir)
+    const absDir = path.dirname(path.resolve(cwd, fromFile))
+    const tsconfig = loadNearestTsconfig(absDir, tsconfigDirCache, parsedTsconfigByPath)
 
-    if (!dirCache) {
-      dirCache = new Map()
-      tsconfigResolveCacheByDir.set(fromDir, dirCache)
+    if (!tsconfig) {
+      return { matchedAlias: false }
     }
 
-    const cached = dirCache.get(cleanSpec)
+    let tsCache = nonRelativeTsconfigCache.get(tsconfig.configDir)
+
+    if (!tsCache) {
+      tsCache = new Map()
+      nonRelativeTsconfigCache.set(tsconfig.configDir, tsCache)
+    }
+
+    const cached = tsCache.get(cleanSpec)
 
     if (cached) {
       return cached
     }
 
-    const result = resolveViaTsconfigUncached(fromFile, cleanSpec)
-    dirCache.set(cleanSpec, result)
+    const result = resolveViaTsconfigForConfig(tsconfig, cleanSpec)
+    tsCache.set(cleanSpec, result)
 
     return result
   }
 
-  function resolveViaTsconfigUncached(fromFile: string, cleanSpec: string): TsconfigResolveResult {
+  function resolveViaTsconfigForConfig(
+    tsconfig: CachedTsconfig,
+    cleanSpec: string,
+  ): TsconfigResolveResult {
     if (!cwd) {
-      return { matchedAlias: false }
-    }
-
-    const absFrom = path.resolve(cwd, fromFile)
-    const tsconfig = loadNearestTsconfig(
-      path.dirname(absFrom),
-      tsconfigDirCache,
-      parsedTsconfigByPath,
-    )
-
-    if (!tsconfig) {
       return { matchedAlias: false }
     }
 
@@ -334,8 +379,8 @@ export function createImportResolver(options: {
     let unmatchedPathsResult: TsconfigResolveResult | undefined
 
     // 1. `paths` — check both `allFiles` and `existingLocalFiles` in target priority order
-    if (tsconfig.paths) {
-      const targets = matchTsconfigPaths(cleanSpec, tsconfig.paths)
+    if (tsconfig.compiledPaths) {
+      const targets = matchCompiledTsconfigPaths(cleanSpec, tsconfig.compiledPaths)
 
       if (targets) {
         const candidates: string[] = []
@@ -521,22 +566,62 @@ export function createImportResolver(options: {
   }
 
   function resolveSpecifier(fromFile: string, specifier: string): ImportResolution {
-    const fromDir = path.posix.dirname(fromFile.replaceAll('\\', '/'))
-    let dirCache = specifierCacheByDir.get(fromDir)
+    const normalizedFrom = fromFile.includes('\\') ? fromFile.replaceAll('\\', '/') : fromFile
+    const slashIdx = normalizedFrom.lastIndexOf('/')
 
-    if (!dirCache) {
-      dirCache = new Map()
-      specifierCacheByDir.set(fromDir, dirCache)
+    if (specifier.startsWith('.')) {
+      const fromDir = slashIdx === -1 ? '.' : normalizedFrom.slice(0, slashIdx)
+      let dirCache = specifierCacheByDir.get(fromDir)
+
+      if (!dirCache) {
+        dirCache = new Map()
+        specifierCacheByDir.set(fromDir, dirCache)
+      }
+
+      const cached = dirCache.get(specifier)
+
+      if (cached) {
+        return cached
+      }
+
+      const result = resolveSpecifierUncached(fromFile, specifier)
+      dirCache.set(specifier, result)
+
+      return result
     }
 
-    const cached = dirCache.get(specifier)
+    let bucketKey = ''
+
+    if (cwd) {
+      const relDir = slashIdx === -1 ? '' : normalizedFrom.slice(0, slashIdx)
+      const cachedBucketKey = bucketKeyByRelDir.get(relDir)
+
+      if (cachedBucketKey !== undefined) {
+        bucketKey = cachedBucketKey
+      } else {
+        const absDir = relDir ? path.resolve(cwd, relDir) : path.resolve(cwd)
+        const tsconfig = loadNearestTsconfig(absDir, tsconfigDirCache, parsedTsconfigByPath)
+        const nmDir = findNearestNodeModulesDir(absDir)
+        bucketKey = `${tsconfig?.configDir ?? ''}\0${nmDir}`
+        bucketKeyByRelDir.set(relDir, bucketKey)
+      }
+    }
+
+    let bucket = nonRelativeSpecifierCache.get(bucketKey)
+
+    if (!bucket) {
+      bucket = new Map()
+      nonRelativeSpecifierCache.set(bucketKey, bucket)
+    }
+
+    const cached = bucket.get(specifier)
 
     if (cached) {
       return cached
     }
 
     const result = resolveSpecifierUncached(fromFile, specifier)
-    dirCache.set(specifier, result)
+    bucket.set(specifier, result)
 
     return result
   }

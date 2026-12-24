@@ -194,10 +194,15 @@ export function makeBranchIr(branches: IrNode[][], sourceLoc?: string): IrNode {
     }
   }
 
+  const markDynamicIfEmpty = branches.some((b) =>
+    b.some((n) => (n.kind === 'slot-ref' || n.kind === 'branch') && n.markDynamicIfEmpty === true),
+  )
+
   return {
     kind: 'branch',
     branches,
     ...(sourceLoc ? { sourceLoc } : {}),
+    ...(markDynamicIfEmpty ? { markDynamicIfEmpty: true } : {}),
   }
 }
 

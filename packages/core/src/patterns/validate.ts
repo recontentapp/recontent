@@ -184,7 +184,19 @@ function validatePropConstraint(value: unknown, fieldPath: string): string | und
     return undefined
   }
 
-  return `${fieldPath}: expected one of { eq }, { oneOf }, { forbidden }, { required: true }, { present: true }, { absent: true }, or { not }.`
+  if ('object' in value) {
+    return validatePropsRecord(value.object, `${fieldPath}.object`, true)
+  }
+
+  if ('every' in value) {
+    return validatePropConstraint(value.every, `${fieldPath}.every`)
+  }
+
+  if ('some' in value) {
+    return validatePropConstraint(value.some, `${fieldPath}.some`)
+  }
+
+  return `${fieldPath}: expected one of { eq }, { oneOf }, { forbidden }, { required: true }, { present: true }, { absent: true }, { not }, { object }, { every }, or { some }.`
 }
 
 function validatePropsRecord(
@@ -313,6 +325,36 @@ function validateCountConditionRange(value: unknown, fieldPath: string): string 
   return undefined
 }
 
+function validateAncestorCondition(value: unknown, fieldPath: string): string | undefined {
+  if (!isRecord(value)) {
+    return `${fieldPath}: expected a selector or { match, stopAt? } object, got ${formatValueForDiagnostic(value)}.`
+  }
+
+  if ('match' in value) {
+    const matchErr = validateNodeSelector(value.match, `${fieldPath}.match`)
+
+    if (matchErr) {
+      return matchErr
+    }
+
+    if (value.stopAt !== undefined) {
+      const stopErr = validateNodeSelector(value.stopAt, `${fieldPath}.stopAt`)
+
+      if (stopErr) {
+        return stopErr
+      }
+    }
+
+    return undefined
+  }
+
+  if ('stopAt' in value) {
+    return `${fieldPath}: "stopAt" requires wrapping the selector in { match, stopAt }.`
+  }
+
+  return validateNodeSelector(value, fieldPath)
+}
+
 function validateRuleCondition(value: unknown, fieldPath: string): string | undefined {
   if (!isRecord(value)) {
     return `${fieldPath}: expected an object, got ${formatValueForDiagnostic(value)}.`
@@ -358,7 +400,7 @@ function validateRuleCondition(value: unknown, fieldPath: string): string | unde
   }
 
   if (value.ancestor !== undefined) {
-    const err = validateNodeSelector(value.ancestor, `${fieldPath}.ancestor`)
+    const err = validateAncestorCondition(value.ancestor, `${fieldPath}.ancestor`)
 
     if (err) {
       return err
@@ -366,7 +408,7 @@ function validateRuleCondition(value: unknown, fieldPath: string): string | unde
   }
 
   if (value.notAncestor !== undefined) {
-    const err = validateNodeSelector(value.notAncestor, `${fieldPath}.notAncestor`)
+    const err = validateAncestorCondition(value.notAncestor, `${fieldPath}.notAncestor`)
 
     if (err) {
       return err
@@ -381,6 +423,21 @@ function validateChildMatchDepth(value: unknown, fieldPath: string): string | un
     const hint = value === 'semantic_child' ? ' Did you mean "semantic"?' : ''
 
     return `${fieldPath}: expected "semantic" or "immediate", got ${formatValueForDiagnostic(value)}.${hint}`
+  }
+
+  return undefined
+}
+
+function validateAnatomyMatchDepth(value: unknown, fieldPath: string): string | undefined {
+  if (
+    value !== undefined &&
+    value !== 'semantic' &&
+    value !== 'immediate' &&
+    value !== 'descendant'
+  ) {
+    const hint = value === 'semantic_child' ? ' Did you mean "semantic"?' : ''
+
+    return `${fieldPath}: expected "semantic", "immediate", or "descendant", got ${formatValueForDiagnostic(value)}.${hint}`
   }
 
   return undefined
@@ -491,7 +548,17 @@ function validateRuleAssertion(
         return `${ctx} (${prefix}.when): "${kind}" requires a "when" selector.`
       }
 
-      return validateNodeSelector(assert.match, `${ctx} (${prefix}.assert.match)`)
+      const matchErr = validateNodeSelector(assert.match, `${ctx} (${prefix}.assert.match)`)
+
+      if (matchErr) {
+        return matchErr
+      }
+
+      if (assert.stopAt !== undefined) {
+        return validateNodeSelector(assert.stopAt, `${ctx} (${prefix}.assert.stopAt)`)
+      }
+
+      return undefined
     }
     case 'requiresParent':
     case 'forbidsParent': {
@@ -712,6 +779,10 @@ function validatePatternNode(value: unknown, fieldPath: string): string | undefi
     return `${fieldPath}.strictSlots: expected boolean, got ${formatValueForDiagnostic(value.strictSlots)}.`
   }
 
+  if (value.allowConditional !== undefined && typeof value.allowConditional !== 'boolean') {
+    return `${fieldPath}.allowConditional: expected boolean, got ${formatValueForDiagnostic(value.allowConditional)}.`
+  }
+
   if (value.ownedByParent !== undefined && typeof value.ownedByParent !== 'boolean') {
     return `${fieldPath}.ownedByParent: expected boolean, got ${formatValueForDiagnostic(value.ownedByParent)}.`
   }
@@ -720,10 +791,18 @@ function validatePatternNode(value: unknown, fieldPath: string): string | undefi
     return `${fieldPath}.prop: expected non-empty string, got ${formatValueForDiagnostic(value.prop)}.`
   }
 
-  const depthErr = validateChildMatchDepth(value.depth, `${fieldPath}.depth`)
+  const depthErr = validateAnatomyMatchDepth(value.depth, `${fieldPath}.depth`)
 
   if (depthErr) {
     return depthErr
+  }
+
+  if (value.stopAt !== undefined) {
+    const stopErr = validateNodeSelector(value.stopAt, `${fieldPath}.stopAt`)
+
+    if (stopErr) {
+      return stopErr
+    }
   }
 
   if (value.message !== undefined && typeof value.message !== 'string') {
@@ -880,8 +959,16 @@ export function validatePatternSpec(value: unknown): string | undefined {
       return `${prefix}.id: expected non-empty string, got ${formatValueForDiagnostic(rule.id)}.`
     }
 
+    if (rule.id.includes('/')) {
+      return `${prefix}.id: rule id ${formatValueForDiagnostic(rule.id)} must not contain "/" (reserved as patternId/ruleId separator).`
+    }
+
     if (rule.id.includes(':')) {
-      return `${prefix}.id: rule id ${formatValueForDiagnostic(rule.id)} must not contain ":" (reserved as patternId:ruleId separator).`
+      return `${prefix}.id: rule id ${formatValueForDiagnostic(rule.id)} must not contain ":" (reserved as baseline key delimiter).`
+    }
+
+    if (!isValidPatternId(rule.id)) {
+      return `${prefix}.id: expected kebab-case string, got ${formatValueForDiagnostic(rule.id)}.`
     }
 
     if (rule.severity !== 'info' && rule.severity !== 'warning' && rule.severity !== 'error') {

@@ -55,6 +55,7 @@ import {
   CHECK_FORMATS,
   CheckFailOn,
   CheckFormat,
+  CheckPhaseTimings,
   CheckStatsPayload,
   emitCheckError,
   formatCheckErrorJson,
@@ -64,7 +65,12 @@ import {
   formatTextReport,
   rebaseFindingPaths,
 } from './format.js'
-import { buildRuleScopePredicate, filterPatternsBySelection, validateCheckFlags } from './select.js'
+import {
+  buildRuleScopePredicate,
+  collectRuleIdsFromPatterns,
+  filterPatternsBySelection,
+  validateCheckFlags,
+} from './select.js'
 import {
   addIntrospectionDsIdentity,
   addSnapshotDsIdentity,
@@ -90,7 +96,7 @@ export type CheckOptions = {
   writeBaseline?: string
   pruneBaseline?: string
   failOnStaleBaseline?: boolean
-  reportUnusedDisableDirectives?: UnusedDirectiveLevel
+  reportUnusedIgnoreDirectives?: UnusedDirectiveLevel
   affected?: string
   affectedFiles?: string[]
   stats?: boolean
@@ -154,26 +160,6 @@ function mergeComponentsByName(
   return [...byName.values()]
 }
 
-function collectRuleIdsFromPatterns(patterns: readonly PatternSpec[]): Set<string> {
-  const ids = new Set<string>()
-
-  for (const pattern of patterns) {
-    if (pattern.anatomy) {
-      ids.add(`${pattern.id}/anatomy`)
-      ids.add(`${pattern.id}/anatomy-owned`)
-      ids.add('anatomy')
-      ids.add('anatomy-owned')
-    }
-
-    for (const rule of pattern.rules) {
-      ids.add(`${pattern.id}/${rule.id}`)
-      ids.add(rule.id)
-    }
-  }
-
-  return ids
-}
-
 function resolveAnchorGitRoot(
   anchorRoot: string,
   cwdGitRoot: string | undefined,
@@ -190,6 +176,7 @@ function tryResolveAffectedSeeds(options: {
   gitRef?: string
   explicitFiles?: readonly string[]
   gitRoot?: string
+  scopeAbsPaths?: readonly string[]
 }): { ok: true; seeds: Set<string> } | { ok: false } {
   try {
     const seeds = resolveAffectedSeeds({
@@ -198,6 +185,9 @@ function tryResolveAffectedSeeds(options: {
       gitRef: options.gitRef,
       explicitFiles: options.explicitFiles,
       ...(options.gitRoot ? { gitRoot: options.gitRoot } : {}),
+      ...(options.scopeAbsPaths && options.scopeAbsPaths.length > 0
+        ? { scopeAbsPaths: options.scopeAbsPaths }
+        : {}),
     })
 
     return { ok: true, seeds }
@@ -224,6 +214,10 @@ type LoadedCheckSource = {
   affectedSeeds: Set<string> | undefined
   anySeedInBaseline: boolean
   isSeedRelevantCached: (seed: string) => boolean
+  configMs: number
+  introspectionMs?: number
+  introspectionCached?: boolean
+  affectedMs?: number
 }
 
 async function loadCheckSource(params: {
@@ -252,6 +246,10 @@ async function loadCheckSource(params: {
   let tokens: DocToken[] | undefined
   const dsIdentity = createEmptyDsIdentity()
   let affectedSeeds: Set<string> | undefined
+  let introspectionMs: number | undefined
+  let introspectionCached: boolean | undefined
+  let affectedMs: number | undefined
+  const loadStart = Date.now()
   const seedRelevanceCache = new Map<string, boolean>()
 
   function isSeedRelevantCached(seed: string): boolean {
@@ -300,8 +298,14 @@ async function loadCheckSource(params: {
     }
 
     anchorGitRoot = resolveAnchorGitRoot(anchorRoot, cwdGitRoot)
+    const isLocalSnapshotFile = isSnapshotFilePath(options.from)
 
     if (hasAffectedFlag) {
+      const affectedStart = Date.now()
+      const scopeAbsPaths = [
+        ...options.paths.map((p) => path.resolve(options.cwd, p)),
+        ...(isLocalSnapshotFile ? [snapshotFile] : []),
+      ]
       const resolved = tryResolveAffectedSeeds({
         format: options.format,
         cwd: options.cwd,
@@ -309,6 +313,7 @@ async function loadCheckSource(params: {
         gitRef: options.affected,
         explicitFiles: existingAffectedFiles,
         gitRoot: anchorGitRoot,
+        scopeAbsPaths,
       })
 
       if (!resolved.ok) {
@@ -316,11 +321,11 @@ async function loadCheckSource(params: {
       }
 
       affectedSeeds = resolved.seeds
+      affectedMs = (affectedMs ?? 0) + (Date.now() - affectedStart)
     }
 
-    const isLocalSnapshotFile = isSnapshotFilePath(options.from)
-
     if (affectedSeeds !== undefined && isLocalSnapshotFile) {
+      const affectedStart = Date.now()
       const changedSnapshots = findChangedTriggerFiles({
         affectedSeeds,
         triggerAbsPaths: [snapshotFile],
@@ -334,6 +339,8 @@ async function loadCheckSource(params: {
         )
         affectedSeeds = undefined
       }
+
+      affectedMs = (affectedMs ?? 0) + (Date.now() - affectedStart)
     }
 
     addSnapshotDsIdentity({
@@ -425,7 +432,20 @@ async function loadCheckSource(params: {
     }
 
     // Resolve --affected / --affected-files seeds before running TypeScript introspection
+    let triggerAbsPaths: string[] | undefined
+
     if (hasAffectedFlag) {
+      const affectedStart = Date.now()
+      triggerAbsPaths = [...collectLocalImports(options.configPath)]
+
+      if (extended && project.config.extends && isSnapshotFilePath(project.config.extends)) {
+        triggerAbsPaths.push(extended.file)
+      }
+
+      const scopeAbsPaths = [
+        ...options.paths.map((p) => path.resolve(options.cwd, p)),
+        ...triggerAbsPaths,
+      ]
       const resolved = tryResolveAffectedSeeds({
         format: options.format,
         cwd: options.cwd,
@@ -433,6 +453,7 @@ async function loadCheckSource(params: {
         gitRef: options.affected,
         explicitFiles: existingAffectedFiles,
         gitRoot: anchorGitRoot,
+        scopeAbsPaths,
       })
 
       if (!resolved.ok) {
@@ -440,18 +461,14 @@ async function loadCheckSource(params: {
       }
 
       affectedSeeds = resolved.seeds
+      affectedMs = (affectedMs ?? 0) + (Date.now() - affectedStart)
     }
 
     if (affectedSeeds !== undefined) {
-      const triggerAbsPaths = [...collectLocalImports(options.configPath)]
-
-      if (extended && project.config.extends && isSnapshotFilePath(project.config.extends)) {
-        triggerAbsPaths.push(extended.file)
-      }
-
+      const affectedStart = Date.now()
       const changedConfigOrPatterns = findChangedTriggerFiles({
         affectedSeeds,
-        triggerAbsPaths,
+        triggerAbsPaths: triggerAbsPaths ?? [...collectLocalImports(options.configPath)],
         anchorRoot,
         cwd: options.cwd,
       })
@@ -462,6 +479,8 @@ async function loadCheckSource(params: {
         )
         affectedSeeds = undefined
       }
+
+      affectedMs = (affectedMs ?? 0) + (Date.now() - affectedStart)
     }
 
     // Always incorporate extended snapshot DS identity & components (even when local introspection is also set)
@@ -488,10 +507,13 @@ async function loadCheckSource(params: {
 
       try {
         const propRequirements = collectPatternPropRequirements(allLoadedPatterns)
+        const introStart = Date.now()
         const introspected = await loadIntrospection(project, {
           cache: options.cache,
           checkOnly: { props: propRequirements },
         })
+        introspectionMs = Date.now() - introStart
+        introspectionCached = introspected.cached
         localComponents = introspected.introspection.components
         introspectedWatch = introspected.watch
         components = mergeComponentsByName(components, localComponents)
@@ -512,6 +534,8 @@ async function loadCheckSource(params: {
     }
   }
 
+  const configMs = Math.max(0, Date.now() - loadStart - (introspectionMs ?? 0) - (affectedMs ?? 0))
+
   return {
     anchorRoot,
     anchorGitRoot,
@@ -524,6 +548,10 @@ async function loadCheckSource(params: {
     affectedSeeds,
     anySeedInBaseline: hasAnySeedInBaseline(affectedSeeds),
     isSeedRelevantCached,
+    configMs,
+    ...(introspectionMs !== undefined ? { introspectionMs } : {}),
+    ...(introspectionCached !== undefined ? { introspectionCached } : {}),
+    ...(affectedMs !== undefined ? { affectedMs } : {}),
   }
 }
 
@@ -876,6 +904,8 @@ function renderCheckOutput(params: {
   baselinedCount: number
   suppressedCount: number
   staleKeys: string[]
+  partialScopeNote: boolean
+  timings: CheckPhaseTimings
 }): void {
   const {
     options,
@@ -898,6 +928,8 @@ function renderCheckOutput(params: {
     baselinedCount,
     suppressedCount,
     staleKeys,
+    partialScopeNote,
+    timings,
   } = params
 
   const unenforcedAnatomyCount = report.unenforcedAnatomiesEncountered ?? 0
@@ -928,6 +960,7 @@ function renderCheckOutput(params: {
         filesIgnored: ignoredCount,
         dirsIgnored: ignoredDirCount,
         ...(skippedDotDirs.length > 0 ? { skippedDotDirs } : {}),
+        timings,
         ...diagnostics,
       }
     : undefined
@@ -985,6 +1018,8 @@ function renderCheckOutput(params: {
       patternValidationErrors,
       patternValidationWarnings,
       unenforcedAnatomyCount,
+      partialScopeNote,
+      timings,
       color: process.stdout,
     })
   } else {
@@ -1009,6 +1044,7 @@ function renderCheckOutput(params: {
       patternValidationErrors,
       patternValidationWarnings,
       unenforcedAnatomyCount,
+      partialScopeNote,
     })
   }
 
@@ -1025,6 +1061,7 @@ function renderCheckOutput(params: {
       report,
       baselinedCount,
       suppressedCount,
+      timings,
     })) {
       process.stderr.write(`${statLine}\n`)
     }
@@ -1161,7 +1198,9 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
     }
   }
 
+  const cwdGitStart = Date.now()
   const cwdGitRoot = hasAffectedFlag ? findGitRoot(resolvedCwd) : undefined
+  const cwdGitMs = hasAffectedFlag ? Date.now() - cwdGitStart : 0
   const loaded = await loadCheckSource({
     options,
     hasAffectedFlag,
@@ -1187,10 +1226,20 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
     affectedSeeds,
     anySeedInBaseline,
     isSeedRelevantCached,
+    introspectionMs,
+    introspectionCached,
   } = loaded
+  let configMs = loaded.configMs
+  let affectedMs =
+    loaded.affectedMs !== undefined
+      ? loaded.affectedMs + cwdGitMs
+      : hasAffectedFlag
+        ? cwdGitMs
+        : undefined
 
   // Build known rule IDs from ALL loaded patterns BEFORE --pattern/--rule filtering
-  // so `--report-unused-disable-directives` distinguishes unknown rules from inactive rules.
+  // so `--report-unused-ignore-directives` distinguishes unknown rules from inactive rules.
+  const postConfigStart = Date.now()
   const knownRuleIds = collectRuleIdsFromPatterns(allLoadedPatterns)
   const hasPatternOrRuleFilter = Boolean(options.patterns?.length || options.rules?.length)
   let patterns = allLoadedPatterns
@@ -1239,7 +1288,9 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
   const cwdOutsideAnchor = !isSameOrDescendant(resolvedCwd, anchorRoot)
   const defaultToAnchorRoot =
     ('explicitConfig' in options && Boolean(options.explicitConfig)) || cwdOutsideAnchor
+  configMs += Date.now() - postConfigStart
 
+  const collectStartedAt = Date.now()
   const scope = collectScopeFiles({
     options,
     anchorRoot,
@@ -1253,6 +1304,7 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
     isSeedRelevantCached,
     validationWarnings,
   })
+  const collectMs = Date.now() - collectStartedAt
 
   if (!scope) {
     return
@@ -1279,10 +1331,28 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
   }
   const fileCount = filePaths.length
   const useImportEdgeCache = options.importEdgeCache ?? true
-  const importEdgeCache =
-    affectedSeeds !== undefined && !skipExtraction && useImportEdgeCache
-      ? loadImportEdgeCache(anchorRoot)
-      : undefined
+  const hasNegatedIgnorePatterns =
+    configIgnorePatterns.some((p) => p.trim().startsWith('!')) ||
+    (options.ignorePatterns?.some((p) => p.trim().startsWith('!')) ?? false)
+  let cacheMs: number | undefined
+  let importEdgeCache: ReturnType<typeof loadImportEdgeCache> | undefined
+
+  const shouldUseImportEdgeCache =
+    !skipExtraction &&
+    useImportEdgeCache &&
+    extractionFilePaths.length > 0 &&
+    (affectedSeeds !== undefined || coversAllAnchorRoot)
+
+  if (shouldUseImportEdgeCache) {
+    const cacheLoadStart = Date.now()
+    importEdgeCache = loadImportEdgeCache(anchorRoot, {
+      ...(anchorGitRoot ? { gitRoot: anchorGitRoot } : {}),
+      allowGitFastPath: !hasNegatedIgnorePatterns,
+    })
+    cacheMs = Date.now() - cacheLoadStart
+  }
+
+  const extractStartedAt = Date.now()
   const extraction = skipExtraction
     ? {
         tree: [],
@@ -1303,43 +1373,70 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
         knownDsComponents: finalizedDs.knownDsComponents,
         patternConfig,
         ...(affectedSeeds !== undefined ? { affectedSeeds } : {}),
-        ...(importEdgeCache ? { getFileImportScan: importEdgeCache.getScan } : {}),
+        ...(importEdgeCache
+          ? {
+              getFileImportScan: importEdgeCache.getScan,
+              ...(affectedSeeds === undefined
+                ? {
+                    shouldRecordScan: importEdgeCache.needsScan,
+                    onFileScan: importEdgeCache.recordScan,
+                  }
+                : {}),
+            }
+          : {}),
       })
+  const extractMs = Date.now() - extractStartedAt
 
   const hasTemporaryCliIgnores = (options.ignorePatterns?.length ?? 0) > 0
-  importEdgeCache?.save(
-    !hasTemporaryCliIgnores && (coversAllAnchorRoot || extractionFilePaths !== filePaths)
-      ? {
-          pruneTo: [
-            extractionFilePaths === filePaths ? filePathSet : new Set(extractionFilePaths),
-            extractionExistingLocalFiles,
-          ],
-        }
-      : undefined,
-  )
+
+  if (importEdgeCache) {
+    const cacheSaveStart = Date.now()
+    importEdgeCache.save(
+      !hasTemporaryCliIgnores && (coversAllAnchorRoot || extractionFilePaths !== filePaths)
+        ? {
+            pruneTo: [
+              extractionFilePaths === filePaths ? filePathSet : new Set(extractionFilePaths),
+              extractionExistingLocalFiles,
+            ],
+          }
+        : undefined,
+    )
+    cacheMs = (cacheMs ?? 0) + (Date.now() - cacheSaveStart)
+  }
 
   for (const parseErr of extraction.diagnostics.parseErrors) {
     process.stderr.write(`warning: could not parse ${parseErr.file}: ${parseErr.message}\n`)
   }
 
   if (extraction.diagnostics.inlineBudgetExceeded) {
-    const msg = `component inlining budget reached (${extraction.diagnostics.inlinedNodes ?? 0} nodes); remaining local components were checked standalone without ancestor context.`
+    const used = (extraction.diagnostics.inlinedNodes ?? 0).toLocaleString('en-US')
+    const budget =
+      extraction.diagnostics.maxInlinedNodes !== undefined
+        ? ` / ${extraction.diagnostics.maxInlinedNodes.toLocaleString('en-US')}`
+        : ''
+    const msg = `component inlining budget reached (${used}${budget} nodes); remaining local components were checked standalone without ancestor context. Increase \`patterns.maxInlinedNodes\` in your config to raise this limit.`
     validationWarnings.push(msg)
     process.stderr.write(`warning: ${msg}\n`)
   }
 
-  const rawAffectedSet =
-    affectedSeeds !== undefined
-      ? skipExtraction
-        ? new Set<string>()
-        : (extraction.affectedFiles ??
-          expandAffectedFiles({
-            seeds: affectedSeeds,
-            allFiles:
-              extractionFilePaths === filePaths ? filePathSet : new Set(extractionFilePaths),
-            importEdges: extraction.importEdges,
-          }))
-      : undefined
+  let rawAffectedSet: Set<string> | undefined
+
+  if (affectedSeeds !== undefined) {
+    if (skipExtraction) {
+      rawAffectedSet = new Set<string>()
+    } else if (extraction.affectedFiles) {
+      rawAffectedSet = extraction.affectedFiles
+    } else {
+      const expandStart = Date.now()
+      rawAffectedSet = expandAffectedFiles({
+        seeds: affectedSeeds,
+        allFiles: extractionFilePaths === filePaths ? filePathSet : new Set(extractionFilePaths),
+        importEdges: extraction.importEdges,
+      })
+      affectedMs = (affectedMs ?? 0) + (Date.now() - expandStart)
+    }
+  }
+
   const affectedSet =
     rawAffectedSet !== undefined && extractionFilePaths !== filePaths
       ? new Set([...rawAffectedSet].filter((f) => filePathSet.has(f)))
@@ -1348,6 +1445,7 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
   const callerContextFiles =
     affectedSeeds !== undefined && !skipExtraction ? new Map<string, Set<string>>() : undefined
 
+  const evaluateStartedAt = Date.now()
   const rawReport = evaluatePatterns({
     tree: extraction.tree,
     patterns,
@@ -1357,6 +1455,7 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
     ...(affectedSet !== undefined ? { metricsScope: affectedSet } : {}),
     ...(callerContextFiles !== undefined ? { callerContextFilesOut: callerContextFiles } : {}),
   })
+  const evaluateMs = Date.now() - evaluateStartedAt
 
   const hasPositionalPaths = options.paths.length > 0 && !coversAllAnchorRoot
 
@@ -1403,7 +1502,7 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
     directives: extraction.directives,
     knownRuleIds,
     ...(activeRuleIds ? { activeRuleIds } : {}),
-    reportUnused: options.reportUnusedDisableDirectives ?? 'off',
+    reportUnused: options.reportUnusedIgnoreDirectives ?? 'off',
   })
 
   const scopedUnusedDirectives = isFindingAffected
@@ -1491,5 +1590,16 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
     baselinedCount,
     suppressedCount,
     staleKeys,
+    partialScopeNote: options.paths.length > 0 && !coversAllAnchorRoot && !hasAffectedFlag,
+    timings: {
+      configMs,
+      ...(introspectionMs !== undefined ? { introspectionMs } : {}),
+      ...(introspectionCached !== undefined ? { introspectionCached } : {}),
+      ...(affectedMs !== undefined ? { affectedMs } : {}),
+      collectMs,
+      ...(cacheMs !== undefined ? { cacheMs } : {}),
+      extractMs,
+      evaluateMs,
+    },
   })
 }

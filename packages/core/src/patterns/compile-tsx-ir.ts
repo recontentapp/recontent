@@ -34,10 +34,14 @@ import { buildLineStarts } from './line-index.js'
 import {
   CompositionNode,
   CssVarReference,
+  ExtractedArrayProp,
+  ExtractedObjectProp,
+  ExtractedPropValue,
   InlineStyleOccurrence,
   InlineStyleProperty,
 } from './model.js'
 import { type ImportResolution, type ImportResolver } from './resolve-imports.js'
+import { type FileImportScan, scanModuleRecord } from './scan-imports.js'
 
 export type ExtractionDiagnostics = {
   parseErrors: { file: string; message: string }[]
@@ -46,6 +50,7 @@ export type ExtractionDiagnostics = {
   barrelsParsed?: number
   filesSkipped: number
   inlinedNodes?: number
+  maxInlinedNodes?: number
   inlineBudgetExceeded?: boolean
 }
 
@@ -60,6 +65,7 @@ export type IrJsxProp = [string, IrNode[], boolean]
 export type IrElementCommon = {
   props?: Record<string, string | boolean | number>
   presentProps?: string[]
+  structuredProps?: Record<string, ExtractedObjectProp | ExtractedArrayProp>
   styleProps?: Record<string, string | number>
   hasSpreadProps?: boolean
   hasDynamicChildren?: boolean
@@ -81,17 +87,22 @@ export type IrNode =
       explicitAttrNames?: string[]
       jsxProps?: IrJsxProp[]
       bodyChildren: IrNode[]
+      unknownAncestor?: boolean
     })
   | {
       kind: 'fragment'
       hasDynamicChildren?: boolean
       sourceLoc: string
       children: IrNode[]
+      unknownAncestor?: boolean
     }
   | {
       kind: 'branch'
       branches: IrNode[][]
       sourceLoc?: string
+      unknownAncestor?: boolean
+      /** True when directly inside JSX children so an empty branch marks `hasDynamicChildren`. */
+      markDynamicIfEmpty?: boolean
     }
   | {
       kind: 'slot-ref'
@@ -107,6 +118,7 @@ export type IrNode =
       explicitAttrNames?: string[]
       jsxProps?: IrJsxProp[]
       bodyChildren: IrNode[]
+      unknownAncestor?: boolean
     })
 
 export type CompiledComponentDef = {
@@ -117,6 +129,10 @@ export type CompiledComponentDef = {
   propDefaults?: Map<string, IrNode[]>
   /** Destructured prop names excluded from `...rest` forwarding. */
   destructuredProps?: Set<string>
+  /** Slot prop names referenced in `body` or `propDefaults`. */
+  usedSlots?: Set<string>
+  /** True when `body` or `propDefaults` forwards `{...props}` or `{...rest}` spreads. */
+  forwardsSpreadSlots?: boolean
 }
 
 type FileImportInfo = {
@@ -158,6 +174,26 @@ export function tagPropSlot(
   return nodes.map((n) => (n.propSlot === propName ? n : { ...n, propSlot: propName }))
 }
 
+function markIrUnknownAncestor(nodes: IrNode[]): IrNode[] {
+  if (nodes.length === 0) {
+    return nodes
+  }
+
+  return nodes.map((n) => {
+    if (n.kind === 'static') {
+      return n.node.unknownAncestor
+        ? n
+        : { kind: 'static', node: { ...n.node, unknownAncestor: true } }
+    }
+
+    if (n.kind === 'slot-ref') {
+      return n
+    }
+
+    return n.unknownAncestor ? n : { ...n, unknownAncestor: true }
+  })
+}
+
 export function buildCompositionElement(options: {
   elementKind: 'html' | 'ds' | 'opaque-custom'
   tagOrComponent: string
@@ -184,6 +220,7 @@ export function buildCompositionElement(options: {
       ...(transparentHtmlTags.has(tagOrComponent) ? { transparent: true } : {}),
       ...(meta.props ? { props: meta.props } : {}),
       ...(meta.presentProps ? { presentProps: meta.presentProps } : {}),
+      ...(meta.structuredProps ? { structuredProps: meta.structuredProps } : {}),
       ...(meta.styleProps ? { styleProps: meta.styleProps } : {}),
       ...(meta.hasSpreadProps ? { hasSpreadProps: true } : {}),
       ...(hasDynamicChildren ? { hasDynamicChildren: true } : {}),
@@ -206,6 +243,7 @@ export function buildCompositionElement(options: {
       ...(transparentComponents.has(tagOrComponent) ? { transparent: true } : {}),
       ...(meta.props ? { props: meta.props } : {}),
       ...(meta.presentProps ? { presentProps: meta.presentProps } : {}),
+      ...(meta.structuredProps ? { structuredProps: meta.structuredProps } : {}),
       ...(meta.styleProps ? { styleProps: meta.styleProps } : {}),
       ...(meta.hasSpreadProps ? { hasSpreadProps: true } : {}),
       ...(hasDynamicChildren ? { hasDynamicChildren: true } : {}),
@@ -231,6 +269,21 @@ export function buildCompositionElement(options: {
     sourceLoc: meta.sourceLoc,
     children,
   }
+}
+
+function markIrDynamicIfEmpty(nodes: IrNode[]): IrNode[] {
+  let changed = false
+  const out = nodes.map((n) => {
+    if ((n.kind === 'slot-ref' || n.kind === 'branch') && !n.markDynamicIfEmpty) {
+      changed = true
+
+      return { ...n, markDynamicIfEmpty: true }
+    }
+
+    return n
+  })
+
+  return changed ? out : nodes
 }
 
 // ---------------------------------------------------------------------------
@@ -444,6 +497,7 @@ export function compileFile(options: {
   knownDsSet: ReadonlySet<string>
   allowBareKnownComponents: boolean
   isLazyBarrel?: boolean
+  onFileScan?: (filePath: string, scan: FileImportScan) => void
 }): { fileIndex: FileIndex; directives: IgnoreDirective[] } | null {
   const {
     filePath,
@@ -458,9 +512,14 @@ export function compileFile(options: {
     knownDsSet,
     allowBareKnownComponents,
     isLazyBarrel = false,
+    onFileScan,
   } = options
 
   const parsed = parseSync(filePath, code, { lang: langForFile(filePath), sourceType: 'module' })
+
+  if (onFileScan) {
+    onFileScan(filePath, scanModuleRecord(filePath, code, parsed.module))
+  }
 
   if (parsed.errors.length > 0) {
     for (const err of parsed.errors) {
@@ -505,6 +564,7 @@ export function compileFile(options: {
   const starReexports: string[] = []
   const dsStarReexports: string[] = []
   const topLevelBindings = new Set<string>()
+  const topLevelConstExprs = new Map<string, AstNode>()
   let fileEdges = importEdges.get(filePath)
 
   function recordLocalEdge(targetFile: string): void {
@@ -535,6 +595,18 @@ export function compileFile(options: {
   }
 
   function indexDeclaration(decl: AstNode, exported: boolean): string[] {
+    if (decl.type === 'VariableDeclaration' && decl.kind === 'const') {
+      for (const vd of decl.declarations ?? []) {
+        if (vd.id?.type === 'Identifier' && vd.init) {
+          const unwrapped = unwrapExpression(vd.init)
+
+          if (unwrapped?.type === 'ObjectExpression' || unwrapped?.type === 'ArrayExpression') {
+            topLevelConstExprs.set(vd.id.name, unwrapped)
+          }
+        }
+      }
+    }
+
     return collectDeclarationDefs(decl, exported, rawDefs, topLevelBindings, deferredAssignAliases)
   }
 
@@ -1717,11 +1789,39 @@ export function compileFile(options: {
         }
       }
 
-      return out
+      // JSX stored inside an object map (e.g. `<Trans components={{ li: <ListItem /> }} />`)
+      // is cloned/re-parented at runtime by the consumer, so its static parent is unknown.
+      return markIrUnknownAncestor(out)
     }
 
     if (expr.type === 'CallExpression') {
       const calleeExpr = unwrapExpression(expr.callee)
+
+      // React memoization hooks: ignore dependency arrays (2nd arg) so prop refs in deps
+      // never leak as rendered slots or mask `hasDynamicChildren`.
+      const calleeName =
+        calleeExpr?.type === 'Identifier'
+          ? calleeExpr.name
+          : calleeExpr?.type === 'MemberExpression' &&
+              !calleeExpr.computed &&
+              calleeExpr.property?.type === 'Identifier'
+            ? calleeExpr.property.name
+            : undefined
+
+      if (calleeName === 'useMemo' || calleeName === 'useCallback') {
+        const firstArg = Array.isArray(expr.arguments)
+          ? unwrapExpression(expr.arguments[0])
+          : undefined
+
+        if (
+          firstArg?.type === 'ArrowFunctionExpression' ||
+          firstArg?.type === 'FunctionExpression'
+        ) {
+          return compileFunction(firstArg, slotCtx, false, localJsxVars, localBindings).body
+        }
+
+        return firstArg ? compileExpression(firstArg, localBindings, slotCtx, localJsxVars) : []
+      }
 
       // IIFE: `(() => <Modal.Header />)()`
       if (
@@ -1976,10 +2076,7 @@ export function compileFile(options: {
           const rightNodes = compileExpression(inner.right, localBindings, slotCtx, localJsxVars)
 
           if (rightNodes.length > 0) {
-            const normalizedRight =
-              rightNodes.length === 1 && rightNodes[0].kind === 'slot-ref'
-                ? [{ ...rightNodes[0], markDynamicIfEmpty: true }]
-                : rightNodes
+            const normalizedRight = markIrDynamicIfEmpty(rightNodes)
             const { guards, hasUnknownGuard } = classifyGuardConjuncts(inner.left)
 
             items.push({
@@ -2014,13 +2111,7 @@ export function compileFile(options: {
         const extracted = compileExpression(inner, localBindings, slotCtx, localJsxVars)
 
         if (extracted.length > 0) {
-          if (extracted.length === 1 && extracted[0].kind === 'slot-ref') {
-            items.push({
-              nodes: [{ ...extracted[0], markDynamicIfEmpty: true }],
-            })
-          } else {
-            items.push({ nodes: extracted })
-          }
+          items.push({ nodes: markIrDynamicIfEmpty(extracted) })
         } else {
           hasDynamicChildren = true
         }
@@ -2056,6 +2147,8 @@ export function compileFile(options: {
     const sourceLoc = formatLoc(filePath, lineStarts, node.start ?? 0)
 
     if (children.every((c) => c.kind === 'static')) {
+      const staticChildren = children.map((c) => c.node)
+
       return [
         {
           kind: 'static',
@@ -2064,8 +2157,9 @@ export function compileFile(options: {
             tag: 'fragment',
             transparent: true,
             ...(hasDynamicChildren ? { hasDynamicChildren: true } : {}),
+            ...(staticChildren.length > 0 ? { shared: true } : {}),
             sourceLoc,
-            children: children.map((c) => c.node),
+            children: staticChildren,
           },
         },
       ]
@@ -2079,6 +2173,154 @@ export function compileFile(options: {
         children,
       },
     ]
+  }
+
+  function extractStructuredPropValue(
+    rawExpr: AstNode | null | undefined,
+    depth: number,
+    localJsxVars?: LocalJsxVarContext,
+    seenIdents?: Set<string>,
+  ): ExtractedObjectProp | ExtractedArrayProp | undefined {
+    if (depth > 4) {
+      return undefined
+    }
+
+    const expr = unwrapExpression(rawExpr)
+
+    if (!expr) {
+      return undefined
+    }
+
+    if (expr.type === 'Identifier') {
+      if (seenIdents?.has(expr.name)) {
+        return undefined
+      }
+
+      const entry = findVarEntry(expr.name, localJsxVars)
+      let target: AstNode | undefined
+
+      if (entry) {
+        if (entry.exprs.length === 1 && !entry.hasEmptyInitOrAssign) {
+          target = entry.exprs[0]
+        }
+      } else {
+        target = topLevelConstExprs.get(expr.name)
+      }
+
+      if (!target) {
+        return undefined
+      }
+
+      const nextSeen = seenIdents ? new Set(seenIdents) : new Set<string>()
+      nextSeen.add(expr.name)
+
+      return extractStructuredPropValue(target, depth + 1, localJsxVars, nextSeen)
+    }
+
+    if (expr.type === 'ObjectExpression' && Array.isArray(expr.properties)) {
+      const objProps: Record<string, ExtractedPropValue> = {}
+      const objPresent = new Set<string>()
+      let hasSpread = false
+
+      for (const prop of expr.properties) {
+        if (!prop || typeof prop !== 'object') {
+          continue
+        }
+
+        if (prop.type === 'SpreadElement') {
+          hasSpread = true
+          continue
+        }
+
+        if (prop.type !== 'Property') {
+          continue
+        }
+
+        const key = getPropertyKeyName(prop)
+
+        if (!key) {
+          continue
+        }
+
+        const val = unwrapExpression(prop.value)
+
+        if (!val || isNullishLiteral(val)) {
+          delete objProps[key]
+          objPresent.delete(key)
+          continue
+        }
+
+        const lit = getStaticLiteral(val)
+
+        if (lit !== undefined) {
+          objProps[key] = lit
+          objPresent.delete(key)
+          continue
+        }
+
+        const nested = extractStructuredPropValue(val, depth + 1, localJsxVars, seenIdents)
+
+        if (nested) {
+          objProps[key] = nested
+          objPresent.delete(key)
+          continue
+        }
+
+        delete objProps[key]
+        objPresent.add(key)
+      }
+
+      const presentList = [...objPresent]
+
+      return {
+        kind: 'object',
+        ...(Object.keys(objProps).length > 0 ? { props: objProps } : {}),
+        ...(presentList.length > 0 ? { presentProps: presentList } : {}),
+        ...(hasSpread ? { hasSpread: true } : {}),
+      }
+    }
+
+    if (expr.type === 'ArrayExpression' && Array.isArray(expr.elements)) {
+      const items: (ExtractedPropValue | null)[] = []
+      let hasSpread = false
+
+      for (const el of expr.elements) {
+        if (!el) {
+          items.push(null)
+          continue
+        }
+
+        if (el.type === 'SpreadElement') {
+          hasSpread = true
+          continue
+        }
+
+        const val = unwrapExpression(el)
+
+        if (!val || isNullishLiteral(val)) {
+          items.push(null)
+          continue
+        }
+
+        const lit = getStaticLiteral(val)
+
+        if (lit !== undefined) {
+          items.push(lit)
+          continue
+        }
+
+        const nested = extractStructuredPropValue(val, depth + 1, localJsxVars, seenIdents)
+        items.push(nested ?? null)
+      }
+
+      return {
+        kind: 'array',
+        items,
+        ...(hasSpread ? { hasSpread: true } : {}),
+      }
+    }
+
+    return undefined
   }
 
   function compileJsxElement(
@@ -2097,6 +2339,7 @@ export function compileFile(options: {
 
     const props: Record<string, string | boolean | number> = {}
     const presentPropsSet = new Set<string>()
+    const structuredProps: Record<string, ExtractedObjectProp | ExtractedArrayProp> = {}
     const inlineStyleSet = new Set<InlineStyleProperty>()
     const inlineStyleOccurrences: InlineStyleOccurrence[] = []
     const cssVarReferences: CssVarReference[] = []
@@ -2116,6 +2359,7 @@ export function compileFile(options: {
     function setStaticProp(propName: string, val: string | number | boolean): void {
       props[propName] = val
       presentPropsSet.delete(propName)
+      delete structuredProps[propName]
     }
 
     function setDynamicProp(propName: string): void {
@@ -2202,6 +2446,7 @@ export function compileFile(options: {
         if (isNullishLiteral(inner)) {
           delete props[propName]
           presentPropsSet.delete(propName)
+          delete structuredProps[propName]
           jsxPropsByName.delete(propName)
           continue
         }
@@ -2274,6 +2519,14 @@ export function compileFile(options: {
             )
           }
         } else {
+          const structured = extractStructuredPropValue(inner, 0, localJsxVars)
+
+          if (structured) {
+            structuredProps[propName] = structured
+          } else {
+            delete structuredProps[propName]
+          }
+
           // Check local JSX var before slotCtx (block-scoped shadowing)
           if (inner.type === 'Identifier' && hasLocalJsxVar(inner.name, localJsxVars)) {
             const extracted = resolveLocalJsxVar(inner.name, localJsxVars, localBindings, slotCtx)
@@ -2359,6 +2612,7 @@ export function compileFile(options: {
     const commonMeta: IrElementCommon = {
       ...(Object.keys(props).length > 0 ? { props } : {}),
       ...(presentProps.length > 0 ? { presentProps } : {}),
+      ...(Object.keys(structuredProps).length > 0 ? { structuredProps } : {}),
       ...(styleProps ? { styleProps } : {}),
       ...(hasSpreadProps ? { hasSpreadProps: true } : {}),
       ...(hasDynamicChildren ? { hasDynamicChildren: true } : {}),
@@ -2420,23 +2674,28 @@ export function compileFile(options: {
       const allChildren =
         propJsxChildren.length > 0 ? [...propJsxChildren, ...staticBody] : staticBody
 
+      const builtStatic = buildCompositionElement({
+        elementKind: identity.kind,
+        tagOrComponent:
+          identity.kind === 'html'
+            ? identity.tag
+            : identity.kind === 'ds'
+              ? identity.component
+              : identity.name,
+        meta: commonMeta,
+        hasDynamicChildren,
+        children: allChildren,
+        transparentComponents,
+        transparentHtmlTags,
+      })
+
       return [
         {
           kind: 'static',
-          node: buildCompositionElement({
-            elementKind: identity.kind,
-            tagOrComponent:
-              identity.kind === 'html'
-                ? identity.tag
-                : identity.kind === 'ds'
-                  ? identity.component
-                  : identity.name,
-            meta: commonMeta,
-            hasDynamicChildren,
-            children: allChildren,
-            transparentComponents,
-            transparentHtmlTags,
-          }),
+          node:
+            allChildren.length > 0 && builtStatic.kind !== 'branch'
+              ? { ...builtStatic, shared: true }
+              : builtStatic,
         },
       ]
     }
@@ -2460,6 +2719,55 @@ export function compileFile(options: {
     ]
   }
 
+  function collectDefSlotUsage(
+    body: readonly IrNode[],
+    propDefaults: ReadonlyMap<string, IrNode[]> | undefined,
+  ): { usedSlots?: Set<string>; forwardsSpreadSlots?: boolean } {
+    const usedSlots = new Set<string>()
+    let forwardsSpreadSlots = false
+
+    function walk(nodes: readonly IrNode[]): void {
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i]
+
+        if (n.kind === 'slot-ref') {
+          usedSlots.add(n.propName)
+        } else if (n.kind === 'fragment') {
+          walk(n.children)
+        } else if (n.kind === 'branch') {
+          for (let b = 0; b < n.branches.length; b++) {
+            walk(n.branches[b])
+          }
+        } else if (n.kind === 'element' || n.kind === 'local-call') {
+          if (n.spreadSources && n.spreadSources.length > 0) {
+            forwardsSpreadSlots = true
+          }
+
+          if (n.jsxProps) {
+            for (let p = 0; p < n.jsxProps.length; p++) {
+              walk(n.jsxProps[p][1])
+            }
+          }
+
+          walk(n.bodyChildren)
+        }
+      }
+    }
+
+    walk(body)
+
+    if (propDefaults) {
+      for (const defaultNodes of propDefaults.values()) {
+        walk(defaultNodes)
+      }
+    }
+
+    return {
+      ...(usedSlots.size > 0 ? { usedSlots } : {}),
+      ...(forwardsSpreadSlots ? { forwardsSpreadSlots: true } : {}),
+    }
+  }
+
   // Compile all top-level component definitions while the AST is live
   const defs = new Map<string, CompiledComponentDef>()
 
@@ -2477,16 +2785,19 @@ export function compileFile(options: {
       compiledParamNodes.add(param)
     }
 
+    const propDefaults =
+      slotCtx && slotCtx.compiledPropDefaults.size > 0 ? slotCtx.compiledPropDefaults : undefined
+    const slotUsage = collectDefSlotUsage(body, propDefaults)
+
     defs.set(name, {
       name: rawDef.name,
       exported: rawDef.exported,
       body,
-      ...(slotCtx && slotCtx.compiledPropDefaults.size > 0
-        ? { propDefaults: slotCtx.compiledPropDefaults }
-        : {}),
+      ...(propDefaults ? { propDefaults } : {}),
       ...(slotCtx && slotCtx.destructuredProps.size > 0
         ? { destructuredProps: slotCtx.destructuredProps }
         : {}),
+      ...slotUsage,
     })
   }
 
@@ -2496,6 +2807,7 @@ export function compileFile(options: {
   function sweepUnvisitedJsx(
     node: AstNode | null | undefined,
     localBindings: ReadonlySet<string>,
+    insideDataContainer = false,
   ): void {
     if (!node || typeof node !== 'object') {
       return
@@ -2524,7 +2836,8 @@ export function compileFile(options: {
         return
       }
 
-      looseJsx.push(...compileExpression(node, localBindings, undefined))
+      const compiled = compileExpression(node, localBindings, undefined)
+      looseJsx.push(...(insideDataContainer ? markIrUnknownAncestor(compiled) : compiled))
 
       return
     }
@@ -2543,7 +2856,14 @@ export function compileFile(options: {
       }
     }
 
-    walkAstChildren(node, (child) => sweepUnvisitedJsx(child, nextBindings), SWEEP_SKIP_KEYS)
+    const nextInsideDataContainer =
+      insideDataContainer || nodeType === 'ObjectExpression' || nodeType === 'ArrayExpression'
+
+    walkAstChildren(
+      node,
+      (child) => sweepUnvisitedJsx(child, nextBindings, nextInsideDataContainer),
+      SWEEP_SKIP_KEYS,
+    )
   }
 
   sweepUnvisitedJsx(program, new Set())

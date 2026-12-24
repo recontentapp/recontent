@@ -3,6 +3,11 @@ import path from 'node:path'
 
 import ts from 'typescript'
 
+export type CompiledTsconfigPaths = {
+  exact: Map<string, string[]>
+  wildcards: { prefix: string; suffix: string; minLen: number; targets: string[] }[]
+}
+
 export type CachedTsconfig = {
   configDir: string
   /** Absolute baseUrl directory if declared. */
@@ -10,6 +15,40 @@ export type CachedTsconfig = {
   /** Absolute directory that `paths` targets are resolved against. */
   pathsBaseDir?: string
   paths?: Record<string, string[]>
+  compiledPaths?: CompiledTsconfigPaths
+}
+
+function compileTsconfigPaths(paths: Record<string, string[]>): CompiledTsconfigPaths {
+  const exact = new Map<string, string[]>()
+  const wildcards: { prefix: string; suffix: string; minLen: number; targets: string[] }[] = []
+
+  for (const pattern of Object.keys(paths)) {
+    const rawTargets = paths[pattern]
+
+    if (!Array.isArray(rawTargets)) {
+      continue
+    }
+
+    const targets = rawTargets.filter((t): t is string => typeof t === 'string')
+    const starIdx = pattern.indexOf('*')
+
+    if (starIdx === -1) {
+      exact.set(pattern, targets)
+    } else {
+      const prefix = pattern.slice(0, starIdx)
+      const suffix = pattern.slice(starIdx + 1)
+      wildcards.push({
+        prefix,
+        suffix,
+        minLen: prefix.length + suffix.length,
+        targets,
+      })
+    }
+  }
+
+  wildcards.sort((a, b) => b.prefix.length - a.prefix.length)
+
+  return { exact, wildcards }
 }
 
 const NO_SCAN_PARSE_HOST: ts.ParseConfigHost = {
@@ -69,11 +108,13 @@ function readTsconfigPaths(
           : configDir))
       : undefined
 
+    const compiledPaths = paths ? compileTsconfigPaths(paths) : undefined
     const result: CachedTsconfig = {
       configDir,
       ...(baseUrl !== undefined ? { baseUrl } : {}),
       ...(pathsBaseDir !== undefined ? { pathsBaseDir } : {}),
       ...(paths !== undefined ? { paths } : {}),
+      ...(compiledPaths !== undefined ? { compiledPaths } : {}),
     }
 
     parsedByConfigPath.set(absConfig, result)
@@ -135,55 +176,31 @@ export function loadNearestTsconfig(
   }
 }
 
-export function matchTsconfigPaths(
+export function matchCompiledTsconfigPaths(
   specifier: string,
-  paths: Record<string, string[]>,
+  compiled: CompiledTsconfigPaths,
 ): string[] | undefined {
-  let bestPattern: string | undefined
-  let bestPrefixLen = -1
-  let bestWildcardMatch = ''
+  const exactTargets = compiled.exact.get(specifier)
 
-  for (const pattern of Object.keys(paths)) {
-    const targets = paths[pattern]
+  if (exactTargets !== undefined) {
+    return exactTargets
+  }
 
-    if (!Array.isArray(targets)) {
-      continue
-    }
+  const { wildcards } = compiled
 
-    const starIdx = pattern.indexOf('*')
+  for (let i = 0; i < wildcards.length; i++) {
+    const w = wildcards[i]
 
-    if (starIdx === -1) {
-      if (specifier === pattern) {
-        return targets.filter((t): t is string => typeof t === 'string')
-      }
-    } else {
-      const prefix = pattern.slice(0, starIdx)
-      const suffix = pattern.slice(starIdx + 1)
+    if (
+      specifier.length >= w.minLen &&
+      specifier.startsWith(w.prefix) &&
+      specifier.endsWith(w.suffix)
+    ) {
+      const wildcardMatch = specifier.slice(w.prefix.length, specifier.length - w.suffix.length)
 
-      if (
-        specifier.startsWith(prefix) &&
-        specifier.endsWith(suffix) &&
-        specifier.length >= prefix.length + suffix.length &&
-        prefix.length > bestPrefixLen
-      ) {
-        bestPattern = pattern
-        bestPrefixLen = prefix.length
-        bestWildcardMatch = specifier.slice(prefix.length, specifier.length - suffix.length)
-      }
+      return w.targets.map((target) => target.replace('*', () => wildcardMatch))
     }
   }
 
-  if (!bestPattern) {
-    return undefined
-  }
-
-  const bestTargets = paths[bestPattern]
-
-  if (!Array.isArray(bestTargets)) {
-    return undefined
-  }
-
-  return bestTargets
-    .filter((t): t is string => typeof t === 'string')
-    .map((target) => target.replace('*', () => bestWildcardMatch))
+  return undefined
 }

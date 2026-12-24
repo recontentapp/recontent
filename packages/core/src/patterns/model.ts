@@ -73,6 +73,26 @@ export type CssVarReference = {
   sourceLoc?: string
 }
 
+export type ExtractedObjectProp = {
+  kind: 'object'
+  props?: Record<string, ExtractedPropValue>
+  presentProps?: string[]
+  hasSpread?: boolean
+}
+
+export type ExtractedArrayProp = {
+  kind: 'array'
+  items: (ExtractedPropValue | null)[]
+  hasSpread?: boolean
+}
+
+export type ExtractedPropValue =
+  | string
+  | boolean
+  | number
+  | ExtractedObjectProp
+  | ExtractedArrayProp
+
 export type CompositionNode =
   | {
       kind: 'ds'
@@ -81,6 +101,8 @@ export type CompositionNode =
       props?: Record<string, string | boolean | number>
       /** Prop names present on the element whose value is a dynamic (non-literal) expression. */
       presentProps?: string[]
+      /** Structured object/array prop values extracted from literal expressions or local consts. */
+      structuredProps?: Record<string, ExtractedObjectProp | ExtractedArrayProp>
       /** Literal inline style properties extracted from `style={{ ... }}`. */
       styleProps?: Record<string, string | number>
       /** JSX prop attribute name when this subtree came from a JSX/render prop (e.g. "rightButtons"). */
@@ -105,6 +127,8 @@ export type CompositionNode =
       isPartialRoot?: boolean
       /** True when ancestors are unknown (depth cut-off, test/story root, unconsumed prop fallback). */
       unknownAncestor?: boolean
+      /** True when this node is a shared static subtree reused across call sites. */
+      shared?: boolean
       textSample?: string
       children: CompositionNode[]
     }
@@ -115,6 +139,8 @@ export type CompositionNode =
       props?: Record<string, string | boolean | number>
       /** Prop names present on the element whose value is a dynamic (non-literal) expression. */
       presentProps?: string[]
+      /** Structured object/array prop values extracted from literal expressions or local consts. */
+      structuredProps?: Record<string, ExtractedObjectProp | ExtractedArrayProp>
       /** Literal inline style properties extracted from `style={{ ... }}`. */
       styleProps?: Record<string, string | number>
       /** JSX prop attribute name when this subtree came from a JSX/render prop. */
@@ -141,6 +167,8 @@ export type CompositionNode =
       isPartialRoot?: boolean
       /** True when ancestors are unknown (depth cut-off, test/story root, unconsumed prop fallback). */
       unknownAncestor?: boolean
+      /** True when this node is a shared static subtree reused across call sites. */
+      shared?: boolean
       textSample?: string
       children: CompositionNode[]
     }
@@ -213,8 +241,8 @@ export type PatternConfig = {
    */
   transparentComponents?: string[]
   /**
-   * DS components that act as global scope boundaries (implicit `stopAt`) for descendant/child
-   * checks (e.g. ["Modal", "Drawer", "Popover", "DropdownMenu"]).
+   * DS components that act as global scope boundaries (implicit `stopAt`) for descendant, child,
+   * and ancestor checks (e.g. ["Modal", "Drawer", "Popover", "DropdownMenu"]).
    */
   boundaryComponents?: string[]
   /** Override built-in neutral HTML containers treated as pass-through wrappers. */
@@ -235,7 +263,7 @@ export type PatternConfig = {
   overrides?: Record<string, PatternSeverityOverride>
   /** Maximum depth when inlining local helper components (default 8). */
   maxInlineDepth?: number
-  /** Maximum total inlined composition nodes before stopping further inlining (default 500_000). */
+  /** Maximum total inlined composition nodes before stopping further inlining (default 1_000_000). Use `recontent check --stats` to inspect utilization. */
   maxInlinedNodes?: number
 }
 
@@ -263,6 +291,9 @@ export type PropConstraint =
   | { present: true }
   | { absent: true }
   | { not: string | number | boolean }
+  | { object: Record<string, PropConstraint> }
+  | { every: PropConstraint }
+  | { some: PropConstraint }
 
 export type NodeSelector = {
   component?: string | string[]
@@ -278,13 +309,35 @@ export type NodeSelector = {
   style?: Record<string, PropConstraint>
 }
 
+/**
+ * Controls how wrapper nodes are traversed for child/parent matching:
+ * - `'semantic'` (default): unwraps neutral HTML tags (`transparentHtmlTags`), `transparentComponents`, fragments, and inlined local helpers.
+ * - `'immediate'`: matches direct children/parents; always unwraps fragments (`<>...</>`, `<Fragment>`, `<React.Fragment>`) and inlined local helpers, while stopping at real HTML elements (`<span>`, `<div>`) and `transparentComponents`.
+ */
 export type ChildMatchDepth = 'semantic' | 'immediate'
+
+export type AnatomyMatchDepth = ChildMatchDepth | 'descendant'
+
+export type AncestorConditionBase<TSelector> =
+  | TSelector
+  | {
+      match: TSelector
+      stopAt?: TSelector
+    }
+
+export type AncestorCondition = AncestorConditionBase<NodeSelector>
+
+export function isAncestorConditionObject<TSelector>(
+  value: AncestorConditionBase<TSelector> | undefined,
+): value is { match: TSelector; stopAt?: TSelector } {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) && 'match' in value
+}
 
 export type RuleCondition = {
   siblings?: { match: NodeSelector; min?: number; max?: number }
   descendants?: { match: NodeSelector; min?: number; max?: number; stopAt?: NodeSelector }
-  ancestor?: NodeSelector
-  notAncestor?: NodeSelector
+  ancestor?: AncestorCondition
+  notAncestor?: AncestorCondition
 }
 
 export type PatternNode = {
@@ -292,6 +345,12 @@ export type PatternNode = {
   component: string | string[]
   props?: Record<string, PropConstraint>
   cardinality?: '1' | '0..1' | '1..*' | '0..*' | { min?: number; max?: number }
+  /**
+   * When true, a required slot (`min > 0`) passes as long as at least one conditional branch
+   * renders `min` matching nodes (e.g. `{isTruncated && <Tooltip.Content />}`), while `max`,
+   * `order`, and `strictSlots` are still enforced on every branch.
+   */
+  allowConditional?: boolean
   order?: 'strict' | 'any'
   strictSlots?: boolean
   /**
@@ -306,8 +365,14 @@ export type PatternNode = {
   ownedByParent?: boolean
   /** Scopes this anatomy child slot to JSX passed via a specific prop (e.g. "rightButtons") instead of `children`. */
   prop?: string
-  /** Match depth for this anatomy child slot (`'semantic'` default or `'immediate'`). */
-  depth?: ChildMatchDepth
+  /**
+   * Match depth for this anatomy child slot (`'semantic'` default, `'immediate'`, or `'descendant'`).
+   * `'immediate'` unwraps fragments (`<>...</>`, `<Fragment>`, `<React.Fragment>`) and inlined local helpers,
+   * while stopping at real HTML elements (`<span>`, `<div>`) and `transparentComponents`.
+   */
+  depth?: AnatomyMatchDepth
+  /** Scope boundary selector for `depth: 'descendant'` and `ownedByParent`. */
+  stopAt?: NodeSelector
   /** Custom diagnostic message when this anatomy slot is violated. */
   message?: string
   /** Custom remediation suggestion when this anatomy slot is violated. */
@@ -332,6 +397,14 @@ export type PatternRuleAssertionBase<
   TPrefixes = string[],
 > =
   | {
+      /**
+       * Limits the worst-case number of matching descendants across rendered branches.
+       *
+       * Mutually exclusive guards on the same expression (`cond && ...` / `!cond && ...`, or
+       * `mode === 'a'` / `mode === 'b'`) are merged automatically. Independent boolean guards
+       * (`condA && ...` followed by `condB && ...`) are conservatively assumed able to co-occur
+       * unless rewritten as a ternary or explicitly negated.
+       */
       kind: 'maxDescendants'
       match: TSelector
       max: number
@@ -355,6 +428,13 @@ export type PatternRuleAssertionBase<
       inProp?: TInProp
     }
   | {
+      /**
+       * Forbids matching children under the `when` node.
+       *
+       * Tip: For components that clone props/refs onto their direct child (`cloneElement` / `asChild`,
+       * such as `Tooltip.Trigger`), prefer `forbidsChild` / `forbidsParent` with `depth: 'immediate'`
+       * over `forbidsDescendant` / `forbidsAncestor` so intentional `<span>` wrapper workarounds are allowed.
+       */
       kind: 'forbidsChild'
       match: TSelector
       depth?: ChildMatchDepth
@@ -375,10 +455,21 @@ export type PatternRuleAssertionBase<
       includeNestedScopes?: boolean
       inProp?: TInProp
     }
-  | { kind: 'requiresAncestor'; match: TSelector }
+  | { kind: 'requiresAncestor'; match: TSelector; stopAt?: TSelector }
   | { kind: 'requiresParent'; match: TSelector; depth?: ChildMatchDepth }
-  | { kind: 'forbidsAncestor'; match: TSelector }
-  | { kind: 'forbidsParent'; match: TSelector; depth?: ChildMatchDepth }
+  | { kind: 'forbidsAncestor'; match: TSelector; stopAt?: TSelector }
+  | {
+      /**
+       * Forbids the `when` node from having a matching parent.
+       *
+       * Tip: For components that clone props/refs onto their direct child (`cloneElement` / `asChild`),
+       * use `depth: 'immediate'` so intentional `<span>` wrapper workarounds are allowed while broken
+       * direct-child usages (including through fragments or inlined helpers) are still caught.
+       */
+      kind: 'forbidsParent'
+      match: TSelector
+      depth?: ChildMatchDepth
+    }
   | { kind: 'requiresSibling'; match: TSelector; adjacent?: boolean }
   | { kind: 'forbidsSibling'; match: TSelector; adjacent?: boolean }
   | { kind: 'siblingOrder'; order: readonly TSelector[] }
@@ -464,6 +555,13 @@ export type FindingFix = {
   description: string
 }
 
+export type RelatedLocation = {
+  /** Concise description of why this location is related (e.g. `offending ancestor <Box>`). */
+  message: string
+  /** Source location (`file:line:col`). */
+  sourceLoc: string
+}
+
 export type ConformanceFinding = {
   id: string
   /** Stable, line- and severity-independent key for ratcheting baselines. */
@@ -482,10 +580,16 @@ export type ConformanceFinding = {
   styleValue?: string
   structuralPath?: string
   sourceLoc?: string
+  /** 1-based line number of the finding in `file`, when known. */
+  line?: number
+  /** 1-based column number of the finding in `file`, when known. */
+  column?: number
   /** Call-site location when triggered via an inlined helper component. */
   callSiteLoc?: string
   /** Deduplicated call chains when a contextual finding is triggered via one or more call sites. */
   callSiteLocs?: string[]
+  /** Secondary locations identifying offending or conflicting related nodes (e.g. offending ancestor/descendant). */
+  relatedLocations?: RelatedLocation[]
   selector?: string
   file?: string
   dismissed?: boolean
@@ -504,8 +608,13 @@ export type CoverageBreakdown = {
   rawInteractiveHtml: number
   /** Neutral HTML layout containers (`div`, `span`, etc.), excluded from `dsCoveragePct`. */
   rawLayoutHtml: number
-  /** Non-DS custom/opaque components (counted in `dsCoveragePct` denominator). */
+  /** Non-DS opaque custom components (counted in `dsCoveragePct` denominator). */
   custom: number
+  /**
+   * Inlined local custom components whose rendered children are already expanded and counted
+   * directly; excluded from `dsCoveragePct` so modular React decomposition is not penalized.
+   */
+  customInlined?: number
   /**
    * Non-visual React/utility custom components (e.g. `Suspense`, `*.Provider`, `ErrorBoundary`,
    * and user-configured `patterns.nonVisualComponents`), excluded from `dsCoveragePct`.
@@ -618,8 +727,12 @@ export function visitPatternRuleAssertions(
       break
     }
     case 'requiresAncestor':
+    case 'forbidsAncestor': {
+      visitor.onSelector?.(rule.assert.match)
+      visitor.onSelector?.(rule.assert.stopAt)
+      break
+    }
     case 'requiresParent':
-    case 'forbidsAncestor':
     case 'forbidsParent':
     case 'requiresSibling':
     case 'forbidsSibling': {
@@ -716,6 +829,22 @@ function collectFromSelector(target: Set<string>, selector: NodeSelector | undef
   }
 }
 
+function collectFromAncestorCondition(
+  target: Set<string>,
+  ancestor: AncestorCondition | undefined,
+): void {
+  if (!ancestor) {
+    return
+  }
+
+  if (isAncestorConditionObject(ancestor)) {
+    collectFromSelector(target, ancestor.match)
+    collectFromSelector(target, ancestor.stopAt)
+  } else {
+    collectFromSelector(target, ancestor)
+  }
+}
+
 function collectFromCondition(target: Set<string>, condition: RuleCondition | undefined): void {
   if (!condition) {
     return
@@ -724,8 +853,8 @@ function collectFromCondition(target: Set<string>, condition: RuleCondition | un
   collectFromSelector(target, condition.siblings?.match)
   collectFromSelector(target, condition.descendants?.match)
   collectFromSelector(target, condition.descendants?.stopAt)
-  collectFromSelector(target, condition.ancestor)
-  collectFromSelector(target, condition.notAncestor)
+  collectFromAncestorCondition(target, condition.ancestor)
+  collectFromAncestorCondition(target, condition.notAncestor)
 }
 
 function collectFromAnatomy(target: Set<string>, node: PatternNode | undefined): void {
@@ -735,6 +864,7 @@ function collectFromAnatomy(target: Set<string>, node: PatternNode | undefined):
 
   addComponentNames(target, node.component)
   collectFromCondition(target, node.when)
+  collectFromSelector(target, node.stopAt)
 
   if (node.children) {
     for (const child of node.children) {

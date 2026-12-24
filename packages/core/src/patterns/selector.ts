@@ -1,9 +1,12 @@
 import {
   CompositionNode,
   DEFAULT_NON_VISUAL_COMPONENTS,
+  ExtractedArrayProp,
+  ExtractedObjectProp,
   NodeSelector,
   PropConstraint,
   RuleCondition,
+  isAncestorConditionObject,
 } from './model.js'
 
 export type CompiledSelector = {
@@ -93,7 +96,101 @@ export function matchesPropConstraint(
   value: string | boolean | number | undefined,
   isPresentDynamic: boolean,
   constraint: PropConstraint,
+  structuredValue?: ExtractedObjectProp | ExtractedArrayProp,
 ): boolean {
+  if ('object' in constraint) {
+    if (structuredValue?.kind !== 'object') {
+      return false
+    }
+
+    const entries = Object.entries(constraint.object)
+
+    for (let i = 0; i < entries.length; i++) {
+      const [subKey, subConstraint] = entries[i]
+      const rawSub =
+        structuredValue.props && Object.hasOwn(structuredValue.props, subKey)
+          ? structuredValue.props[subKey]
+          : undefined
+      const subScalar =
+        typeof rawSub === 'string' || typeof rawSub === 'number' || typeof rawSub === 'boolean'
+          ? rawSub
+          : undefined
+      const subStructured = typeof rawSub === 'object' && rawSub !== null ? rawSub : undefined
+      const subIsDynamic =
+        (structuredValue.presentProps?.includes(subKey) ?? false) || subStructured !== undefined
+
+      if (!matchesPropConstraint(subScalar, subIsDynamic, subConstraint, subStructured)) {
+        return false
+      }
+    }
+
+    return true
+  }
+
+  if ('every' in constraint) {
+    if (
+      structuredValue?.kind !== 'array' ||
+      structuredValue.hasSpread ||
+      structuredValue.items.length === 0
+    ) {
+      return false
+    }
+
+    for (let i = 0; i < structuredValue.items.length; i++) {
+      const item = structuredValue.items[i]
+
+      if (item === null) {
+        return false
+      }
+
+      const itemScalar = typeof item === 'object' ? undefined : item
+      const itemStructured = typeof item === 'object' ? item : undefined
+
+      if (
+        !matchesPropConstraint(
+          itemScalar,
+          itemStructured !== undefined,
+          constraint.every,
+          itemStructured,
+        )
+      ) {
+        return false
+      }
+    }
+
+    return true
+  }
+
+  if ('some' in constraint) {
+    if (structuredValue?.kind !== 'array') {
+      return false
+    }
+
+    for (let i = 0; i < structuredValue.items.length; i++) {
+      const item = structuredValue.items[i]
+
+      if (item === null) {
+        continue
+      }
+
+      const itemScalar = typeof item === 'object' ? undefined : item
+      const itemStructured = typeof item === 'object' ? item : undefined
+
+      if (
+        matchesPropConstraint(
+          itemScalar,
+          itemStructured !== undefined,
+          constraint.some,
+          itemStructured,
+        )
+      ) {
+        return true
+      }
+    }
+
+    return false
+  }
+
   if ('required' in constraint) {
     return (
       (value !== undefined && (typeof value !== 'string' || value.trim() !== '')) ||
@@ -110,10 +207,18 @@ export function matchesPropConstraint(
   }
 
   if ('not' in constraint) {
+    if (isPresentDynamic) {
+      return false
+    }
+
     return value === undefined || value !== constraint.not
   }
 
   if ('forbidden' in constraint) {
+    if (isPresentDynamic) {
+      return false
+    }
+
     return value === undefined || !constraint.forbidden.includes(value)
   }
 
@@ -223,8 +328,9 @@ export function matchesCompiledSelector(
         ? nodeProps[selector.singlePropKey]
         : undefined
     const isDynamic = node.presentProps?.includes(selector.singlePropKey) ?? false
+    const structuredVal = node.structuredProps?.[selector.singlePropKey]
 
-    if (!matchesPropConstraint(val, isDynamic, selector.singlePropConstraint!)) {
+    if (!matchesPropConstraint(val, isDynamic, selector.singlePropConstraint!, structuredVal)) {
       return false
     }
   } else if (selector.propEntries) {
@@ -234,13 +340,14 @@ export function matchesCompiledSelector(
 
     const nodeProps = node.props
     const present = node.presentProps
+    const structured = node.structuredProps
 
     for (let i = 0; i < selector.propEntries.length; i++) {
       const [propName, constraint] = selector.propEntries[i]
       const val = nodeProps && Object.hasOwn(nodeProps, propName) ? nodeProps[propName] : undefined
       const isDynamic = present?.includes(propName) ?? false
 
-      if (!matchesPropConstraint(val, isDynamic, constraint)) {
+      if (!matchesPropConstraint(val, isDynamic, constraint, structured?.[propName])) {
         return false
       }
     }
@@ -271,6 +378,12 @@ export function matchesSelector(node: CompositionNode, selector: NodeSelector): 
   return matchesCompiledSelector(node, compileSelector(selector))
 }
 
+export type CompiledAncestorQuery = {
+  match: CompiledSelector
+  matchIdx: number
+  stopAt?: CompiledSelector
+}
+
 export type CompiledCondition = {
   siblings?: { match: CompiledSelector; min?: number; max?: number }
   descendants?: {
@@ -281,21 +394,50 @@ export type CompiledCondition = {
     descendantCountCache: WeakMap<CompositionNode, number>
   }
   ancestor?: CompiledSelector
-  ancestorIdx?: number
+  ancestorQueryIdx?: number
   notAncestor?: CompiledSelector
-  notAncestorIdx?: number
+  notAncestorQueryIdx?: number
 }
 
 export function compileCondition(
   condition: RuleCondition | undefined,
-  registerAncestorSelector: (sel: CompiledSelector) => number,
+  registerAncestorQuery: (match: CompiledSelector, stopAt?: CompiledSelector) => number,
 ): CompiledCondition | undefined {
   if (!condition) {
     return undefined
   }
 
-  const ancestor = condition.ancestor ? compileSelector(condition.ancestor) : undefined
-  const notAncestor = condition.notAncestor ? compileSelector(condition.notAncestor) : undefined
+  let ancestor: CompiledSelector | undefined
+  let ancestorQueryIdx: number | undefined
+
+  if (condition.ancestor) {
+    if (isAncestorConditionObject(condition.ancestor)) {
+      ancestor = compileSelector(condition.ancestor.match)
+      const stopAt = condition.ancestor.stopAt
+        ? compileSelector(condition.ancestor.stopAt)
+        : undefined
+      ancestorQueryIdx = registerAncestorQuery(ancestor, stopAt)
+    } else {
+      ancestor = compileSelector(condition.ancestor)
+      ancestorQueryIdx = registerAncestorQuery(ancestor)
+    }
+  }
+
+  let notAncestor: CompiledSelector | undefined
+  let notAncestorQueryIdx: number | undefined
+
+  if (condition.notAncestor) {
+    if (isAncestorConditionObject(condition.notAncestor)) {
+      notAncestor = compileSelector(condition.notAncestor.match)
+      const stopAt = condition.notAncestor.stopAt
+        ? compileSelector(condition.notAncestor.stopAt)
+        : undefined
+      notAncestorQueryIdx = registerAncestorQuery(notAncestor, stopAt)
+    } else {
+      notAncestor = compileSelector(condition.notAncestor)
+      notAncestorQueryIdx = registerAncestorQuery(notAncestor)
+    }
+  }
 
   return {
     ...(condition.siblings
@@ -320,8 +462,12 @@ export function compileCondition(
           },
         }
       : {}),
-    ...(ancestor ? { ancestor, ancestorIdx: registerAncestorSelector(ancestor) } : {}),
-    ...(notAncestor ? { notAncestor, notAncestorIdx: registerAncestorSelector(notAncestor) } : {}),
+    ...(ancestor !== undefined && ancestorQueryIdx !== undefined
+      ? { ancestor, ancestorQueryIdx }
+      : {}),
+    ...(notAncestor !== undefined && notAncestorQueryIdx !== undefined
+      ? { notAncestor, notAncestorQueryIdx }
+      : {}),
   }
 }
 
@@ -383,21 +529,38 @@ export function selectorCanMatchComponentName(selector: CompiledSelector, name: 
   return false
 }
 
+/**
+ * Nodes that produce no real DOM/component wrapper and are always unwrapped,
+ * including under `depth: 'immediate'`: JSX fragments (`<>...</>`, `<Fragment>`,
+ * `<React.Fragment>`) and inlined local helper components.
+ */
+export function isAlwaysTransparentNode(node: CompositionNode): boolean {
+  if (node.kind === 'html') {
+    return node.tag === 'fragment'
+  }
+
+  if (node.kind === 'custom') {
+    return node.inlined === true || node.name === 'Fragment' || node.name === 'React.Fragment'
+  }
+
+  return false
+}
+
 export function isTransparentNode(
   node: CompositionNode,
   transparentComponents: ReadonlySet<string>,
   transparentHtmlTags: ReadonlySet<string>,
 ): boolean {
+  if (isAlwaysTransparentNode(node)) {
+    return true
+  }
+
   if (node.kind === 'ds') {
     return node.transparent === true || transparentComponents.has(node.component)
   }
 
   if (node.kind === 'html') {
     return node.transparent === true || transparentHtmlTags.has(node.tag)
-  }
-
-  if (node.kind === 'custom') {
-    return node.inlined === true
   }
 
   return false

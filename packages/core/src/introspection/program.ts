@@ -195,10 +195,11 @@ export function createIntrospectionProgram(options: {
   oldProgram?: ts.Program
 }): { program: ts.Program; configFiles: string[] } {
   const { entries, tsconfigPath } = options
+  const ambientDtsFiles = new Set<string>()
   const source = ts.readJsonConfigFile(tsconfigPath, ts.sys.readFile)
   const parsed = ts.parseJsonSourceFileConfigFileContent(
     source,
-    createScopedParseConfigHost(entries),
+    createScopedParseConfigHost(entries, ambientDtsFiles),
     path.dirname(tsconfigPath),
   )
 
@@ -213,6 +214,12 @@ export function createIntrospectionProgram(options: {
   // A solution-style tsconfig (`files: []` plus references) would otherwise
   // be silently applied with none of the options its project files set.
   const includedSet = new Set(parsed.fileNames.map((name) => path.resolve(name)))
+
+  for (const name of includedSet) {
+    if (/\.d\.[cm]?ts$/i.test(name)) {
+      ambientDtsFiles.add(name)
+    }
+  }
 
   for (const entry of entries) {
     if (!includedSet.has(entry)) {
@@ -230,7 +237,7 @@ export function createIntrospectionProgram(options: {
     noEmit: true,
   }
   const program = ts.createProgram({
-    rootNames: [...entries],
+    rootNames: [...new Set([...entries, ...ambientDtsFiles])],
     options: compilerOptions,
     host: createCachingHost(compilerOptions),
     oldProgram: options.oldProgram,

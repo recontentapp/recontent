@@ -71,6 +71,34 @@ export function validateCheckFlags(options: CheckOptions): string | undefined {
 }
 
 /**
+ * Collects all valid qualified (`patternId/ruleId`) and bare (`ruleId`) rule IDs for `patterns`,
+ * including `anatomy` and (only when `hasOwnedAnatomyChildren`) `anatomy-owned`.
+ * Shared across `--rule`, `--report-unused-ignore-directives`, and MCP `check_ui`.
+ */
+export function collectRuleIdsFromPatterns(patterns: readonly PatternSpec[]): Set<string> {
+  const ids = new Set<string>()
+
+  for (const p of patterns) {
+    if (p.anatomy) {
+      ids.add(`${p.id}/anatomy`)
+      ids.add('anatomy')
+
+      if (hasOwnedAnatomyChildren(p.anatomy)) {
+        ids.add(`${p.id}/anatomy-owned`)
+        ids.add('anatomy-owned')
+      }
+    }
+
+    for (const r of p.rules) {
+      ids.add(`${p.id}/${r.id}`)
+      ids.add(r.id)
+    }
+  }
+
+  return ids
+}
+
+/**
  * Shared pattern & rule selector used by both `recontent check` and MCP `check_ui`.
  */
 export function filterPatternsBySelection(
@@ -101,27 +129,7 @@ export function filterPatternsBySelection(
   }
 
   if (selectedRuleIds && selectedRuleIds.length > 0) {
-    const knownRuleIds = new Set<string>()
-    const knownBareRuleIds = new Set<string>()
-
-    for (const p of result) {
-      if (p.anatomy) {
-        knownRuleIds.add(`${p.id}/anatomy`)
-        knownBareRuleIds.add('anatomy')
-
-        if (hasOwnedAnatomyChildren(p.anatomy)) {
-          knownRuleIds.add(`${p.id}/anatomy-owned`)
-          knownBareRuleIds.add('anatomy-owned')
-        }
-      }
-
-      for (const r of p.rules) {
-        knownRuleIds.add(`${p.id}/${r.id}`)
-        knownBareRuleIds.add(r.id)
-      }
-    }
-
-    const allKnown = new Set([...knownRuleIds, ...knownBareRuleIds])
+    const allKnown = collectRuleIdsFromPatterns(result)
 
     for (const id of selectedRuleIds) {
       if (!allKnown.has(id)) {
@@ -185,7 +193,10 @@ export function buildRuleScopePredicate(
   for (const pattern of selectedPatterns) {
     if (pattern.anatomy) {
       activeLabels.add(`${pattern.id}/anatomy`)
-      activeLabels.add(`${pattern.id}/anatomy-owned`)
+
+      if (hasOwnedAnatomyChildren(pattern.anatomy)) {
+        activeLabels.add(`${pattern.id}/anatomy-owned`)
+      }
     }
 
     for (const rule of pattern.rules) {

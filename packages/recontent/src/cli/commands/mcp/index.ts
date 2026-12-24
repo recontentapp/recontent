@@ -179,6 +179,12 @@ function formatCheckUiReport(
       const loc = f.sourceLoc ?? f.file ?? '<unknown>'
       lines.push(`- **[${f.severity}]** \`${ruleLabel}\` at \`${loc}\`: ${f.message}`)
 
+      if (f.relatedLocations && f.relatedLocations.length > 0) {
+        for (const rel of f.relatedLocations) {
+          lines.push(`  - Related: ${rel.message} at \`${rel.sourceLoc}\``)
+        }
+      }
+
       if (f.suggestion) {
         lines.push(`  - Suggestion: ${f.suggestion}`)
       }

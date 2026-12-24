@@ -18,12 +18,24 @@ export const CHECK_FORMATS: CheckFormat[] = ['text', 'summary', 'json', 'sarif']
 export type CheckFailOn = 'error' | 'warning'
 export const CHECK_FAIL_ON: CheckFailOn[] = ['error', 'warning']
 
+export type CheckPhaseTimings = {
+  configMs: number
+  introspectionMs?: number
+  introspectionCached?: boolean
+  affectedMs?: number
+  collectMs: number
+  cacheMs?: number
+  extractMs: number
+  evaluateMs: number
+}
+
 export type CheckStatsPayload = {
   filesCollected: number
   filesAffected?: number
   filesIgnored: number
   dirsIgnored: number
   skippedDotDirs?: string[]
+  timings?: CheckPhaseTimings
 } & ExtractionDiagnostics
 
 type ColorMode = boolean | NodeJS.WriteStream
@@ -273,6 +285,10 @@ export function rebaseFindingPaths(
     ? rebaseCallChain(finding.callSiteLoc, fromRoot, toRoot)
     : undefined
   const callSiteLocs = finding.callSiteLocs?.map((c) => rebaseCallChain(c, fromRoot, toRoot))
+  const relatedLocations = finding.relatedLocations?.map((r) => ({
+    ...r,
+    sourceLoc: rebaseSourceLoc(r.sourceLoc, fromRoot, toRoot),
+  }))
 
   return {
     ...finding,
@@ -280,6 +296,7 @@ export function rebaseFindingPaths(
     ...(sourceLoc !== undefined ? { sourceLoc } : {}),
     ...(callSiteLoc !== undefined ? { callSiteLoc } : {}),
     ...(callSiteLocs !== undefined ? { callSiteLocs } : {}),
+    ...(relatedLocations !== undefined ? { relatedLocations } : {}),
   }
 }
 
@@ -329,6 +346,7 @@ export function formatTextReport(
     patternValidationErrors?: number
     patternValidationWarnings?: number
     unenforcedAnatomyCount?: number
+    partialScopeNote?: boolean
   },
 ): string {
   const {
@@ -347,6 +365,7 @@ export function formatTextReport(
     patternValidationErrors = 0,
     patternValidationWarnings = 0,
     unenforcedAnatomyCount = 0,
+    partialScopeNote = false,
   } = options
   const p = createPainter(color)
   const lines: string[] = []
@@ -402,6 +421,21 @@ export function formatTextReport(
       lines.push(` ${pad} ${p.dim('|')}`)
       lines.push(` ${p.dim(gutter)} ${p.dim('|')} ${sourceLine}`)
       lines.push(` ${pad} ${p.dim('|')} ${indent}${p.severity(f.severity, '^'.repeat(spanLen))}`)
+    }
+
+    if (f.relatedLocations && f.relatedLocations.length > 0) {
+      const shown = f.relatedLocations.slice(0, 3)
+
+      for (const rel of shown) {
+        lines.push(` ${helpPad} ${p.dim('=')} ${p.dim(`note: ${rel.message} at ${rel.sourceLoc}`)}`)
+      }
+
+      if (f.relatedLocations.length > 3) {
+        const remaining = f.relatedLocations.length - 3
+        lines.push(
+          ` ${helpPad} ${p.dim('=')} ${p.dim(`... and ${remaining} more ${remaining === 1 ? 'related location' : 'related locations'}`)}`,
+        )
+      }
     }
 
     const callSites =
@@ -533,6 +567,14 @@ export function formatTextReport(
     )
   }
 
+  if (partialScopeNote && (report.skippedUnknownChecks?.unknownAncestor ?? 0) > 0) {
+    lines.push(
+      p.dim(
+        'Note: Some ancestor/caller checks were skipped because only selected paths were checked; use --affected-files <file> to include caller context.',
+      ),
+    )
+  }
+
   return lines.join('\n')
 }
 
@@ -546,6 +588,7 @@ export function formatStatsLines(options: {
   report: ConformanceReport
   baselinedCount: number
   suppressedCount: number
+  timings?: CheckPhaseTimings
 }): string[] {
   const {
     fileCount,
@@ -557,6 +600,7 @@ export function formatStatsLines(options: {
     report,
     baselinedCount,
     suppressedCount,
+    timings,
   } = options
   const scopeSummary =
     affectedCount !== undefined
@@ -588,8 +632,14 @@ export function formatStatsLines(options: {
     lines.push(`Unresolved local imports: ${diagnostics.unresolvedImports.length}`)
   }
 
-  if (diagnostics.inlineBudgetExceeded) {
-    lines.push(`Inlining budget: reached (${diagnostics.inlinedNodes ?? 0} nodes)`)
+  if ((diagnostics.inlinedNodes ?? 0) > 0 || diagnostics.inlineBudgetExceeded) {
+    const used = (diagnostics.inlinedNodes ?? 0).toLocaleString('en-US')
+    const budget =
+      diagnostics.maxInlinedNodes !== undefined
+        ? ` / ${diagnostics.maxInlinedNodes.toLocaleString('en-US')}`
+        : ''
+    const suffix = diagnostics.inlineBudgetExceeded ? ' (budget reached)' : ''
+    lines.push(`Inlined nodes: ${used}${budget}${suffix}`)
   }
 
   if (report.skippedUnknownChecks) {
@@ -601,6 +651,34 @@ export function formatStatsLines(options: {
 
   if (suppressedCount > 0 || baselinedCount > 0) {
     lines.push(`Suppressed: ${suppressedCount} inline, ${baselinedCount} baselined`)
+  }
+
+  if (timings) {
+    const parts: string[] = [`config ${formatDuration(timings.configMs)}`]
+
+    if (timings.introspectionMs !== undefined) {
+      const cacheSuffix =
+        timings.introspectionCached === true
+          ? ' (cached)'
+          : timings.introspectionCached === false
+            ? ' (cold)'
+            : ''
+      parts.push(`introspection ${formatDuration(timings.introspectionMs)}${cacheSuffix}`)
+    }
+
+    if (timings.affectedMs !== undefined) {
+      parts.push(`affected ${formatDuration(timings.affectedMs)}`)
+    }
+
+    parts.push(`collect ${formatDuration(timings.collectMs)}`)
+
+    if (timings.cacheMs !== undefined) {
+      parts.push(`cache ${formatDuration(timings.cacheMs)}`)
+    }
+
+    parts.push(`extract ${formatDuration(timings.extractMs)}`)
+    parts.push(`evaluate ${formatDuration(timings.evaluateMs)}`)
+    lines.push(`Timings: ${parts.join(', ')}`)
   }
 
   return lines
@@ -623,6 +701,8 @@ export function formatSummaryReport(options: {
   patternValidationErrors?: number
   patternValidationWarnings?: number
   unenforcedAnatomyCount?: number
+  partialScopeNote?: boolean
+  timings?: CheckPhaseTimings
   color?: ColorMode
 }): string {
   const {
@@ -642,6 +722,8 @@ export function formatSummaryReport(options: {
     patternValidationErrors = 0,
     patternValidationWarnings = 0,
     unenforcedAnatomyCount = 0,
+    partialScopeNote = false,
+    timings,
     color = false,
   } = options
   const p = createPainter(color)
@@ -755,6 +837,7 @@ export function formatSummaryReport(options: {
     report,
     baselinedCount,
     suppressedCount,
+    timings,
   })) {
     lines.push(p.dim(statLine))
   }
@@ -771,6 +854,14 @@ export function formatSummaryReport(options: {
     lines.push(
       p.dim(
         `Note: ${plural(unenforcedAnatomyCount, 'pattern anatomy is', 'pattern anatomies are')} not enforced (set \`enforce: true\` on anatomy to check).`,
+      ),
+    )
+  }
+
+  if (partialScopeNote && (report.skippedUnknownChecks?.unknownAncestor ?? 0) > 0) {
+    lines.push(
+      p.dim(
+        'Note: Some ancestor/caller checks were skipped because only selected paths were checked; use --affected-files <file> to include caller context.',
       ),
     )
   }
@@ -910,27 +1001,55 @@ export function formatSarifReport(
               : f.callSiteLoc
                 ? [f.callSiteLoc]
                 : []
-          const relatedLocations = callSites
-            .map((chain, idx) => {
-              const leaf = chain.split(' -> ').at(-1) ?? chain
-              const callLoc = parseSourceLoc(leaf)
+          const rawRelatedLocations: {
+            message: { text: string }
+            physicalLocation: {
+              artifactLocation: { uri: string }
+              region?: { startLine: number; startColumn?: number }
+            }
+          }[] = []
 
-              if (!callLoc.file) {
-                return null
+          if (f.relatedLocations) {
+            for (const rel of f.relatedLocations) {
+              const relLoc = parseSourceLoc(rel.sourceLoc)
+
+              if (!relLoc.file) {
+                continue
               }
 
-              const region = buildSarifRegion(callLoc.line, callLoc.col)
-
-              return {
-                id: idx + 1,
-                message: { text: `Rendered via ${chain}` },
+              const relRegion = buildSarifRegion(relLoc.line, relLoc.col)
+              rawRelatedLocations.push({
+                message: { text: rel.message },
                 physicalLocation: {
-                  artifactLocation: { uri: encodeSarifUri(callLoc.file) },
-                  ...(region ? { region } : {}),
+                  artifactLocation: { uri: encodeSarifUri(relLoc.file) },
+                  ...(relRegion ? { region: relRegion } : {}),
                 },
-              }
+              })
+            }
+          }
+
+          for (const chain of callSites) {
+            const leaf = chain.split(' -> ').at(-1) ?? chain
+            const callLoc = parseSourceLoc(leaf)
+
+            if (!callLoc.file) {
+              continue
+            }
+
+            const callRegion = buildSarifRegion(callLoc.line, callLoc.col)
+            rawRelatedLocations.push({
+              message: { text: `Rendered via ${chain}` },
+              physicalLocation: {
+                artifactLocation: { uri: encodeSarifUri(callLoc.file) },
+                ...(callRegion ? { region: callRegion } : {}),
+              },
             })
-            .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+          }
+
+          const relatedLocations = rawRelatedLocations.map((entry, idx) => ({
+            id: idx + 1,
+            ...entry,
+          }))
           const level =
             f.severity === 'error' ? 'error' : f.severity === 'warning' ? 'warning' : 'note'
           const guidance = f.suggestion ?? f.fix?.description

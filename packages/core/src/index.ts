@@ -88,6 +88,7 @@ export {
   type DSComponentName,
   type PropConstraintInput,
   type TypedPatternConfigInput,
+  type UntypedAncestorConditionInput,
   type UntypedMultiRulePatternInput,
   type UntypedNodeSelectorInput,
   type UntypedPatternInput,
@@ -126,6 +127,8 @@ export { resolvePatterns } from './patterns/validate.js'
 export {
   PATTERN_CATEGORIES,
   PATTERN_STATUSES,
+  type AnatomyMatchDepth,
+  type AncestorCondition,
   type ChildMatchDepth,
   type CompositionNode,
   type ConformanceFinding,
@@ -147,6 +150,7 @@ export {
   type PatternSpec,
   type PatternStatus,
   type PropConstraint,
+  type RelatedLocation,
   type ResolvedPatterns,
   type RuleCondition,
 } from './patterns/model.js'

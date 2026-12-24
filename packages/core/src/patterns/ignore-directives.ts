@@ -1,4 +1,5 @@
 import { encodeBaselineFile } from './baseline-key.js'
+import { parseSourceLoc } from './findings.js'
 import { buildLineStarts, offsetToLine, offsetToLineCol } from './line-index.js'
 import { ConformanceFinding } from './model.js'
 
@@ -25,7 +26,7 @@ export type CommentLike = {
   end: number
 }
 
-export type UnusedDirectiveLevel = 'off' | 'warn' | 'warning' | 'error'
+export type UnusedDirectiveLevel = 'off' | 'warning' | 'error'
 
 const DIRECTIVE_RE =
   /(?:^|\r?\n)[ \t]*(?:\*[ \t]*)?recontent-ignore-(next-line|line|file)(?=$|[\s,])([^\r\n]*)/g
@@ -173,30 +174,6 @@ export function extractCssComments(css: string): CommentLike[] {
   return comments
 }
 
-function parseLineFromSourceLoc(sourceLoc?: string): number | undefined {
-  if (!sourceLoc) {
-    return undefined
-  }
-
-  const withCol = /:(\d+):\d+$/.exec(sourceLoc)
-
-  if (withCol) {
-    const line = Number(withCol[1])
-
-    return Number.isFinite(line) ? line : undefined
-  }
-
-  const lineOnly = /:(\d+)$/.exec(sourceLoc)
-
-  if (lineOnly) {
-    const line = Number(lineOnly[1])
-
-    return Number.isFinite(line) ? line : undefined
-  }
-
-  return undefined
-}
-
 function matchedRulesForDirective(
   directive: IgnoreDirective,
   finding: ConformanceFinding,
@@ -299,7 +276,7 @@ export function applyInlineIgnores(options: {
     }
 
     if (!matchedDirective) {
-      const findingLine = parseLineFromSourceLoc(finding.sourceLoc)
+      const findingLine = finding.line ?? parseSourceLoc(finding.sourceLoc).line
 
       if (findingLine !== undefined) {
         const lineDirectives = fileIndex.byTargetLine.get(findingLine)
@@ -376,13 +353,15 @@ export function applyInlineIgnores(options: {
         if (unknownRules.length > 0) {
           unusedDirectiveFindings.push({
             id: `unused-directive:${directive.file}:${directive.line}${idDisambig}:unknown`,
-            baselineKey: `recontent/unused-disable-directive:${encodedFile}:${baseKeyBody}-unknown`,
+            baselineKey: `recontent/unused-ignore-directive:${encodedFile}:${baseKeyBody}-unknown`,
             patternId: 'recontent',
             patternName: 'Recontent',
-            ruleId: 'unused-disable-directive',
+            ruleId: 'unused-ignore-directive',
             severity,
             message: `Unknown rule(s) in recontent-ignore-${directive.kind} directive: ${unknownRules.join(', ')}.`,
             sourceLoc: `${directive.file}:${directive.line}:${col}`,
+            line: directive.line,
+            column: col,
             file: directive.file,
           })
           continue
@@ -393,14 +372,16 @@ export function applyInlineIgnores(options: {
         if (!activeRuleIds && !usedWildcardDirectives.has(directive)) {
           unusedDirectiveFindings.push({
             id: `unused-directive:${directive.file}:${directive.line}${idDisambig}`,
-            baselineKey: `recontent/unused-disable-directive:${encodedFile}:${baseKeyBody}`,
+            baselineKey: `recontent/unused-ignore-directive:${encodedFile}:${baseKeyBody}`,
             patternId: 'recontent',
             patternName: 'Recontent',
-            ruleId: 'unused-disable-directive',
+            ruleId: 'unused-ignore-directive',
             severity,
             message: `Unused recontent-ignore-${directive.kind} directive.`,
             suggestion: 'Remove the unused ignore directive.',
             sourceLoc: `${directive.file}:${directive.line}:${col}`,
+            line: directive.line,
+            column: col,
             file: directive.file,
           })
         }
@@ -414,14 +395,16 @@ export function applyInlineIgnores(options: {
           const rulesSuffix = ` (${unusedRules.join(', ')})`
           unusedDirectiveFindings.push({
             id: `unused-directive:${directive.file}:${directive.line}${idDisambig}`,
-            baselineKey: `recontent/unused-disable-directive:${encodedFile}:${baseKeyBody}`,
+            baselineKey: `recontent/unused-ignore-directive:${encodedFile}:${baseKeyBody}`,
             patternId: 'recontent',
             patternName: 'Recontent',
-            ruleId: 'unused-disable-directive',
+            ruleId: 'unused-ignore-directive',
             severity,
             message: `Unused recontent-ignore-${directive.kind} directive${rulesSuffix}.`,
             suggestion: 'Remove the unused ignore directive.',
             sourceLoc: `${directive.file}:${directive.line}:${col}`,
+            line: directive.line,
+            column: col,
             file: directive.file,
           })
         }

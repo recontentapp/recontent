@@ -43,6 +43,8 @@ export type Components = {
   watch: string[]
   /** Pass back as `oldProgram`. Absent when the cache answered. */
   program?: ts.Program
+  /** True when loaded from disk cache, false when freshly introspected. */
+  cached?: boolean
 }
 
 /**
@@ -91,6 +93,7 @@ export async function loadIntrospection(
       introspection: cachedFull.introspection,
       warnings: cachedFull.warnings,
       watch: watchableFiles(entryPaths, cachedFull.files),
+      cached: true,
     }
   }
 
@@ -137,6 +140,7 @@ export async function loadIntrospection(
       introspection: cachedCheck.introspection,
       warnings: cachedCheck.warnings,
       watch: watchableFiles(entryPaths, cachedCheck.files),
+      cached: true,
     }
   }
 
@@ -179,6 +183,7 @@ export async function loadIntrospection(
     warnings,
     watch,
     program: result.program,
+    cached: false,
   }
 }
 

@@ -1,12 +1,14 @@
 import { closestMatches } from '../closest-matches.js'
 import { ComponentInfo, PropInfo } from '../introspection/model.js'
 import {
+  AncestorCondition,
   NodeSelector,
   PatternNode,
   PatternSpec,
   PropConstraint,
   RuleCondition,
   compareCodepoints,
+  isAncestorConditionObject,
   visitPatternRuleAssertions,
 } from './model.js'
 import {
@@ -151,6 +153,19 @@ export function collectPatternPropRequirements(
     }
   }
 
+  function walkAncestorCondition(ancestor: AncestorCondition | undefined): void {
+    if (!ancestor) {
+      return
+    }
+
+    if (isAncestorConditionObject(ancestor)) {
+      walkSelector(ancestor.match)
+      walkSelector(ancestor.stopAt)
+    } else {
+      walkSelector(ancestor)
+    }
+  }
+
   function walkCondition(condition: RuleCondition | undefined): void {
     if (!condition) {
       return
@@ -159,8 +174,8 @@ export function collectPatternPropRequirements(
     walkSelector(condition.siblings?.match)
     walkSelector(condition.descendants?.match)
     walkSelector(condition.descendants?.stopAt)
-    walkSelector(condition.ancestor)
-    walkSelector(condition.notAncestor)
+    walkAncestorCondition(condition.ancestor)
+    walkAncestorCondition(condition.notAncestor)
   }
 
   function walkAnatomy(node: PatternNode | undefined): void {
@@ -170,6 +185,7 @@ export function collectPatternPropRequirements(
 
     record(node.component, node.props)
     walkCondition(node.when)
+    walkSelector(node.stopAt)
 
     if (node.children) {
       for (const child of node.children) {
@@ -428,13 +444,31 @@ export function validatePatternsAgainstComponents(options: {
     return matches.length > 0 ? ` Did you mean ${matches.map((m) => `"${m}"`).join(', ')}?` : ''
   }
 
+  function namespacePrefixHint(name: string): string | undefined {
+    const prefixed = byPrefix.get(name)
+
+    if (!prefixed || prefixed.length === 0) {
+      return undefined
+    }
+
+    const examples = prefixed
+      .slice(0, 2)
+      .map((c) => `"${c.name}"`)
+      .join(', ')
+
+    return `"${name}" is a namespace prefix — did you mean ${examples}, or "${name}.*"?`
+  }
+
   if (transparentComponents) {
     for (const name of transparentComponents) {
       if (!byName.has(name)) {
+        const nsHint = namespacePrefixHint(name)
         addDiagnostic({
           severity: 'warning',
           patternId: 'patterns.transparentComponents',
-          message: `Unknown transparent component "${name}".${suggest(name, allNames)}`,
+          message: nsHint
+            ? `Unknown transparent component "${name}". ${nsHint}`
+            : `Unknown transparent component "${name}".${suggest(name, allNames)}`,
         })
       }
     }
@@ -443,10 +477,13 @@ export function validatePatternsAgainstComponents(options: {
   if (boundaryComponents) {
     for (const name of boundaryComponents) {
       if (!byName.has(name)) {
+        const nsHint = namespacePrefixHint(name)
         addDiagnostic({
           severity: 'warning',
           patternId: 'patterns.boundaryComponents',
-          message: `Unknown boundary component "${name}".${suggest(name, allNames)}`,
+          message: nsHint
+            ? `Unknown boundary component "${name}". ${nsHint}`
+            : `Unknown boundary component "${name}".${suggest(name, allNames)}`,
         })
       }
     }
@@ -472,11 +509,14 @@ export function validatePatternsAgainstComponents(options: {
     const found = byName.get(name)
 
     if (!found) {
+      const nsHint = namespacePrefixHint(name)
       addDiagnostic({
         severity: 'warning',
         patternId,
         ruleId,
-        message: `Unknown component "${name}" in pattern "${patternId}".${suggest(name, allNames)}`,
+        message: nsHint
+          ? `Unknown component "${name}" in pattern "${patternId}". ${nsHint}`
+          : `Unknown component "${name}" in pattern "${patternId}".${suggest(name, allNames)}`,
       })
 
       return []
@@ -632,6 +672,23 @@ export function validatePatternsAgainstComponents(options: {
     return matched.length > 0 ? matched : [...(inheritedMatched ?? [])]
   }
 
+  function checkAncestorCondition(
+    ancestor: AncestorCondition | undefined,
+    patternId: string,
+    ruleId?: string,
+  ): void {
+    if (!ancestor) {
+      return
+    }
+
+    if (isAncestorConditionObject(ancestor)) {
+      checkSelector(ancestor.match, patternId, ruleId)
+      checkSelector(ancestor.stopAt, patternId, ruleId)
+    } else {
+      checkSelector(ancestor, patternId, ruleId)
+    }
+  }
+
   function checkCondition(
     condition: RuleCondition | undefined,
     patternId: string,
@@ -644,8 +701,8 @@ export function validatePatternsAgainstComponents(options: {
     checkSelector(condition.siblings?.match, patternId, ruleId)
     checkSelector(condition.descendants?.match, patternId, ruleId)
     checkSelector(condition.descendants?.stopAt, patternId, ruleId)
-    checkSelector(condition.ancestor, patternId, ruleId)
-    checkSelector(condition.notAncestor, patternId, ruleId)
+    checkAncestorCondition(condition.ancestor, patternId, ruleId)
+    checkAncestorCondition(condition.notAncestor, patternId, ruleId)
   }
 
   function checkAnatomy(node: PatternNode | undefined, patternId: string): void {
@@ -657,6 +714,7 @@ export function validatePatternsAgainstComponents(options: {
     const matched = list.flatMap((name) => checkComponentName(name, patternId))
     checkProps(matched, node.props, patternId)
     checkCondition(node.when, patternId)
+    checkSelector(node.stopAt, patternId)
 
     if (node.children) {
       for (const child of node.children) {

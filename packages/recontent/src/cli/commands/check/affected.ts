@@ -72,6 +72,45 @@ export function isAffectedSeedRelevant(anchorRoot: string, seed: string): boolea
   }
 }
 
+function buildGitScopePathspecs(
+  gitRoot: string,
+  realAnchorRoot: string,
+  extraAbsPaths?: readonly string[],
+): string[] {
+  const relAnchor = toPosix(path.relative(gitRoot, realAnchorRoot))
+
+  if (
+    !relAnchor ||
+    relAnchor === '.' ||
+    relAnchor.startsWith('../') ||
+    path.isAbsolute(relAnchor)
+  ) {
+    return []
+  }
+
+  const specs = new Set<string>([relAnchor])
+
+  if (extraAbsPaths) {
+    for (const rawAbs of extraAbsPaths) {
+      const realAbs = safeRealpath(rawAbs)
+      const rel = toPosix(path.relative(gitRoot, realAbs))
+
+      if (
+        rel &&
+        rel !== '.' &&
+        !rel.startsWith('../') &&
+        !path.isAbsolute(rel) &&
+        rel !== relAnchor &&
+        !rel.startsWith(`${relAnchor}/`)
+      ) {
+        specs.add(rel)
+      }
+    }
+  }
+
+  return [...specs]
+}
+
 /**
  * Resolves the directly changed seed files for `--affected` / `--affected-files`
  * (anchored to `anchorRoot`). Runs before file collection and extraction so invalid
@@ -85,8 +124,13 @@ export function resolveAffectedSeeds(options: {
   explicitFiles?: readonly string[]
   /** Optional pre-resolved git repository root to avoid redundant `git rev-parse` calls. */
   gitRoot?: string
+  /**
+   * Optional additional absolute paths outside `anchorRoot` (e.g. external config imports,
+   * extended local snapshots, or positional targets) to include in git pathspecs.
+   */
+  scopeAbsPaths?: readonly string[]
 }): Set<string> {
-  const { cwd, gitRef, explicitFiles } = options
+  const { cwd, gitRef, explicitFiles, scopeAbsPaths } = options
   const anchorRoot = path.resolve(options.anchorRoot ?? cwd)
   const resolvedCwd = path.resolve(cwd)
   const seeds = new Set<string>()
@@ -124,6 +168,7 @@ export function resolveAffectedSeeds(options: {
     }
 
     const realAnchorRoot = safeRealpath(anchorRoot)
+    const scopePathspecs = buildGitScopePathspecs(gitRoot, realAnchorRoot, scopeAbsPaths)
     const maxBuffer = 64 * 1024 * 1024
 
     try {
@@ -138,6 +183,7 @@ export function resolveAffectedSeeds(options: {
           '--end-of-options',
           ref,
           '--',
+          ...scopePathspecs,
         ],
         {
           cwd: gitRoot,
@@ -154,16 +200,16 @@ export function resolveAffectedSeeds(options: {
         }
       }
 
-      const untrackedOut = execFileSync(
-        'git',
-        ['ls-files', '--others', '--exclude-standard', '-z'],
-        {
-          cwd: gitRoot,
-          encoding: 'utf8',
-          maxBuffer,
-          stdio: ['ignore', 'pipe', 'pipe'],
-        },
-      )
+      const untrackedArgs =
+        scopePathspecs.length > 0
+          ? ['ls-files', '--others', '--exclude-standard', '-z', '--', ...scopePathspecs]
+          : ['ls-files', '--others', '--exclude-standard', '-z']
+      const untrackedOut = execFileSync('git', untrackedArgs, {
+        cwd: gitRoot,
+        encoding: 'utf8',
+        maxBuffer,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
 
       for (const entry of untrackedOut.split('\0')) {
         if (entry) {

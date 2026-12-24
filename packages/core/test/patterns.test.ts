@@ -3415,14 +3415,22 @@ describe('round 4 feedback regressions', () => {
     expect(layoutReport.dsCoveragePct).toBeNull()
   })
 
-  test('applyInlineIgnores supports "warning" as a level alongside "warn"', () => {
+  test('applyInlineIgnores emits unused-ignore-directive with numeric line and column', () => {
     const res = applyInlineIgnores({
       findings: [],
-      directives: [{ file: 'src/A.tsx', kind: 'next-line', line: 1, targetLine: 2, rules: [] }],
+      directives: [
+        { file: 'src/A.tsx', kind: 'next-line', line: 3, column: 5, targetLine: 4, rules: [] },
+      ],
       reportUnused: 'warning',
     })
     expect(res.unusedDirectiveFindings).toHaveLength(1)
     expect(res.unusedDirectiveFindings[0].severity).toBe('warning')
+    expect(res.unusedDirectiveFindings[0].ruleId).toBe('unused-ignore-directive')
+    expect(res.unusedDirectiveFindings[0].baselineKey).toMatch(
+      /^recontent\/unused-ignore-directive:/,
+    )
+    expect(res.unusedDirectiveFindings[0].line).toBe(3)
+    expect(res.unusedDirectiveFindings[0].column).toBe(5)
   })
 
   test('field-test feedback: requiresChild semantic default, requiresDescendant + includeNestedScopes, multi-prop propConstraints, optional noRawHtml.useInstead, no Studio selector, and fast affectedSeeds extraction', () => {
@@ -4221,19 +4229,37 @@ describe('round 4 feedback regressions', () => {
     fs.writeFileSync(path.join(cacheDir, 'src/util.ts'), `export const x = 1\n`)
 
     const cache1 = loadImportEdgeCache(cacheDir)
-    expect(cache1.getScan('src/A.tsx')).toEqual({ specifiers: ['./barrel'], isBarrel: false })
-    expect(cache1.getScan('src/barrel.ts')).toEqual({ specifiers: ['./B'], isBarrel: true })
+    expect(cache1.getScan('src/A.tsx')).toEqual({
+      specifiers: ['./barrel'],
+      isBarrel: false,
+      importedSymbols: { './barrel': ['B'] },
+    })
+    expect(cache1.getScan('src/barrel.ts')).toEqual({
+      specifiers: ['./B'],
+      isBarrel: true,
+      importedSymbols: { './B': ['B'] },
+      barrelReexports: { './B': ['B'] },
+    })
     expect(cache1.getScan('src/util.ts')).toEqual({ specifiers: [], isBarrel: false })
     cache1.save()
 
     const cacheFile = path.join(cacheDir, '.recontent', 'import-edges.json')
     expect(fs.existsSync(cacheFile)).toBe(true)
 
-    // Warm reload hits cache without re-writing
+    // Warm reload hits cache without re-writing and preserves string-table encoded symbols
     const mtimeBefore = fs.statSync(cacheFile).mtimeMs
     const cache2 = loadImportEdgeCache(cacheDir)
-    expect(cache2.getScan('src/A.tsx')).toEqual({ specifiers: ['./barrel'], isBarrel: false })
-    expect(cache2.getScan('src/barrel.ts')).toEqual({ specifiers: ['./B'], isBarrel: true })
+    expect(cache2.getScan('src/A.tsx')).toEqual({
+      specifiers: ['./barrel'],
+      isBarrel: false,
+      importedSymbols: { './barrel': ['B'] },
+    })
+    expect(cache2.getScan('src/barrel.ts')).toEqual({
+      specifiers: ['./B'],
+      isBarrel: true,
+      importedSymbols: { './B': ['B'] },
+      barrelReexports: { './B': ['B'] },
+    })
     cache2.save()
     expect(fs.statSync(cacheFile).mtimeMs).toBe(mtimeBefore)
 
@@ -4243,9 +4269,14 @@ describe('round 4 feedback regressions', () => {
       `import { C } from './C'\nexport const A = () => <C />\n`,
     )
     const cache3 = loadImportEdgeCache(cacheDir)
-    expect(cache3.getScan('src/A.tsx')).toEqual({ specifiers: ['./C'], isBarrel: false })
+    expect(cache3.getScan('src/A.tsx')).toEqual({
+      specifiers: ['./C'],
+      isBarrel: false,
+      importedSymbols: { './C': ['C'] },
+    })
     cache3.save({ pruneTo: [new Set(['src/A.tsx'])] })
     const rawCache = JSON.parse(fs.readFileSync(cacheFile, 'utf8'))
+    expect(Array.isArray(rawCache.strings)).toBe(true)
     expect(Object.keys(rawCache.entries)).toEqual(['src/A.tsx'])
   })
 
@@ -4870,5 +4901,401 @@ describe('round 4 feedback regressions', () => {
     for (const [rule, expectedSubstring] of invalidAssertions) {
       expect(validatePatternSpec({ ...baseSpec, rules: [rule] })).toContain(expectedSubstring)
     }
+  })
+
+  test('v0.7.0 feedback: omitted eq/oneOf propConstraints, dynamic not/forbidden, object-literal JSX, && hint, namespace diagnostics, nested object/array props, symbol-aware barrels, and static subtree memoization', () => {
+    // 1. Bug #1: propConstraints eq / oneOf flag omitted props, but skip dynamic & spread props
+    const nestedTextPattern = definePattern({
+      id: 'nested-text',
+      rules: [
+        {
+          id: 'nested-text-requires-span',
+          severity: 'error',
+          when: { component: 'Text', props: { as: { not: 'span' } } },
+          condition: { ancestor: 'Text' },
+          assert: { kind: 'propConstraints', props: { as: 'span' } },
+          message: 'Nested Text must render as span.',
+        },
+        {
+          id: 'badge-tone-oneof',
+          severity: 'warning',
+          when: 'Badge',
+          assert: { kind: 'propConstraints', props: { tone: ['info', 'warn'] } },
+          message: 'Badge requires tone info or warn.',
+        },
+      ],
+    })
+    const bug1Tree = extractCompositionTreeFromTsx({
+      files: {
+        'src/TextCases.tsx': [
+          "import { Text, Badge } from 'design-system'",
+          'export function TextCases({ tag, props }: { tag: string; props: Record<string, unknown> }) {',
+          '  return (',
+          '    <>',
+          '      <Text>Hello <Text>world</Text></Text>',
+          '      <Text>Hello <Text as="span">ok</Text></Text>',
+          '      <Text>Hello <Text as={tag}>dynamic</Text></Text>',
+          '      <Text>Hello <Text {...props}>spread</Text></Text>',
+          '      <Badge />',
+          '      <Badge tone="info" />',
+          '      <Badge tone={tag} />',
+          '      <Badge {...props} />',
+          '    </>',
+          '  )',
+          '}',
+        ].join('\n'),
+      },
+      dsSpecifiers: ['design-system'],
+    })
+    const bug1Report = evaluatePatterns({ tree: bug1Tree, patterns: [nestedTextPattern] })
+    expect(
+      bug1Report.findings.filter((f) => f.ruleId === 'nested-text-requires-span'),
+    ).toHaveLength(1)
+    expect(bug1Report.findings.filter((f) => f.ruleId === 'badge-tone-oneof')).toHaveLength(1)
+
+    // 2. Bug #2: dynamic props do not match `not` or `forbidden` in selectors
+    const popoverPattern = definePattern({
+      id: 'popover-trigger',
+      rules: [
+        {
+          id: 'not-click',
+          severity: 'warning',
+          when: { component: 'Popover', props: { triggerMode: { not: 'click' } } },
+          assert: { kind: 'forbidsDescendant', match: 'Button' },
+          message: 'No Button inside non-click Popover.',
+        },
+        {
+          id: 'forbidden-click',
+          severity: 'warning',
+          when: { component: 'Popover', props: { triggerMode: { forbidden: ['click'] } } },
+          assert: { kind: 'forbidsDescendant', match: 'Link' },
+          message: 'No Link inside non-click Popover.',
+        },
+      ],
+    })
+    const bug2Tree = extractCompositionTreeFromTsx({
+      files: {
+        'src/PopoverCases.tsx': [
+          "import { Popover, Button, Link } from 'design-system'",
+          'export function PopoverCases({ interactive }: { interactive: boolean }) {',
+          '  return (',
+          '    <>',
+          "      <Popover triggerMode={interactive ? 'click' : 'hover'}><Button /><Link /></Popover>",
+          '      <Popover triggerMode="hover"><Button /><Link /></Popover>',
+          '      <Popover><Button /><Link /></Popover>',
+          '    </>',
+          '  )',
+          '}',
+        ].join('\n'),
+      },
+      dsSpecifiers: ['design-system'],
+    })
+    const bug2Report = evaluatePatterns({ tree: bug2Tree, patterns: [popoverPattern] })
+    // Dynamic Popover produces 0 findings; static "hover" and omitted Popover each fire both rules (2 + 2 = 4)
+    expect(bug2Report.findings.filter((f) => f.ruleId === 'not-click')).toHaveLength(2)
+    expect(bug2Report.findings.filter((f) => f.ruleId === 'forbidden-click')).toHaveLength(2)
+
+    // 3. Edge Case #1: JSX inside object literals (e.g. react-i18next <Trans components={...} />)
+    const listPattern = definePattern({
+      id: 'list-rules',
+      rules: [
+        {
+          id: 'li-parent',
+          severity: 'error',
+          when: 'ListItem',
+          assert: { kind: 'requiresParent', match: 'UnorderedList' },
+          message: 'ListItem requires UnorderedList parent.',
+        },
+        {
+          id: 'li-no-legacy',
+          severity: 'warning',
+          when: { component: 'ListItem', props: { legacy: true } },
+          assert: { kind: 'forbidsComponent' },
+          message: 'Avoid legacy ListItem.',
+        },
+      ],
+    })
+    const transTree = extractCompositionTreeFromTsx({
+      files: {
+        'src/TransCases.tsx': [
+          "import { UnorderedList, ListItem } from 'design-system'",
+          'const moduleMap = { li: <ListItem /> }',
+          'export function TransCases({ mode }: { mode: "a" | "b" }) {',
+          '  const localMap = { ul: <UnorderedList />, li: <ListItem legacy /> }',
+          '  return (',
+          '    <>',
+          '      <Trans components={localMap} />',
+          '      <Trans components={{ ul: <UnorderedList />, li: <div><ListItem /></div> }} />',
+          '      {{ a: <ListItem />, b: <ListItem /> }[mode]}',
+          '    </>',
+          '  )',
+          '}',
+        ].join('\n'),
+      },
+      dsSpecifiers: ['design-system'],
+    })
+    const transReport = evaluatePatterns({ tree: transTree, patterns: [listPattern] })
+    // Indexed lookup `{ a: <ListItem />, b: <ListItem /> }[mode]` still flags both ListItem branches (2 findings);
+    // localMap, inline components={{ ... }}, and moduleMap skip requiresParent and increment unknownAncestor
+    expect(transReport.findings.filter((f) => f.ruleId === 'li-parent')).toHaveLength(2)
+    expect(transReport.skippedUnknownChecks?.unknownAncestor).toBeGreaterThanOrEqual(3)
+    // Element-level rule on <ListItem legacy /> inside object literal STILL fires
+    expect(transReport.findings.filter((f) => f.ruleId === 'li-no-legacy')).toHaveLength(1)
+
+    // 4. Edge Case #2: Independent && guards triggering maxDescendants get mutually-exclusive hint
+    const stackPattern = definePattern({
+      id: 'button-stack',
+      rules: [
+        {
+          id: 'max-one',
+          severity: 'warning',
+          when: 'ButtonStack',
+          assert: { kind: 'maxDescendants', match: 'Button', max: 1 },
+          message: 'At most 1 Button.',
+        },
+      ],
+    })
+    const stackTree = extractCompositionTreeFromTsx({
+      files: {
+        'src/Stack.tsx': [
+          "import { ButtonStack, Button } from 'design-system'",
+          'export function Stack({ a, b }: { a: boolean; b: boolean }) {',
+          '  return <ButtonStack>{a && <Button />}{b && <Button />}</ButtonStack>',
+          '}',
+        ].join('\n'),
+      },
+      dsSpecifiers: ['design-system'],
+    })
+    const stackReport = evaluatePatterns({ tree: stackTree, patterns: [stackPattern] })
+    expect(stackReport.findings).toHaveLength(1)
+    expect(stackReport.findings[0].suggestion).toContain('mutually exclusive at runtime')
+
+    // 5. Edge Case #3: Plain namespace export diagnostic
+    const nsDiags = validatePatternsAgainstComponents({
+      components: [
+        {
+          name: 'Select.Root',
+          sourceFilePath: 'src/Select.tsx',
+          documented: true,
+          props: [],
+          inherits: [],
+          references: [],
+        },
+        {
+          name: 'Select.Input',
+          sourceFilePath: 'src/Select.tsx',
+          documented: true,
+          props: [],
+          inherits: [],
+          references: [],
+        },
+      ],
+      patterns: [
+        definePattern({
+          id: 'ns-check',
+          rules: [{ id: 'r1', when: 'Select', assert: { kind: 'forbidsComponent' } }],
+        }),
+      ],
+    })
+    expect(nsDiags[0]?.message).toBe(
+      'Unknown component "Select" in pattern "ns-check". "Select" is a namespace prefix — did you mean "Select.Root", "Select.Input", or "Select.*"?',
+    )
+
+    // 6. Nested object-prop & array-of-objects prop constraints
+    const nestedPropPattern = definePattern({
+      id: 'nested-props',
+      rules: [
+        {
+          id: 'alert-action-link',
+          severity: 'error',
+          when: { component: 'Alert', props: { action: { object: { asChild: true } } } },
+          assert: { kind: 'requiresDescendant', match: 'Link', inProp: 'action' },
+          message: 'Alert with action.asChild requires Link in action.',
+        },
+        {
+          id: 'alert-action-children',
+          severity: 'warning',
+          when: { component: 'Alert', props: { action: { object: { asChild: true } } } },
+          assert: {
+            kind: 'propConstraints',
+            props: { action: { object: { asChild: true, children: { present: true } } } },
+          },
+          message: 'Alert action.asChild requires children.',
+        },
+        {
+          id: 'group-every-radio',
+          severity: 'error',
+          when: 'ButtonGroup',
+          assert: {
+            kind: 'propConstraints',
+            props: {
+              options: { every: { object: { label: { required: true }, role: 'radio' } } },
+            },
+          },
+          message: 'Every option must have label and role="radio".',
+        },
+        {
+          id: 'group-some-radio',
+          severity: 'warning',
+          when: { component: 'ButtonGroup', props: { exclusive: true } },
+          assert: {
+            kind: 'propConstraints',
+            props: { options: { some: { object: { role: 'radio' } } } },
+          },
+          message: 'Exclusive ButtonGroup must have at least one radio option.',
+        },
+      ],
+    })
+    const nestedPropTree = extractCompositionTreeFromTsx({
+      files: {
+        'src/NestedProps.tsx': [
+          "import { Alert, Link, ButtonGroup } from 'design-system'",
+          'const badOptions = [{ label: "A", role: "radio" }, { label: "B" }]',
+          'export function NestedProps({ extra, dyn }: { extra: unknown[]; dyn: unknown }) {',
+          '  const okOptions = [{ label: "A", role: "radio" }]',
+          '  return (',
+          '    <>',
+          '      <Alert action={{ asChild: true, children: <Link /> }} />',
+          '      <Alert action={{ asChild: true }} />',
+          '      <ButtonGroup options={okOptions} />',
+          '      <ButtonGroup options={badOptions} />',
+          '      <ButtonGroup options={[{ label: "A", role: "radio" }, dyn, ...extra]} />',
+          '      <ButtonGroup exclusive options={[{ label: "A", role: "button" }]} />',
+          '      <ButtonGroup exclusive options={[{ label: "A", role: "button" }, ...extra]} />',
+          '    </>',
+          '  )',
+          '}',
+        ].join('\n'),
+      },
+      dsSpecifiers: ['design-system'],
+    })
+    const nestedPropReport = evaluatePatterns({
+      tree: nestedPropTree,
+      patterns: [nestedPropPattern],
+    })
+    expect(nestedPropReport.findings.filter((f) => f.ruleId === 'alert-action-link')).toHaveLength(
+      1,
+    )
+    expect(
+      nestedPropReport.findings.filter((f) => f.ruleId === 'alert-action-children'),
+    ).toHaveLength(1)
+    expect(nestedPropReport.findings.filter((f) => f.ruleId === 'group-every-radio')).toHaveLength(
+      3,
+    )
+    expect(nestedPropReport.findings.filter((f) => f.ruleId === 'group-some-radio')).toHaveLength(1)
+
+    // Validation rejects malformed object / every / some constraints
+    expect(
+      validatePatternSpec({
+        schemaVersion: '1',
+        id: 'bad-nested',
+        name: 'Bad',
+        status: 'recommended',
+        relatedComponents: [],
+        rules: [
+          {
+            id: 'r1',
+            severity: 'error',
+            message: 'm',
+            when: { component: 'Alert', props: { action: { object: {} } } },
+            assert: { kind: 'forbidsComponent' },
+          },
+        ],
+      }),
+    ).toContain('expected at least one prop constraint')
+    expect(
+      validatePatternSpec({
+        schemaVersion: '1',
+        id: 'bad-every',
+        name: 'Bad',
+        status: 'recommended',
+        relatedComponents: [],
+        rules: [
+          {
+            id: 'r1',
+            severity: 'error',
+            message: 'm',
+            when: { component: 'ButtonGroup', props: { options: { every: {} as never } } },
+            assert: { kind: 'forbidsComponent' },
+          },
+        ],
+      }),
+    ).toContain('must specify exactly one operator')
+
+    // 7. Performance: symbol-aware barrel reverse closure prunes unrelated consumers
+    const barrelFiles: Record<string, string> = {
+      'src/components/Foo.tsx': `import { Button } from 'design-system'\nexport function Foo() { return <Button /> }\n`,
+      'src/components/Bar.tsx': `import { Button } from 'design-system'\nexport function Bar() { return <Button /> }\n`,
+      'src/components/index.ts': `export { Foo } from './Foo'\nexport { Bar } from './Bar'\n`,
+      'src/components/star-barrel.ts': `export * from './Foo'\nexport * from './Bar'\n`,
+      'src/ConsumerOfFoo.tsx': `import { Foo } from './components'\nexport function ConsumerOfFoo() { return <Foo /> }\n`,
+      'src/ConsumerOfBar.tsx': `import { Bar } from './components'\nexport function ConsumerOfBar() { return <Bar /> }\n`,
+      'src/ConsumerNs.tsx': `import * as Comps from './components'\nexport function ConsumerNs() { return <Comps.Bar /> }\n`,
+      'src/ConsumerStar.tsx': `import { Bar } from './components/star-barrel'\nexport function ConsumerStar() { return <Bar /> }\n`,
+    }
+    const symAffected = extractCompositionFromFiles({
+      files: barrelFiles,
+      dsSpecifiers: ['design-system'],
+      affectedSeeds: new Set(['src/components/Foo.tsx']),
+    })
+    expect(symAffected.affectedFiles?.has('src/components/Foo.tsx')).toBe(true)
+    expect(symAffected.affectedFiles?.has('src/ConsumerOfFoo.tsx')).toBe(true)
+    expect(symAffected.affectedFiles?.has('src/ConsumerOfBar.tsx')).toBe(false)
+    // Namespace import and `export *` barrel conservatively remain affected
+    expect(symAffected.affectedFiles?.has('src/ConsumerNs.tsx')).toBe(true)
+    expect(symAffected.affectedFiles?.has('src/ConsumerStar.tsx')).toBe(true)
+
+    // 8. Performance: static shared subtree memoization preserves callSiteLocs across call sites
+    const layoutExtraction = extractCompositionFromFiles({
+      files: {
+        'src/Layout.tsx': [
+          "import { Dialog, Button } from 'design-system'",
+          'export function Layout({ children }: { children: React.ReactNode }) {',
+          '  return (',
+          '    <div>',
+          '      <Dialog><Button variant="primary" /><Button variant="primary" /></Dialog>',
+          '      {children}',
+          '    </div>',
+          '  )',
+          '}',
+        ].join('\n'),
+        'src/Page1.tsx': [
+          "import { Layout } from './Layout'",
+          'export function Page1() { return <Layout><span>1</span></Layout> }',
+        ].join('\n'),
+        'src/Page2.tsx': [
+          "import { Layout } from './Layout'",
+          'export function Page2() { return <Layout><span>2</span></Layout> }',
+        ].join('\n'),
+      },
+      dsSpecifiers: ['design-system'],
+    })
+    const layoutReport = evaluatePatterns({
+      tree: layoutExtraction.tree,
+      patterns: [
+        definePattern({
+          id: 'single-primary-dialog',
+          rules: [
+            {
+              id: 'max-1',
+              severity: 'error',
+              when: 'Dialog',
+              assert: {
+                kind: 'maxDescendants',
+                match: { component: 'Button', props: { variant: 'primary' } },
+                max: 1,
+              },
+            },
+          ],
+        }),
+      ],
+    })
+    expect(layoutReport.findings).toHaveLength(1)
+    expect(layoutReport.findings[0].callSiteLocs?.some((c) => c.includes('src/Page1.tsx'))).toBe(
+      true,
+    )
+    expect(layoutReport.findings[0].callSiteLocs?.some((c) => c.includes('src/Page2.tsx'))).toBe(
+      true,
+    )
   })
 })

@@ -1,4 +1,10 @@
-import { CompositionNode, ConformanceFinding, PatternRule, compareCodepoints } from './model.js'
+import {
+  CompositionNode,
+  ConformanceFinding,
+  PatternRule,
+  RelatedLocation,
+  compareCodepoints,
+} from './model.js'
 
 // Pure-JS synchronous SHA-256 (edge/browser-safe, zero node:crypto dependency).
 const SHA256_K = new Uint32Array([
@@ -243,6 +249,24 @@ export function computeFindingFingerprint(params: {
 }
 
 export const MAX_CALL_SITE_LOCS = 20
+export const MAX_RELATED_LOCS = 10
+
+export function attachRelatedLocation(finding: ConformanceFinding, related: RelatedLocation): void {
+  if (!related.sourceLoc || related.sourceLoc === finding.sourceLoc) {
+    return
+  }
+
+  finding.relatedLocations ??= []
+
+  if (
+    finding.relatedLocations.length >= MAX_RELATED_LOCS ||
+    finding.relatedLocations.some((existing) => existing.sourceLoc === related.sourceLoc)
+  ) {
+    return
+  }
+
+  finding.relatedLocations.push(related)
+}
 
 export function attachCallSiteChain(
   finding: ConformanceFinding,
@@ -285,9 +309,13 @@ export function attachCallSiteChain(
   }
 }
 
-function parseLocForSort(sourceLoc?: string): { file?: string; line: number; col: number } {
+export function parseSourceLoc(sourceLoc?: string): {
+  file?: string
+  line?: number
+  column?: number
+} {
   if (!sourceLoc) {
-    return { line: Number.POSITIVE_INFINITY, col: Number.POSITIVE_INFINITY }
+    return {}
   }
 
   const lineColMatch = /:(\d+):(\d+)$/.exec(sourceLoc)
@@ -296,7 +324,7 @@ function parseLocForSort(sourceLoc?: string): { file?: string; line: number; col
     return {
       file: sourceLoc.slice(0, lineColMatch.index),
       line: Number(lineColMatch[1]),
-      col: Number(lineColMatch[2]),
+      column: Number(lineColMatch[2]),
     }
   }
 
@@ -306,11 +334,10 @@ function parseLocForSort(sourceLoc?: string): { file?: string; line: number; col
     return {
       file: sourceLoc.slice(0, lineMatch.index),
       line: Number(lineMatch[1]),
-      col: Number.POSITIVE_INFINITY,
     }
   }
 
-  return { file: sourceLoc, line: Number.POSITIVE_INFINITY, col: Number.POSITIVE_INFINITY }
+  return { file: sourceLoc }
 }
 
 /**
@@ -322,13 +349,13 @@ export function sortFindings(findings: readonly ConformanceFinding[]): Conforman
   }
 
   const keyed = findings.map((finding) => {
-    const loc = parseLocForSort(finding.sourceLoc)
+    const loc = parseSourceLoc(finding.sourceLoc)
 
     return {
       finding,
       file: finding.file ?? loc.file ?? '',
-      line: loc.line,
-      col: loc.col,
+      line: finding.line ?? loc.line ?? Number.POSITIVE_INFINITY,
+      col: finding.column ?? loc.column ?? Number.POSITIVE_INFINITY,
       rule: finding.patternId ? `${finding.patternId}/${finding.ruleId}` : finding.ruleId,
     }
   })

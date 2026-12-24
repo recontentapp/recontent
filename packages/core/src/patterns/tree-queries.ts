@@ -1,7 +1,13 @@
 import { extractFileFromSourceLoc } from './findings.js'
-import { ChildMatchDepth, CompositionNode } from './model.js'
+import {
+  ChildMatchDepth,
+  CompositionNode,
+  ExtractedArrayProp,
+  ExtractedObjectProp,
+} from './model.js'
 import {
   CompiledSelector,
+  isAlwaysTransparentNode,
   isStopped,
   isTransparentNode,
   matchesCompiledSelector,
@@ -192,10 +198,167 @@ export function countScopedDescendantsUpTo(options: {
 }
 
 /**
+ * Collects up to `limit` matching descendants within the rule's scope (mirroring
+ * `countScopedDescendantsUpTo`, picking the highest-count branch on `branch` nodes).
+ * Intended to be called only when a violation is emitted so passing checks incur zero cost.
+ */
+export function collectMatchingScopedDescendants(options: {
+  root: CompositionNode
+  match: CompiledSelector
+  limit: number
+  whenSelector?: CompiledSelector
+  stopAt?: CompiledSelector
+  boundarySelector?: CompiledSelector
+  includeNestedScopes?: boolean
+  includeRoot?: boolean
+  inProp?: ReadonlySet<string>
+}): CompositionNode[] {
+  const {
+    root,
+    match,
+    limit,
+    whenSelector,
+    stopAt,
+    boundarySelector,
+    includeNestedScopes,
+    includeRoot = false,
+    inProp,
+  } = options
+
+  if (limit <= 0) {
+    return []
+  }
+
+  const hasStop = stopAt !== undefined || boundarySelector !== undefined
+
+  function collectChild(child: CompositionNode, remaining: number): CompositionNode[] {
+    if (remaining <= 0) {
+      return []
+    }
+
+    if (child.kind === 'branch') {
+      let best: CompositionNode[] = []
+
+      for (const branch of child.branches) {
+        const branchMatches = collectList(branch, remaining)
+
+        if (branchMatches.length > best.length) {
+          best = branchMatches
+        }
+
+        if (best.length >= remaining) {
+          break
+        }
+      }
+
+      return best
+    }
+
+    if (hasStop && isStopped(child, stopAt, boundarySelector)) {
+      return []
+    }
+
+    if (!includeNestedScopes && whenSelector && matchesCompiledSelector(child, whenSelector)) {
+      return matchesCompiledSelector(child, match) ? [child] : []
+    }
+
+    const out: CompositionNode[] = []
+
+    if (matchesCompiledSelector(child, match)) {
+      out.push(child)
+    }
+
+    if (out.length < remaining && child.children.length > 0) {
+      const sub = collectList(child.children, remaining - out.length)
+
+      for (let i = 0; i < sub.length; i++) {
+        out.push(sub[i])
+      }
+    }
+
+    return out
+  }
+
+  function collectList(children: readonly CompositionNode[], remaining: number): CompositionNode[] {
+    const out: CompositionNode[] = []
+
+    for (let i = 0; i < children.length && out.length < remaining; i++) {
+      const sub = collectChild(children[i], remaining - out.length)
+
+      for (let j = 0; j < sub.length; j++) {
+        out.push(sub[j])
+      }
+    }
+
+    return out
+  }
+
+  if (includeRoot) {
+    if (inProp) {
+      return collectList(filterChildrenByInProp(root.children, inProp), limit)
+    }
+
+    if (root.kind === 'branch') {
+      return collectChild(root, limit)
+    }
+
+    const out: CompositionNode[] = []
+
+    if (matchesCompiledSelector(root, match)) {
+      out.push(root)
+    }
+
+    if (out.length < limit && root.children.length > 0) {
+      const sub = collectList(root.children, limit - out.length)
+
+      for (let i = 0; i < sub.length; i++) {
+        out.push(sub[i])
+      }
+    }
+
+    return out
+  }
+
+  return collectList(filterChildrenByInProp(root.children, inProp), limit)
+}
+
+/**
  * Returns true if the scoped subtree (matching `depth`) contains an opaque custom component or
  * dynamic non-JSX children that could supply a missing required node, meaning absence checks
  * (`requiresChild`, `minDescendants`, anatomy missing slots) cannot be proven statically.
  */
+function structuredPropHasUnknownValue(val: ExtractedObjectProp | ExtractedArrayProp): boolean {
+  if (val.hasSpread) {
+    return true
+  }
+
+  if (val.kind === 'object') {
+    if (val.presentProps && val.presentProps.length > 0) {
+      return true
+    }
+
+    if (val.props) {
+      for (const v of Object.values(val.props)) {
+        if (typeof v === 'object' && v !== null && structuredPropHasUnknownValue(v)) {
+          return true
+        }
+      }
+    }
+
+    return false
+  }
+
+  for (let i = 0; i < val.items.length; i++) {
+    const item = val.items[i]
+
+    if (item === null || (typeof item === 'object' && structuredPropHasUnknownValue(item))) {
+      return true
+    }
+  }
+
+  return false
+}
+
 export function hasUnknownSubtree(options: {
   root: CompositionNode
   depth: ChildMatchDepth | 'descendant'
@@ -208,6 +371,7 @@ export function hasUnknownSubtree(options: {
   transparentComponents: ReadonlySet<string>
   transparentHtmlTags: ReadonlySet<string>
   descendIntoDs?: CompiledSelector
+  descendIntoAllDs?: boolean
   memoCache?: WeakMap<CompositionNode, boolean>
 }): boolean {
   const {
@@ -222,6 +386,7 @@ export function hasUnknownSubtree(options: {
     transparentComponents,
     transparentHtmlTags,
     descendIntoDs,
+    descendIntoAllDs = false,
     memoCache,
   } = options
 
@@ -240,7 +405,11 @@ export function hasUnknownSubtree(options: {
 
     for (const p of inProp) {
       if (root.presentProps?.includes(p) && !root.children.some((c) => c.propSlot === p)) {
-        return true
+        const structured = root.structuredProps?.[p]
+
+        if (!structured || structuredPropHasUnknownValue(structured)) {
+          return true
+        }
       }
     }
   }
@@ -263,6 +432,14 @@ export function hasUnknownSubtree(options: {
         }
 
         if (isStopped(child, stopAt, boundarySelector)) {
+          continue
+        }
+
+        if (isAlwaysTransparentNode(child)) {
+          if (child.hasDynamicChildren === true || walkImmediate(child.children)) {
+            return true
+          }
+
           continue
         }
 
@@ -333,7 +510,10 @@ export function hasUnknownSubtree(options: {
         }
       }
     } else if (!isStopped(child, stopAt, boundarySelector)) {
-      if (child.kind === 'custom' && child.opaque === true) {
+      if (isAlwaysTransparentNode(child)) {
+        result =
+          child.hasDynamicChildren === true || (child.children.length > 0 && walk(child.children))
+      } else if (child.kind === 'custom' && child.opaque === true) {
         result = true
       } else {
         const isNestedScope =
@@ -343,6 +523,7 @@ export function hasUnknownSubtree(options: {
 
         if (!isNestedScope) {
           const isSiblingDsSlot =
+            !descendIntoAllDs &&
             child.kind === 'ds' &&
             !isTransparentNode(child, transparentComponents, transparentHtmlTags) &&
             !(descendIntoDs && matchesCompiledSelector(child, descendIntoDs))
@@ -376,7 +557,7 @@ export function hasUnknownSubtree(options: {
   return walk(startChildren)
 }
 
-export function hasRequiredChild(options: {
+export function findFirstMatchingChild(options: {
   root: CompositionNode
   match: CompiledSelector
   depth: ChildMatchDepth
@@ -385,7 +566,7 @@ export function hasRequiredChild(options: {
   inProp?: ReadonlySet<string>
   transparentComponents: ReadonlySet<string>
   transparentHtmlTags: ReadonlySet<string>
-}): boolean {
+}): CompositionNode | undefined {
   const {
     root,
     match,
@@ -400,37 +581,17 @@ export function hasRequiredChild(options: {
   const startChildren =
     root.kind === 'branch' ? (inProp ? [] : [root]) : filterChildrenByInProp(root.children, inProp)
 
-  function checkImmediate(list: readonly CompositionNode[]): boolean {
+  function checkImmediate(list: readonly CompositionNode[]): CompositionNode | undefined {
     for (let i = 0; i < list.length; i++) {
       const child = list[i]
 
       if (child.kind === 'branch') {
-        if (child.branches.some((branch) => checkImmediate(branch))) {
-          return true
-        }
+        for (const branch of child.branches) {
+          const found = checkImmediate(branch)
 
-        continue
-      }
-
-      if (!isStopped(child, stopAt, boundarySelector) && matchesCompiledSelector(child, match)) {
-        return true
-      }
-    }
-
-    return false
-  }
-
-  if (depth === 'immediate') {
-    return checkImmediate(startChildren)
-  }
-
-  function checkSemanticList(list: readonly CompositionNode[]): boolean {
-    for (let i = 0; i < list.length; i++) {
-      const child = list[i]
-
-      if (child.kind === 'branch') {
-        if (child.branches.some((branch) => checkSemanticList(branch))) {
-          return true
+          if (found) {
+            return found
+          }
         }
 
         continue
@@ -441,17 +602,59 @@ export function hasRequiredChild(options: {
       }
 
       if (matchesCompiledSelector(child, match)) {
-        return true
+        return child
       }
 
-      if (isTransparentNode(child, transparentComponents, transparentHtmlTags)) {
-        if (checkSemanticList(child.children)) {
-          return true
+      if (isAlwaysTransparentNode(child)) {
+        const found = checkImmediate(child.children)
+
+        if (found) {
+          return found
         }
       }
     }
 
-    return false
+    return undefined
+  }
+
+  if (depth === 'immediate') {
+    return checkImmediate(startChildren)
+  }
+
+  function checkSemanticList(list: readonly CompositionNode[]): CompositionNode | undefined {
+    for (let i = 0; i < list.length; i++) {
+      const child = list[i]
+
+      if (child.kind === 'branch') {
+        for (const branch of child.branches) {
+          const found = checkSemanticList(branch)
+
+          if (found) {
+            return found
+          }
+        }
+
+        continue
+      }
+
+      if (isStopped(child, stopAt, boundarySelector)) {
+        continue
+      }
+
+      if (matchesCompiledSelector(child, match)) {
+        return child
+      }
+
+      if (isTransparentNode(child, transparentComponents, transparentHtmlTags)) {
+        const found = checkSemanticList(child.children)
+
+        if (found) {
+          return found
+        }
+      }
+    }
+
+    return undefined
   }
 
   return checkSemanticList(startChildren)

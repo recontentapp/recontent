@@ -19,8 +19,9 @@ import {
   type IgnoreDirective,
 } from './ignore-directives.js'
 import {
+  ResolvedEdgeSymbols,
   computeForwardClosure,
-  computeReverseClosure,
+  computeSymbolAwareReverseClosure,
   findTopLevelCycleRoots,
 } from './import-graph.js'
 import { CompositionNode, DEFAULT_TRANSPARENT_HTML_TAGS, PatternConfig } from './model.js'
@@ -29,7 +30,7 @@ import {
   type DsComponentImport,
   type DsImportRoot,
 } from './resolve-imports.js'
-import { isLazyNonJsxModule, scanFileImports } from './scan-imports.js'
+import { type FileImportScan, isLazyNonJsxModule, scanFileImports } from './scan-imports.js'
 
 export type { ExtractionDiagnostics } from './compile-tsx-ir.js'
 
@@ -64,7 +65,7 @@ export type ExtractCompositionTreeOptions = {
   patternConfig?: PatternConfig
   /** Maximum depth when inlining local helper components (default 8). */
   maxInlineDepth?: number
-  /** Maximum total inlined composition nodes before stopping further inlining (default 500_000). */
+  /** Maximum total inlined composition nodes before stopping further inlining (default 1_000_000). */
   maxInlinedNodes?: number
   /**
    * Allow bare unimported PascalCase identifiers matching `knownDsComponents` to resolve as DS.
@@ -83,13 +84,21 @@ export type ExtractCompositionTreeOptions = {
    * non-JSX `.ts`/`.js` files) used during `--affected` candidate-graph construction so unchanged
    * files are not re-read from disk on repeated runs.
    */
-  getFileImportScan?: (
-    filePath: string,
-  ) => { specifiers: readonly string[]; isBarrel: boolean } | undefined
+  getFileImportScan?: (filePath: string) => FileImportScan | undefined
+  /**
+   * Optional predicate checked before computing a module scan during full compilation so
+   * already-fresh cache entries avoid touching `parsed.module`.
+   */
+  shouldRecordScan?: (filePath: string) => boolean
+  /**
+   * Optional callback invoked with the `FileImportScan` extracted from already-parsed `oxc-parser`
+   * module records during full compilation to warm the import-edge cache.
+   */
+  onFileScan?: (filePath: string, scan: FileImportScan) => void
 }
 
 const DEFAULT_MAX_INLINE_DEPTH = 8
-const DEFAULT_MAX_INLINED_NODES = 500_000
+const DEFAULT_MAX_INLINED_NODES = 1_000_000
 
 export type ExtractionResult = {
   tree: CompositionNode[]
@@ -146,6 +155,8 @@ export function extractCompositionFromFiles(
     allowBareKnownComponents = false,
     affectedSeeds,
     getFileImportScan,
+    shouldRecordScan,
+    onFileScan,
   } = options
 
   const importEdges = new Map<string, Set<string>>()
@@ -189,7 +200,7 @@ export function extractCompositionFromFiles(
   const directives: IgnoreDirective[] = []
   const roots: CompositionNode[] = []
   const fileIndices = new Map<string, FileIndex>()
-  const scanCache = new Map<string, { specifiers: readonly string[]; isBarrel: boolean } | null>()
+  const scanCache = new Map<string, FileImportScan | null>()
 
   function readModuleSource(relPosix: string): string | undefined {
     if (files) {
@@ -207,16 +218,14 @@ export function extractCompositionFromFiles(
     return undefined
   }
 
-  function getImportScan(
-    filePath: string,
-  ): { specifiers: readonly string[]; isBarrel: boolean } | undefined {
+  function getImportScan(filePath: string): FileImportScan | undefined {
     const cached = scanCache.get(filePath)
 
     if (cached !== undefined) {
       return cached ?? undefined
     }
 
-    let scan: { specifiers: readonly string[]; isBarrel: boolean } | undefined
+    let scan: FileImportScan | undefined
 
     if (getFileImportScan) {
       scan = getFileImportScan(filePath)
@@ -244,9 +253,13 @@ export function extractCompositionFromFiles(
   // 0. When `affectedSeeds` is set, compute the candidate reverse+forward import closure via a
   // lightweight static-import scan.
   let pathsToCompile: readonly string[] = orderedPaths
+  let candidateEdgeSymbols: Map<string, Map<string, ResolvedEdgeSymbols>> | undefined
+  let candidateBarrelFiles: Set<string> | undefined
 
   if (affectedSeeds !== undefined) {
     const candidateEdges = new Map<string, Set<string>>()
+    candidateEdgeSymbols = new Map<string, Map<string, ResolvedEdgeSymbols>>()
+    candidateBarrelFiles = new Set<string>()
     const scannedCandidateFiles = new Set<string>()
     const candidateScanQueue: string[] = []
 
@@ -288,11 +301,20 @@ export function extractCompositionFromFiles(
       const filePath = candidateScanQueue[i]
       const scan = getImportScan(filePath)
 
-      if (!scan || scan.specifiers.length === 0) {
+      if (!scan) {
+        continue
+      }
+
+      if (scan.isBarrel) {
+        candidateBarrelFiles.add(filePath)
+      }
+
+      if (scan.specifiers.length === 0) {
         continue
       }
 
       let fileEdges = candidateEdges.get(filePath)
+      let fileSymMap = candidateEdgeSymbols.get(filePath)
 
       for (const specifier of scan.specifiers) {
         const res = resolver.resolveSpecifier(filePath, specifier)
@@ -315,11 +337,65 @@ export function extractCompositionFromFiles(
           }
 
           fileEdges.add(target)
+
+          if (scan.isBarrel || isLazyNonJsxModule(target)) {
+            const rawImported = scan.importedSymbols?.[specifier]
+            const rawBarrel = scan.barrelReexports?.[specifier]
+
+            if (!fileSymMap) {
+              fileSymMap = new Map()
+              candidateEdgeSymbols.set(filePath, fileSymMap)
+            }
+
+            const existing = fileSymMap.get(target)
+
+            if (!existing) {
+              fileSymMap.set(target, {
+                ...(rawImported !== undefined ? { importedSymbols: new Set(rawImported) } : {}),
+                ...(rawBarrel !== undefined ? { barrelReexports: new Set(rawBarrel) } : {}),
+              })
+            } else {
+              // Multiple specifiers resolving to the same target file: union their symbols (or widen to wildcard)
+              if (existing.importedSymbols !== undefined) {
+                if (rawImported === undefined) {
+                  existing.importedSymbols = undefined
+                } else {
+                  const merged = new Set(existing.importedSymbols)
+
+                  for (const sym of rawImported) {
+                    merged.add(sym)
+                  }
+
+                  existing.importedSymbols = merged
+                }
+              }
+
+              if (existing.barrelReexports !== undefined) {
+                if (rawBarrel === undefined) {
+                  existing.barrelReexports = undefined
+                } else {
+                  const merged = new Set(existing.barrelReexports)
+
+                  for (const sym of rawBarrel) {
+                    merged.add(sym)
+                  }
+
+                  existing.barrelReexports = merged
+                }
+              }
+            }
+          }
         }
       }
     }
 
-    const candidateAffected = computeReverseClosure(affectedSeeds, allFiles, candidateEdges)
+    const candidateAffected = computeSymbolAwareReverseClosure({
+      seeds: affectedSeeds,
+      allFiles,
+      edges: candidateEdges,
+      barrelFiles: candidateBarrelFiles,
+      edgeSymbols: candidateEdgeSymbols,
+    })
     const candidateClosure = computeForwardClosure(candidateAffected, candidateEdges)
     pathsToCompile = orderedPaths.filter((p) =>
       /\.css(?:\.ts)?$/i.test(p) ? candidateAffected.has(p) : candidateClosure.has(p),
@@ -383,6 +459,8 @@ export function extractCompositionFromFiles(
     }
 
     if (/\.(?:tsx|jsx|ts|js|mts|mjs)$/i.test(filePath)) {
+      const recordScanForFile =
+        onFileScan && (!shouldRecordScan || shouldRecordScan(filePath)) ? onFileScan : undefined
       const compiled = compileFile({
         filePath,
         code,
@@ -395,6 +473,7 @@ export function extractCompositionFromFiles(
         transparentHtmlTags,
         knownDsSet,
         allowBareKnownComponents,
+        ...(recordScanForFile ? { onFileScan: recordScanForFile } : {}),
       })
 
       if (compiled) {
@@ -412,6 +491,8 @@ export function extractCompositionFromFiles(
       continue
     }
 
+    const recordScanForBarrel =
+      onFileScan && (!shouldRecordScan || shouldRecordScan(barrelPath)) ? onFileScan : undefined
     const compiled = compileFile({
       filePath: barrelPath,
       code,
@@ -425,6 +506,7 @@ export function extractCompositionFromFiles(
       knownDsSet,
       allowBareKnownComponents,
       isLazyBarrel: true,
+      ...(recordScanForBarrel ? { onFileScan: recordScanForBarrel } : {}),
     })
 
     if (compiled) {
@@ -821,7 +903,13 @@ export function extractCompositionFromFiles(
         continue
       }
 
-      children.push(...instantiateIrNode(fileIndex, ir, depth, activeStack, evalCtx))
+      const resolved = instantiateIrNode(fileIndex, ir, depth, activeStack, evalCtx)
+
+      if (resolved.length > 0) {
+        children.push(...resolved)
+      } else if (ir.kind === 'branch' && ir.markDynamicIfEmpty) {
+        dynamicFromEmptySlot = true
+      }
     }
 
     return { children, dynamicFromEmptySlot }
@@ -882,6 +970,7 @@ export function extractCompositionFromFiles(
             kind: 'branch',
             branches: instantiated,
             ...(ir.sourceLoc ? { sourceLoc: ir.sourceLoc } : {}),
+            ...(ir.unknownAncestor ? { unknownAncestor: true } : {}),
             children: [],
           },
         ]
@@ -904,6 +993,7 @@ export function extractCompositionFromFiles(
             tag: 'fragment',
             transparent: true,
             ...(hasDynamicChildren ? { hasDynamicChildren: true } : {}),
+            ...(ir.unknownAncestor ? { unknownAncestor: true } : {}),
             sourceLoc: ir.sourceLoc,
             children,
           },
@@ -939,17 +1029,17 @@ export function extractCompositionFromFiles(
 
         chargeInlinedNodes(depth, 1)
 
-        return [
-          buildCompositionElement({
-            elementKind: ir.elementKind,
-            tagOrComponent: ir.tagOrComponent,
-            meta: ir,
-            hasDynamicChildren,
-            children: allChildren,
-            transparentComponents,
-            transparentHtmlTags,
-          }),
-        ]
+        const built = buildCompositionElement({
+          elementKind: ir.elementKind,
+          tagOrComponent: ir.tagOrComponent,
+          meta: ir,
+          hasDynamicChildren,
+          children: allChildren,
+          transparentComponents,
+          transparentHtmlTags,
+        })
+
+        return [ir.unknownAncestor ? { ...built, unknownAncestor: true } : built]
       }
       case 'local-call': {
         const { children: bodyChildren, dynamicFromEmptySlot } = instantiateIrChildren(
@@ -983,18 +1073,17 @@ export function extractCompositionFromFiles(
         if (resolvedTarget?.kind === 'ds') {
           const allChildren = combineSlotAndBodyChildren(mergedSlots, bodyChildren)
           chargeInlinedNodes(depth, 1)
+          const built = buildCompositionElement({
+            elementKind: 'ds',
+            tagOrComponent: resolvedTarget.component,
+            meta: ir,
+            hasDynamicChildren,
+            children: allChildren,
+            transparentComponents,
+            transparentHtmlTags,
+          })
 
-          return [
-            buildCompositionElement({
-              elementKind: 'ds',
-              tagOrComponent: resolvedTarget.component,
-              meta: ir,
-              hasDynamicChildren,
-              children: allChildren,
-              transparentComponents,
-              transparentHtmlTags,
-            }),
-          ]
+          return [ir.unknownAncestor ? { ...built, unknownAncestor: true } : built]
         }
 
         if (resolvedTarget?.kind === 'def') {
@@ -1018,13 +1107,33 @@ export function extractCompositionFromFiles(
 
               const remainingDepth = maxInlineDepth - depth
               const depthCacheKey = `${defKey}@${remainingDepth}`
-              const cachedPure =
-                childSlots.size === 0
-                  ? (pureDefCache.get(defKey) ?? depthBoundedPureCache.get(depthCacheKey))
-                  : undefined
+              let usesAnySlot = false
+
+              if (childSlots.size > 0) {
+                if (resolvedTarget.def.forwardsSpreadSlots) {
+                  usesAnySlot = true
+                } else if (resolvedTarget.def.usedSlots) {
+                  for (const slotKey of childSlots.keys()) {
+                    if (resolvedTarget.def.usedSlots.has(slotKey)) {
+                      usesAnySlot = true
+                      break
+                    }
+                  }
+                }
+              }
+
+              const cachedPure = !usesAnySlot
+                ? (pureDefCache.get(defKey) ?? depthBoundedPureCache.get(depthCacheKey))
+                : undefined
 
               if (cachedPure !== undefined) {
                 if (cachedPure.length > 0) {
+                  for (const slotNodes of childSlots.values()) {
+                    if (slotNodes.length > 0) {
+                      unconsumedRoots.push(...withUnknownAncestor(slotNodes))
+                    }
+                  }
+
                   chargeInlinedNodes(depth, 1)
 
                   return [
@@ -1036,6 +1145,7 @@ export function extractCompositionFromFiles(
                       shared: true,
                       ...(hasDynamicChildren ? { hasDynamicChildren: true } : {}),
                       ...(ir.hasTextChildren ? { hasTextChildren: true } : {}),
+                      ...(ir.unknownAncestor ? { unknownAncestor: true } : {}),
                       sourceLoc: ir.sourceLoc,
                       children: cachedPure,
                     },
@@ -1065,7 +1175,7 @@ export function extractCompositionFromFiles(
 
                 let isShared = false
 
-                if (childSlots.size === 0) {
+                if (!usesAnySlot) {
                   if (
                     depthCutOffEvents === prevDepthCutOff &&
                     cycleCutOffEvents === prevCycleCutOff &&
@@ -1100,6 +1210,7 @@ export function extractCompositionFromFiles(
                       ...(isShared ? { shared: true } : {}),
                       ...(hasDynamicChildren ? { hasDynamicChildren: true } : {}),
                       ...(ir.hasTextChildren ? { hasTextChildren: true } : {}),
+                      ...(ir.unknownAncestor ? { unknownAncestor: true } : {}),
                       sourceLoc: ir.sourceLoc,
                       children: inlined,
                     },
@@ -1120,18 +1231,17 @@ export function extractCompositionFromFiles(
 
         const allChildren = combineSlotAndBodyChildren(mergedSlots, bodyChildren)
         chargeInlinedNodes(depth, 1)
+        const built = buildCompositionElement({
+          elementKind: 'opaque-custom',
+          tagOrComponent: ir.tagName,
+          meta: ir,
+          hasDynamicChildren,
+          children: allChildren,
+          transparentComponents,
+          transparentHtmlTags,
+        })
 
-        return [
-          buildCompositionElement({
-            elementKind: 'opaque-custom',
-            tagOrComponent: ir.tagName,
-            meta: ir,
-            hasDynamicChildren,
-            children: allChildren,
-            transparentComponents,
-            transparentHtmlTags,
-          }),
-        ]
+        return [ir.unknownAncestor ? { ...built, unknownAncestor: true } : built]
       }
     }
   }
@@ -1201,7 +1311,13 @@ export function extractCompositionFromFiles(
 
   const exactAffectedFiles =
     affectedSeeds !== undefined
-      ? computeReverseClosure(affectedSeeds, allFiles, importEdges)
+      ? computeSymbolAwareReverseClosure({
+          seeds: affectedSeeds,
+          allFiles,
+          edges: importEdges,
+          barrelFiles: candidateBarrelFiles ?? new Set(),
+          edgeSymbols: candidateEdgeSymbols ?? new Map(),
+        })
       : undefined
 
   const jsxFiles = [...fileIndices.values()].filter(
@@ -1307,8 +1423,9 @@ export function extractCompositionFromFiles(
     roots.push(...unconsumedRoots)
   }
 
-  if (inlinedNodeCount > 0) {
+  if (inlinedNodeCount > 0 || inlineBudgetExceeded) {
     diagnostics.inlinedNodes = inlinedNodeCount
+    diagnostics.maxInlinedNodes = maxInlinedNodes
   }
 
   if (inlineBudgetExceeded) {

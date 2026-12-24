@@ -1,10 +1,12 @@
 import { nodeLabel } from './findings.js'
-import { ChildMatchDepth, CompositionNode, PatternNode } from './model.js'
+import { AnatomyMatchDepth, ChildMatchDepth, CompositionNode, PatternNode } from './model.js'
 import {
   CompiledCondition,
   CompiledSelector,
   compileCondition,
   compileSelector,
+  isAlwaysTransparentNode,
+  isStopped,
   isTransparentNode,
   matchesCompiledSelector,
   selectorCanMatchComponentName,
@@ -17,10 +19,12 @@ export type CompiledAnatomyNode = {
   when?: CompiledCondition
   min: number
   max: number
+  allowConditional: boolean
   order: 'strict' | 'any'
   strictSlots: boolean
   prop?: string
-  depth: ChildMatchDepth
+  depth: AnatomyMatchDepth
+  stopAt?: CompiledSelector
   message?: string
   suggestion?: string
   enforceSeverity?: 'info' | 'warning' | 'error'
@@ -60,7 +64,7 @@ function cardinalityBounds(cardinality: PatternNode['cardinality']): {
 
 export function compileAnatomyNode(
   node: PatternNode,
-  registerAncestorSelector?: (sel: CompiledSelector) => number,
+  registerAncestorQuery?: (match: CompiledSelector, stopAt?: CompiledSelector) => number,
   isRoot = true,
 ): CompiledAnatomyNode {
   const { min, max } = cardinalityBounds(node.cardinality)
@@ -71,8 +75,8 @@ export function compileAnatomyNode(
         ? node.enforce
         : undefined
   const when =
-    isRoot && node.when && registerAncestorSelector
-      ? compileCondition(node.when, registerAncestorSelector)
+    isRoot && node.when && registerAncestorQuery
+      ? compileCondition(node.when, registerAncestorQuery)
       : undefined
 
   return {
@@ -84,18 +88,18 @@ export function compileAnatomyNode(
     ...(when ? { when } : {}),
     min,
     max,
+    allowConditional: node.allowConditional ?? false,
     order: node.order ?? 'any',
     strictSlots: node.strictSlots ?? false,
     ...(node.prop !== undefined ? { prop: node.prop } : {}),
     depth: node.depth ?? 'semantic',
+    ...(node.stopAt !== undefined ? { stopAt: compileSelector(node.stopAt) } : {}),
     ...(node.message !== undefined ? { message: node.message } : {}),
     ...(node.suggestion !== undefined ? { suggestion: node.suggestion } : {}),
     ...(enforceSeverity ? { enforceSeverity } : {}),
     ...(node.children && node.children.length > 0
       ? {
-          children: node.children.map((c) =>
-            compileAnatomyNode(c, registerAncestorSelector, false),
-          ),
+          children: node.children.map((c) => compileAnatomyNode(c, registerAncestorQuery, false)),
         }
       : {}),
   }
@@ -213,10 +217,12 @@ export function expandListBranches(
       return
     }
 
-    if (
-      depth === 'semantic' &&
-      isTransparentNode(item, transparentComponents, transparentHtmlTags)
-    ) {
+    const shouldUnwrap =
+      depth === 'semantic'
+        ? isTransparentNode(item, transparentComponents, transparentHtmlTags)
+        : isAlwaysTransparentNode(item)
+
+    if (shouldUnwrap) {
       for (let i = 0; i < item.children.length; i++) {
         appendItem(item.children[i])
       }
@@ -234,6 +240,108 @@ export function expandListBranches(
   }
 
   return acc
+}
+
+function expandDescendantMatchesByBranch(options: {
+  root: CompositionNode
+  rootSelector: CompiledSelector
+  childSpec: CompiledAnatomyNode
+  boundarySelector?: CompiledSelector
+}): CompositionNode[][] {
+  const { root, rootSelector, childSpec, boundarySelector } = options
+  const propSlot = childSpec.prop
+  const startList =
+    propSlot !== undefined
+      ? root.children.filter((c) => c.propSlot === propSlot)
+      : root.children.filter((c) => c.propSlot === undefined)
+  const hasStop = childSpec.stopAt !== undefined || boundarySelector !== undefined
+
+  function walkList(list: readonly CompositionNode[]): CompositionNode[][] {
+    let acc: CompositionNode[][] = [[]]
+
+    function appendItem(item: CompositionNode): void {
+      if (item.kind === 'branch') {
+        const branchExpansions: CompositionNode[][] = []
+        let sawEmpty = false
+
+        for (const branch of item.branches) {
+          const sub = walkList(branch)
+
+          for (let i = 0; i < sub.length; i++) {
+            if (sub[i].length === 0) {
+              if (sawEmpty) {
+                continue
+              }
+
+              sawEmpty = true
+            }
+
+            branchExpansions.push(sub[i])
+          }
+        }
+
+        if (branchExpansions.length === 0) {
+          return
+        }
+
+        const next: CompositionNode[][] = []
+
+        for (const prefix of acc) {
+          for (const suffix of branchExpansions) {
+            next.push(suffix.length > 0 ? [...prefix, ...suffix] : [...prefix])
+
+            if (next.length >= MAX_BRANCH_COMBINATIONS) {
+              acc = next
+
+              return
+            }
+          }
+        }
+
+        acc = next
+
+        return
+      }
+
+      if (hasStop && isStopped(item, childSpec.stopAt, boundarySelector)) {
+        return
+      }
+
+      const selfMatches = matchesCompiledSelector(item, childSpec.selector)
+
+      // Stop descending into nested instances of the same anatomy root (matching `requiresDescendant`),
+      // recording a match only if the nested root itself matches `childSpec.selector`.
+      if (matchesCompiledSelector(item, rootSelector)) {
+        if (selfMatches) {
+          for (let i = 0; i < acc.length; i++) {
+            acc[i].push(item)
+          }
+        }
+
+        return
+      }
+
+      if (selfMatches) {
+        for (let i = 0; i < acc.length; i++) {
+          acc[i].push(item)
+        }
+      }
+
+      if (item.children.length > 0) {
+        for (let i = 0; i < item.children.length; i++) {
+          appendItem(item.children[i])
+        }
+      }
+    }
+
+    for (let i = 0; i < list.length; i++) {
+      appendItem(list[i])
+    }
+
+    return acc
+  }
+
+  return walkList(startList)
 }
 
 function formatSlotLabel(spec: CompiledAnatomyNode): string {
@@ -281,7 +389,9 @@ export function evaluateAnatomy(options: {
   )
   const allDefaultSlotsImmediate =
     hasImmediateDefaultSlot &&
-    anatomy.children.every((c) => c.prop !== undefined || c.depth === 'immediate')
+    anatomy.children.every(
+      (c) => c.prop !== undefined || c.depth === 'immediate' || c.depth === 'descendant',
+    )
 
   const branchPairs: { projected: CompositionNode[]; immediate: CompositionNode[] }[] = []
 
@@ -336,7 +446,9 @@ export function evaluateAnatomy(options: {
 
   const propBranchesCache = new Map<string, CompositionNode[][]>()
 
-  function getPropSlotBranches(childSpec: CompiledAnatomyNode): CompositionNode[][] {
+  function getPropSlotBranches(
+    childSpec: CompiledAnatomyNode & { depth: ChildMatchDepth },
+  ): CompositionNode[][] {
     const key = `${childSpec.prop!}|${childSpec.depth}`
     let cached = propBranchesCache.get(key)
 
@@ -360,7 +472,10 @@ export function evaluateAnatomy(options: {
   const seenViolationMessages = new Set<string>()
   let skippedMissing = 0
   const unknownCache = new Map<string, boolean>()
+  const unknownBySlotCache = new Map<CompiledAnatomyNode, boolean>()
   const evaluatedNested = new Map<CompiledAnatomyNode, Set<CompositionNode>>()
+  const slotMatchBounds = new Map<CompiledAnatomyNode, { minMatched: number; maxMatched: number }>()
+  const descendantMatchedNodes = anatomy.strictSlots ? new Set<CompositionNode>() : undefined
 
   function pushViolation(v: AnatomyViolation): void {
     if (!seenViolationMessages.has(v.message)) {
@@ -370,6 +485,30 @@ export function evaluateAnatomy(options: {
   }
 
   function isUnknownSubtreeFor(childSpec: CompiledAnatomyNode): boolean {
+    if (childSpec.stopAt !== undefined) {
+      const cached = unknownBySlotCache.get(childSpec)
+
+      if (cached !== undefined) {
+        return cached
+      }
+
+      const res = hasUnknownSubtree({
+        root: node,
+        depth: childSpec.depth,
+        whenSelector: anatomy.selector,
+        stopAt: childSpec.stopAt,
+        boundarySelector,
+        includeNestedScopes: false,
+        ...(childSpec.depth === 'descendant' ? { descendIntoAllDs: true } : {}),
+        ...(childSpec.prop !== undefined ? { inProp: new Set([childSpec.prop]) } : {}),
+        transparentComponents,
+        transparentHtmlTags,
+      })
+      unknownBySlotCache.set(childSpec, res)
+
+      return res
+    }
+
     const key = `${childSpec.depth}|${childSpec.prop ?? ''}`
     const cached = unknownCache.get(key)
 
@@ -383,6 +522,7 @@ export function evaluateAnatomy(options: {
       whenSelector: anatomy.selector,
       boundarySelector,
       includeNestedScopes: false,
+      ...(childSpec.depth === 'descendant' ? { descendIntoAllDs: true } : {}),
       ...(childSpec.prop !== undefined ? { inProp: new Set([childSpec.prop]) } : {}),
       transparentComponents,
       transparentHtmlTags,
@@ -424,22 +564,27 @@ export function evaluateAnatomy(options: {
       }
     }
 
-    if (matchedCount < childSpec.min) {
-      if (!collectViolations) {
-        return { failed: true, matchedCount, firstMatchIdx, lastMatchIdx }
+    if (childSpec.min > 0) {
+      const bounds = slotMatchBounds.get(childSpec)
+
+      if (!bounds) {
+        slotMatchBounds.set(childSpec, { minMatched: matchedCount, maxMatched: matchedCount })
+      } else {
+        if (matchedCount < bounds.minMatched) {
+          bounds.minMatched = matchedCount
+        }
+
+        if (matchedCount > bounds.maxMatched) {
+          bounds.maxMatched = matchedCount
+        }
       }
 
-      if (isUnknownSubtreeFor(childSpec)) {
-        skippedMissing += 1
-      } else {
-        pushViolation({
-          message:
-            childSpec.message ??
-            `${rootLabel} is missing required slot ${formatSlotLabel(childSpec)} (expected at least ${childSpec.min}, found ${matchedCount}).`,
-          ...(childSpec.suggestion !== undefined ? { suggestion: childSpec.suggestion } : {}),
-        })
+      if (!collectViolations && !childSpec.allowConditional && matchedCount < childSpec.min) {
+        return { failed: true, matchedCount, firstMatchIdx, lastMatchIdx }
       }
-    } else if (matchedCount > childSpec.max) {
+    }
+
+    if (matchedCount > childSpec.max) {
       if (!collectViolations) {
         return { failed: true, matchedCount, firstMatchIdx, lastMatchIdx }
       }
@@ -492,6 +637,79 @@ export function evaluateAnatomy(options: {
     return { failed: false, matchedCount, firstMatchIdx, lastMatchIdx }
   }
 
+  function checkSlotMin(childSpec: CompiledAnatomyNode): boolean {
+    if (childSpec.min <= 0) {
+      return false
+    }
+
+    const bounds = slotMatchBounds.get(childSpec)
+    const minMatched = bounds?.minMatched ?? 0
+    const maxMatched = bounds?.maxMatched ?? 0
+
+    if (childSpec.allowConditional) {
+      if (maxMatched >= childSpec.min) {
+        return false
+      }
+
+      if (!collectViolations) {
+        return true
+      }
+
+      if (isUnknownSubtreeFor(childSpec)) {
+        skippedMissing += 1
+      } else {
+        pushViolation({
+          message:
+            childSpec.message ??
+            `${rootLabel} is missing required slot ${formatSlotLabel(childSpec)} (expected at least ${childSpec.min}, found ${maxMatched}).`,
+          ...(childSpec.suggestion !== undefined ? { suggestion: childSpec.suggestion } : {}),
+        })
+      }
+
+      return false
+    }
+
+    if (minMatched >= childSpec.min) {
+      return false
+    }
+
+    if (!collectViolations) {
+      return true
+    }
+
+    if (isUnknownSubtreeFor(childSpec)) {
+      skippedMissing += 1
+    } else if (maxMatched >= childSpec.min) {
+      const slotLabel = formatSlotLabel(childSpec)
+      const defaultMessage =
+        minMatched === 0
+          ? `${rootLabel} required slot ${slotLabel} is only conditionally rendered (missing in some branches).`
+          : `${rootLabel} required slot ${slotLabel} is only conditionally satisfied (expected at least ${childSpec.min}, found ${minMatched} in some branches).`
+      const defaultSuggestion = `Render ${slotLabel} unconditionally, or set \`allowConditional: true\` on this anatomy slot if conditional rendering is intentional.`
+
+      pushViolation({
+        message: childSpec.message ?? defaultMessage,
+        suggestion: childSpec.suggestion ?? defaultSuggestion,
+      })
+    } else if (maxMatched > 0) {
+      pushViolation({
+        message:
+          childSpec.message ??
+          `${rootLabel} is missing required slot ${formatSlotLabel(childSpec)} (expected at least ${childSpec.min}, found at most ${maxMatched}).`,
+        ...(childSpec.suggestion !== undefined ? { suggestion: childSpec.suggestion } : {}),
+      })
+    } else {
+      pushViolation({
+        message:
+          childSpec.message ??
+          `${rootLabel} is missing required slot ${formatSlotLabel(childSpec)} (expected at least ${childSpec.min}, found 0).`,
+        ...(childSpec.suggestion !== undefined ? { suggestion: childSpec.suggestion } : {}),
+      })
+    }
+
+    return false
+  }
+
   // Evaluate every expanded default-children branch so conditional alternatives are all checked.
   for (let bIdx = 0; bIdx < branchPairs.length; bIdx++) {
     const { projected, immediate: immediateCandidates } = branchPairs[bIdx]
@@ -501,18 +719,51 @@ export function evaluateAnatomy(options: {
     for (let s = 0; s < anatomy.children.length; s++) {
       const childSpec = anatomy.children[s]
 
+      // Descendant slots search across arbitrary nested elements (including interleaved overlays);
+      // evaluate once (bIdx === 0) across their own branch expansion and skip strict-order tracking.
+      if (childSpec.depth === 'descendant') {
+        if (bIdx > 0) {
+          continue
+        }
+
+        const descBranches = expandDescendantMatchesByBranch({
+          root: node,
+          rootSelector: anatomy.selector,
+          childSpec,
+          boundarySelector,
+        })
+
+        for (const descCandidates of descBranches) {
+          if (evaluateSlotCandidates(childSpec, descCandidates, descendantMatchedNodes).failed) {
+            return { matched: false, violations: [], skippedMissing: 0 }
+          }
+        }
+
+        if (checkSlotMin(childSpec)) {
+          return { matched: false, violations: [], skippedMissing: 0 }
+        }
+
+        continue
+      }
+
       // Prop-slot children are independent of default-children branches; evaluate once (bIdx === 0)
       if (childSpec.prop !== undefined) {
         if (bIdx > 0) {
           continue
         }
 
-        const propBranches = getPropSlotBranches(childSpec)
+        const propBranches = getPropSlotBranches(
+          childSpec as CompiledAnatomyNode & { depth: ChildMatchDepth },
+        )
 
         for (const propCandidates of propBranches) {
           if (evaluateSlotCandidates(childSpec, propCandidates).failed) {
             return { matched: false, violations: [], skippedMissing: 0 }
           }
+        }
+
+        if (checkSlotMin(childSpec)) {
+          return { matched: false, violations: [], skippedMissing: 0 }
         }
 
         continue
@@ -545,7 +796,9 @@ export function evaluateAnatomy(options: {
     }
 
     if (anatomy.strictSlots && matchedNodesSet) {
-      const unexpectedNodes = projected.filter((n) => !matchedNodesSet.has(n))
+      const unexpectedNodes = projected.filter(
+        (n) => !matchedNodesSet.has(n) && !descendantMatchedNodes?.has(n),
+      )
 
       if (unexpectedNodes.length > 0) {
         if (!collectViolations) {
@@ -556,6 +809,18 @@ export function evaluateAnatomy(options: {
           message: `${rootLabel} contains unexpected slot(s): ${unexpectedNodes.map((n) => nodeLabel(n)).join(', ')}.`,
         })
       }
+    }
+  }
+
+  for (let s = 0; s < anatomy.children.length; s++) {
+    const childSpec = anatomy.children[s]
+
+    if (
+      childSpec.prop === undefined &&
+      childSpec.depth !== 'descendant' &&
+      checkSlotMin(childSpec)
+    ) {
+      return { matched: false, violations: [], skippedMissing: 0 }
     }
   }
 

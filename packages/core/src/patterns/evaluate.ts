@@ -4,8 +4,10 @@ import { encodeBaselineFile } from './baseline-key.js'
 import {
   COMPONENT_NAME_RE,
   MAX_CALL_SITE_LOCS,
+  MAX_RELATED_LOCS,
   PlaceholderValues,
   attachCallSiteChain,
+  attachRelatedLocation,
   computeFindingFingerprint,
   computeNodeContentHash,
   extractFileFromSourceLoc,
@@ -13,6 +15,7 @@ import {
   interpolateTemplate,
   isElementLevelRule,
   nodeLabel,
+  parseSourceLoc,
   sha256Hex,
   sortFindings,
 } from './findings.js'
@@ -27,19 +30,25 @@ import {
   DEFAULT_INTERACTIVE_HTML_TAGS,
   DEFAULT_NON_VISUAL_COMPONENTS,
   DEFAULT_TRANSPARENT_HTML_TAGS,
+  ExtractedArrayProp,
+  ExtractedObjectProp,
   FindingFix,
   InlineStyleOccurrence,
   PatternConfig,
   PatternSpec,
+  PropConstraint,
+  RelatedLocation,
   compareCodepoints,
 } from './model.js'
 import { CompiledRule, RuleIndex, compileRulesIndex } from './rule-index.js'
 import {
+  CompiledAncestorQuery,
   CompiledCondition,
   CompiledSelector,
   DEFAULT_NON_VISUAL_MATCHER,
   compileNameMatcher,
   compileSelector,
+  isAlwaysTransparentNode,
   isStopped,
   isTransparentNode,
   matchesCompiledSelector,
@@ -47,11 +56,12 @@ import {
 } from './selector.js'
 import { TokenMatcher } from './token-matcher.js'
 import {
+  collectMatchingScopedDescendants,
   collectSlotSuppliedCallerFiles,
   countScopedDescendantsUpTo,
   countSemanticMatchesInList,
+  findFirstMatchingChild,
   findSemanticSiblingsContext,
-  hasRequiredChild,
   hasUnknownSubtree,
   projectSemanticListFlat,
 } from './tree-queries.js'
@@ -60,11 +70,16 @@ export { sortFindings } from './findings.js'
 
 const CSS_FILE_EXT_RE = /\.(?:css|scss|sass|less|pcss|styl)$/i
 
+type OffendingLookup =
+  | { kind: 'ancestor'; queryIdx: number; ancestorIdx: number }
+  | { kind: 'parent'; depth: ChildMatchDepth; ancestorIdx: number }
+
 type ContextualFindingRef = {
   finding: ConformanceFinding
   innerChain: string[]
   innerPath: string[]
   upwardCallerDependent: boolean
+  offendingLookup?: OffendingLookup
 }
 
 type MemoBucket = {
@@ -76,6 +91,7 @@ type MemoBucket = {
 type MemoFrame = {
   callSiteBaseDepth: number
   pathBaseDepth: number
+  ancestorBaseDepth: number
   refs: ContextualFindingRef[]
   countsByFinding: Map<ConformanceFinding, number>
 }
@@ -124,6 +140,7 @@ type EvalContext = {
   siblingCountCache: WeakMap<readonly CompositionNode[], Map<CompiledSelector, number>>
   countedNodes: WeakSet<CompositionNode>
   inlinedChildrenMemo: WeakMap<readonly CompositionNode[], MemoBucket>
+  sharedNodeMemo: WeakMap<CompositionNode, MemoBucket>
   breakdown: CoverageBreakdown
   skippedUnknownChecks: { unknownSubtree: number; unknownAncestor: number }
   matchedPatternCounts: Map<string, { name: string; instances: number }>
@@ -136,6 +153,7 @@ type EvalContext = {
   contextualBaselineOrdinals: Map<string, number>
   ruleIndex: RuleIndex
   ancestorMatchCounts: Int32Array
+  boundaryCount: number
   ancestors: CompositionNode[]
   activeBranches: Map<CompositionNode, number>
   callSiteStack: string[]
@@ -222,14 +240,215 @@ function isPartialRootAncestor(ctx: EvalContext, node: CompositionNode): boolean
   return isStackPartialRootAncestor(ctx)
 }
 
+function findParentNodeWithIndex(
+  ctx: EvalContext,
+  depth: ChildMatchDepth,
+): { node: CompositionNode; index: number } | undefined {
+  for (let i = ctx.ancestors.length - 1; i >= 0; i--) {
+    const anc = ctx.ancestors[i]
+    const transparent =
+      depth === 'semantic'
+        ? isTransparentNode(anc, ctx.transparentComponents, ctx.transparentHtmlTags)
+        : isAlwaysTransparentNode(anc)
+
+    if (!transparent) {
+      return { node: anc, index: i }
+    }
+  }
+
+  return undefined
+}
+
 function findParentNode(ctx: EvalContext, depth: ChildMatchDepth): CompositionNode | undefined {
-  if (depth === 'immediate') {
-    return ctx.ancestors.at(-1)
+  return findParentNodeWithIndex(ctx, depth)?.node
+}
+
+function hasUnknownParentBoundary(
+  ctx: EvalContext,
+  node: CompositionNode,
+  depth: ChildMatchDepth,
+): boolean {
+  if (node.unknownAncestor === true) {
+    return true
   }
 
   for (let i = ctx.ancestors.length - 1; i >= 0; i--) {
-    if (!isTransparentNode(ctx.ancestors[i], ctx.transparentComponents, ctx.transparentHtmlTags)) {
-      return ctx.ancestors[i]
+    const anc = ctx.ancestors[i]
+    const transparent =
+      depth === 'semantic'
+        ? isTransparentNode(anc, ctx.transparentComponents, ctx.transparentHtmlTags)
+        : isAlwaysTransparentNode(anc)
+
+    if (!transparent) {
+      break
+    }
+
+    if (anc.unknownAncestor === true) {
+      return true
+    }
+  }
+
+  return false
+}
+
+const MUTUALLY_EXCLUSIVE_BRANCH_HINT =
+  'If these conditional branches are mutually exclusive at runtime, rewrite them as a ternary or guard the second branch with the negation of the first.'
+
+function countIndependentOptionalMatchingBranches(options: {
+  root: CompositionNode
+  match: CompiledSelector
+  whenSelector?: CompiledSelector
+  stopAt?: CompiledSelector
+  boundarySelector?: CompiledSelector
+  includeNestedScopes?: boolean
+  inProp?: ReadonlySet<string>
+}): number {
+  const { root, match, whenSelector, stopAt, boundarySelector, includeNestedScopes, inProp } =
+    options
+  let optionalBranchCount = 0
+
+  function subtreeContainsMatch(nodes: readonly CompositionNode[]): boolean {
+    for (let i = 0; i < nodes.length; i++) {
+      const child = nodes[i]
+
+      if (child.kind === 'branch') {
+        if (child.branches.some((b) => subtreeContainsMatch(b))) {
+          return true
+        }
+
+        continue
+      }
+
+      if (isStopped(child, stopAt, boundarySelector)) {
+        continue
+      }
+
+      if (matchesCompiledSelector(child, match)) {
+        return true
+      }
+
+      if (!includeNestedScopes && whenSelector && matchesCompiledSelector(child, whenSelector)) {
+        continue
+      }
+
+      if (child.children.length > 0 && subtreeContainsMatch(child.children)) {
+        return true
+      }
+    }
+
+    return false
+  }
+
+  function walk(nodes: readonly CompositionNode[], checkPropFilter: boolean): void {
+    for (let i = 0; i < nodes.length && optionalBranchCount < 2; i++) {
+      const child = nodes[i]
+
+      if (
+        checkPropFilter &&
+        inProp &&
+        (child.propSlot === undefined || !inProp.has(child.propSlot))
+      ) {
+        continue
+      }
+
+      if (child.kind === 'branch') {
+        const hasEmptyBranch = child.branches.some((b) => b.length === 0)
+
+        if (hasEmptyBranch && child.branches.some((b) => b.length > 0 && subtreeContainsMatch(b))) {
+          optionalBranchCount += 1
+
+          if (optionalBranchCount >= 2) {
+            return
+          }
+        } else {
+          for (let b = 0; b < child.branches.length && optionalBranchCount < 2; b++) {
+            walk(child.branches[b], false)
+          }
+        }
+
+        continue
+      }
+
+      if (isStopped(child, stopAt, boundarySelector)) {
+        continue
+      }
+
+      if (!includeNestedScopes && whenSelector && matchesCompiledSelector(child, whenSelector)) {
+        continue
+      }
+
+      if (child.children.length > 0) {
+        walk(child.children, false)
+      }
+    }
+  }
+
+  walk(root.children, inProp !== undefined)
+
+  return optionalBranchCount
+}
+
+function evalScopedAncestor(
+  ctx: EvalContext,
+  query: CompiledAncestorQuery,
+  needStopped: boolean,
+): { found: boolean; stopped: boolean } {
+  const matchCount = ctx.ancestorMatchCounts[query.matchIdx]
+
+  if (matchCount === 0 && !needStopped) {
+    return { found: false, stopped: false }
+  }
+
+  if (matchCount > 0 && !query.stopAt && ctx.boundaryCount === 0) {
+    return { found: true, stopped: false }
+  }
+
+  if (matchCount === 0 && !query.stopAt && ctx.boundaryCount === 0) {
+    return { found: false, stopped: false }
+  }
+
+  let sawUnknown = false
+
+  for (let i = ctx.ancestors.length - 1; i >= 0; i--) {
+    const anc = ctx.ancestors[i]
+
+    if (query.stopAt && matchesCompiledSelector(anc, query.stopAt)) {
+      return { found: false, stopped: !sawUnknown }
+    }
+
+    if (matchesCompiledSelector(anc, query.match)) {
+      return { found: true, stopped: false }
+    }
+
+    if (ctx.boundarySelector && matchesCompiledSelector(anc, ctx.boundarySelector)) {
+      return { found: false, stopped: !sawUnknown }
+    }
+
+    if (anc.unknownAncestor === true) {
+      sawUnknown = true
+    }
+  }
+
+  return { found: false, stopped: false }
+}
+
+function findMatchingScopedAncestor(
+  ctx: EvalContext,
+  query: CompiledAncestorQuery,
+): { node: CompositionNode; index: number } | undefined {
+  for (let i = ctx.ancestors.length - 1; i >= 0; i--) {
+    const anc = ctx.ancestors[i]
+
+    if (query.stopAt && matchesCompiledSelector(anc, query.stopAt)) {
+      return undefined
+    }
+
+    if (matchesCompiledSelector(anc, query.match)) {
+      return { node: anc, index: i }
+    }
+
+    if (ctx.boundarySelector && matchesCompiledSelector(anc, ctx.boundarySelector)) {
+      return undefined
     }
   }
 
@@ -244,11 +463,12 @@ function computeCtxKey(ctx: EvalContext): string {
     key += isStackPartialRootAncestor(ctx) ? '1' : '0'
   }
 
-  if (ctx.ancestorMatchCounts.length > 0) {
+  if (ctx.ruleIndex.ancestorQueries.length > 0) {
     let bits = ''
 
-    for (let i = 0; i < ctx.ancestorMatchCounts.length; i++) {
-      bits += ctx.ancestorMatchCounts[i] > 0 ? '1' : '0'
+    for (let i = 0; i < ctx.ruleIndex.ancestorQueries.length; i++) {
+      const res = evalScopedAncestor(ctx, ctx.ruleIndex.ancestorQueries[i], true)
+      bits += res.found ? '1' : res.stopped ? 's' : '0'
     }
 
     key += `|${bits}`
@@ -257,7 +477,7 @@ function computeCtxKey(ctx: EvalContext): string {
   const { parentSelectors, hasSiblingConditions } = ctx.ruleIndex
 
   if (parentSelectors.length > 0 || hasSiblingConditions) {
-    const immParent = ctx.ancestors.at(-1)
+    const immParent = findParentNode(ctx, 'immediate')
     const semParent = findParentNode(ctx, 'semantic')
     let pBits = `${immParent !== undefined ? '1' : '0'}${semParent !== undefined ? '1' : '0'}`
 
@@ -298,6 +518,7 @@ function recordFrameRef(
   innerChain: string[],
   innerPath: string[],
   upwardCallerDependent: boolean,
+  offendingLookup?: OffendingLookup,
 ): void {
   const count = frame.countsByFinding.get(finding) ?? 0
 
@@ -306,7 +527,17 @@ function recordFrameRef(
   }
 
   frame.countsByFinding.set(finding, count + 1)
-  frame.refs.push({ finding, innerChain, innerPath, upwardCallerDependent })
+  const scopedLookup =
+    offendingLookup && offendingLookup.ancestorIdx < frame.ancestorBaseDepth
+      ? offendingLookup
+      : undefined
+  frame.refs.push({
+    finding,
+    innerChain,
+    innerPath,
+    upwardCallerDependent,
+    ...(scopedLookup ? { offendingLookup: scopedLookup } : {}),
+  })
 }
 
 function addCallSiteFilesToCallerContext(
@@ -355,6 +586,7 @@ function forwardRefsToParentFrame(
       [...parentPrefix, ...ref.innerChain],
       [...parentPathPrefix, ...ref.innerPath],
       ref.upwardCallerDependent,
+      ref.offendingLookup,
     )
   }
 }
@@ -430,6 +662,127 @@ function setMemoRefs(
   bucket.extra.set(ctxKey, refs)
 }
 
+function getNodeMemoRefs(
+  ctx: EvalContext,
+  node: CompositionNode,
+  ctxKey: string,
+): ContextualFindingRef[] | undefined {
+  const bucket = ctx.sharedNodeMemo.get(node)
+
+  if (!bucket) {
+    return undefined
+  }
+
+  if (bucket.firstKey === ctxKey) {
+    return bucket.firstRefs
+  }
+
+  return bucket.extra?.get(ctxKey)
+}
+
+function setNodeMemoRefs(
+  ctx: EvalContext,
+  node: CompositionNode,
+  ctxKey: string,
+  refs: ContextualFindingRef[],
+): void {
+  const bucket = ctx.sharedNodeMemo.get(node)
+
+  if (!bucket) {
+    ctx.sharedNodeMemo.set(node, { firstKey: ctxKey, firstRefs: refs })
+
+    return
+  }
+
+  if (bucket.firstKey === ctxKey) {
+    bucket.firstRefs = refs
+
+    return
+  }
+
+  bucket.extra ??= new Map()
+  bucket.extra.set(ctxKey, refs)
+}
+
+function replayMemoRefs(ctx: EvalContext, cachedRefs: readonly ContextualFindingRef[]): void {
+  const parentFrame = ctx.frameStack.at(-1)
+  const parentPrefix = parentFrame ? ctx.callSiteStack.slice(parentFrame.callSiteBaseDepth) : []
+  const parentPathPrefix = parentFrame ? ctx.pathSegments.slice(parentFrame.pathBaseDepth) : []
+
+  for (let r = 0; r < cachedRefs.length; r++) {
+    const ref = cachedRefs[r]
+    const fullChain =
+      ctx.callSiteStack.length > 0 && ref.innerChain.length > 0
+        ? `${ctx.callSiteStack.join(' -> ')} -> ${ref.innerChain.join(' -> ')}`
+        : ctx.callSiteStack.length > 0
+          ? ctx.callSiteStack.join(' -> ')
+          : ref.innerChain.join(' -> ')
+    const fullStructuralPath =
+      ref.innerPath.length > 0
+        ? `${ctx.pathSegments.join('>')}>${ref.innerPath.join('>')}`
+        : undefined
+
+    if (fullChain) {
+      attachCallSiteChain(
+        ref.finding,
+        fullChain,
+        ref.innerChain.at(-1) ?? ctx.callSiteStack.at(-1),
+        fullStructuralPath,
+      )
+    }
+
+    if (ref.upwardCallerDependent) {
+      addCallSiteFilesToCallerContext(ctx, ref.finding.id)
+    }
+
+    let nextLookup: OffendingLookup | undefined
+
+    if (ref.offendingLookup) {
+      if (ref.offendingLookup.kind === 'ancestor') {
+        const matched = findMatchingScopedAncestor(
+          ctx,
+          ctx.ruleIndex.ancestorQueries[ref.offendingLookup.queryIdx],
+        )
+
+        if (matched) {
+          nextLookup = { ...ref.offendingLookup, ancestorIdx: matched.index }
+
+          if (matched.node.sourceLoc) {
+            attachRelatedLocation(ref.finding, {
+              message: `offending ancestor <${nodeLabel(matched.node)}>`,
+              sourceLoc: matched.node.sourceLoc,
+            })
+          }
+        }
+      } else {
+        const matched = findParentNodeWithIndex(ctx, ref.offendingLookup.depth)
+
+        if (matched) {
+          nextLookup = { ...ref.offendingLookup, ancestorIdx: matched.index }
+
+          if (matched.node.sourceLoc) {
+            attachRelatedLocation(ref.finding, {
+              message: `offending parent <${nodeLabel(matched.node)}>`,
+              sourceLoc: matched.node.sourceLoc,
+            })
+          }
+        }
+      }
+    }
+
+    if (parentFrame) {
+      recordFrameRef(
+        parentFrame,
+        ref.finding,
+        [...parentPrefix, ...ref.innerChain],
+        [...parentPathPrefix, ...ref.innerPath],
+        ref.upwardCallerDependent,
+        nextLookup,
+      )
+    }
+  }
+}
+
 function isNodeInMetricsScope(ctx: EvalContext, node: CompositionNode): boolean {
   if (!ctx.metricsScope) {
     return true
@@ -446,15 +799,22 @@ function matchesCondition(
   node: CompositionNode,
   whenSelector?: CompiledSelector,
 ): boolean {
-  if (condition.ancestorIdx !== undefined && ctx.ancestorMatchCounts[condition.ancestorIdx] === 0) {
-    return false
+  if (condition.ancestorQueryIdx !== undefined) {
+    if (
+      !evalScopedAncestor(ctx, ctx.ruleIndex.ancestorQueries[condition.ancestorQueryIdx], false)
+        .found
+    ) {
+      return false
+    }
   }
 
-  if (
-    condition.notAncestorIdx !== undefined &&
-    ctx.ancestorMatchCounts[condition.notAncestorIdx] > 0
-  ) {
-    return false
+  if (condition.notAncestorQueryIdx !== undefined) {
+    if (
+      evalScopedAncestor(ctx, ctx.ruleIndex.ancestorQueries[condition.notAncestorQueryIdx], false)
+        .found
+    ) {
+      return false
+    }
   }
 
   if (condition.descendants) {
@@ -574,6 +934,8 @@ function pushFinding(
       uniqueSubKey?: string
     }
     extraPathSegments?: readonly string[]
+    relatedLocations?: readonly RelatedLocation[]
+    offendingLookup?: OffendingLookup
   },
 ): void {
   const {
@@ -590,6 +952,8 @@ function pushFinding(
     cssVarRef,
     propViolation,
     extraPathSegments,
+    relatedLocations,
+    offendingLookup,
   } = params
 
   const effectivePathSegments =
@@ -598,7 +962,8 @@ function pushFinding(
       : ctx.pathSegments
   const structuralPath = effectivePathSegments.join('>')
   const sourceLoc = styleOccurrence?.sourceLoc ?? cssVarRef?.sourceLoc ?? node.sourceLoc
-  const file = extractFileFromSourceLoc(sourceLoc)
+  const parsedLoc = parseSourceLoc(sourceLoc)
+  const file = parsedLoc.file
   const callSiteLoc = node.callSiteLoc ?? ctx.callSiteStack.at(-1)
   const callChain =
     node.callSiteChain && node.callSiteChain.length > 0
@@ -654,6 +1019,12 @@ function pushFinding(
         attachCallSiteChain(existing, callChain, callSiteLoc, structuralPath)
       }
 
+      if (relatedLocations) {
+        for (let i = 0; i < relatedLocations.length; i++) {
+          attachRelatedLocation(existing, relatedLocations[i])
+        }
+      }
+
       recordCallerContext(ctx, existing.id, node, upwardCallerDependent, downwardCallerDependent)
 
       const topFrame = ctx.frameStack.at(-1)
@@ -665,6 +1036,7 @@ function pushFinding(
           ctx.callSiteStack.slice(topFrame.callSiteBaseDepth),
           effectivePathSegments.slice(topFrame.pathBaseDepth),
           upwardCallerDependent,
+          offendingLookup,
         )
       }
 
@@ -802,10 +1174,18 @@ function pushFinding(
         : {}),
     structuralPath,
     ...(sourceLoc !== undefined ? { sourceLoc } : {}),
+    ...(parsedLoc.line !== undefined ? { line: parsedLoc.line } : {}),
+    ...(parsedLoc.column !== undefined ? { column: parsedLoc.column } : {}),
     ...(!elementLevel && callSiteLoc ? { callSiteLoc } : {}),
     ...(!elementLevel && callChain ? { callSiteLocs: [callChain] } : {}),
     ...(file !== undefined ? { file } : {}),
     ...(dismissed ? { dismissed: true } : {}),
+  }
+
+  if (relatedLocations) {
+    for (let i = 0; i < relatedLocations.length; i++) {
+      attachRelatedLocation(finding, relatedLocations[i])
+    }
   }
 
   ctx.findings.push(finding)
@@ -829,19 +1209,20 @@ function pushFinding(
         ctx.callSiteStack.slice(topFrame.callSiteBaseDepth),
         effectivePathSegments.slice(topFrame.pathBaseDepth),
         upwardCallerDependent,
+        offendingLookup,
       )
     }
   }
 }
 
-function matchesSiblingEntry(
+function findMatchingSiblingEntry(
   ctx: EvalContext,
   entry: CompositionNode,
   match: CompiledSelector,
   edge?: 'first' | 'last',
-): boolean {
+): CompositionNode | undefined {
   if (entry.kind !== 'branch') {
-    return matchesCompiledSelector(entry, match)
+    return matchesCompiledSelector(entry, match) ? entry : undefined
   }
 
   for (const branch of entry.branches) {
@@ -852,19 +1233,29 @@ function matchesSiblingEntry(
     }
 
     if (edge === 'first') {
-      if (matchesSiblingEntry(ctx, flat[0], match, 'first')) {
-        return true
+      const found = findMatchingSiblingEntry(ctx, flat[0], match, 'first')
+
+      if (found) {
+        return found
       }
     } else if (edge === 'last') {
-      if (matchesSiblingEntry(ctx, flat.at(-1)!, match, 'last')) {
-        return true
+      const found = findMatchingSiblingEntry(ctx, flat.at(-1)!, match, 'last')
+
+      if (found) {
+        return found
       }
-    } else if (flat.some((item) => matchesSiblingEntry(ctx, item, match))) {
-      return true
+    } else {
+      for (let i = 0; i < flat.length; i++) {
+        const found = findMatchingSiblingEntry(ctx, flat[i], match)
+
+        if (found) {
+          return found
+        }
+      }
     }
   }
 
-  return false
+  return undefined
 }
 
 function checkSiblingOrderList(
@@ -904,6 +1295,16 @@ function checkSiblingOrderList(
       }
 
       if (matchedOrderIdx < maxSeenIdx) {
+        const relatedLocations =
+          reportNode && child !== reportNode && child.sourceLoc
+            ? [
+                {
+                  message: `out-of-order element <${nodeLabel(child)}>`,
+                  sourceLoc: child.sourceLoc,
+                },
+              ]
+            : undefined
+
         pushFinding(ctx, {
           pattern: compiled.pattern,
           ruleId: compiled.rule.id,
@@ -915,6 +1316,7 @@ function checkSiblingOrderList(
           elementLevel: false,
           upwardCallerDependent,
           downwardCallerDependent,
+          ...(relatedLocations ? { relatedLocations } : {}),
         })
 
         return
@@ -1026,6 +1428,16 @@ function checkUniquePropInList(
           collector?.add(val)
 
           if (seen.has(val)) {
+            const firstNode = seen.get(val)
+            const relatedLocations = firstNode?.sourceLoc
+              ? [
+                  {
+                    message: `first occurrence of ${propName}=${JSON.stringify(val)}`,
+                    sourceLoc: firstNode.sourceLoc,
+                  },
+                ]
+              : undefined
+
             pushFinding(ctx, {
               pattern: compiled.pattern,
               ruleId: compiled.rule.id,
@@ -1045,6 +1457,7 @@ function checkUniquePropInList(
                 uniqueSubKey: `uniqueProp:${propName}=${String(val)}`,
               },
               extraPathSegments: relPath,
+              ...(relatedLocations ? { relatedLocations } : {}),
             })
           } else {
             seen.set(val, child)
@@ -1100,6 +1513,175 @@ function recordMatchedPattern(ctx: EvalContext, pattern: PatternSpec): void {
   } else {
     ctx.matchedPatternCounts.set(pattern.id, { name: pattern.name, instances: 1 })
   }
+}
+
+function constraintRequiresPresence(constraint: PropConstraint): boolean {
+  if (
+    'required' in constraint ||
+    'present' in constraint ||
+    'eq' in constraint ||
+    'oneOf' in constraint ||
+    'some' in constraint
+  ) {
+    return true
+  }
+
+  if ('object' in constraint) {
+    return Object.values(constraint.object).some(constraintRequiresPresence)
+  }
+
+  return false
+}
+
+function isPropConstraintViolated(
+  val: string | boolean | number | undefined,
+  isDynamic: boolean,
+  hasSpread: boolean,
+  structuredVal: ExtractedObjectProp | ExtractedArrayProp | undefined,
+  constraint: PropConstraint,
+): boolean {
+  if ('object' in constraint) {
+    if (structuredVal?.kind === 'object') {
+      const entries = Object.entries(constraint.object)
+
+      for (let i = 0; i < entries.length; i++) {
+        const [subKey, subConstraint] = entries[i]
+        const rawSub =
+          structuredVal.props && Object.hasOwn(structuredVal.props, subKey)
+            ? structuredVal.props[subKey]
+            : undefined
+        const subScalar =
+          typeof rawSub === 'string' || typeof rawSub === 'number' || typeof rawSub === 'boolean'
+            ? rawSub
+            : undefined
+        const subStructured = typeof rawSub === 'object' && rawSub !== null ? rawSub : undefined
+        const subIsDynamic =
+          (structuredVal.presentProps?.includes(subKey) ?? false) || subStructured !== undefined
+
+        if (
+          isPropConstraintViolated(
+            subScalar,
+            subIsDynamic,
+            Boolean(structuredVal.hasSpread),
+            subStructured,
+            subConstraint,
+          )
+        ) {
+          return true
+        }
+      }
+
+      return false
+    }
+
+    if (val === undefined && !isDynamic && !hasSpread) {
+      return constraintRequiresPresence(constraint)
+    }
+
+    if (val !== undefined) {
+      return constraintRequiresPresence(constraint)
+    }
+
+    return false
+  }
+
+  if ('every' in constraint) {
+    if (structuredVal?.kind === 'array') {
+      for (let i = 0; i < structuredVal.items.length; i++) {
+        const item = structuredVal.items[i]
+
+        if (item === null) {
+          continue
+        }
+
+        const itemScalar = typeof item === 'object' ? undefined : item
+        const itemStructured = typeof item === 'object' ? item : undefined
+
+        if (
+          isPropConstraintViolated(
+            itemScalar,
+            itemStructured !== undefined,
+            false,
+            itemStructured,
+            constraint.every,
+          )
+        ) {
+          return true
+        }
+      }
+    }
+
+    return false
+  }
+
+  if ('some' in constraint) {
+    if (structuredVal?.kind === 'array') {
+      let hasDynamicItem = false
+
+      for (let i = 0; i < structuredVal.items.length; i++) {
+        const item = structuredVal.items[i]
+
+        if (item === null) {
+          hasDynamicItem = true
+          continue
+        }
+
+        const itemScalar = typeof item === 'object' ? undefined : item
+        const itemStructured = typeof item === 'object' ? item : undefined
+
+        if (
+          matchesPropConstraint(
+            itemScalar,
+            itemStructured !== undefined,
+            constraint.some,
+            itemStructured,
+          )
+        ) {
+          return false
+        }
+      }
+
+      return !structuredVal.hasSpread && !hasDynamicItem
+    }
+
+    if (val === undefined && !isDynamic && !hasSpread) {
+      return true
+    }
+
+    if (val !== undefined) {
+      return true
+    }
+
+    return false
+  }
+
+  if ('required' in constraint) {
+    const isEmptyString = typeof val === 'string' && val.trim() === ''
+
+    return isEmptyString || (val === undefined && !isDynamic && !hasSpread)
+  }
+
+  if ('present' in constraint) {
+    return val === undefined && !isDynamic && !hasSpread
+  }
+
+  if ('absent' in constraint) {
+    return val !== undefined || isDynamic
+  }
+
+  if ('eq' in constraint || 'oneOf' in constraint) {
+    if (val !== undefined) {
+      return !matchesPropConstraint(val, false, constraint)
+    }
+
+    return !isDynamic && !hasSpread
+  }
+
+  if (val !== undefined) {
+    return !matchesPropConstraint(val, false, constraint)
+  }
+
+  return false
 }
 
 function evaluateRuleOnNode(
@@ -1161,6 +1743,8 @@ function evaluateRuleOnNode(
       annotateMessage?: boolean
       uniqueSubKey?: string
     }
+    relatedLocations?: readonly RelatedLocation[]
+    offendingLookup?: OffendingLookup
   }): void {
     pushFinding(ctx, {
       pattern,
@@ -1178,6 +1762,8 @@ function evaluateRuleOnNode(
       ...(overrides?.styleOccurrence ? { styleOccurrence: overrides.styleOccurrence } : {}),
       ...(overrides?.cssVarRef ? { cssVarRef: overrides.cssVarRef } : {}),
       ...(overrides?.propViolation ? { propViolation: overrides.propViolation } : {}),
+      ...(overrides?.relatedLocations ? { relatedLocations: overrides.relatedLocations } : {}),
+      ...(overrides?.offendingLookup ? { offendingLookup: overrides.offendingLookup } : {}),
     })
   }
 
@@ -1201,11 +1787,65 @@ function evaluateRuleOnNode(
       })
 
       if (count > max) {
-        emit(
-          assertion.kind === 'maxDescendants'
-            ? { placeholders: { count, max: assertion.max } }
-            : undefined,
-        )
+        const offendingNodes = collectMatchingScopedDescendants({
+          root: node,
+          match: compiled.match!,
+          limit:
+            assertion.kind === 'maxDescendants'
+              ? Math.min(assertion.max + 1, MAX_RELATED_LOCS)
+              : MAX_RELATED_LOCS,
+          whenSelector: when,
+          stopAt: compiled.stopAt,
+          boundarySelector: ctx.boundarySelector,
+          includeNestedScopes: assertion.includeNestedScopes,
+          includeRoot,
+          inProp: compiled.inProp,
+        })
+        const relatedLabel =
+          assertion.kind === 'maxDescendants' ? 'matching descendant' : 'forbidden descendant'
+        const relatedLocations: RelatedLocation[] = []
+
+        for (let i = 0; i < offendingNodes.length; i++) {
+          const desc = offendingNodes[i]
+
+          if (desc !== node && desc.sourceLoc) {
+            relatedLocations.push({
+              message: `${relatedLabel} <${nodeLabel(desc)}>`,
+              sourceLoc: desc.sourceLoc,
+            })
+          }
+        }
+
+        if (assertion.kind === 'maxDescendants') {
+          let suggestion = rule.suggestion
+          const alreadyMentionsTernary =
+            suggestion !== undefined && /ternary|mutually exclusive/i.test(suggestion)
+
+          if (
+            !alreadyMentionsTernary &&
+            countIndependentOptionalMatchingBranches({
+              root: node,
+              match: compiled.match!,
+              whenSelector: when,
+              stopAt: compiled.stopAt,
+              boundarySelector: ctx.boundarySelector,
+              includeNestedScopes: assertion.includeNestedScopes,
+              inProp: compiled.inProp,
+            }) >= 2
+          ) {
+            suggestion = suggestion
+              ? `${suggestion} ${MUTUALLY_EXCLUSIVE_BRANCH_HINT}`
+              : MUTUALLY_EXCLUSIVE_BRANCH_HINT
+          }
+
+          emit({
+            placeholders: { count, max: assertion.max },
+            ...(suggestion !== rule.suggestion ? { suggestion } : {}),
+            ...(relatedLocations.length > 0 ? { relatedLocations } : {}),
+          })
+        } else {
+          emit(relatedLocations.length > 0 ? { relatedLocations } : undefined)
+        }
       }
 
       break
@@ -1260,7 +1900,7 @@ function evaluateRuleOnNode(
     case 'requiresChild':
     case 'forbidsChild': {
       const depth = assertion.depth ?? 'semantic'
-      const found = hasRequiredChild({
+      const matchedChild = findFirstMatchingChild({
         root: node,
         match: compiled.match!,
         depth,
@@ -1271,7 +1911,7 @@ function evaluateRuleOnNode(
         transparentHtmlTags: ctx.transparentHtmlTags,
       })
 
-      if (assertion.kind === 'requiresChild' && !found) {
+      if (assertion.kind === 'requiresChild' && !matchedChild) {
         if (
           hasUnknownSubtree({
             root: node,
@@ -1292,8 +1932,16 @@ function evaluateRuleOnNode(
         } else {
           emit()
         }
-      } else if (assertion.kind === 'forbidsChild' && found) {
-        emit()
+      } else if (assertion.kind === 'forbidsChild' && matchedChild) {
+        const relatedLocations = matchedChild.sourceLoc
+          ? [
+              {
+                message: `forbidden child <${nodeLabel(matchedChild)}>`,
+                sourceLoc: matchedChild.sourceLoc,
+              },
+            ]
+          : undefined
+        emit(relatedLocations ? { relatedLocations } : undefined)
       }
 
       break
@@ -1304,12 +1952,24 @@ function evaluateRuleOnNode(
         break
       }
 
-      const hasAncestor =
-        compiled.matchAncestorIdx !== undefined &&
-        ctx.ancestorMatchCounts[compiled.matchAncestorIdx] > 0
+      const needStopped = assertion.kind === 'requiresAncestor'
+      const ancestorResult =
+        compiled.matchAncestorQueryIdx !== undefined
+          ? evalScopedAncestor(
+              ctx,
+              ctx.ruleIndex.ancestorQueries[compiled.matchAncestorQueryIdx],
+              needStopped,
+            )
+          : { found: false, stopped: false }
 
-      if (assertion.kind === 'requiresAncestor' && !hasAncestor) {
-        if (
+      if (assertion.kind === 'requiresAncestor' && !ancestorResult.found) {
+        if (node.unknownAncestor === true) {
+          if (isNodeInMetricsScope(ctx, node)) {
+            ctx.skippedUnknownChecks.unknownAncestor += 1
+          }
+        } else if (ancestorResult.stopped) {
+          emit()
+        } else if (
           ctx.unknownAncestorDepth > 0 ||
           (ctx.partialScope ? isPartialRootAncestor(ctx, node) : isPartialRootTopLevel(ctx, node))
         ) {
@@ -1319,8 +1979,34 @@ function evaluateRuleOnNode(
         } else {
           emit()
         }
-      } else if (assertion.kind === 'forbidsAncestor' && hasAncestor) {
-        emit()
+      } else if (assertion.kind === 'forbidsAncestor' && ancestorResult.found) {
+        const matchedAnc =
+          compiled.matchAncestorQueryIdx !== undefined
+            ? findMatchingScopedAncestor(
+                ctx,
+                ctx.ruleIndex.ancestorQueries[compiled.matchAncestorQueryIdx],
+              )
+            : undefined
+        const relatedLocations = matchedAnc?.node.sourceLoc
+          ? [
+              {
+                message: `offending ancestor <${nodeLabel(matchedAnc.node)}>`,
+                sourceLoc: matchedAnc.node.sourceLoc,
+              },
+            ]
+          : undefined
+        const offendingLookup: OffendingLookup | undefined =
+          compiled.matchAncestorQueryIdx !== undefined && matchedAnc !== undefined
+            ? {
+                kind: 'ancestor',
+                queryIdx: compiled.matchAncestorQueryIdx,
+                ancestorIdx: matchedAnc.index,
+              }
+            : undefined
+        emit({
+          ...(relatedLocations ? { relatedLocations } : {}),
+          ...(offendingLookup ? { offendingLookup } : {}),
+        })
       }
 
       break
@@ -1331,15 +2017,21 @@ function evaluateRuleOnNode(
         break
       }
 
-      const parentNode = findParentNode(ctx, assertion.depth ?? 'semantic')
+      const parentDepth = assertion.depth ?? 'semantic'
+      const parentHit = findParentNodeWithIndex(ctx, parentDepth)
+      const parentNode = parentHit?.node
       const matches =
         parentNode !== undefined && matchesCompiledSelector(parentNode, compiled.match!)
 
       if (assertion.kind === 'requiresParent' && !matches) {
-        // Only skip due to unknown ancestors when no closed parent exists in the known tree.
+        const unknownBoundary = hasUnknownParentBoundary(ctx, node, parentDepth)
+
+        // Skip when no closed parent exists in the known tree, or when the node (or a transparent
+        // ancestor below its parent) carries an unknownAncestor boundary (e.g. JSX in an object literal).
         if (
-          parentNode === undefined &&
-          (ctx.unknownAncestorDepth > 0 || isPartialRootTopLevel(ctx, node))
+          unknownBoundary ||
+          (parentNode === undefined &&
+            (ctx.unknownAncestorDepth > 0 || isPartialRootTopLevel(ctx, node)))
         ) {
           if (isNodeInMetricsScope(ctx, node)) {
             ctx.skippedUnknownChecks.unknownAncestor += 1
@@ -1347,8 +2039,24 @@ function evaluateRuleOnNode(
         } else {
           emit()
         }
-      } else if (assertion.kind === 'forbidsParent' && matches) {
-        emit()
+      } else if (assertion.kind === 'forbidsParent' && matches && parentHit) {
+        const relatedLocations = parentNode.sourceLoc
+          ? [
+              {
+                message: `offending parent <${nodeLabel(parentNode)}>`,
+                sourceLoc: parentNode.sourceLoc,
+              },
+            ]
+          : undefined
+        const offendingLookup: OffendingLookup = {
+          kind: 'parent',
+          depth: parentDepth,
+          ancestorIdx: parentHit.index,
+        }
+        emit({
+          ...(relatedLocations ? { relatedLocations } : {}),
+          offendingLookup,
+        })
       }
 
       break
@@ -1379,31 +2087,33 @@ function evaluateRuleOnNode(
         break
       }
 
-      let foundMatch = false
+      let matchedSibling: CompositionNode | undefined
 
       if (assertion.adjacent) {
         const prev = targetIndex > 0 ? siblings[targetIndex - 1] : undefined
         const next = targetIndex + 1 < siblings.length ? siblings[targetIndex + 1] : undefined
-        foundMatch = Boolean(
-          (prev && matchesSiblingEntry(ctx, prev, compiled.match!, 'last')) ||
-          (next && matchesSiblingEntry(ctx, next, compiled.match!, 'first')),
-        )
+        matchedSibling =
+          (prev && findMatchingSiblingEntry(ctx, prev, compiled.match!, 'last')) ||
+          (next && findMatchingSiblingEntry(ctx, next, compiled.match!, 'first'))
       } else {
         for (let i = 0; i < siblings.length; i++) {
           if (i === targetIndex) {
             continue
           }
 
-          if (matchesSiblingEntry(ctx, siblings[i], compiled.match!)) {
-            foundMatch = true
+          const found = findMatchingSiblingEntry(ctx, siblings[i], compiled.match!)
+
+          if (found) {
+            matchedSibling = found
             break
           }
         }
       }
 
-      if (assertion.kind === 'requiresSibling' && !foundMatch) {
+      if (assertion.kind === 'requiresSibling' && !matchedSibling) {
         const unknownOuter =
-          !hasClosedParent && (ctx.unknownAncestorDepth > 0 || isPartialRootTopLevel(ctx, node))
+          hasUnknownParentBoundary(ctx, node, 'semantic') ||
+          (!hasClosedParent && (ctx.unknownAncestorDepth > 0 || isPartialRootTopLevel(ctx, node)))
 
         if (hasDynamicSiblingContainer || hasOpaqueSibling || unknownOuter) {
           if (isNodeInMetricsScope(ctx, node)) {
@@ -1412,8 +2122,16 @@ function evaluateRuleOnNode(
         } else {
           emit()
         }
-      } else if (assertion.kind === 'forbidsSibling' && foundMatch) {
-        emit()
+      } else if (assertion.kind === 'forbidsSibling' && matchedSibling) {
+        const relatedLocations = matchedSibling.sourceLoc
+          ? [
+              {
+                message: `forbidden sibling <${nodeLabel(matchedSibling)}>`,
+                sourceLoc: matchedSibling.sourceLoc,
+              },
+            ]
+          : undefined
+        emit(relatedLocations ? { relatedLocations } : undefined)
       }
 
       break
@@ -1486,29 +2204,17 @@ function evaluateRuleOnNode(
         const val =
           nodeProps && Object.hasOwn(nodeProps, propName) ? nodeProps[propName] : undefined
         const isDynamic = present?.includes(propName) ?? false
-        let violated = false
+        const structuredVal = node.structuredProps?.[propName]
 
-        if ('required' in constraint) {
-          const isEmptyString = typeof val === 'string' && val.trim() === ''
-
-          if (isEmptyString || (val === undefined && !isDynamic && !node.hasSpreadProps)) {
-            violated = true
-          }
-        } else if ('present' in constraint) {
-          if (val === undefined && !isDynamic && !node.hasSpreadProps) {
-            violated = true
-          }
-        } else if ('absent' in constraint) {
-          if (val !== undefined || isDynamic) {
-            violated = true
-          }
-        } else if (val !== undefined) {
-          if (!matchesPropConstraint(val, false, constraint)) {
-            violated = true
-          }
-        }
-
-        if (violated) {
+        if (
+          isPropConstraintViolated(
+            val,
+            isDynamic,
+            Boolean(node.hasSpreadProps),
+            structuredVal,
+            constraint,
+          )
+        ) {
           emit({
             placeholders: { prop: propName, value: val },
             propViolation: { prop: propName, value: val, annotateMessage: multiProp },
@@ -1874,6 +2580,46 @@ function visitNode(
   }
 
   const isFirstVisit = !ctx.countedNodes.has(node)
+  const canMemoizeSharedStaticNode =
+    node.shared === true &&
+    node.kind !== 'custom' &&
+    ctx.ancestors.length > 0 &&
+    !(ctx.ruleIndex.hasSiblingConditions && hasExternalSiblings)
+
+  let sharedNodeCtxKey: string | undefined
+  let sharedNodeFrame: MemoFrame | undefined
+
+  if (canMemoizeSharedStaticNode) {
+    sharedNodeCtxKey = computeCtxKey(ctx)
+
+    if (!isFirstVisit) {
+      const cachedRefs = getNodeMemoRefs(ctx, node, sharedNodeCtxKey)
+
+      if (cachedRefs !== undefined) {
+        replayMemoRefs(ctx, cachedRefs)
+
+        if (skippedCallSites) {
+          ctx.callSiteStack.push(...skippedCallSites)
+        }
+
+        if (enteredUnknownAncestor) {
+          ctx.unknownAncestorDepth -= 1
+        }
+
+        return
+      }
+    }
+
+    sharedNodeFrame = {
+      callSiteBaseDepth: ctx.callSiteStack.length,
+      pathBaseDepth: ctx.pathSegments.length,
+      ancestorBaseDepth: ctx.ancestors.length,
+      refs: [],
+      countsByFinding: new Map(),
+    }
+    ctx.frameStack.push(sharedNodeFrame)
+  }
+
   const nodeFile = extractFileFromSourceLoc(node.sourceLoc)
   const inMetricsScope =
     !ctx.metricsScope || (nodeFile !== undefined && ctx.metricsScope.has(nodeFile))
@@ -1896,6 +2642,8 @@ function visitNode(
         }
       } else if (ctx.isNonVisualComponent(node.name)) {
         ctx.breakdown.nonVisual = (ctx.breakdown.nonVisual ?? 0) + 1
+      } else if (node.inlined === true) {
+        ctx.breakdown.customInlined = (ctx.breakdown.customInlined ?? 0) + 1
       } else {
         ctx.breakdown.custom += 1
       }
@@ -1905,11 +2653,29 @@ function visitNode(
   ctx.pathSegments.push(`${nodeLabel(node)}[${siblingOrdinal}]`)
   ctx.pathSegmentFiles.push(nodeFile)
 
+  let dsRootName: string | undefined
+
   if (node.kind === 'ds') {
+    const dotIdx = node.component.indexOf('.')
+    dsRootName = dotIdx === -1 ? node.component : node.component.slice(0, dotIdx)
+
     const exactAnatomies = ctx.ruleIndex.anatomyByComponent.get(node.component)
 
     if (exactAnatomies) {
       checkAnatomyOnNode(ctx, node, siblingOrdinal, exactAnatomies, isFirstVisit, inMetricsScope)
+    }
+
+    const rootWildcardAnatomies = ctx.ruleIndex.wildcardAnatomyByRoot.get(dsRootName)
+
+    if (rootWildcardAnatomies) {
+      checkAnatomyOnNode(
+        ctx,
+        node,
+        siblingOrdinal,
+        rootWildcardAnatomies,
+        isFirstVisit,
+        inMetricsScope,
+      )
     }
 
     if (ctx.ruleIndex.wildcardAnatomy.length > 0) {
@@ -1941,6 +2707,14 @@ function visitNode(
     if (exactRules) {
       for (let i = 0; i < exactRules.length; i++) {
         evaluateRuleOnNode(ctx, exactRules[i], node, siblingOrdinal)
+      }
+    }
+
+    const rootWildcardRules = ctx.ruleIndex.wildcardRulesByRoot.get(dsRootName!)
+
+    if (rootWildcardRules) {
+      for (let i = 0; i < rootWildcardRules.length; i++) {
+        evaluateRuleOnNode(ctx, rootWildcardRules[i], node, siblingOrdinal)
       }
     }
 
@@ -1978,6 +2752,15 @@ function visitNode(
     }
 
     ctx.ancestors.push(node)
+    const pushedBoundary =
+      ctx.boundarySelector !== undefined &&
+      node.kind === 'ds' &&
+      matchesCompiledSelector(node, ctx.boundarySelector)
+
+    if (pushedBoundary) {
+      ctx.boundaryCount += 1
+    }
+
     let matchedAncIndices: number[] | undefined
 
     if (ctx.ruleIndex.ancestorSelectors.length > 0 && node.kind !== 'custom') {
@@ -1994,6 +2777,22 @@ function visitNode(
             ctx.ancestorMatchCounts[idx] += 1
             matchedAncIndices ??= []
             matchedAncIndices.push(idx)
+          }
+        }
+      }
+
+      if (node.kind === 'ds') {
+        const rootAncBuckets = ctx.ruleIndex.ancestorWildcardByRoot.get(dsRootName!)
+
+        if (rootAncBuckets) {
+          for (let j = 0; j < rootAncBuckets.length; j++) {
+            const idx = rootAncBuckets[j]
+
+            if (matchesCompiledSelector(node, ctx.ruleIndex.ancestorSelectors[idx])) {
+              ctx.ancestorMatchCounts[idx] += 1
+              matchedAncIndices ??= []
+              matchedAncIndices.push(idx)
+            }
           }
         }
       }
@@ -2025,42 +2824,12 @@ function visitNode(
       const cachedRefs = getMemoRefs(ctx, node.children, ctxKey)
 
       if (cachedRefs !== undefined) {
-        const parentFrame = ctx.frameStack.at(-1)
-
-        for (let r = 0; r < cachedRefs.length; r++) {
-          const ref = cachedRefs[r]
-          const fullChain =
-            ctx.callSiteStack.length > 0 && ref.innerChain.length > 0
-              ? `${ctx.callSiteStack.join(' -> ')} -> ${ref.innerChain.join(' -> ')}`
-              : ctx.callSiteStack.length > 0
-                ? ctx.callSiteStack.join(' -> ')
-                : ref.innerChain.join(' -> ')
-          const fullStructuralPath =
-            ref.innerPath.length > 0
-              ? `${ctx.pathSegments.join('>')}>${ref.innerPath.join('>')}`
-              : undefined
-
-          if (fullChain) {
-            attachCallSiteChain(
-              ref.finding,
-              fullChain,
-              ref.innerChain.at(-1) ?? ctx.callSiteStack.at(-1),
-              fullStructuralPath,
-            )
-          }
-
-          if (ref.upwardCallerDependent) {
-            addCallSiteFilesToCallerContext(ctx, ref.finding.id)
-          }
-        }
-
-        if (parentFrame) {
-          forwardRefsToParentFrame(ctx, parentFrame, cachedRefs)
-        }
+        replayMemoRefs(ctx, cachedRefs)
       } else {
         const frame: MemoFrame = {
           callSiteBaseDepth: ctx.callSiteStack.length,
           pathBaseDepth: ctx.pathSegments.length,
+          ancestorBaseDepth: ctx.ancestors.length,
           refs: [],
           countsByFinding: new Map(),
         }
@@ -2085,6 +2854,10 @@ function visitNode(
       }
     }
 
+    if (pushedBoundary) {
+      ctx.boundaryCount -= 1
+    }
+
     ctx.ancestors.pop()
 
     if (pushedCallSite) {
@@ -2094,6 +2867,16 @@ function visitNode(
 
   ctx.pathSegments.pop()
   ctx.pathSegmentFiles.pop()
+
+  if (sharedNodeFrame && sharedNodeCtxKey !== undefined) {
+    ctx.frameStack.pop()
+    setNodeMemoRefs(ctx, node, sharedNodeCtxKey, sharedNodeFrame.refs)
+    const parentFrame = ctx.frameStack.at(-1)
+
+    if (parentFrame) {
+      forwardRefsToParentFrame(ctx, parentFrame, sharedNodeFrame.refs)
+    }
+  }
 
   if (skippedCallSites) {
     ctx.callSiteStack.push(...skippedCallSites)
@@ -2162,6 +2945,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
     siblingCountCache: new WeakMap(),
     countedNodes: new WeakSet(),
     inlinedChildrenMemo: new WeakMap(),
+    sharedNodeMemo: new WeakMap(),
     breakdown: {
       ds: 0,
       dsTransparent: 0,
@@ -2180,6 +2964,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
     contextualBaselineOrdinals: new Map(),
     ruleIndex,
     ancestorMatchCounts: new Int32Array(ruleIndex.ancestorSelectors.length),
+    boundaryCount: 0,
     ancestors: [],
     activeBranches: new Map(),
     callSiteStack: [],

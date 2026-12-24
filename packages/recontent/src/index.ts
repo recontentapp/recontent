@@ -10,6 +10,7 @@ export {
   createPatternHelpers,
   definePattern,
   definePatterns,
+  type AnatomyMatchDepth,
   type PatternCategory,
   type PatternConfig,
   type PatternNode,
