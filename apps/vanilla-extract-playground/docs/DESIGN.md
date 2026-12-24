@@ -507,18 +507,22 @@ Run `recontent inspect components <Name>` for props, usage and examples.
 ## Composition Patterns & Rules
 
 - **Card Section Layout** (`card-section-layout`, _layout_, recommended): Structured surface grouping related content with clear action hierarchy.
-  - Anatomy: `Card > CardHeader + CardBody + CardFooter`
+  - Anatomy: `Card > CardHeader? + CardBody + CardFooter?`
   - Avoid when: Modal confirmation flows — use Dialog instead.
   - Rules: [warning] Card should contain at most one primary Button (excluding nested Cards/Overlays).; [info] Card should have CardBody as an immediate child.; [error] CardFooter must be rendered inside a Card.; [warning] Button variant="legacy" is deprecated.
 - **Destructive Confirmation Dialog** (`destructive-confirm-dialog`, _overlay_, recommended): Confirms irreversible actions affecting multiple records or high-impact state.
-  - Anatomy: `Dialog > Dialog.Header + Dialog.Body + Dialog.Footer > Button[secondary|ghost] + Button[destructive]`
+  - Anatomy: `Dialog > Dialog.Header + Dialog.Body + (Dialog.Footer > Button[secondary|ghost] + Button[destructive])`
   - Avoid when: Reversible single-item deletes — prefer an immediate action with an Undo Toast.; Long multi-field forms — use a dedicated route instead.
-  - Rules: [warning] Dialog.Footer should contain at most one primary or destructive Button.; [warning] Dialog.Footer must include at least one Button action.; [warning] Dialog requires a semantic child Dialog.Header.; [warning] Dialog.Header requires a title prop for accessible labeling.; [error] Do not nest a Dialog inside another Dialog.; [error] Dialog.Footer must be rendered inside a Dialog.
-- **Raw HTML & Token Style Guardrails** (`raw-html-guardrails`, _action_, required): Prevents raw interactive HTML controls and un-tokenized hardcoded color, spacing, or radius styles.
-  - Rules: [warning] Use design system components instead of raw interactive HTML elements.; [warning] Avoid hardcoded color, background, spacing, or radius values; use design tokens.
+  - Rules: [warning] Dialog.Footer should contain at most one primary or destructive Button.; [warning] Dialog.Footer must include at least one Button action.; [warning] Dialog requires a semantic child Dialog.Header.; [warning] Dialog.Header requires a title prop for accessible labeling.
+- **No Nested Dialog** (`no-nested-dialog`, recommended): Do not nest a Dialog inside another Dialog.
+  - Rules: [error] Do not nest a Dialog inside another Dialog.
+- **Raw HTML & Token Style Guardrails** (`raw-html-guardrails`, _action_, required): Prevents raw interactive HTML controls, un-tokenized hardcoded styles, and unknown/deprecated CSS token variables.
+  - Rules: [warning] Use design system components instead of raw \<{tag}\> elements.; [warning] Avoid hardcoded color, background, spacing, or radius values; use design tokens.; [error] Use valid, non-deprecated design system CSS custom properties.
 - **Sticker Placement** (`sticker-placement`, _data-display_, recommended): Keeps decorative Sticker labels restrained and out of dialog action footers.
   - Avoid when: Action footers — Stickers are decorative badges, not interactive triggers.
   - Rules: [warning] Avoid placing Sticker badges inside Dialog.Footer.; [info] Keep at most two Sticker badges per Card to avoid visual clutter.
+
+Run `recontent inspect patterns <id>` for full pattern details, and `recontent check` to verify conformance.
 
 ## Guides
 

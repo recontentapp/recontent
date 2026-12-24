@@ -621,8 +621,23 @@ test('defineConfig validates patterns config shapes and string-array fields cons
   expect(() => defineConfig({ patterns: 'patterns' as never })).toThrow(
     /defineConfig's `patterns` must be an array of PatternSpec objects/,
   )
-  expect(() => defineConfig({ patterns: {} as never })).toThrow(
+  expect(() => defineConfig({ patterns: { patterns: 'bad' as never } })).toThrow(
     /defineConfig's `patterns\.patterns` must be an array of PatternSpec objects/,
+  )
+  expect(
+    defineConfig({
+      extends: '@acme/ds',
+      patterns: { overrides: { 'no-nested-dialog': 'error', 'card/body': 'off' } },
+    }),
+  ).toMatchObject({
+    extends: '@acme/ds',
+    patterns: {
+      patterns: [],
+      overrides: { 'no-nested-dialog': 'error', 'card/body': 'off' },
+    },
+  })
+  expect(() => defineConfig({ patterns: { overrides: { foo: 'fatal' as never } } })).toThrow(
+    /patterns\.overrides/,
   )
   expect(() => defineConfig({ patterns: { patterns: [], ignorePatterns: '  ' } })).toThrow(
     /defineConfig's `patterns\.ignorePatterns` must be a non-empty string/,

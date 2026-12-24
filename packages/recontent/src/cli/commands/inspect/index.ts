@@ -22,7 +22,9 @@ import {
 import {
   IntrospectionWarning,
   LoadedGuides,
+  mergeExtendedSnapshot,
   readSnapshot,
+  resolveExtendedProject,
   loadIntrospection,
   loadProject,
   loadProjectGuides,
@@ -106,13 +108,8 @@ export function needsGuides(target: InspectTarget): boolean {
   return true
 }
 
-function needsPatterns(target: InspectTarget): boolean {
-  if (
-    target.kind === 'tokens' ||
-    target.kind === 'components' ||
-    target.kind === 'types' ||
-    target.kind === 'guides'
-  ) {
+export function needsPatterns(target: InspectTarget): boolean {
+  if (target.kind === 'tokens' || target.kind === 'types' || target.kind === 'guides') {
     return false
   }
 
@@ -255,7 +252,7 @@ export function tryGuides(project: Project): { guides?: LoadedGuides; error?: st
   }
 }
 
-function tryPatterns(project: Project): { patterns?: ResolvedPatterns; error?: string } {
+export function tryPatterns(project: Project): { patterns?: ResolvedPatterns; error?: string } {
   try {
     return { patterns: resolveProjectPatterns(project) }
   } catch (error) {
@@ -515,6 +512,7 @@ function executeInspectInternal(
           summary: target.names.length === 0,
           allComponents: components ?? [],
           types: types ?? [],
+          patterns: patterns ?? [],
           shared: sharedDeclarations(components ?? []),
           props: target.props,
           deprecated: target.deprecated,
@@ -642,6 +640,7 @@ async function loadLocalSnapshot(
   const { configPath, cwd, logLevel, target } = options
   const project = await loadCheckedProject({ configPath, cwd, logLevel })
   const { config, logger } = project
+  const extended = resolveExtendedProject(project)
   const annotations = collectCheckedAnnotations(project)
   const { components, error } =
     needsIntrospection(target) && config.introspection
@@ -652,17 +651,20 @@ async function loadLocalSnapshot(
   const { patterns, error: patternsError } =
     needsPatterns(target) && config.patterns ? tryPatterns(project) : {}
 
+  const localSnapshot = createSnapshot(
+    config,
+    components?.introspection,
+    guides?.guides,
+    annotations,
+    patterns ? { patterns: patterns.patterns, patternConfig: patterns.patternConfig } : undefined,
+  )
+  const snapshot = extended
+    ? mergeExtendedSnapshot(localSnapshot, extended.snapshot, patterns)
+    : localSnapshot
+
   return {
     loaded: {
-      snapshot: createSnapshot(
-        config,
-        components?.introspection,
-        guides?.guides,
-        annotations,
-        patterns
-          ? { patterns: patterns.patterns, patternConfig: patterns.patternConfig }
-          : undefined,
-      ),
+      snapshot,
       source: displayPath(cwd, configPath),
       sourceKind: 'config',
       introspectionError: error,

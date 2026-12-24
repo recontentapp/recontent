@@ -631,7 +631,10 @@ function guidance(
   return lines
 }
 
-function patternLines(patterns: readonly PatternSpec[]): string[] {
+function patternLines(
+  patterns: readonly PatternSpec[],
+  options: { packageName?: string },
+): string[] {
   const active = patterns.filter((p) => p.status === 'recommended' || p.status === 'required')
 
   if (active.length === 0) {
@@ -641,9 +644,13 @@ function patternLines(patterns: readonly PatternSpec[]): string[] {
   const lines: string[] = []
 
   for (const pattern of active) {
-    lines.push(
-      `- **${escapeText(pattern.name)}** (${code(pattern.id)}, _${pattern.category}_, ${pattern.status}): ${escapeText(pattern.description)}`,
-    )
+    const meta = [
+      code(pattern.id),
+      ...(pattern.category ? [`_${pattern.category}_`] : []),
+      pattern.status,
+    ].join(', ')
+    const desc = pattern.description ? `: ${escapeText(pattern.description)}` : ''
+    lines.push(`- **${escapeText(pattern.name)}** (${meta})${desc}`)
 
     if (pattern.anatomy) {
       lines.push(`  - Anatomy: ${inlineCode(formatAnatomySummary(pattern.anatomy))}`)
@@ -662,6 +669,12 @@ function patternLines(patterns: readonly PatternSpec[]): string[] {
       lines.push(`  - Rules: ${ruleSummaries}`)
     }
   }
+
+  const from = fromArgument(options)
+  lines.push(
+    '',
+    `Run ${code(`recontent inspect patterns <id>${from}`)} for full pattern details, and ${code(`recontent check${from}`)} to verify conformance.`,
+  )
 
   return lines
 }
@@ -698,7 +711,7 @@ export function generateDesignMdFiles(
 
   add('Themes', themeTable(items, ctx.themes, ctx.annotations?.themes))
   add('Components', componentLines(components, options).join('\n'))
-  add('Composition Patterns & Rules', patternLines(patterns).join('\n'))
+  add('Composition Patterns & Rules', patternLines(patterns, options).join('\n'))
   add('Guides', guideLines(guides, options).join('\n'))
   add("Do's and Don'ts", guidance(ctx, items, components, guides, options).join('\n'))
 
@@ -806,7 +819,7 @@ export function renderDesignMdFromSnapshot(
   }
 
   add('Components', componentLines(components, options).join('\n'))
-  add('Composition Patterns & Rules', patternLines(snapshot.patterns ?? []).join('\n'))
+  add('Composition Patterns & Rules', patternLines(snapshot.patterns ?? [], options).join('\n'))
   add('Guides', guideLines(guides, options).join('\n'))
 
   const guidanceLines = [

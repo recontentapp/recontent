@@ -6,6 +6,7 @@ import { RecontentPlugin } from '../plugins/types.js'
 import { ThemeAxis, TokenDiagnostic, TokenGroups, TokenRegistry } from '../token-model/registry.js'
 
 export type Config = {
+  extends?: string
   registry: TokenRegistry
   groups: TokenGroups
   diagnostics: TokenDiagnostic[]

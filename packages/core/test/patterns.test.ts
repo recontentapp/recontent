@@ -113,7 +113,7 @@ describe('createPatternHelpers & definePattern', () => {
           severity: 'warning',
           when: { component: 'Dialog.Footer' },
           assert: {
-            kind: 'max_descendants',
+            kind: 'maxDescendants',
             match: { component: 'Button', props: { variant: ['primary', 'destructive'] } },
             max: 1,
             stopAt: { component: 'Popover' },
@@ -124,7 +124,7 @@ describe('createPatternHelpers & definePattern', () => {
           id: 'no-nested-dialog',
           severity: 'error',
           when: { component: 'Dialog' },
-          assert: { kind: 'forbids_descendant', match: { component: 'Dialog' } },
+          assert: { kind: 'forbidsDescendant', match: { component: 'Dialog' } },
           message: 'Do not nest Dialog inside Dialog.',
         },
       ],
@@ -165,7 +165,7 @@ describe('createPatternHelpers & definePattern', () => {
           severity: 'warning',
           // @ts-expect-error unknown component name
           when: { component: 'NonExistentButton' },
-          assert: { kind: 'prop_constraints', props: {} },
+          assert: { kind: 'propConstraints', props: {} },
           message: 'bad',
         },
         {
@@ -173,7 +173,7 @@ describe('createPatternHelpers & definePattern', () => {
           severity: 'warning',
           when: { component: 'Button' },
           assert: {
-            kind: 'prop_constraints',
+            kind: 'propConstraints',
             // @ts-expect-error invalid prop union value for Button.variant
             props: { variant: 'rainbow' },
           },
@@ -184,7 +184,7 @@ describe('createPatternHelpers & definePattern', () => {
           severity: 'warning',
           when: { component: 'Button' },
           assert: {
-            kind: 'prop_constraints',
+            kind: 'propConstraints',
             // @ts-expect-error unknown prop name on Button
             props: { nonExistentProp: true },
           },
@@ -369,14 +369,14 @@ describe('extractCompositionTreeFromTsx', () => {
             id: 'header-title-required',
             severity: 'warning',
             when: { component: 'Dialog.Header' },
-            assert: { kind: 'prop_constraints', props: { title: { required: true } } },
+            assert: { kind: 'propConstraints', props: { title: { required: true } } },
             message: 'title required',
           },
           {
             id: 'footer-needs-dialog',
             severity: 'error',
             when: { component: 'Dialog.Footer' },
-            assert: { kind: 'requires_ancestor', match: { component: 'Dialog' } },
+            assert: { kind: 'requiresAncestor', match: { component: 'Dialog' } },
             message: 'footer in dialog',
           },
           {
@@ -384,7 +384,7 @@ describe('extractCompositionTreeFromTsx', () => {
             severity: 'warning',
             when: { component: 'Dialog.Footer' },
             assert: {
-              kind: 'max_descendants',
+              kind: 'maxDescendants',
               match: { component: 'Button', props: { variant: ['primary', 'destructive'] } },
               max: 1,
             },
@@ -395,7 +395,7 @@ describe('extractCompositionTreeFromTsx', () => {
             severity: 'warning',
             when: { component: 'Card' },
             assert: {
-              kind: 'max_descendants',
+              kind: 'maxDescendants',
               match: { component: 'Button', props: { variant: 'primary' } },
               max: 1,
             },
@@ -404,7 +404,7 @@ describe('extractCompositionTreeFromTsx', () => {
           {
             id: 'token-only',
             severity: 'warning',
-            assert: { kind: 'token_only_styles', properties: ['color', 'background', 'spacing'] },
+            assert: { kind: 'tokenOnlyStyles', properties: ['color', 'background', 'spacing'] },
             message: 'tokens only',
           },
         ],
@@ -456,7 +456,7 @@ describe('evaluatePatterns', () => {
           severity: 'warning',
           when: { component: 'Dialog.Footer' },
           assert: {
-            kind: 'max_descendants',
+            kind: 'maxDescendants',
             match: { component: 'Button', props: { variant: ['primary', 'destructive'] } },
             max: 1,
             stopAt: { component: 'Popover' },
@@ -467,7 +467,7 @@ describe('evaluatePatterns', () => {
           id: 'min-action',
           severity: 'warning',
           when: { component: 'Dialog.Footer' },
-          assert: { kind: 'min_descendants', match: { component: 'Button' }, min: 1 },
+          assert: { kind: 'minDescendants', match: { component: 'Button' }, min: 1 },
           message: 'Need at least 1 button',
         },
         {
@@ -475,9 +475,9 @@ describe('evaluatePatterns', () => {
           severity: 'warning',
           when: { component: 'Dialog' },
           assert: {
-            kind: 'requires_child',
+            kind: 'requiresChild',
             match: { component: 'Dialog.Header' },
-            depth: 'semantic_child',
+            depth: 'semantic',
           },
           message: 'Dialog requires semantic child Dialog.Header',
         },
@@ -485,34 +485,34 @@ describe('evaluatePatterns', () => {
           id: 'no-nested-dialog',
           severity: 'error',
           when: { component: 'Dialog' },
-          assert: { kind: 'forbids_descendant', match: { component: 'Dialog' } },
+          assert: { kind: 'forbidsDescendant', match: { component: 'Dialog' } },
           message: 'No nested Dialog',
         },
         {
           id: 'footer-in-dialog',
           severity: 'error',
           when: { component: 'Dialog.Footer' },
-          assert: { kind: 'requires_ancestor', match: { component: 'Dialog' } },
+          assert: { kind: 'requiresAncestor', match: { component: 'Dialog' } },
           message: 'Dialog.Footer must be inside Dialog',
         },
         {
           id: 'allowed-btn-variant',
           severity: 'info',
           when: { component: 'Button' },
-          assert: { kind: 'prop_constraints', props: { variant: { forbidden: ['danger'] } } },
+          assert: { kind: 'propConstraints', props: { variant: { forbidden: ['danger'] } } },
           message: 'Use destructive instead of danger',
         },
         {
           id: 'no-raw-btn',
           severity: 'warning',
-          assert: { kind: 'no_raw_html', tags: ['button'], useInstead: 'Button' },
+          assert: { kind: 'noRawHtml', tags: ['button'], useInstead: 'Button' },
           message: 'Use DS Button instead of raw <button>',
         },
         {
           id: 'token-only',
           severity: 'warning',
           assert: {
-            kind: 'token_only_styles',
+            kind: 'tokenOnlyStyles',
             properties: ['color', 'background', 'spacing', 'radius'],
           },
           message: 'Use design tokens instead of hardcoded styles',
@@ -521,7 +521,7 @@ describe('evaluatePatterns', () => {
     }),
   ]
 
-  test('evaluates all 8 rule primitives, wrapper-tolerant semantic_child, stopAt, and coverageBreakdown', () => {
+  test('evaluates all 8 rule primitives, wrapper-tolerant semantic, stopAt, and coverageBreakdown', () => {
     const files = {
       'prototype.tsx': `
         import { Dialog, Button, Stack, Popover } from 'design-system'
@@ -615,7 +615,7 @@ describe('evaluatePatterns', () => {
       severity: 'warning' as const,
       when: { component: 'Dialog' },
       assert: {
-        kind: 'max_descendants' as const,
+        kind: 'maxDescendants' as const,
         match: { component: 'Button', props: { variant: { eq: 'primary' } } },
         max: 1,
       },
@@ -665,7 +665,7 @@ describe('evaluatePatterns', () => {
         severity: 'warning' as const,
         when: { component: 'Box' },
         assert: {
-          kind: 'max_descendants' as const,
+          kind: 'maxDescendants' as const,
           match: { component: 'Button' },
           max: 5,
           includeNestedScopes: true,
@@ -767,7 +767,7 @@ describe('selectPatterns, searchSnapshot, renderDesignMdFromSnapshot, validatePa
           severity: 'warning',
           when: { component: 'Header' },
           assert: {
-            kind: 'max_descendants',
+            kind: 'maxDescendants',
             match: { component: 'Button', props: { variant: 'primary' } },
             max: 1,
           },
@@ -848,7 +848,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
       {
         id: 'no-raw-button',
         severity: 'error',
-        assert: { kind: 'no_raw_html', tags: ['button'], useInstead: 'Button' },
+        assert: { kind: 'noRawHtml', tags: ['button'], useInstead: 'Button' },
         message: 'Avoid raw <{tag}>; use {useInstead}.',
       },
     ],
@@ -945,14 +945,14 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
           id: 'tooltip-label',
           severity: 'error',
           when: { component: 'Tooltip' },
-          assert: { kind: 'prop_constraints', props: { label: { required: true } } },
+          assert: { kind: 'propConstraints', props: { label: { required: true } } },
           message: 'Tooltip requires label',
         },
         {
           id: 'no-nested-modal',
           severity: 'error',
           when: { component: 'Modal' },
-          assert: { kind: 'forbids_descendant', match: { component: 'Modal' } },
+          assert: { kind: 'forbidsDescendant', match: { component: 'Modal' } },
           message: 'No nested Modal',
         },
       ],
@@ -1020,7 +1020,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
           severity: 'error',
           when: { component: 'Modal.Footer' },
           assert: {
-            kind: 'max_descendants',
+            kind: 'maxDescendants',
             match: { component: 'Button', props: { variant: 'primary' } },
             max: 1,
           },
@@ -1037,7 +1037,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
     expect(report.findings[0].message).toBe('At most 1 primary button (found 2).')
   })
 
-  test('Bug #7: tsconfig paths resolution, opaque subtrees skip requires_child, and partial roots skip requires_ancestor', () => {
+  test('Bug #7: tsconfig paths resolution, opaque subtrees skip requiresChild, and partial roots skip requiresAncestor', () => {
     const dir = makeTempDir()
     fs.writeFileSync(
       path.join(dir, 'tsconfig.json'),
@@ -1085,14 +1085,14 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
           id: 'requires-title',
           severity: 'error',
           when: { component: 'Modal' },
-          assert: { kind: 'requires_child', match: { component: 'Modal.Title' } },
+          assert: { kind: 'requiresChild', match: { component: 'Modal.Title' } },
           message: 'Modal requires Modal.Title',
         },
         {
           id: 'footer-in-modal',
           severity: 'error',
           when: { component: 'Modal.Footer' },
-          assert: { kind: 'requires_ancestor', match: { component: 'Modal' } },
+          assert: { kind: 'requiresAncestor', match: { component: 'Modal' } },
           message: 'Modal.Footer must be inside Modal',
         },
       ],
@@ -1106,7 +1106,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
     const report = evaluatePatterns({ tree, patterns: [pattern] })
 
     // Only TrulyMissing should fail; ResolvedViaAlias passes via tsconfig alias,
-    // OpaqueSubtree skips requires_child, and PartialFooter skips requires_ancestor
+    // OpaqueSubtree skips requiresChild, and PartialFooter skips requiresAncestor
     expect(report.findings).toHaveLength(1)
     expect(report.findings[0].file).toBe('src/TrulyMissing.tsx')
     expect(report.skippedUnknownChecks?.unknownSubtree).toBeGreaterThanOrEqual(1)
@@ -1139,14 +1139,14 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
           id: 'aria-label-required',
           severity: 'error',
           when: { component: 'IconButton' },
-          assert: { kind: 'prop_constraints', props: { 'aria-label': { required: true } } },
+          assert: { kind: 'propConstraints', props: { 'aria-label': { required: true } } },
           message: 'IconButton requires {prop}',
         },
         {
           id: 'no-xs-size',
           severity: 'error',
           when: { component: 'IconButton' },
-          assert: { kind: 'prop_constraints', props: { size: { forbidden: ['xs'] } } },
+          assert: { kind: 'propConstraints', props: { size: { forbidden: ['xs'] } } },
           message: 'Forbidden {prop}={value}',
         },
       ],
@@ -1188,7 +1188,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
           severity: 'warning',
           when: { component: 'Modal' },
           assert: {
-            kind: 'requires_child',
+            kind: 'requiresChild',
             match: { component: 'Modal.Header.Stepper', props: { step: 1 } },
             stopAt: { component: 'Modal.Header.*' },
           },
@@ -1199,7 +1199,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
           severity: 'warning',
           when: { component: 'Modal' },
           assert: {
-            kind: 'requires_child',
+            kind: 'requiresChild',
             // @ts-expect-error typo in match.component must fail typecheck (Bug #9)
             match: { component: 'Modal.NonExistent' },
             // @ts-expect-error typo in stopAt.component must fail typecheck (Bug #9)
@@ -1228,7 +1228,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
           id: 'r1',
           severity: 'warning',
           when: { component: 'MissingComp' },
-          assert: { kind: 'requires_child', match: { component: 'MissingComp' } },
+          assert: { kind: 'requiresChild', match: { component: 'MissingComp' } },
           message: 'x',
         },
       ],
@@ -1335,7 +1335,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
           severity: 'error',
           when: { component: 'Modal.Footer' },
           assert: {
-            kind: 'max_descendants',
+            kind: 'maxDescendants',
             match: { component: 'Button', props: { variant: 'primary' } },
             max: 1,
           },
@@ -1380,7 +1380,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
           id: 'token-only',
           severity: 'warning',
           assert: {
-            kind: 'token_only_styles',
+            kind: 'tokenOnlyStyles',
             properties: ['color', 'background', 'spacing', 'radius'],
           },
           message: 'Use tokens',
@@ -1413,7 +1413,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
     ).toBe(false)
   })
 
-  test('Improvements #6 & #7: forbidden_component, requires_parent, rule conditions (siblings/ancestor), and boundaryComponents', () => {
+  test('Improvements #6 & #7: forbidsComponent, requiresParent, rule conditions (siblings/ancestor), and boundaryComponents', () => {
     const files: Record<string, string> = {
       'src/Features.tsx': `
         import { OldButton, Button, ButtonStack, Modal, Popover } from 'design-system'
@@ -1451,7 +1451,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
         {
           id: 'no-old-button',
           severity: 'error',
-          assert: { kind: 'forbidden_component', component: 'OldButton', useInstead: 'Button' },
+          assert: { kind: 'forbidsComponent', component: 'OldButton', useInstead: 'Button' },
           message: '{component} is deprecated; use {useInstead}.',
         },
         {
@@ -1462,7 +1462,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
             siblings: { match: { component: 'Button' }, min: 2 },
             notAncestor: { component: 'Modal.Footer' },
           },
-          assert: { kind: 'requires_parent', match: { component: 'ButtonStack' } },
+          assert: { kind: 'requiresParent', match: { component: 'ButtonStack' } },
           message: 'Multiple sibling buttons must be wrapped in ButtonStack.',
         },
         {
@@ -1470,7 +1470,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
           severity: 'error',
           when: { component: 'Modal.Footer' },
           assert: {
-            kind: 'max_descendants',
+            kind: 'maxDescendants',
             match: { component: 'Button', props: { variant: 'primary' } },
             max: 1,
           },
@@ -1611,28 +1611,28 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
         {
           id: 'no-raw-button',
           severity: 'warning',
-          assert: { kind: 'no_raw_html', tags: ['button'], useInstead: 'Button' },
+          assert: { kind: 'noRawHtml', tags: ['button'], useInstead: 'Button' },
           message: 'No raw button.',
         },
         {
           id: 'stack-max-one',
           severity: 'error',
           when: { component: 'ButtonStack' },
-          assert: { kind: 'max_descendants', match: { component: 'Button' }, max: 1 },
+          assert: { kind: 'maxDescendants', match: { component: 'Button' }, max: 1 },
           message: 'Max 1 button in ButtonStack.',
         },
         {
           id: 'modal-needs-title',
           severity: 'error',
           when: { component: 'Modal' },
-          assert: { kind: 'requires_child', match: { component: 'Modal.Title' } },
+          assert: { kind: 'requiresChild', match: { component: 'Modal.Title' } },
           message: 'Modal requires Modal.Title.',
         },
         {
           id: 'item-needs-list',
           severity: 'error',
           when: { component: 'List.Item' },
-          assert: { kind: 'requires_ancestor', match: { component: 'List' } },
+          assert: { kind: 'requiresAncestor', match: { component: 'List' } },
           message: 'List.Item must be inside List.',
         },
       ],
@@ -1701,7 +1701,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
     expect(report.findings.filter((f) => f.ruleId === 'item-needs-list')).toHaveLength(0)
   })
 
-  test('Bug 3: deep inlining chains succeed up to default 8 and cut-off subtrees skip requires_ancestor', () => {
+  test('Bug 3: deep inlining chains succeed up to default 8 and cut-off subtrees skip requiresAncestor', () => {
     const pattern = definePattern({
       id: 'modal-footer',
       name: 'Modal Footer',
@@ -1713,7 +1713,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
           id: 'footer-in-modal',
           severity: 'error',
           when: { component: 'Modal.Footer' },
-          assert: { kind: 'requires_ancestor', match: { component: 'Modal' } },
+          assert: { kind: 'requiresAncestor', match: { component: 'Modal' } },
           message: 'Modal.Footer must be inside Modal.',
         },
       ],
@@ -1733,7 +1733,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
     const deepReport = evaluatePatterns({ tree: deep.tree, patterns: [pattern] })
     expect(deepReport.findings).toHaveLength(0)
 
-    // Explicit maxInlineDepth: 2 cuts off before L6, and cut-off skips requires_ancestor instead of false-positiving
+    // Explicit maxInlineDepth: 2 cuts off before L6, and cut-off skips requiresAncestor instead of false-positiving
     const shallow = extractCompositionFromFiles({
       files,
       dsSpecifiers: ['design-system'],
@@ -1744,7 +1744,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
     expect(shallowReport.skippedUnknownChecks?.unknownAncestor).toBeGreaterThanOrEqual(1)
   })
 
-  test('Bug 4: test and story files do not trigger requires_ancestor on partials while real misuse still flags', () => {
+  test('Bug 4: test and story files do not trigger requiresAncestor on partials while real misuse still flags', () => {
     const pattern = definePattern({
       id: 'modal-footer',
       name: 'Modal Footer',
@@ -1756,13 +1756,13 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
           id: 'footer-in-modal',
           severity: 'error',
           when: { component: 'Modal.Footer' },
-          assert: { kind: 'requires_ancestor', match: { component: 'Modal' } },
+          assert: { kind: 'requiresAncestor', match: { component: 'Modal' } },
           message: 'Modal.Footer must be inside Modal.',
         },
         {
           id: 'no-raw-button',
           severity: 'warning',
-          assert: { kind: 'no_raw_html', tags: ['button'], useInstead: 'Button' },
+          assert: { kind: 'noRawHtml', tags: ['button'], useInstead: 'Button' },
           message: 'No raw button.',
         },
       ],
@@ -1781,7 +1781,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
     })
     const report = evaluatePatterns({ tree, patterns: [pattern] })
 
-    // No false requires_ancestor from spec or story
+    // No false requiresAncestor from spec or story
     expect(report.findings.filter((f) => f.ruleId === 'footer-in-modal')).toHaveLength(0)
     // Element-level rules still run in test files
     expect(report.findings.filter((f) => f.ruleId === 'no-raw-button')).toHaveLength(1)
@@ -1818,7 +1818,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
           id: 'no-nested-dialog',
           severity: 'error',
           when: { component: 'Dialog' },
-          assert: { kind: 'forbids_descendant', match: { component: 'Dialog' } },
+          assert: { kind: 'forbidsDescendant', match: { component: 'Dialog' } },
           message: 'No nested Dialog.',
         },
       ],
@@ -1858,7 +1858,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
         {
           id: 'token-only-color',
           severity: 'warning',
-          assert: { kind: 'token_only_styles', properties: ['color'] },
+          assert: { kind: 'tokenOnlyStyles', properties: ['color'] },
           message: 'Use color tokens.',
         },
       ],
@@ -1956,7 +1956,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
           id: 'single-btn',
           severity: 'error',
           when: { component: 'Card' },
-          assert: { kind: 'max_descendants', match: { component: 'Button' }, max: 1 },
+          assert: { kind: 'maxDescendants', match: { component: 'Button' }, max: 1 },
           message: 'Max 1 Button.',
         },
       ],
@@ -2016,7 +2016,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
           id: 'r1',
           severity: 'warning',
           when: { component: 'Modal' },
-          assert: { kind: 'max_descendants', match: { component: 'Button' }, max: 1 },
+          assert: { kind: 'maxDescendants', match: { component: 'Button' }, max: 1 },
           message: 'One button.',
         },
         {
@@ -2024,7 +2024,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
           severity: 'warning',
           // @ts-expect-error — typo in when.component must error cleanly on this line without spurious useInstead errors
           when: { component: 'NonExistent' },
-          assert: { kind: 'max_descendants', match: { component: 'Button' }, max: 1 },
+          assert: { kind: 'maxDescendants', match: { component: 'Button' }, max: 1 },
           message: 'Typo check.',
         },
       ],
@@ -2044,14 +2044,14 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
           id: 'no-inline-color-non-css',
           severity: 'warning',
           exclude: ['**/*.css'],
-          assert: { kind: 'token_only_styles', properties: ['color'] },
+          assert: { kind: 'tokenOnlyStyles', properties: ['color'] },
           message: 'No hardcoded color.',
         },
         {
           id: 'forms-no-raw-button',
           severity: 'error',
           include: ['src/forms/**'],
-          assert: { kind: 'no_raw_html', tags: ['button'], useInstead: 'Button' },
+          assert: { kind: 'noRawHtml', tags: ['button'], useInstead: 'Button' },
           message: 'No raw button in forms.',
         },
       ],
@@ -2109,7 +2109,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
         "import { Standalone } from './Standalone'\nexport const S = () => <Standalone />\n",
     }
 
-    // Invariant 1: Exact 1:1 count between `<button` occurrences in source and no_raw_html findings
+    // Invariant 1: Exact 1:1 count between `<button` occurrences in source and noRawHtml findings
     const allFiles = { ...prodFiles, ...testFiles }
     const expectedButtonCount = Object.values(allFiles).reduce(
       (sum, code) => sum + (code.match(/<button\b/g)?.length ?? 0),
@@ -2189,7 +2189,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
             id: 'footer-in-modal',
             severity: 'error',
             when: { component: 'Modal.Footer' },
-            assert: { kind: 'requires_ancestor', match: { component: 'Modal' } },
+            assert: { kind: 'requiresAncestor', match: { component: 'Modal' } },
             message: 'Modal.Footer must be inside Modal.',
           },
         ],
@@ -2205,7 +2205,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
             id: 'max-one-button',
             severity: 'warning',
             when: { component: 'Card' },
-            assert: { kind: 'max_descendants', match: { component: 'Button' }, max: 1 },
+            assert: { kind: 'maxDescendants', match: { component: 'Button' }, max: 1 },
             message: 'Too many buttons in Card.',
           },
         ],
@@ -2309,7 +2309,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
           id: 'footer-in-modal',
           severity: 'error',
           when: { component: 'Modal.Footer' },
-          assert: { kind: 'requires_ancestor', match: { component: 'Modal' } },
+          assert: { kind: 'requiresAncestor', match: { component: 'Modal' } },
           message: 'Modal.Footer must be inside Modal.',
         },
       ],
@@ -2327,7 +2327,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
     const report = evaluatePatterns({ tree: res.tree, patterns: [noRawButton, footerRule] })
     // Leaf element-level finding is still detected
     expect(report.findings.filter((f) => f.ruleId === 'no-raw-button')).toHaveLength(1)
-    // Cut-off S7 evaluated standalone with unknownAncestor -> no false requires_ancestor finding
+    // Cut-off S7 evaluated standalone with unknownAncestor -> no false requiresAncestor finding
     expect(report.findings.filter((f) => f.ruleId === 'footer-in-modal')).toHaveLength(0)
   })
 
@@ -2343,7 +2343,7 @@ describe('oxc-parser extractor, evaluator accuracy & adoption features', () => {
           id: 'footer-in-modal',
           severity: 'error',
           when: { component: 'Modal.Footer' },
-          assert: { kind: 'requires_ancestor', match: { component: 'Modal' } },
+          assert: { kind: 'requiresAncestor', match: { component: 'Modal' } },
           message: 'Modal.Footer must be inside Modal.',
         },
       ],
@@ -2470,14 +2470,14 @@ describe('round 4 feedback regressions', () => {
           severity: 'warning',
           message: 'more than one primary Button',
           when: { component: 'ButtonStack' },
-          assert: { kind: 'max_descendants', match: { component: 'Button' }, max: 1 },
+          assert: { kind: 'maxDescendants', match: { component: 'Button' }, max: 1 },
         },
         {
           id: 'single-secondary',
           severity: 'warning',
           message: 'more than one secondary Button',
           when: { component: 'ButtonStack' },
-          assert: { kind: 'max_descendants', match: { component: 'Button.Secondary' }, max: 1 },
+          assert: { kind: 'maxDescendants', match: { component: 'Button.Secondary' }, max: 1 },
         },
       ],
     })
@@ -2570,7 +2570,7 @@ describe('round 4 feedback regressions', () => {
           severity: 'warning',
           message: 'hardcoded value',
           assert: {
-            kind: 'token_only_styles',
+            kind: 'tokenOnlyStyles',
             properties: ['color', 'background', 'spacing', 'radius'],
           },
         },
@@ -2579,7 +2579,7 @@ describe('round 4 feedback regressions', () => {
           severity: 'error',
           message: 'no accessible name',
           when: { component: 'IconButton' },
-          assert: { kind: 'prop_constraints', props: { 'aria-label': { required: true } } },
+          assert: { kind: 'propConstraints', props: { 'aria-label': { required: true } } },
         },
       ],
     })
@@ -2663,7 +2663,7 @@ describe('round 4 feedback regressions', () => {
           id: 'r1',
           severity: 'eror',
           message: 'm',
-          assert: { kind: 'no_raw_html', tags: ['button'], useInstead: 'Button' },
+          assert: { kind: 'noRawHtml', tags: ['button'], useInstead: 'Button' },
         },
       ],
     })
@@ -2729,14 +2729,14 @@ describe('round 4 feedback regressions', () => {
           id: 'footer-in-modal',
           severity: 'error',
           when: { component: 'Modal.Footer' },
-          assert: { kind: 'requires_ancestor', match: { component: ['Modal', 'Modal.Modal'] } },
+          assert: { kind: 'requiresAncestor', match: { component: ['Modal', 'Modal.Modal'] } },
           message: 'Modal.Footer must be rendered inside Modal.',
         },
         {
           id: 'single-primary',
           severity: 'warning',
           when: { component: 'Modal.Modal' },
-          assert: { kind: 'max_descendants', match: { component: 'Button' }, max: 1 },
+          assert: { kind: 'maxDescendants', match: { component: 'Button' }, max: 1 },
           message: 'At most 1 Button per Modal.',
         },
       ],
@@ -2852,14 +2852,14 @@ describe('round 4 feedback regressions', () => {
           id: 'menu-in-root',
           severity: 'error',
           when: { component: 'Select.Menu' },
-          assert: { kind: 'requires_ancestor', match: { component: 'Select.Root' } },
+          assert: { kind: 'requiresAncestor', match: { component: 'Select.Root' } },
           message: 'Select.Menu must be inside Select.Root.',
         },
         {
           id: 'wildcard-ns',
           severity: 'info',
           when: { component: 'Select.*' },
-          assert: { kind: 'forbids_descendant', match: { component: 'Transitions.Nested.Fade' } },
+          assert: { kind: 'forbidsDescendant', match: { component: 'Transitions.Nested.Fade' } },
           message: 'No fade inside Select.',
         },
       ],
@@ -2880,7 +2880,7 @@ describe('round 4 feedback regressions', () => {
           severity: 'warning',
           // @ts-expect-error plain namespace object is not a component itself
           when: { component: 'Select' },
-          assert: { kind: 'no_raw_html', tags: ['select'], useInstead: 'Select.Root' },
+          assert: { kind: 'noRawHtml', tags: ['select'], useInstead: 'Select.Root' },
           message: 'm',
         },
       ],
@@ -2999,7 +2999,7 @@ describe('round 4 feedback regressions', () => {
           severity: 'error',
           when: { component: 'Modal.Footer' },
           assert: {
-            kind: 'max_descendants',
+            kind: 'maxDescendants',
             match: { component: 'Button', props: { variant: { eq: 'primary' } } },
             max: 1,
           },
@@ -3040,7 +3040,7 @@ describe('round 4 feedback regressions', () => {
     expect(report.coverageBreakdown.ds).toBe(7)
     // 3 custom nodes: InnerButton, OldWidget, DeprecatedButton (NOT inflated as DS)
     expect(report.coverageBreakdown.custom).toBe(3)
-    // Local barrel re-exports preserved DS identity & props so max_descendants fires
+    // Local barrel re-exports preserved DS identity & props so maxDescendants fires
     expect(report.findings.filter((f) => f.ruleId === 'single-primary')).toHaveLength(1)
   })
 
@@ -3184,13 +3184,13 @@ describe('round 4 feedback regressions', () => {
           id: 'select-requires-menu',
           severity: 'error',
           when: { component: 'Select.Root' },
-          assert: { kind: 'requires_descendant', match: { component: 'Select.Menu' } },
+          assert: { kind: 'requiresDescendant', match: { component: 'Select.Menu' } },
           message: 'Select.Root requires Select.Menu.',
         },
         {
           id: 'no-collapse',
           severity: 'warning',
-          assert: { kind: 'forbidden_component', component: 'Transitions.Collapse' },
+          assert: { kind: 'forbidsComponent', component: 'Transitions.Collapse' },
           message: 'Avoid Transitions.Collapse.',
         },
       ],
@@ -3286,7 +3286,7 @@ describe('round 4 feedback regressions', () => {
           severity: 'error',
           when: { component: 'Tooltip' },
           assert: {
-            kind: 'requires_child',
+            kind: 'requiresChild',
             match: { component: 'Tooltip.Content' },
             depth: 'immediate',
           },
@@ -3297,9 +3297,9 @@ describe('round 4 feedback regressions', () => {
           severity: 'error',
           when: { component: 'Tooltip' },
           assert: {
-            kind: 'requires_child',
+            kind: 'requiresChild',
             match: { component: 'Tooltip.Content' },
-            depth: 'semantic_child',
+            depth: 'semantic',
           },
           message: 'Tooltip requires semantic Tooltip.Content.',
         },
@@ -3308,7 +3308,7 @@ describe('round 4 feedback regressions', () => {
           severity: 'error',
           when: { component: 'Tooltip' },
           assert: {
-            kind: 'requires_descendant',
+            kind: 'requiresDescendant',
             match: { component: 'Tooltip.Content' },
           },
           message: 'Tooltip requires descendant Tooltip.Content.',
@@ -3345,7 +3345,7 @@ describe('round 4 feedback regressions', () => {
           severity: 'error',
           when: { component: 'Modal.Modal' },
           assert: {
-            kind: 'requires_descendant',
+            kind: 'requiresDescendant',
             match: { component: 'Modal.Title' },
           },
           message: 'Modal requires Modal.Title.',
@@ -3396,7 +3396,7 @@ describe('round 4 feedback regressions', () => {
         {
           id: 'token-only-styles',
           severity: 'warning',
-          assert: { kind: 'token_only_styles', properties: ['color'] },
+          assert: { kind: 'tokenOnlyStyles', properties: ['color'] },
           message: 'Use design tokens.',
         },
       ],
@@ -3428,7 +3428,7 @@ describe('round 4 feedback regressions', () => {
     expect(res.unusedDirectiveFindings[0].severity).toBe('warning')
   })
 
-  test('field-test feedback: requires_child semantic default, requires_descendant + includeNestedScopes, multi-prop prop_constraints, optional no_raw_html.useInstead, no Studio selector, and fast affectedSeeds extraction', () => {
+  test('field-test feedback: requiresChild semantic default, requiresDescendant + includeNestedScopes, multi-prop propConstraints, optional noRawHtml.useInstead, no Studio selector, and fast affectedSeeds extraction', () => {
     const { definePatterns } = createPatternHelpers<FakeDS>()
 
     // 2.4: readonly arrays and ignorePatterns compile cleanly
@@ -3440,26 +3440,26 @@ describe('round 4 feedback regressions', () => {
     })
     expect(readonlyCfg).toBeDefined()
 
-    // 2.1: requires_child defaults to semantic_child; requires_descendant checks deep descendants & respects includeNestedScopes
+    // 2.1: requiresChild defaults to semantic; requiresDescendant checks deep descendants & respects includeNestedScopes
     const depthPattern = definePattern({
       id: 'depth-checks',
       name: 'Depth Checks',
       category: 'overlay',
       status: 'required',
-      description: 'Tests requires_child default vs requires_descendant.',
+      description: 'Tests requiresChild default vs requiresDescendant.',
       rules: [
         {
           id: 'dialog-requires-child-header',
           severity: 'error',
           when: { component: 'Dialog' },
-          assert: { kind: 'requires_child', match: { component: 'Dialog.Header' } },
+          assert: { kind: 'requiresChild', match: { component: 'Dialog.Header' } },
           message: 'Dialog requires semantic child Dialog.Header.',
         },
         {
           id: 'dialog-requires-descendant-title',
           severity: 'error',
           when: { component: 'Dialog' },
-          assert: { kind: 'requires_descendant', match: { component: 'Dialog.Title' } },
+          assert: { kind: 'requiresDescendant', match: { component: 'Dialog.Title' } },
           message: 'Dialog requires descendant Dialog.Title.',
         },
         {
@@ -3467,7 +3467,7 @@ describe('round 4 feedback regressions', () => {
           severity: 'warning',
           when: { component: 'Card' },
           assert: {
-            kind: 'requires_descendant',
+            kind: 'requiresDescendant',
             match: { component: 'Badge' },
             includeNestedScopes: true,
           },
@@ -3522,8 +3522,8 @@ describe('round 4 feedback regressions', () => {
       patterns: [depthPattern],
       patternConfig: { transparentComponents: ['Box'] },
     })
-    // OkSemantic passes both; WrappedInNonTransparent fails requires_child (Card is non-transparent)
-    // but passes requires_descendant (Dialog.Title is a descendant); NestedCardWithBadge passes
+    // OkSemantic passes both; WrappedInNonTransparent fails requiresChild (Card is non-transparent)
+    // but passes requiresDescendant (Dialog.Title is a descendant); NestedCardWithBadge passes
     // includeNestedScopes: true on outer Card and inner Card!
     expect(depthReport.findings.map((f) => f.ruleId)).toEqual(['dialog-requires-child-header'])
     // 2.5: static evaluation does NOT synthesize internal Studio `[data-studio-loc=...]` selectors
@@ -3543,7 +3543,7 @@ describe('round 4 feedback regressions', () => {
     })
     expect(domReport.findings[0].selector).toBe('#live-dialog')
 
-    // 2.2: prop_constraints reports ALL violated props on one element with distinct keys/messages
+    // 2.2: propConstraints reports ALL violated props on one element with distinct keys/messages
     const multiPropPattern = definePattern({
       id: 'multi-prop',
       name: 'Multi Prop',
@@ -3556,7 +3556,7 @@ describe('round 4 feedback regressions', () => {
           severity: 'error',
           when: { component: 'Button' },
           assert: {
-            kind: 'prop_constraints',
+            kind: 'propConstraints',
             props: {
               'aria-label': { required: true },
               variant: { forbidden: ['legacy'] },
@@ -3584,7 +3584,7 @@ describe('round 4 feedback regressions', () => {
     expect(new Set(multiPropReport.findings.map((f) => f.id)).size).toBe(2)
     expect(new Set(multiPropReport.findings.map((f) => f.baselineKey)).size).toBe(2)
 
-    // 2.3: no_raw_html.useInstead is optional, and only component names get wrapped in `<...>`
+    // 2.3: noRawHtml.useInstead is optional, and only component names get wrapped in `<...>`
     const htmlPattern = definePattern({
       id: 'html-guard',
       name: 'HTML Guard',
@@ -3595,7 +3595,7 @@ describe('round 4 feedback regressions', () => {
         {
           id: 'no-raw-with-custom-suggestion',
           severity: 'warning',
-          assert: { kind: 'no_raw_html', tags: ['input'] },
+          assert: { kind: 'noRawHtml', tags: ['input'] },
           message: 'Avoid raw <{tag}>.',
           suggestion: 'Use TextField or Select.',
         },
@@ -3603,7 +3603,7 @@ describe('round 4 feedback regressions', () => {
           id: 'no-raw-phrase-use-instead',
           severity: 'warning',
           assert: {
-            kind: 'no_raw_html',
+            kind: 'noRawHtml',
             tags: ['table'],
             useInstead: 'the Design System table component',
           },
@@ -3612,7 +3612,7 @@ describe('round 4 feedback regressions', () => {
         {
           id: 'no-raw-component-use-instead',
           severity: 'warning',
-          assert: { kind: 'no_raw_html', tags: ['button'], useInstead: 'Dialog.Trigger' },
+          assert: { kind: 'noRawHtml', tags: ['button'], useInstead: 'Dialog.Trigger' },
           message: 'Avoid raw button.',
         },
       ],
@@ -3660,7 +3660,7 @@ describe('round 4 feedback regressions', () => {
     ])
   })
 
-  test('unknown assertion kind preserves raw object for validatePatternSpec with suggestion, and requires_child warns when target is nested in anatomy', () => {
+  test('unknown assertion kind preserves raw object for validatePatternSpec with suggestion, and requiresChild warns when target is nested in anatomy', () => {
     // 1.1: Unknown / renamed assertion kind does not crash in definePattern/deriveRelatedComponents
     // and produces a clear validation diagnostic naming pattern, rule, kind, and suggestion.
     const renamedSpec = definePattern({
@@ -3687,7 +3687,7 @@ describe('round 4 feedback regressions', () => {
     expect(renamedErr).toContain('rule "icon-button-requires-label"')
     expect(renamedErr).toContain('rules[0].assert.kind')
     expect(renamedErr).toContain('"allowed_props"')
-    expect(renamedErr).toContain('Did you mean "prop_constraints"?')
+    expect(renamedErr).toContain('Did you mean "propConstraints"?')
 
     const typoSpec = definePattern({
       id: 'modal-typo',
@@ -3710,9 +3710,9 @@ describe('round 4 feedback regressions', () => {
     })
     const typoErr = validatePatternSpec(typoSpec)
     expect(typoErr).toContain('"require_child"')
-    expect(typoErr).toContain('Did you mean "requires_child"?')
+    expect(typoErr).toContain('Did you mean "requiresChild"?')
 
-    // 2.1: validatePatternsAgainstComponents warns when requires_child targets a component
+    // 2.1: validatePatternsAgainstComponents warns when requiresChild targets a component
     // nested inside a non-transparent component in the same pattern's anatomy (even without introspection).
     const nestedModalPattern = definePattern({
       id: 'modal-nested',
@@ -3738,21 +3738,21 @@ describe('round 4 feedback regressions', () => {
           id: 'modal-requires-title',
           severity: 'error',
           when: { component: 'Modal' },
-          assert: { kind: 'requires_child', match: { component: 'Modal.Title' } },
+          assert: { kind: 'requiresChild', match: { component: 'Modal.Title' } },
           message: 'Modal requires Modal.Title.',
         },
         {
           id: 'header-requires-title',
           severity: 'error',
           when: { component: 'Modal.Header' },
-          assert: { kind: 'requires_child', match: { component: 'Modal.Title' } },
+          assert: { kind: 'requiresChild', match: { component: 'Modal.Title' } },
           message: 'Modal.Header requires Modal.Title.',
         },
         {
           id: 'modal-requires-footer-semantic',
           severity: 'warning',
           when: { component: 'Modal' },
-          assert: { kind: 'requires_child', match: { component: 'Modal.Footer' } },
+          assert: { kind: 'requiresChild', match: { component: 'Modal.Footer' } },
           message: 'Modal requires Modal.Footer.',
         },
         {
@@ -3760,7 +3760,7 @@ describe('round 4 feedback regressions', () => {
           severity: 'warning',
           when: { component: 'Modal' },
           assert: {
-            kind: 'requires_child',
+            kind: 'requiresChild',
             match: { component: 'Modal.Footer' },
             depth: 'immediate',
           },
@@ -3770,7 +3770,7 @@ describe('round 4 feedback regressions', () => {
           id: 'modal-requires-title-descendant',
           severity: 'error',
           when: { component: 'Modal' },
-          assert: { kind: 'requires_descendant', match: { component: 'Modal.Title' } },
+          assert: { kind: 'requiresDescendant', match: { component: 'Modal.Title' } },
           message: 'Modal requires Modal.Title descendant.',
         },
       ],
@@ -3783,11 +3783,11 @@ describe('round 4 feedback regressions', () => {
     const warnedRuleIds = diags.filter((d) => d.severity === 'warning').map((d) => d.ruleId)
     expect(warnedRuleIds).toEqual(['modal-requires-title', 'modal-requires-footer-immediate'])
     expect(diags[0].message).toContain('Modal.Header')
-    expect(diags[0].message).toContain('requires_descendant')
+    expect(diags[0].message).toContain('requiresDescendant')
     expect(diags[1].message).toContain('immediate')
   })
 
-  test('field-test feedback round 3: partialScope requires_ancestor, boundaryComponents enforcement, and caller-independent finding.id', () => {
+  test('field-test feedback round 3: partialScope requiresAncestor, boundaryComponents enforcement, and caller-independent finding.id', () => {
     const patterns = [
       definePattern({
         id: 'modal-dialog',
@@ -3800,29 +3800,29 @@ describe('round 4 feedback regressions', () => {
             id: 'modal-footer-requires-frame',
             severity: 'warning',
             when: { component: 'Modal.Footer' },
-            assert: { kind: 'requires_ancestor', match: { component: ['Modal', 'Modal.Modal'] } },
+            assert: { kind: 'requiresAncestor', match: { component: ['Modal', 'Modal.Modal'] } },
             message: 'Modal.Footer must be inside Modal.',
           },
           {
             id: 'modal-requires-title',
             severity: 'error',
             when: { component: 'Modal.Modal' },
-            assert: { kind: 'requires_descendant', match: { component: 'Modal.Title' } },
+            assert: { kind: 'requiresDescendant', match: { component: 'Modal.Title' } },
             message: 'Modal.Modal requires Modal.Title.',
           },
           {
             id: 'action-requires-footer-parent',
             severity: 'warning',
             when: { component: 'Modal.Action' },
-            assert: { kind: 'requires_parent', match: { component: 'Modal.Footer' } },
+            assert: { kind: 'requiresParent', match: { component: 'Modal.Footer' } },
             message: 'Modal.Action must be a direct child of Modal.Footer.',
           },
         ],
       }),
     ]
 
-    // 1.1: partialScope skips requires_ancestor on exported partial wrapped in non-transparent <Form>,
-    // while still flagging boundary crossings and requires_parent violations.
+    // 1.1: partialScope skips requiresAncestor on exported partial wrapped in non-transparent <Form>,
+    // while still flagging boundary crossings and requiresParent violations.
     const partialModalFile = {
       'src/PartialInvoicesModal.tsx': [
         "import { Form, Modal } from 'design-system'",
@@ -3849,8 +3849,8 @@ describe('round 4 feedback regressions', () => {
     expect(partialReport.findings).toHaveLength(0)
     expect(partialReport.skippedUnknownChecks?.unknownAncestor).toBe(1)
 
-    // Crossing a boundary component inside a partial root still flags requires_ancestor,
-    // and requires_parent inside a non-transparent <Form> still flags even in partialScope.
+    // Crossing a boundary component inside a partial root still flags requiresAncestor,
+    // and requiresParent inside a non-transparent <Form> still flags even in partialScope.
     const boundaryAndParentTree = extractCompositionFromFiles({
       files: {
         'src/BadPartial.tsx': [
@@ -3991,7 +3991,7 @@ describe('round 4 feedback regressions', () => {
           id: 'no-nested-modal',
           severity: 'error',
           when: { component: 'Modal' },
-          assert: { kind: 'forbids_descendant', match: { component: 'Modal' } },
+          assert: { kind: 'forbidsDescendant', match: { component: 'Modal' } },
           message: 'Do not nest Modal.',
         },
       ],
@@ -4087,7 +4087,7 @@ describe('round 4 feedback regressions', () => {
           id: 'single-primary',
           severity: 'error',
           assert: {
-            kind: 'max_descendants',
+            kind: 'maxDescendants',
             match: { component: 'Button', props: { variant: 'primary' } },
             max: 1,
           },
@@ -4146,7 +4146,7 @@ describe('round 4 feedback regressions', () => {
           id: 'requires-title',
           severity: 'error',
           when: { component: 'Modal.Modal' },
-          assert: { kind: 'requires_descendant', match: { component: 'Modal.Title' } },
+          assert: { kind: 'requiresDescendant', match: { component: 'Modal.Title' } },
           message: 'Modal.Modal requires Modal.Title.',
         },
       ],
@@ -4396,7 +4396,7 @@ describe('round 4 feedback regressions', () => {
         {
           id: 'no-raw-button',
           severity: 'warning',
-          assert: { kind: 'no_raw_html', tags: ['button'], useInstead: 'Button' },
+          assert: { kind: 'noRawHtml', tags: ['button'], useInstead: 'Button' },
           message: 'Use Button.',
         },
       ],
@@ -4423,7 +4423,7 @@ describe('round 4 feedback regressions', () => {
           {
             id: 'no-raw-button',
             severity: 'warning',
-            assert: { kind: 'no_raw_html', tags: ['button'] },
+            assert: { kind: 'noRawHtml', tags: ['button'] },
             message: 'Use Button.',
           },
         ],
@@ -4454,7 +4454,7 @@ describe('round 4 feedback regressions', () => {
               {
                 id: 'bad:rule',
                 severity: 'warning',
-                assert: { kind: 'no_raw_html', tags: ['button'] },
+                assert: { kind: 'noRawHtml', tags: ['button'] },
                 message: 'Nope',
               },
             ],
@@ -4464,7 +4464,7 @@ describe('round 4 feedback regressions', () => {
     ).toThrow(/must not contain ":"/)
   })
 
-  test('field-test feedback round 6: object/array JSX props, logical & mixed token_only_styles, caller-scoped affected context, helper ergonomics, and spec/component validation', () => {
+  test('field-test feedback round 6: object/array JSX props, logical & mixed tokenOnlyStyles, caller-scoped affected context, helper ergonomics, and spec/component validation', () => {
     // 1.1: JSX inside ObjectExpression and ArrayExpression props (including nested objects/arrays & local vars)
     const objArrTree = extractCompositionTreeFromTsx({
       files: {
@@ -4503,20 +4503,20 @@ describe('round 4 feedback regressions', () => {
             {
               id: 'token-colors',
               severity: 'warning',
-              assert: { kind: 'token_only_styles', properties: ['color'] },
+              assert: { kind: 'tokenOnlyStyles', properties: ['color'] },
               message: 'Use token colors.',
             },
             {
               id: 'no-raw-button',
               severity: 'error',
-              assert: { kind: 'no_raw_html', tags: ['button'] },
+              assert: { kind: 'noRawHtml', tags: ['button'] },
               message: 'No raw button.',
             },
             {
               id: 'max-primary-buttons',
               severity: 'warning',
               assert: {
-                kind: 'max_descendants',
+                kind: 'maxDescendants',
                 match: { component: 'Button', props: { variant: 'primary' } },
                 max: 3,
               },
@@ -4574,7 +4574,7 @@ describe('round 4 feedback regressions', () => {
               id: 'token-only',
               severity: 'warning',
               assert: {
-                kind: 'token_only_styles',
+                kind: 'tokenOnlyStyles',
                 properties: ['color', 'background', 'spacing', 'radius'],
               },
               message: '{prop}={value}',
@@ -4651,14 +4651,14 @@ describe('round 4 feedback regressions', () => {
               id: 'modal-requires-title',
               severity: 'error',
               when: { component: 'Modal' },
-              assert: { kind: 'requires_descendant', match: { component: 'Modal.Title' } },
+              assert: { kind: 'requiresDescendant', match: { component: 'Modal.Title' } },
               message: 'Modal requires Modal.Title.',
             },
             {
               id: 'title-requires-modal',
               severity: 'error',
               when: { component: 'Modal.Title' },
-              assert: { kind: 'requires_ancestor', match: { component: 'Modal' } },
+              assert: { kind: 'requiresAncestor', match: { component: 'Modal' } },
               message: 'Modal.Title requires Modal.',
             },
           ],
@@ -4675,7 +4675,7 @@ describe('round 4 feedback regressions', () => {
     )
     // Self-contained ChildModal bug has NO caller context files
     expect(ctxByFile.get('src/ChildModal.tsx')).toEqual([])
-    // Upward requires_ancestor on shared OrphanTitle tracks BOTH PageA and PageB (including memo replay)
+    // Upward requiresAncestor on shared OrphanTitle tracks BOTH PageA and PageB (including memo replay)
     expect(ctxByFile.get('src/OrphanTitle.tsx')).toEqual(['src/PageA.tsx', 'src/PageB.tsx'])
     // Downward slot-supplied SlotModal tracks PageA (direct slot) and Mid (Mid's own slot), NOT PageA via Mid
     expect(ctxByFile.get('src/SlotModal.tsx')).toEqual(['src/Mid.tsx', 'src/PageA.tsx'])
@@ -4764,14 +4764,14 @@ describe('round 4 feedback regressions', () => {
                 component: ['Modal.Header', 'Modal.Header.Stepper'],
                 props: { nonExistent: true },
               },
-              assert: { kind: 'requires_descendant', match: { component: 'Button' } },
+              assert: { kind: 'requiresDescendant', match: { component: 'Button' } },
               message: 'm',
             },
             {
               id: 'wildcard-valid-and-invalid',
               severity: 'warning',
               when: { component: 'Button.*', props: { variant: 'primary' } },
-              assert: { kind: 'prop_constraints', props: { variant: 'bogus', missingProp: true } },
+              assert: { kind: 'propConstraints', props: { variant: 'bogus', missingProp: true } },
               message: 'm',
             },
             {
@@ -4779,7 +4779,7 @@ describe('round 4 feedback regressions', () => {
               severity: 'warning',
               when: { component: 'Modal.Header' },
               assert: {
-                kind: 'prop_constraints',
+                kind: 'propConstraints',
                 props: { level: 4, sticky: false },
               },
               message: 'm',
@@ -4823,7 +4823,7 @@ describe('round 4 feedback regressions', () => {
           id: 'r',
           severity: 'error',
           message: 'm',
-          assert: { kind: 'max_descendants', match: { component: 'Button' } },
+          assert: { kind: 'maxDescendants', match: { component: 'Button' } },
         },
         'rules[0].assert.max',
       ],
@@ -4832,7 +4832,7 @@ describe('round 4 feedback regressions', () => {
           id: 'r',
           severity: 'error',
           message: 'm',
-          assert: { kind: 'no_raw_html', tags: [] },
+          assert: { kind: 'noRawHtml', tags: [] },
         },
         'rules[0].assert.tags',
       ],
@@ -4841,7 +4841,7 @@ describe('round 4 feedback regressions', () => {
           id: 'r',
           severity: 'error',
           message: 'm',
-          assert: { kind: 'token_only_styles', properties: ['color', 'fontSize'] },
+          assert: { kind: 'tokenOnlyStyles', properties: ['color', 'fontSize'] },
         },
         'unknown style category "fontSize"',
       ],
@@ -4850,18 +4850,18 @@ describe('round 4 feedback regressions', () => {
           id: 'r',
           severity: 'error',
           message: 'm',
-          assert: { kind: 'requires_ancestor', match: { component: 'Modal' } },
+          assert: { kind: 'requiresAncestor', match: { component: 'Modal' } },
         },
-        '"requires_ancestor" requires a "when" selector',
+        '"requiresAncestor" requires a "when" selector',
       ],
       [
         {
           id: 'r',
           severity: 'error',
           message: 'm',
-          assert: { kind: 'prop_constraints', props: { variant: { eq: 'primary' } } },
+          assert: { kind: 'propConstraints', props: { variant: { eq: 'primary' } } },
         },
-        '"prop_constraints" requires a "when" selector',
+        '"propConstraints" requires a "when" selector',
       ],
       [
         {
@@ -4869,7 +4869,7 @@ describe('round 4 feedback regressions', () => {
           severity: 'error',
           message: 'm',
           when: { component: 'Button' },
-          assert: { kind: 'prop_constraints', props: {} },
+          assert: { kind: 'propConstraints', props: {} },
         },
         'expected at least one prop constraint',
       ],
@@ -4878,9 +4878,9 @@ describe('round 4 feedback regressions', () => {
           id: 'r',
           severity: 'error',
           message: 'm',
-          assert: { kind: 'forbidden_component' },
+          assert: { kind: 'forbidsComponent' },
         },
-        '"forbidden_component" requires "component", "match", or a "when" selector',
+        '"forbidsComponent" requires "component", "match", or a "when" selector',
       ],
     ]
 

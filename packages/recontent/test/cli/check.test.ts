@@ -32,7 +32,7 @@ describe('recontent check & inspect patterns CLI', () => {
             {
               id: 'no-raw-button',
               severity: 'warning',
-              assert: { kind: 'no_raw_html', tags: ['button'], useInstead: 'Button' },
+              assert: { kind: 'noRawHtml', tags: ['button'], useInstead: 'Button' },
               message: 'Use DS Button instead of raw <button>.',
               suggestion: 'Replace <button> with <Button>.',
             },
@@ -40,7 +40,7 @@ describe('recontent check & inspect patterns CLI', () => {
               id: 'no-nested-dialog',
               severity: 'error',
               when: { component: 'Dialog' },
-              assert: { kind: 'forbids_descendant', match: { component: 'Dialog' } },
+              assert: { kind: 'forbidsDescendant', match: { component: 'Dialog' } },
               message: 'Do not nest Dialog inside Dialog.',
             },
           ],
@@ -114,7 +114,7 @@ export default defineConfig({
             id: 'no-nested-dialog',
             severity: 'error',
             when: { component: 'Dialog' },
-            assert: { kind: 'forbids_descendant', match: { component: 'Dialog' } },
+            assert: { kind: 'forbidsDescendant', match: { component: 'Dialog' } },
             message: 'Do not nest Dialog inside Dialog.',
           },
         ],
@@ -195,7 +195,7 @@ export default defineConfig({
             {
               id: 'no-raw-button',
               severity: 'warning',
-              assert: { kind: 'no_raw_html', tags: ['button'], useInstead: 'Button' },
+              assert: { kind: 'noRawHtml', tags: ['button'], useInstead: 'Button' },
               message: 'Avoid raw <{tag}>.',
             },
           ],
@@ -213,7 +213,7 @@ export default defineConfig({
               id: 'no-raw-button',
               severity: 'error',
               when: { component: 'Modal' },
-              assert: { kind: 'forbids_descendant', match: { component: 'Modal' } },
+              assert: { kind: 'forbidsDescendant', match: { component: 'Modal' } },
               message: 'Do not nest Modal.',
             },
           ],
@@ -425,7 +425,7 @@ export default defineConfig({
               id: 'no-nested-dialog',
               severity: 'error',
               when: { component: 'Dialog' },
-              assert: { kind: 'forbids_descendant', match: { component: 'Dialog' } },
+              assert: { kind: 'forbidsDescendant', match: { component: 'Dialog' } },
               message: 'Do not nest Dialog.',
             },
           ],
@@ -520,7 +520,7 @@ export default defineConfig({
               id: 'typo-rule',
               severity: 'error',
               when: { component: 'NonExistentDialog' },
-              assert: { kind: 'forbids_descendant', match: { component: 'Dialog' } },
+              assert: { kind: 'forbidsDescendant', match: { component: 'Dialog' } },
               message: 'Typo.',
             },
           ],
@@ -560,14 +560,14 @@ export default defineConfig({
               id: 'dup-rule',
               severity: 'warning',
               when: { component: 'Dialog' },
-              assert: { kind: 'forbids_descendant', match: { component: 'Button' } },
+              assert: { kind: 'forbidsDescendant', match: { component: 'Button' } },
               message: 'First.',
             },
             {
               id: 'dup-rule',
               severity: 'warning',
               when: { component: 'Dialog' },
-              assert: { kind: 'forbids_descendant', match: { component: 'Button' } },
+              assert: { kind: 'forbidsDescendant', match: { component: 'Button' } },
               message: 'Second.',
             },
           ],
@@ -615,7 +615,7 @@ export default defineConfig({
             {
               id: 'no-raw-button',
               severity: 'error',
-              assert: { kind: 'no_raw_html', tags: ['button'], useInstead: 'Button' },
+              assert: { kind: 'noRawHtml', tags: ['button'], useInstead: 'Button' },
               message: 'Use Button.',
             },
           ],
@@ -694,13 +694,13 @@ export default defineConfig({
             id: 'no-raw-button',
             severity: 'warning',
             message: 'raw button',
-            assert: { kind: 'no_raw_html', tags: ['button'], useInstead: 'Button' },
+            assert: { kind: 'noRawHtml', tags: ['button'], useInstead: 'Button' },
           },
           {
             id: 'token-only',
             severity: 'warning',
             message: 'hardcoded style',
-            assert: { kind: 'token_only_styles', properties: ['color'] },
+            assert: { kind: 'tokenOnlyStyles', properties: ['color'] },
           },
         ],
       }),
@@ -955,21 +955,21 @@ export default defineConfig({
             id: 'no-raw-button',
             severity: 'warning',
             message: 'use DS Button',
-            assert: { kind: 'no_raw_html', tags: ['button'], useInstead: 'Button' },
+            assert: { kind: 'noRawHtml', tags: ['button'], useInstead: 'Button' },
           },
           {
             id: 'single-primary',
             severity: 'warning',
             message: 'more than one primary Button',
             when: { component: 'ButtonStack' },
-            assert: { kind: 'max_descendants', match: { component: 'Button' }, max: 1 },
+            assert: { kind: 'maxDescendants', match: { component: 'Button' }, max: 1 },
           },
           {
             id: 'single-secondary',
             severity: 'warning',
             message: 'more than one secondary Button',
             when: { component: 'ButtonStack' },
-            assert: { kind: 'max_descendants', match: { component: 'Button.Secondary' }, max: 1 },
+            assert: { kind: 'maxDescendants', match: { component: 'Button.Secondary' }, max: 1 },
           },
         ],
       }),
@@ -1062,7 +1062,7 @@ export const TwoSecondary = () => (
               id: 'no-nested-modal',
               severity: 'error',
               when: { component: 'Modal' },
-              assert: { kind: 'forbids_descendant', match: { component: 'Modal' } },
+              assert: { kind: 'forbidsDescendant', match: { component: 'Modal' } },
               message: 'Do not nest Modal.',
             },
           ],
@@ -1262,14 +1262,14 @@ export default defineConfig({
           {
             id: 'token-only-styles',
             severity: 'warning',
-            assert: { kind: 'token_only_styles', properties: ['color'] },
+            assert: { kind: 'tokenOnlyStyles', properties: ['color'] },
             message: 'Use color tokens.',
           },
           {
             id: 'no-nested-button',
             severity: 'error',
             when: { component: 'Button' },
-            assert: { kind: 'forbids_descendant', match: { component: 'Button' } },
+            assert: { kind: 'forbidsDescendant', match: { component: 'Button' } },
             message: 'No nested Button.',
           },
         ],
@@ -1415,7 +1415,7 @@ export default defineConfig({
           {
             id: 'no-raw-button',
             severity: 'warning',
-            assert: { kind: 'no_raw_html', tags: ['button'], useInstead: 'Button' },
+            assert: { kind: 'noRawHtml', tags: ['button'], useInstead: 'Button' },
             message: 'Use Button.',
           },
         ],
@@ -1494,13 +1494,13 @@ export default defineConfig({
           {
             id: 'no-raw-btn',
             severity: 'error',
-            assert: { kind: 'no_raw_html', tags: ['button'] },
+            assert: { kind: 'noRawHtml', tags: ['button'] },
             message: 'Use DS Button.',
           },
           {
             id: 'token-color',
             severity: 'warning',
-            assert: { kind: 'token_only_styles', properties: ['color'] },
+            assert: { kind: 'tokenOnlyStyles', properties: ['color'] },
             message: 'Use color tokens.',
           },
         ],
@@ -1638,7 +1638,7 @@ export default definePattern({
     expect(badKindRes.stderr).toContain('icon-button')
     expect(badKindRes.stderr).toContain('icon-button-requires-label')
     expect(badKindRes.stderr).toContain('allowed_props')
-    expect(badKindRes.stderr).toContain('prop_constraints')
+    expect(badKindRes.stderr).toContain('propConstraints')
 
     // 1.2 & 1.3: --affected non-checkable diff short-circuits cleanly, ignored checkable diff
     // reports accurate collected count, and pattern/config changes fall back to full check
@@ -1683,7 +1683,7 @@ export default definePattern({
     {
       id: 'no-raw-button',
       severity: 'error',
-      assert: { kind: 'no_raw_html', tags: ['button'] },
+      assert: { kind: 'noRawHtml', tags: ['button'] },
       message: 'Use DS Button.',
     },
   ],
@@ -1737,7 +1737,7 @@ export default definePattern({
     expect(fullFallbackPayload.findings[0].file).toBe('src/App.tsx')
   })
 
-  test('field-test feedback round 3: single-file requires_ancestor, stable SARIF structural fingerprint, and CLI flag/JSON error contracts', () => {
+  test('field-test feedback round 3: single-file requiresAncestor, stable SARIF structural fingerprint, and CLI flag/JSON error contracts', () => {
     const dir = makeScratchDir('check-feedback-round3')
     fs.mkdirSync(path.join(dir, 'src'), { recursive: true })
 
@@ -1761,7 +1761,7 @@ export default definePattern({
               severity: 'warning',
               when: { component: 'Modal.Footer' },
               assert: {
-                kind: 'requires_ancestor',
+                kind: 'requiresAncestor',
                 match: { component: ['Modal', 'Modal.Modal'] },
               },
               message: 'Modal.Footer must be inside Modal.',
@@ -1770,7 +1770,7 @@ export default definePattern({
               id: 'modal-requires-title',
               severity: 'error',
               when: { component: 'Modal.Modal' },
-              assert: { kind: 'requires_descendant', match: { component: 'Modal.Title' } },
+              assert: { kind: 'requiresDescendant', match: { component: 'Modal.Title' } },
               message: 'Modal.Modal requires Modal.Title.',
             },
           ],
@@ -1925,7 +1925,7 @@ export default defineConfig({
             severity: 'error',
             when: { htmlTag: 'section' },
             assert: {
-              kind: 'max_descendants',
+              kind: 'maxDescendants',
               match: { component: 'Button', props: { variant: 'primary' } },
               max: 1,
             },
@@ -2050,7 +2050,7 @@ export default defineConfig({
           {
             id: 'no-raw-button',
             severity: 'warning',
-            assert: { kind: 'no_raw_html', tags: ['button'], useInstead: 'Button' },
+            assert: { kind: 'noRawHtml', tags: ['button'], useInstead: 'Button' },
             message: 'Avoid raw <button>.',
           },
         ],
@@ -2088,7 +2088,7 @@ export default defineConfig({
               {
                 id: 'no-raw-button',
                 severity: 'warning',
-                assert: { kind: 'no_raw_html', tags: ['button'], useInstead: 'Button' },
+                assert: { kind: 'noRawHtml', tags: ['button'], useInstead: 'Button' },
                 message: 'Avoid raw <button>.',
               },
             ],
@@ -2247,7 +2247,7 @@ export default defineConfig({
           {
             id: 'no-raw-button',
             severity: 'error',
-            assert: { kind: 'no_raw_html', tags: ['button'] },
+            assert: { kind: 'noRawHtml', tags: ['button'] },
             message: 'Use DS Button.',
           },
         ],
@@ -2436,5 +2436,212 @@ describe('formatTextReport', () => {
         '✖ 3 problems (1 error, 1 warning, 1 info) in 1 file — 2 patterns, 5 rules, 75% DS coverage (1.25s)',
       ].join('\n'),
     )
+  })
+
+  test('consumer extends merges DS snapshot with local patterns, overrides, --pattern/--rule filtering, and fix hints', () => {
+    const dir = makeScratchDir('check-extends')
+    const dsDir = path.join(dir, 'ds')
+    const appDir = path.join(dir, 'app')
+    fs.mkdirSync(path.join(dsDir, 'out'), { recursive: true })
+    fs.mkdirSync(path.join(appDir, 'src'), { recursive: true })
+
+    // Write a published DS snapshot directly
+    fs.writeFileSync(
+      path.join(dsDir, 'out', 'recontent.json'),
+      JSON.stringify(
+        {
+          schemaVersion: '6',
+          kind: 'snapshot',
+          themes: [],
+          tokens: [
+            {
+              layer: 'system',
+              path: 'system.colors.error',
+              name: 'error',
+              type: 'color',
+              cssVar: '--system-colors-error',
+              usage: [{ target: 'vanilla-extract', syntax: 'vars.colors.error' }],
+              values: { default: '#ef4444' },
+            },
+          ],
+          components: [
+            {
+              name: 'Dialog',
+              sourceFilePath: 'src/Dialog.tsx',
+              import: 'import { Dialog } from "@acme/ds"',
+              documented: true,
+              props: [],
+              inherits: [],
+              references: [],
+            },
+            {
+              name: 'Drawer',
+              sourceFilePath: 'src/Drawer.tsx',
+              import: 'import { Drawer } from "@acme/ds"',
+              documented: true,
+              props: [],
+              inherits: [],
+              references: [],
+            },
+            {
+              name: 'Card',
+              sourceFilePath: 'src/Card.tsx',
+              import: 'import { Card } from "@acme/ds"',
+              documented: true,
+              props: [],
+              inherits: [],
+              references: [],
+            },
+            {
+              name: 'Button',
+              sourceFilePath: 'src/Button.tsx',
+              import: 'import { Button } from "@acme/ds"',
+              documented: true,
+              props: [],
+              inherits: [],
+              references: [],
+            },
+          ],
+          types: [],
+          patterns: [
+            {
+              schemaVersion: '1',
+              id: 'no-nested-dialog',
+              name: 'No Nested Dialog',
+              status: 'recommended',
+              relatedComponents: ['Dialog'],
+              rules: [
+                {
+                  id: 'no-nested-dialog',
+                  severity: 'warning',
+                  message: 'Do not nest Dialog.',
+                  when: { component: 'Dialog' },
+                  assert: { kind: 'forbidsDescendant', match: { component: 'Dialog' } },
+                },
+              ],
+            },
+            {
+              schemaVersion: '1',
+              id: 'token-guardrails',
+              name: 'Token Guardrails',
+              status: 'required',
+              relatedComponents: ['Button'],
+              rules: [
+                {
+                  id: 'no-raw-button',
+                  severity: 'warning',
+                  message: 'Use DS Button.',
+                  assert: { kind: 'noRawHtml', tags: { button: 'Button' } },
+                },
+                {
+                  id: 'token-only-color',
+                  severity: 'warning',
+                  message: 'Use DS color tokens.',
+                  assert: { kind: 'tokenOnlyStyles', properties: ['color'] },
+                },
+              ],
+            },
+          ],
+        },
+        null,
+        2,
+      ),
+    )
+
+    // Consumer app config extends the DS snapshot, adds a local pattern, disables no-raw-button, escalates no-nested-dialog to error
+    fs.writeFileSync(
+      path.join(appDir, 'recontent.config.ts'),
+      `import { defineConfig, definePattern, definePatterns } from 'recontent'
+
+const drawerNoCard = definePattern({
+  id: 'billing-drawer-no-card',
+  severity: 'warning',
+  when: 'Drawer',
+  assert: { kind: 'forbidsDescendant', match: 'Card' },
+  suggestion: 'Keep drawers flat.',
+})
+
+export default defineConfig({
+  extends: '../ds/out/recontent.json',
+  patterns: definePatterns({
+    patterns: [drawerNoCard],
+    overrides: {
+      'token-guardrails/no-raw-button': 'off',
+      'no-nested-dialog': 'error',
+    },
+  }),
+})
+`,
+    )
+
+    fs.writeFileSync(
+      path.join(appDir, 'src', 'Page.tsx'),
+      `import { Dialog, Drawer, Card } from '@acme/ds'
+
+export function Page() {
+  return (
+    <div style={{ color: '#ef4444' }}>
+      <Dialog><Dialog /></Dialog>
+      <Drawer><Card /></Drawer>
+      <button>Allowed by override</button>
+    </div>
+  )
+}
+`,
+    )
+
+    const jsonRes = runCli(['check', '--format', 'json'], { cwd: appDir })
+    expect(jsonRes.status).toBe(1)
+    const parsed = JSON.parse(jsonRes.stdout)
+    const rules = parsed.findings.map(
+      (f: { patternId: string; ruleId: string; severity: string }) => [
+        f.patternId,
+        f.ruleId,
+        f.severity,
+      ],
+    )
+    // no-nested-dialog escalated to error, billing-drawer-no-card active, token-only-color has exact fix, no-raw-button turned off
+    expect(rules).toContainEqual(['no-nested-dialog', 'no-nested-dialog', 'error'])
+    expect(rules).toContainEqual(['billing-drawer-no-card', 'billing-drawer-no-card', 'warning'])
+    expect(rules).toContainEqual(['token-guardrails', 'token-only-color', 'warning'])
+    expect(rules.some(([, r]: [string, string]) => r === 'no-raw-button')).toBe(false)
+
+    const colorFinding = parsed.findings.find(
+      (f: { ruleId: string }) => f.ruleId === 'token-only-color',
+    )
+    expect(colorFinding.fix).toMatchObject({
+      kind: 'replaceValue',
+      replacement: 'vars.colors.error',
+    })
+
+    // --pattern filter isolates a single pattern
+    const filteredRes = runCli(
+      ['check', '--pattern', 'billing-drawer-no-card', '--format', 'json'],
+      {
+        cwd: appDir,
+      },
+    )
+    expect(filteredRes.status).toBe(0)
+    const filteredJson = JSON.parse(filteredRes.stdout)
+    expect(filteredJson.findings).toHaveLength(1)
+    expect(filteredJson.findings[0].patternId).toBe('billing-drawer-no-card')
+
+    // Unknown --rule exits 2 with suggestion
+    const badRuleRes = runCli(['check', '--rule', 'token-only-colr'], { cwd: appDir })
+    expect(badRuleRes.status).toBe(2)
+    expect(badRuleRes.stderr).toContain('token-only-color')
+
+    // SARIF includes structured fixes
+    const sarifRes = runCli(['check', '--rule', 'token-only-color', '--format', 'sarif'], {
+      cwd: appDir,
+    })
+    const sarif = JSON.parse(sarifRes.stdout)
+    expect(sarif.runs[0].results[0].fixes[0].description.text).toContain('vars.colors.error')
+
+    // recontent inspect also inherits components and patterns via extends
+    const inspectRes = runCli(['inspect', 'components', 'Dialog'], { cwd: appDir })
+    expect(inspectRes.status).toBe(0)
+    expect(inspectRes.stdout).toContain('## Patterns')
+    expect(inspectRes.stdout).toContain('`no-nested-dialog`')
   })
 })

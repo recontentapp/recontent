@@ -1,5 +1,6 @@
 /* oxlint-disable typescript/no-explicit-any, typescript/no-generated-empty-object-type */
 import {
+  ChildMatchDepth,
   InlineStyleProperty,
   NodeSelector,
   PatternCategory,
@@ -7,6 +8,7 @@ import {
   PatternRule,
   PatternRuleAssertion,
   PatternRuleAssertionBase,
+  PatternSeverityOverride,
   PatternSpec,
   PatternStatus,
   PatternsConfigInput,
@@ -169,6 +171,9 @@ export type PropConstraintInput<V = string | number | boolean> =
   | { readonly oneOf: readonly PrimitiveValue<V>[] }
   | { readonly forbidden: readonly PrimitiveValue<V>[] }
   | { readonly required: true }
+  | { readonly present: true }
+  | { readonly absent: true }
+  | { readonly not: PrimitiveValue<V> }
 
 type PropsForSelector<DS, Sel> = [Sel] extends [ExactComponentName<DS>]
   ? {
@@ -180,7 +185,7 @@ export type TypedPatternConfigInput<DS> =
   | readonly PatternSpec[]
   | {
       /** Pattern specifications imported directly into `recontent.config.ts`. */
-      patterns: readonly PatternSpec[]
+      patterns?: readonly PatternSpec[]
       /**
        * Glob(s) of checked app source files (`.tsx`/`.jsx`/`.css`/`.css.ts`) to ignore during
        * `recontent check` (supports `!` negation).
@@ -194,6 +199,8 @@ export type TypedPatternConfigInput<DS> =
       transparentHtmlTags?: readonly string[]
       interactiveHtmlTags?: readonly string[]
       nonVisualComponents?: readonly string[]
+      /** Per-pattern or per-rule severity overrides keyed by `patternId` or `patternId/ruleId`. */
+      overrides?: Readonly<Record<string, PatternSeverityOverride>>
       maxInlineDepth?: number
       maxInlinedNodes?: number
     }
@@ -213,22 +220,35 @@ type ValidatePropsFor<DS, Comp, P> =
       : Record<string, PropConstraintInput>
     : Record<string, PropConstraintInput>
 
+type MapSelectors<DS, A extends readonly unknown[]> = {
+  readonly [I in keyof A]: ValidateSelector<DS, A[I]>
+}
+
 type ValidateSelector<DS, S> = S extends undefined
   ? undefined
-  : 'component' extends keyof S
-    ? S extends { component?: infer C }
-      ? [Exclude<C, undefined>] extends [never]
-        ? S
-        : {
-            [K in keyof S]: K extends 'component'
-              ? | ValidateComponentField<DS, Exclude<C, undefined>>
-                | (undefined extends C ? undefined : never)
-              : K extends 'props'
-                ? ValidatePropsFor<DS, Exclude<C, undefined>, S[K]>
+  : S extends string
+    ? DSComponentName<DS>
+    : S extends readonly unknown[]
+      ? readonly DSComponentName<DS>[]
+      : {
+          [K in keyof S]: K extends 'component'
+            ? S[K] extends undefined
+              ? undefined
+              : | ValidateComponentField<DS, Exclude<S[K], undefined>>
+                | (undefined extends S[K] ? undefined : never)
+            : K extends 'props'
+              ? S extends { component?: infer C }
+                ? [Exclude<C, undefined>] extends [never]
+                  ? S[K]
+                  : ValidatePropsFor<DS, Exclude<C, undefined>, S[K]>
                 : S[K]
-          }
-      : S
-    : S
+              : K extends 'anyOf'
+                ? Exclude<S[K], undefined> extends readonly unknown[]
+                  ? | MapSelectors<DS, Exclude<S[K], undefined>>
+                    | (undefined extends S[K] ? undefined : never)
+                  : S[K]
+                : S[K]
+        }
 
 type MapPatternNodes<DS, A extends readonly unknown[]> = {
   readonly [I in keyof A]: ValidatePatternNode<DS, A[I]>
@@ -242,11 +262,14 @@ type ValidatePatternNode<DS, N> = N extends undefined
           ? ValidateComponentField<DS, C>
           : K extends 'props'
             ? ValidatePropsFor<DS, C, N[K]>
-            : K extends 'children'
-              ? N[K] extends readonly unknown[]
-                ? MapPatternNodes<DS, N[K]>
+            : K extends 'when'
+              ? ValidateCondition<DS, N[K]>
+              : K extends 'children'
+                ? Exclude<N[K], undefined> extends readonly unknown[]
+                  ? | MapPatternNodes<DS, Exclude<N[K], undefined>>
+                    | (undefined extends N[K] ? undefined : never)
+                  : N[K]
                 : N[K]
-              : N[K]
       }
     : N
 
@@ -268,9 +291,17 @@ type ValidateCondition<DS, Cond> = Cond extends undefined
             : Cond[K]
     }
 
-type ValidateAssertion<DS, A, WhenComp> = A extends { kind: 'prop_constraints'; props: infer P }
+type ExtractWhenComponent<W> = W extends string
+  ? W
+  : W extends readonly string[]
+    ? W
+    : W extends { component: infer C }
+      ? C
+      : undefined
+
+type ValidateAssertion<DS, A, WhenComp> = A extends { kind: 'propConstraints'; props: infer P }
   ? { [K in keyof A]: K extends 'props' ? ValidatePropsFor<DS, WhenComp, P> : A[K] }
-  : A extends { kind: 'forbidden_component' }
+  : A extends { kind: 'forbidsComponent' }
     ? {
         [K in keyof A]: K extends 'component'
           ? ValidateComponentField<DS, A[K]>
@@ -278,9 +309,25 @@ type ValidateAssertion<DS, A, WhenComp> = A extends { kind: 'prop_constraints'; 
             ? ValidateSelector<DS, A[K]>
             : A[K]
       }
-    : {
-        [K in keyof A]: K extends 'match' | 'stopAt' ? ValidateSelector<DS, A[K]> : A[K]
-      }
+    : A extends { kind: 'siblingOrder' }
+      ? {
+          [K in keyof A]: K extends 'order'
+            ? A[K] extends readonly unknown[]
+              ? MapSelectors<DS, A[K]>
+              : A[K]
+            : A[K]
+        }
+      : A extends { kind: 'noRawHtml'; tags: infer Tags }
+        ? {
+            [K in keyof A]: K extends 'tags'
+              ? Tags extends readonly unknown[]
+                ? readonly string[]
+                : { readonly [Tag in keyof Tags]: DSComponentName<DS> }
+              : A[K]
+          }
+        : {
+            [K in keyof A]: K extends 'match' | 'stopAt' ? ValidateSelector<DS, A[K]> : A[K]
+          }
 
 type ValidateRule<DS, R> = {
   [K in keyof R]: K extends 'when'
@@ -288,7 +335,11 @@ type ValidateRule<DS, R> = {
     : K extends 'condition'
       ? ValidateCondition<DS, R[K]>
       : K extends 'assert'
-        ? ValidateAssertion<DS, R[K], R extends { when: { component: infer C } } ? C : undefined>
+        ? ValidateAssertion<
+            DS,
+            R[K],
+            R extends { when: infer W } ? ExtractWhenComponent<W> : undefined
+          >
         : R[K]
 }
 
@@ -296,23 +347,46 @@ type MapRules<DS, A extends readonly unknown[]> = {
   readonly [I in keyof A]: ValidateRule<DS, A[I]>
 }
 
-type ValidatePatternInput<DS, T> = {
+type ValidateSingleRulePatternInput<DS, T> = {
   [K in keyof T]: K extends 'relatedComponents'
-    ? readonly ExactComponentName<DS>[]
+    ? readonly ExactComponentName<DS>[] | (undefined extends T[K] ? undefined : never)
+    : K extends 'when'
+      ? ValidateSelector<DS, T[K]>
+      : K extends 'condition'
+        ? ValidateCondition<DS, T[K]>
+        : K extends 'assert'
+          ? ValidateAssertion<
+              DS,
+              T[K],
+              T extends { when: infer W } ? ExtractWhenComponent<W> : undefined
+            >
+          : T[K]
+}
+
+type ValidateMultiRulePatternInput<DS, T> = {
+  [K in keyof T]: K extends 'relatedComponents'
+    ? readonly ExactComponentName<DS>[] | (undefined extends T[K] ? undefined : never)
     : K extends 'anatomy'
       ? ValidatePatternNode<DS, T[K]>
       : K extends 'rules'
-        ? T[K] extends readonly unknown[]
-          ? MapRules<DS, T[K]>
+        ? Exclude<T[K], undefined> extends readonly unknown[]
+          ? MapRules<DS, Exclude<T[K], undefined>> | (undefined extends T[K] ? undefined : never)
           : T[K]
         : T[K]
 }
 
-export type UntypedNodeSelectorInput = {
-  component?: string | readonly string[]
-  htmlTag?: string | readonly string[]
-  props?: Record<string, PropConstraintInput>
-}
+export type UntypedNodeSelectorInput =
+  | string
+  | readonly string[]
+  | {
+      component?: string | readonly string[]
+      htmlTag?: string | readonly string[]
+      props?: Record<string, PropConstraintInput>
+      anyOf?: readonly UntypedNodeSelectorInput[]
+      hasChildren?: boolean
+      hasTextChildren?: boolean
+      style?: Record<string, PropConstraintInput>
+    }
 
 export type UntypedPatternNodeInput = {
   slot?: string
@@ -321,6 +395,12 @@ export type UntypedPatternNodeInput = {
   cardinality?: '1' | '0..1' | '1..*' | '0..*' | { min?: number; max?: number }
   order?: 'strict' | 'any'
   strictSlots?: boolean
+  when?: UntypedRuleConditionInput
+  ownedByParent?: boolean
+  prop?: string
+  depth?: ChildMatchDepth
+  message?: string
+  suggestion?: string
   enforce?: boolean | 'info' | 'warning' | 'error'
   description?: string
   children?: readonly UntypedPatternNodeInput[]
@@ -342,14 +422,16 @@ export type UntypedPatternRuleAssertionInput = PatternRuleAssertionBase<
   UntypedNodeSelectorInput,
   PropConstraintInput,
   string | readonly string[],
-  readonly string[],
-  readonly InlineStyleProperty[]
+  readonly string[] | Readonly<Record<string, string>>,
+  readonly InlineStyleProperty[],
+  string | readonly string[],
+  readonly string[]
 >
 
 export type UntypedPatternRuleInput = {
   id: string
-  severity: 'info' | 'warning' | 'error'
-  message: string
+  severity?: 'info' | 'warning' | 'error'
+  message?: string
   suggestion?: string
   include?: string | readonly string[]
   exclude?: string | readonly string[]
@@ -358,20 +440,45 @@ export type UntypedPatternRuleInput = {
   assert: UntypedPatternRuleAssertionInput
 }
 
-export type UntypedPatternInput = {
+type PatternMetadataInput = {
   id: string
-  name: string
-  category: PatternCategory
-  status: PatternStatus
-  description: string
+  name?: string
+  category?: PatternCategory
+  status?: PatternStatus
+  description?: string
   whenToUse?: readonly string[]
   whenNotToUse?: readonly string[]
   tags?: readonly string[]
   relatedComponents?: readonly string[]
-  anatomy?: UntypedPatternNodeInput
-  rules: readonly UntypedPatternRuleInput[]
-  exampleTsx?: string
   sourceFilePath?: string
+}
+
+export type UntypedSingleRulePatternInput = PatternMetadataInput & {
+  severity?: 'info' | 'warning' | 'error'
+  suggestion?: string
+  include?: string | readonly string[]
+  exclude?: string | readonly string[]
+  when?: UntypedNodeSelectorInput
+  condition?: UntypedRuleConditionInput
+  assert: UntypedPatternRuleAssertionInput
+  anatomy?: never
+  rules?: never
+}
+
+export type UntypedMultiRulePatternInput = PatternMetadataInput & {
+  anatomy?: UntypedPatternNodeInput
+  rules?: readonly UntypedPatternRuleInput[]
+  assert?: never
+}
+
+export type UntypedPatternInput = UntypedSingleRulePatternInput | UntypedMultiRulePatternInput
+
+function titleCaseFromId(id: string): string {
+  return id
+    .split('-')
+    .filter((part) => part.length > 0)
+    .map((part) => part[0].toUpperCase() + part.slice(1))
+    .join(' ')
 }
 
 function normalizePropConstraint(input: PropConstraintInput): PropConstraint {
@@ -407,28 +514,51 @@ function normalizeProps(
 function normalizeSelector(
   selector: UntypedNodeSelectorInput | undefined,
 ): NodeSelector | undefined {
-  if (!selector) {
+  if (selector === undefined) {
     return undefined
   }
 
+  if (typeof selector === 'string') {
+    return { component: selector }
+  }
+
+  if (Array.isArray(selector)) {
+    return { component: [...selector] }
+  }
+
+  const obj = selector as Exclude<UntypedNodeSelectorInput, string | readonly string[]>
   const out: NodeSelector = {}
 
-  if (selector.component !== undefined) {
-    out.component = Array.isArray(selector.component)
-      ? [...selector.component]
-      : (selector.component as string)
+  if (obj.component !== undefined) {
+    out.component = Array.isArray(obj.component) ? [...obj.component] : (obj.component as string)
   }
 
-  if (selector.htmlTag !== undefined) {
-    out.htmlTag = Array.isArray(selector.htmlTag)
-      ? [...selector.htmlTag]
-      : (selector.htmlTag as string)
+  if (obj.htmlTag !== undefined) {
+    out.htmlTag = Array.isArray(obj.htmlTag) ? [...obj.htmlTag] : (obj.htmlTag as string)
   }
 
-  const props = normalizeProps(selector.props)
+  const props = normalizeProps(obj.props)
 
   if (props) {
     out.props = props
+  }
+
+  const style = normalizeProps(obj.style)
+
+  if (style) {
+    out.style = style
+  }
+
+  if (obj.hasChildren !== undefined) {
+    out.hasChildren = obj.hasChildren
+  }
+
+  if (obj.hasTextChildren !== undefined) {
+    out.hasTextChildren = obj.hasTextChildren
+  }
+
+  if (obj.anyOf !== undefined) {
+    out.anyOf = obj.anyOf.map((sub) => normalizeSelector(sub)!)
   }
 
   return out
@@ -440,6 +570,7 @@ function normalizePatternNode(node: UntypedPatternNodeInput | undefined): Patter
   }
 
   const props = normalizeProps(node.props)
+  const when = normalizeCondition(node.when)
 
   return {
     ...(node.slot !== undefined ? { slot: node.slot } : {}),
@@ -448,6 +579,12 @@ function normalizePatternNode(node: UntypedPatternNodeInput | undefined): Patter
     ...(node.cardinality !== undefined ? { cardinality: node.cardinality } : {}),
     ...(node.order !== undefined ? { order: node.order } : {}),
     ...(node.strictSlots !== undefined ? { strictSlots: node.strictSlots } : {}),
+    ...(when ? { when } : {}),
+    ...(node.ownedByParent !== undefined ? { ownedByParent: node.ownedByParent } : {}),
+    ...(node.prop !== undefined ? { prop: node.prop } : {}),
+    ...(node.depth !== undefined ? { depth: node.depth } : {}),
+    ...(node.message !== undefined ? { message: node.message } : {}),
+    ...(node.suggestion !== undefined ? { suggestion: node.suggestion } : {}),
     ...(node.enforce !== undefined ? { enforce: node.enforce } : {}),
     ...(node.description !== undefined ? { description: node.description } : {}),
     ...(node.children ? { children: node.children.map((c) => normalizePatternNode(c)!) } : {}),
@@ -488,78 +625,158 @@ function normalizeCondition(
   }
 }
 
+function normalizeInProp(
+  value: string | readonly string[] | undefined,
+): string | string[] | undefined {
+  if (value === undefined) {
+    return undefined
+  }
+
+  return Array.isArray(value) ? [...value] : (value as string)
+}
+
 function normalizeAssertion(assertion: UntypedPatternRuleAssertionInput): PatternRuleAssertion {
   if (!assertion || typeof assertion !== 'object') {
     return assertion
   }
 
   switch (assertion.kind) {
-    case 'max_descendants': {
+    case 'maxDescendants': {
+      const inProp = normalizeInProp(assertion.inProp)
+
       return {
-        kind: 'max_descendants',
+        kind: 'maxDescendants',
         match: normalizeSelector(assertion.match)!,
         max: assertion.max,
         ...(assertion.stopAt ? { stopAt: normalizeSelector(assertion.stopAt) } : {}),
         ...(assertion.includeNestedScopes !== undefined
           ? { includeNestedScopes: assertion.includeNestedScopes }
           : {}),
+        ...(inProp !== undefined ? { inProp } : {}),
       }
     }
-    case 'min_descendants': {
+    case 'minDescendants': {
+      const inProp = normalizeInProp(assertion.inProp)
+
       return {
-        kind: 'min_descendants',
+        kind: 'minDescendants',
         match: normalizeSelector(assertion.match)!,
         min: assertion.min,
         ...(assertion.stopAt ? { stopAt: normalizeSelector(assertion.stopAt) } : {}),
         ...(assertion.includeNestedScopes !== undefined
           ? { includeNestedScopes: assertion.includeNestedScopes }
           : {}),
+        ...(inProp !== undefined ? { inProp } : {}),
       }
     }
-    case 'requires_child': {
+    case 'requiresChild': {
+      const inProp = normalizeInProp(assertion.inProp)
+
       return {
-        kind: 'requires_child',
+        kind: 'requiresChild',
         match: normalizeSelector(assertion.match)!,
         ...(assertion.depth !== undefined ? { depth: assertion.depth } : {}),
         ...(assertion.stopAt ? { stopAt: normalizeSelector(assertion.stopAt) } : {}),
+        ...(inProp !== undefined ? { inProp } : {}),
       }
     }
-    case 'requires_descendant': {
+    case 'forbidsChild': {
+      const inProp = normalizeInProp(assertion.inProp)
+
       return {
-        kind: 'requires_descendant',
+        kind: 'forbidsChild',
         match: normalizeSelector(assertion.match)!,
+        ...(assertion.depth !== undefined ? { depth: assertion.depth } : {}),
+        ...(assertion.stopAt ? { stopAt: normalizeSelector(assertion.stopAt) } : {}),
+        ...(inProp !== undefined ? { inProp } : {}),
+      }
+    }
+    case 'requiresDescendant': {
+      const inProp = normalizeInProp(assertion.inProp)
+
+      return {
+        kind: 'requiresDescendant',
+        match: normalizeSelector(assertion.match)!,
+        ...(assertion.stopAt ? { stopAt: normalizeSelector(assertion.stopAt) } : {}),
+        ...(assertion.includeNestedScopes !== undefined
+          ? { includeNestedScopes: assertion.includeNestedScopes }
+          : {}),
+        ...(inProp !== undefined ? { inProp } : {}),
+      }
+    }
+    case 'forbidsDescendant': {
+      const inProp = normalizeInProp(assertion.inProp)
+
+      return {
+        kind: 'forbidsDescendant',
+        match: normalizeSelector(assertion.match)!,
+        ...(assertion.stopAt ? { stopAt: normalizeSelector(assertion.stopAt) } : {}),
+        ...(assertion.includeNestedScopes !== undefined
+          ? { includeNestedScopes: assertion.includeNestedScopes }
+          : {}),
+        ...(inProp !== undefined ? { inProp } : {}),
+      }
+    }
+    case 'requiresAncestor': {
+      return {
+        kind: 'requiresAncestor',
+        match: normalizeSelector(assertion.match)!,
+      }
+    }
+    case 'requiresParent': {
+      return {
+        kind: 'requiresParent',
+        match: normalizeSelector(assertion.match)!,
+        ...(assertion.depth !== undefined ? { depth: assertion.depth } : {}),
+      }
+    }
+    case 'forbidsAncestor': {
+      return {
+        kind: 'forbidsAncestor',
+        match: normalizeSelector(assertion.match)!,
+      }
+    }
+    case 'forbidsParent': {
+      return {
+        kind: 'forbidsParent',
+        match: normalizeSelector(assertion.match)!,
+        ...(assertion.depth !== undefined ? { depth: assertion.depth } : {}),
+      }
+    }
+    case 'requiresSibling': {
+      return {
+        kind: 'requiresSibling',
+        match: normalizeSelector(assertion.match)!,
+        ...(assertion.adjacent !== undefined ? { adjacent: assertion.adjacent } : {}),
+      }
+    }
+    case 'forbidsSibling': {
+      return {
+        kind: 'forbidsSibling',
+        match: normalizeSelector(assertion.match)!,
+        ...(assertion.adjacent !== undefined ? { adjacent: assertion.adjacent } : {}),
+      }
+    }
+    case 'siblingOrder': {
+      return {
+        kind: 'siblingOrder',
+        order: assertion.order.map((sel) => normalizeSelector(sel)!),
+      }
+    }
+    case 'uniqueProp': {
+      return {
+        kind: 'uniqueProp',
+        match: normalizeSelector(assertion.match)!,
+        prop: assertion.prop,
         ...(assertion.stopAt ? { stopAt: normalizeSelector(assertion.stopAt) } : {}),
         ...(assertion.includeNestedScopes !== undefined
           ? { includeNestedScopes: assertion.includeNestedScopes }
           : {}),
       }
     }
-    case 'forbids_descendant': {
+    case 'forbidsComponent': {
       return {
-        kind: 'forbids_descendant',
-        match: normalizeSelector(assertion.match)!,
-        ...(assertion.stopAt ? { stopAt: normalizeSelector(assertion.stopAt) } : {}),
-        ...(assertion.includeNestedScopes !== undefined
-          ? { includeNestedScopes: assertion.includeNestedScopes }
-          : {}),
-      }
-    }
-    case 'requires_ancestor': {
-      return {
-        kind: 'requires_ancestor',
-        match: normalizeSelector(assertion.match)!,
-      }
-    }
-    case 'requires_parent': {
-      return {
-        kind: 'requires_parent',
-        match: normalizeSelector(assertion.match)!,
-        ...(assertion.depth !== undefined ? { depth: assertion.depth } : {}),
-      }
-    }
-    case 'forbidden_component': {
-      return {
-        kind: 'forbidden_component',
+        kind: 'forbidsComponent',
         ...(assertion.component !== undefined
           ? {
               component: Array.isArray(assertion.component)
@@ -571,29 +788,169 @@ function normalizeAssertion(assertion: UntypedPatternRuleAssertionInput): Patter
         ...(assertion.useInstead !== undefined ? { useInstead: assertion.useInstead } : {}),
       }
     }
-    case 'prop_constraints': {
+    case 'propConstraints': {
       return {
-        kind: 'prop_constraints',
+        kind: 'propConstraints',
         props: normalizeProps(assertion.props) ?? {},
       }
     }
-    case 'no_raw_html': {
+    case 'noRawHtml': {
       return {
-        kind: 'no_raw_html',
-        tags: Array.isArray(assertion.tags) ? [...assertion.tags] : (assertion.tags as string[]),
+        kind: 'noRawHtml',
+        tags: Array.isArray(assertion.tags)
+          ? [...assertion.tags]
+          : { ...(assertion.tags as Readonly<Record<string, string>>) },
         ...(assertion.useInstead !== undefined ? { useInstead: assertion.useInstead } : {}),
       }
     }
-    case 'token_only_styles': {
+    case 'tokenOnlyStyles': {
       return {
-        kind: 'token_only_styles',
+        kind: 'tokenOnlyStyles',
         properties: Array.isArray(assertion.properties)
           ? [...assertion.properties]
           : (assertion.properties as InlineStyleProperty[]),
       }
     }
+    case 'validTokens': {
+      return {
+        kind: 'validTokens',
+        ...(assertion.prefixes !== undefined ? { prefixes: [...assertion.prefixes] } : {}),
+        ...(assertion.checkDeprecated !== undefined
+          ? { checkDeprecated: assertion.checkDeprecated }
+          : {}),
+      }
+    }
     default: {
       return assertion
+    }
+  }
+}
+
+function formatSelectorBrief(selector: NodeSelector | undefined): string {
+  if (!selector) {
+    return 'element'
+  }
+
+  if (selector.anyOf && selector.anyOf.length > 0) {
+    return selector.anyOf.map((s) => formatSelectorBrief(s)).join(' or ')
+  }
+
+  const base = selector.component
+    ? Array.isArray(selector.component)
+      ? selector.component.join(' | ')
+      : selector.component
+    : selector.htmlTag
+      ? Array.isArray(selector.htmlTag)
+        ? selector.htmlTag.map((t) => `<${t}>`).join(' | ')
+        : `<${selector.htmlTag}>`
+      : 'element'
+
+  if (!selector.props || Object.keys(selector.props).length === 0) {
+    return base
+  }
+
+  const propParts = Object.entries(selector.props).map(([k, v]) => {
+    if ('eq' in v) {
+      return `${k}=${JSON.stringify(v.eq)}`
+    }
+
+    if ('oneOf' in v) {
+      return `${k} in [${v.oneOf.map((item) => JSON.stringify(item)).join(', ')}]`
+    }
+
+    if ('forbidden' in v) {
+      return `${k} not in [${v.forbidden.map((item) => JSON.stringify(item)).join(', ')}]`
+    }
+
+    if ('not' in v) {
+      return `${k}!=${JSON.stringify(v.not)}`
+    }
+
+    if ('absent' in v) {
+      return `without ${k}`
+    }
+
+    return k
+  })
+
+  return `${base}[${propParts.join(', ')}]`
+}
+
+function synthesizeRuleMessage(
+  when: NodeSelector | undefined,
+  assert: PatternRuleAssertion,
+): string {
+  const scope = when ? formatSelectorBrief(when) : 'Root'
+
+  switch (assert.kind) {
+    case 'maxDescendants': {
+      return `${scope} may contain at most ${assert.max} ${formatSelectorBrief(assert.match)}.`
+    }
+    case 'minDescendants': {
+      return `${scope} must contain at least ${assert.min} ${formatSelectorBrief(assert.match)}.`
+    }
+    case 'requiresChild': {
+      return `${scope} requires a ${assert.depth === 'immediate' ? 'direct ' : ''}child ${formatSelectorBrief(assert.match)}.`
+    }
+    case 'forbidsChild': {
+      return `${scope} must not have ${assert.depth === 'immediate' ? 'direct ' : ''}child ${formatSelectorBrief(assert.match)}.`
+    }
+    case 'requiresDescendant': {
+      return `${scope} must contain ${formatSelectorBrief(assert.match)}.`
+    }
+    case 'forbidsDescendant': {
+      return `${scope} must not contain ${formatSelectorBrief(assert.match)}.`
+    }
+    case 'requiresAncestor': {
+      return `${scope} must be rendered inside ${formatSelectorBrief(assert.match)}.`
+    }
+    case 'requiresParent': {
+      return `${scope} must have ${assert.depth === 'immediate' ? 'direct ' : ''}parent ${formatSelectorBrief(assert.match)}.`
+    }
+    case 'forbidsAncestor': {
+      return `${scope} must not be rendered inside ${formatSelectorBrief(assert.match)}.`
+    }
+    case 'forbidsParent': {
+      return `${scope} must not have ${assert.depth === 'immediate' ? 'direct ' : ''}parent ${formatSelectorBrief(assert.match)}.`
+    }
+    case 'requiresSibling': {
+      return `${scope} requires ${assert.adjacent ? 'an adjacent' : 'a'} sibling ${formatSelectorBrief(assert.match)}.`
+    }
+    case 'forbidsSibling': {
+      return `${scope} must not have ${assert.adjacent ? 'an adjacent' : 'a'} sibling ${formatSelectorBrief(assert.match)}.`
+    }
+    case 'siblingOrder': {
+      return `Siblings must appear in order: ${assert.order.map((s) => formatSelectorBrief(s)).join(' -> ')}.`
+    }
+    case 'uniqueProp': {
+      return `${formatSelectorBrief(assert.match)} must have a unique "${assert.prop}" value within ${scope}.`
+    }
+    case 'forbidsComponent': {
+      const target = assert.component
+        ? Array.isArray(assert.component)
+          ? assert.component.join(' | ')
+          : assert.component
+        : assert.match
+          ? formatSelectorBrief(assert.match)
+          : scope
+
+      return assert.useInstead
+        ? `Avoid ${target}; use ${assert.useInstead} instead.`
+        : `${target} is not allowed here.`
+    }
+    case 'propConstraints': {
+      return `${scope} violates prop constraints.`
+    }
+    case 'noRawHtml': {
+      const tags = Array.isArray(assert.tags) ? assert.tags : Object.keys(assert.tags)
+
+      return `Use design system components instead of raw HTML elements (${tags.map((t) => `<${t}>`).join(', ')}).`
+    }
+    case 'tokenOnlyStyles': {
+      return `Use design system tokens instead of hardcoded ${assert.properties.join(', ')} styles.`
+    }
+    case 'validTokens': {
+      return 'CSS custom property references must use valid, non-deprecated design system tokens.'
     }
   }
 }
@@ -608,28 +965,49 @@ function normalizeGlobList(value: string | readonly string[] | undefined): strin
   return list.length > 0 ? list : undefined
 }
 
+function normalizeRule(rule: UntypedPatternRuleInput): PatternRule {
+  const include = normalizeGlobList(rule.include)
+  const exclude = normalizeGlobList(rule.exclude)
+  const when = normalizeSelector(rule.when)
+  const condition = normalizeCondition(rule.condition)
+  const assert = normalizeAssertion(rule.assert)
+
+  return {
+    id: rule.id,
+    severity: rule.severity ?? 'warning',
+    message: rule.message ?? synthesizeRuleMessage(when, assert),
+    ...(rule.suggestion !== undefined ? { suggestion: rule.suggestion } : {}),
+    ...(include ? { include } : {}),
+    ...(exclude ? { exclude } : {}),
+    ...(when ? { when } : {}),
+    ...(condition ? { condition } : {}),
+    assert,
+  }
+}
+
 /**
  * Untyped fallback for defining a `PatternSpec` (stamps `schemaVersion: '1'`,
- * normalizes prop shorthands, and auto-derives `relatedComponents`).
+ * supports both single-rule shorthand and multi-rule/anatomy patterns,
+ * normalizes selector/prop shorthands, and auto-derives `relatedComponents`).
  */
 export function definePattern(input: UntypedPatternInput): PatternSpec {
-  const anatomy = normalizePatternNode(input.anatomy)
-  const rules: PatternRule[] = input.rules.map((rule) => {
-    const include = normalizeGlobList(rule.include)
-    const exclude = normalizeGlobList(rule.exclude)
-
-    return {
-      id: rule.id,
-      severity: rule.severity,
-      message: rule.message,
-      ...(rule.suggestion !== undefined ? { suggestion: rule.suggestion } : {}),
-      ...(include ? { include } : {}),
-      ...(exclude ? { exclude } : {}),
-      ...(rule.when ? { when: normalizeSelector(rule.when) } : {}),
-      ...(rule.condition ? { condition: normalizeCondition(rule.condition) } : {}),
-      assert: normalizeAssertion(rule.assert),
-    }
-  })
+  const isSingleRule = 'assert' in input && input.assert !== undefined
+  const anatomy = isSingleRule ? undefined : normalizePatternNode(input.anatomy)
+  const rules: PatternRule[] = isSingleRule
+    ? [
+        normalizeRule({
+          id: input.id,
+          severity: input.severity,
+          message: input.description,
+          suggestion: input.suggestion,
+          include: input.include,
+          exclude: input.exclude,
+          when: input.when,
+          condition: input.condition,
+          assert: input.assert,
+        }),
+      ]
+    : (input.rules ?? []).map((rule) => normalizeRule(rule))
 
   const relatedComponents = deriveRelatedComponents({
     anatomy,
@@ -640,17 +1018,16 @@ export function definePattern(input: UntypedPatternInput): PatternSpec {
   return {
     schemaVersion: '1',
     id: input.id,
-    name: input.name,
-    category: input.category,
-    status: input.status,
-    description: input.description,
+    name: input.name ?? titleCaseFromId(input.id),
+    ...(input.category !== undefined ? { category: input.category } : {}),
+    status: input.status ?? 'recommended',
+    ...(input.description !== undefined ? { description: input.description } : {}),
     ...(input.whenToUse ? { whenToUse: [...input.whenToUse] } : {}),
     ...(input.whenNotToUse ? { whenNotToUse: [...input.whenNotToUse] } : {}),
     ...(input.tags ? { tags: [...input.tags] } : {}),
     relatedComponents,
     ...(anatomy ? { anatomy } : {}),
     rules,
-    ...(input.exampleTsx !== undefined ? { exampleTsx: input.exampleTsx } : {}),
     ...(input.sourceFilePath !== undefined ? { sourceFilePath: input.sourceFilePath } : {}),
   }
 }
@@ -665,13 +1042,18 @@ export function definePatterns(input: PatternsConfigInput): PatternsConfigInput 
  * Zero runtime imports and zero codegen.
  */
 export function createPatternHelpers<DS extends Record<string, unknown>>(): {
-  definePattern: <const T extends UntypedPatternInput>(
-    input: ValidatePatternInput<DS, T>,
-  ) => PatternSpec
+  definePattern: {
+    <const T extends UntypedSingleRulePatternInput>(
+      input: ValidateSingleRulePatternInput<DS, T>,
+    ): PatternSpec
+    <const T extends UntypedMultiRulePatternInput>(
+      input: ValidateMultiRulePatternInput<DS, T>,
+    ): PatternSpec
+  }
   definePatterns: (input: TypedPatternConfigInput<DS>) => PatternsConfigInput
 } {
   return {
-    definePattern(input) {
+    definePattern(input: unknown) {
       return definePattern(input as UntypedPatternInput)
     },
     definePatterns(input) {

@@ -8,6 +8,7 @@ import {
 import { buildLineStarts, offsetToLine } from './line-index.js'
 import {
   CompositionNode,
+  CssVarReference,
   DEFAULT_TRANSPARENT_HTML_TAGS,
   InlineStyleOccurrence,
   InlineStyleProperty,
@@ -354,6 +355,11 @@ const SPACING_PROP_KEY_RE =
   /^(?:(?:padding|margin)(?:(?:Top|Right|Bottom|Left|Inline|InlineStart|InlineEnd|Block|BlockStart|BlockEnd)|(?:-(?:top|right|bottom|left|inline|inline-start|inline-end|block|block-start|block-end)))?|gap|rowGap|columnGap|row-gap|column-gap)$/
 const RADIUS_PROP_KEY_RE =
   /^(?:border(?:TopLeft|TopRight|BottomLeft|BottomRight|StartStart|StartEnd|EndStart|EndEnd)?Radius|border(?:-(?:top-left|top-right|bottom-left|bottom-right|start-start|start-end|end-start|end-end))?-radius)$/
+const TYPOGRAPHY_PROP_KEY_RE =
+  /^(?:fontSize|font-size|fontFamily|font-family|fontWeight|font-weight|lineHeight|line-height|letterSpacing|letter-spacing|font)$/
+const SHADOW_PROP_KEY_RE = /^(?:boxShadow|box-shadow|textShadow|text-shadow)$/
+const BORDER_PROP_KEY_RE =
+  /^(?:border(?:(?:Top|Right|Bottom|Left|Inline|InlineStart|InlineEnd|Block|BlockStart|BlockEnd)?Width|(?:Top|Right|Bottom|Left|Inline|InlineStart|InlineEnd|Block|BlockStart|BlockEnd))?|border(?:-(?:top|right|bottom|left|inline|inline-start|inline-end|block|block-start|block-end))?(?:-width)?|outlineWidth|outline-width)$/
 
 const TW_COLOR_RE =
   /\b(?:text|border|ring|outline|fill|stroke|accent|caret|decoration|divide)-\[(?:#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color)\([^)]+\))\]/gi
@@ -362,6 +368,36 @@ const TW_BG_RE =
 const TW_SPACING_RE =
   /\b(?:p|px|py|pt|pr|pb|pl|ps|pe|m|mx|my|mt|mr|mb|ml|ms|me|gap|gap-x|gap-y|space-x|space-y|w|h|min-w|max-w|min-h|max-h)-\[-?(?:[1-9]\d*(?:\.\d+)?|0?\.\d+)(?:px|rem|em)\]/gi
 const TW_RADIUS_RE = /\brounded(?:-[a-z]+)?-\[(?:[1-9]\d*(?:\.\d+)?|0?\.\d+)(?:px|rem|em)\]/gi
+const TW_TYPOGRAPHY_RE =
+  /\b(?:text|leading|tracking)-\[(?:[1-9]\d*(?:\.\d+)?|0?\.\d+)(?:px|rem|em)\]/gi
+const TW_SHADOW_RE = /\bshadow-\[[^\]]+\]/gi
+const TW_BORDER_RE = /\bborder(?:-[trblxyse])?-\[(?:[1-9]\d*(?:\.\d+)?|0?\.\d+)(?:px|rem|em)\]/gi
+
+const CSS_VAR_CALL_RE = /var\(\s*(--[a-zA-Z0-9_-]+)/gi
+
+function extractCssVarRefs(
+  val: string,
+  property: string | undefined,
+  sourceLoc: string | undefined,
+): CssVarReference[] {
+  if (!val.includes('--')) {
+    return []
+  }
+
+  const refs: CssVarReference[] = []
+  CSS_VAR_CALL_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+
+  while ((match = CSS_VAR_CALL_RE.exec(val)) !== null) {
+    refs.push({
+      name: match[1],
+      ...(property !== undefined ? { property } : {}),
+      ...(sourceLoc !== undefined ? { sourceLoc } : {}),
+    })
+  }
+
+  return refs
+}
 
 function stripCssVarCalls(val: string): string {
   if (!val.includes('var(') && !val.includes('VAR(') && !/var\s*\(/i.test(val)) {
@@ -442,6 +478,9 @@ function detectTailwindArbitraryOccurrences(
     ['background', TW_BG_RE],
     ['spacing', TW_SPACING_RE],
     ['radius', TW_RADIUS_RE],
+    ['typography', TW_TYPOGRAPHY_RE],
+    ['shadow', TW_SHADOW_RE],
+    ['border', TW_BORDER_RE],
   ]
 
   for (const [category, re] of patterns) {
@@ -493,6 +532,33 @@ function classifyStylePropValue(
       return 'radius'
     }
 
+    if (
+      SHADOW_PROP_KEY_RE.test(key) &&
+      !/^(?:none|inherit|initial|unset|revert)$/i.test(stripped)
+    ) {
+      return 'shadow'
+    }
+
+    if (TYPOGRAPHY_PROP_KEY_RE.test(key)) {
+      if (
+        /^(?:fontFamily|font-family|font)$/i.test(key) &&
+        !/^(?:inherit|initial|unset|revert)$/i.test(stripped)
+      ) {
+        return 'typography'
+      }
+
+      if (NON_ZERO_LEN_RE.test(stripped) || NON_ZERO_NUM_RE.test(stripped)) {
+        return 'typography'
+      }
+    }
+
+    if (
+      BORDER_PROP_KEY_RE.test(key) &&
+      (NON_ZERO_LEN_RE.test(stripped) || NON_ZERO_NUM_RE.test(stripped))
+    ) {
+      return 'border'
+    }
+
     return undefined
   }
 
@@ -507,6 +573,14 @@ function classifyStylePropValue(
 
   if (RADIUS_PROP_KEY_RE.test(key)) {
     return 'radius'
+  }
+
+  if (TYPOGRAPHY_PROP_KEY_RE.test(key)) {
+    return 'typography'
+  }
+
+  if (BORDER_PROP_KEY_RE.test(key)) {
+    return 'border'
   }
 
   return undefined
@@ -621,21 +695,27 @@ function extractCssNodes(filePath: string, css: string): CompositionNode[] {
             .replaceAll(/\/\*[\s\S]*?\*\//g, '')
             .trim()
           const kind = classifyStylePropValue(propName, rawVal)
+          const sourceLoc = formatLoc(filePath, lineStarts, propStart)
+          const cssVarReferences = extractCssVarRefs(rawVal, propName, sourceLoc)
 
-          if (kind) {
-            const sourceLoc = formatLoc(filePath, lineStarts, propStart)
+          if (kind || cssVarReferences.length > 0) {
             nodes.push({
               kind: 'html',
               tag: 'style',
-              inlineStyleProperties: [kind],
-              inlineStyleOccurrences: [
-                {
-                  category: kind,
-                  property: propName,
-                  value: rawVal,
-                  sourceLoc,
-                },
-              ],
+              ...(kind
+                ? {
+                    inlineStyleProperties: [kind],
+                    inlineStyleOccurrences: [
+                      {
+                        category: kind,
+                        property: propName,
+                        value: rawVal,
+                        sourceLoc,
+                      },
+                    ],
+                  }
+                : {}),
+              ...(cssVarReferences.length > 0 ? { cssVarReferences } : {}),
               styleSignature: `${propName}:${rawVal}`,
               sourceLoc,
               children: [],
@@ -800,15 +880,21 @@ function extractStaticStyleLiterals(node: AstNode | null | undefined): (string |
   return []
 }
 
-function detectStyleOccurrencesFromObjectExpression(
+function detectStyleMetaFromObjectExpression(
   objExpr: AstNode,
   filePath: string,
   lineStarts: readonly number[],
-): InlineStyleOccurrence[] {
+): {
+  occurrences: InlineStyleOccurrence[]
+  cssVarReferences: CssVarReference[]
+  styleProps: Record<string, string | number>
+} {
   const occurrences: InlineStyleOccurrence[] = []
+  const cssVarReferences: CssVarReference[] = []
+  const styleProps: Record<string, string | number> = {}
 
   if (objExpr.type !== 'ObjectExpression' || !Array.isArray(objExpr.properties)) {
-    return occurrences
+    return { occurrences, cssVarReferences, styleProps }
   }
 
   for (const prop of objExpr.properties) {
@@ -828,10 +914,19 @@ function detectStyleOccurrencesFromObjectExpression(
       continue
     }
 
+    if (lits.length === 1) {
+      styleProps[key] = lits[0]
+    }
+
+    const sourceLoc = formatLoc(filePath, lineStarts, prop.start ?? prop.value?.start ?? 0)
     let matchedCategory: InlineStyleProperty | undefined
     const matchedValues: string[] = []
 
     for (const lit of lits) {
+      if (typeof lit === 'string') {
+        cssVarReferences.push(...extractCssVarRefs(lit, key, sourceLoc))
+      }
+
       const kind = classifyStylePropValue(key, lit)
 
       if (kind) {
@@ -849,12 +944,12 @@ function detectStyleOccurrencesFromObjectExpression(
         category: matchedCategory,
         property: key,
         value: matchedValues.join(' | '),
-        sourceLoc: formatLoc(filePath, lineStarts, prop.start ?? prop.value?.start ?? 0),
+        sourceLoc,
       })
     }
   }
 
-  return occurrences
+  return { occurrences, cssVarReferences, styleProps }
 }
 
 const VANILLA_EXTRACT_CALLEES = new Set(['style', 'styleVariants', 'globalStyle', 'recipe'])
@@ -919,10 +1014,16 @@ function extractVanillaExtractNodes(
         continue
       }
 
+      const sourceLoc = formatLoc(filePath, lineStarts, prop.start ?? val.start ?? 0)
       let matchedCategory: InlineStyleProperty | undefined
       const matchedValues: string[] = []
+      const cssVarReferences: CssVarReference[] = []
 
       for (const lit of lits) {
+        if (typeof lit === 'string') {
+          cssVarReferences.push(...extractCssVarRefs(lit, key, sourceLoc))
+        }
+
         const kind = classifyStylePropValue(key, lit)
 
         if (kind) {
@@ -935,21 +1036,26 @@ function extractVanillaExtractNodes(
         }
       }
 
-      if (matchedCategory) {
-        const displayVal = matchedValues.join(' | ')
-        const sourceLoc = formatLoc(filePath, lineStarts, prop.start ?? val.start ?? 0)
+      if (matchedCategory || cssVarReferences.length > 0) {
+        const displayVal =
+          matchedValues.length > 0 ? matchedValues.join(' | ') : lits.map(String).join(' | ')
         nodes.push({
           kind: 'html',
           tag: 'style',
-          inlineStyleProperties: [matchedCategory],
-          inlineStyleOccurrences: [
-            {
-              category: matchedCategory,
-              property: key,
-              value: displayVal,
-              sourceLoc,
-            },
-          ],
+          ...(matchedCategory
+            ? {
+                inlineStyleProperties: [matchedCategory],
+                inlineStyleOccurrences: [
+                  {
+                    category: matchedCategory,
+                    property: key,
+                    value: displayVal,
+                    sourceLoc,
+                  },
+                ],
+              }
+            : {}),
+          ...(cssVarReferences.length > 0 ? { cssVarReferences } : {}),
           styleSignature: `${key}:${displayVal}`,
           sourceLoc,
           children: [],
@@ -1022,10 +1128,13 @@ type IrNode =
       tagOrComponent: string
       props?: Record<string, string | boolean | number>
       presentProps?: string[]
+      styleProps?: Record<string, string | number>
       hasSpreadProps?: boolean
       hasDynamicChildren?: boolean
+      hasTextChildren?: boolean
       inlineStyleProperties?: InlineStyleProperty[]
       inlineStyleOccurrences?: InlineStyleOccurrence[]
+      cssVarReferences?: CssVarReference[]
       textSample?: string
       sourceLoc: string
       spreadSources?: ('props' | 'rest')[]
@@ -1056,10 +1165,13 @@ type IrNode =
       target: IrLocalTarget
       props?: Record<string, string | boolean | number>
       presentProps?: string[]
+      styleProps?: Record<string, string | number>
       hasSpreadProps?: boolean
       hasDynamicChildren?: boolean
+      hasTextChildren?: boolean
       inlineStyleProperties?: InlineStyleProperty[]
       inlineStyleOccurrences?: InlineStyleOccurrence[]
+      cssVarReferences?: CssVarReference[]
       textSample?: string
       sourceLoc: string
       spreadSources?: ('props' | 'rest')[]
@@ -2043,6 +2155,14 @@ function structureHashForCustom(tag: string, children: readonly CompositionNode[
 // ---------------------------------------------------------------------------
 // Single-Parse File Indexing & IR Compilation
 // ---------------------------------------------------------------------------
+
+function tagPropSlot(nodes: readonly CompositionNode[], propName: string): CompositionNode[] {
+  if (propName === 'children' || nodes.length === 0) {
+    return [...nodes]
+  }
+
+  return nodes.map((n) => (n.propSlot === propName ? n : { ...n, propSlot: propName }))
+}
 
 function compileFile(options: {
   filePath: string
@@ -3134,7 +3254,12 @@ function compileFile(options: {
     localBindings: ReadonlySet<string>,
     slotCtx: CompileSlotContext | undefined,
     localJsxVars?: LocalJsxVarContext,
-  ): { children: IrNode[]; hasDynamicChildren: boolean; textSample?: string } {
+  ): {
+    children: IrNode[]
+    hasDynamicChildren: boolean
+    hasTextChildren: boolean
+    textSample?: string
+  } {
     const items: ChildItem[] = []
     const textChunks: string[] = []
     let hasDynamicChildren = false
@@ -3158,7 +3283,28 @@ function compileFile(options: {
       } else if (child.type === 'JSXExpressionContainer') {
         const inner = unwrapExpression(child.expression)
 
-        if (!inner || isStaticNonJsxValue(inner)) {
+        if (!inner) {
+          continue
+        }
+
+        const staticLit = getStaticLiteral(inner)
+
+        if (typeof staticLit === 'string') {
+          const cleaned = staticLit.replaceAll(/\s+/g, ' ').trim()
+
+          if (cleaned) {
+            textChunks.push(cleaned)
+          }
+
+          continue
+        }
+
+        if (typeof staticLit === 'number') {
+          textChunks.push(String(staticLit))
+          continue
+        }
+
+        if (isStaticNonJsxValue(inner)) {
           continue
         }
 
@@ -3205,8 +3351,9 @@ function compileFile(options: {
     const children = mergeMutuallyExclusiveGuards(items)
     const joinedText = textChunks.join(' ').trim()
     const textSample = joinedText ? joinedText.slice(0, 48) : undefined
+    const hasTextChildren = textChunks.length > 0
 
-    return { children, hasDynamicChildren, ...(textSample ? { textSample } : {}) }
+    return { children, hasDynamicChildren, hasTextChildren, ...(textSample ? { textSample } : {}) }
   }
 
   function compileJsxFragment(
@@ -3271,6 +3418,8 @@ function compileFile(options: {
     const presentProps: string[] = []
     const inlineStyleSet = new Set<InlineStyleProperty>()
     const inlineStyleOccurrences: InlineStyleOccurrence[] = []
+    const cssVarReferences: CssVarReference[] = []
+    let styleProps: Record<string, string | number> | undefined
     const jsxProps: [string, IrNode[]][] = []
     const explicitAttrNames: string[] = []
     const spreadSources: ('props' | 'rest')[] = []
@@ -3368,9 +3517,15 @@ function compileFile(options: {
         presentProps.push(propName)
 
         if (propName === 'style' && inner.type === 'ObjectExpression') {
-          recordStyleOccurrences(
-            detectStyleOccurrencesFromObjectExpression(inner, filePath, lineStarts),
-          )
+          const styleMeta = detectStyleMetaFromObjectExpression(inner, filePath, lineStarts)
+          recordStyleOccurrences(styleMeta.occurrences)
+          cssVarReferences.push(...styleMeta.cssVarReferences)
+
+          if (Object.keys(styleMeta.styleProps).length > 0) {
+            styleProps = styleProps
+              ? { ...styleProps, ...styleMeta.styleProps }
+              : styleMeta.styleProps
+          }
         } else if (propName === 'className' || propName === 'class') {
           const literalChunks: { text: string; offset: number }[] = []
 
@@ -3484,6 +3639,7 @@ function compileFile(options: {
     const {
       children: bodyChildren,
       hasDynamicChildren,
+      hasTextChildren,
       textSample,
     } = compileJsxChildren(node.children ?? [], localBindings, slotCtx, localJsxVars)
 
@@ -3501,14 +3657,17 @@ function compileFile(options: {
           target: identity.target,
           ...(carryElementMeta && Object.keys(props).length > 0 ? { props } : {}),
           ...(carryElementMeta && presentProps.length > 0 ? { presentProps } : {}),
+          ...(carryElementMeta && styleProps ? { styleProps } : {}),
           ...(carryElementMeta && hasSpreadProps ? { hasSpreadProps: true } : {}),
           ...(hasDynamicChildren ? { hasDynamicChildren: true } : {}),
+          ...(hasTextChildren ? { hasTextChildren: true } : {}),
           ...(carryElementMeta && inlineStyleProperties.length > 0
             ? { inlineStyleProperties }
             : {}),
           ...(carryElementMeta && inlineStyleOccurrences.length > 0
             ? { inlineStyleOccurrences }
             : {}),
+          ...(carryElementMeta && cssVarReferences.length > 0 ? { cssVarReferences } : {}),
           ...(carryElementMeta && textSample ? { textSample } : {}),
           sourceLoc,
           ...(spreadSources.length > 0 ? { spreadSources } : {}),
@@ -3531,11 +3690,15 @@ function compileFile(options: {
           continue
         }
 
+        const extractedNodes: CompositionNode[] = []
+
         for (const n of nodes) {
           if (n.kind === 'static') {
-            propJsxChildren.push(n.node)
+            extractedNodes.push(n.node)
           }
         }
+
+        propJsxChildren.push(...tagPropSlot(extractedNodes, key))
       }
 
       const staticBody = bodyChildren.map((c) => c.node)
@@ -3552,10 +3715,13 @@ function compileFile(options: {
               ...(transparentHtmlTags.has(identity.tag) ? { transparent: true } : {}),
               ...(Object.keys(props).length > 0 ? { props } : {}),
               ...(presentProps.length > 0 ? { presentProps } : {}),
+              ...(styleProps ? { styleProps } : {}),
               ...(hasSpreadProps ? { hasSpreadProps: true } : {}),
               ...(hasDynamicChildren ? { hasDynamicChildren: true } : {}),
+              ...(hasTextChildren ? { hasTextChildren: true } : {}),
               ...(inlineStyleProperties.length > 0 ? { inlineStyleProperties } : {}),
               ...(inlineStyleOccurrences.length > 0 ? { inlineStyleOccurrences } : {}),
+              ...(cssVarReferences.length > 0 ? { cssVarReferences } : {}),
               ...(textSample ? { textSample } : {}),
               sourceLoc,
               children: allChildren,
@@ -3576,10 +3742,13 @@ function compileFile(options: {
               confidence: 1,
               ...(Object.keys(props).length > 0 ? { props } : {}),
               ...(presentProps.length > 0 ? { presentProps } : {}),
+              ...(styleProps ? { styleProps } : {}),
               ...(hasSpreadProps ? { hasSpreadProps: true } : {}),
               ...(hasDynamicChildren ? { hasDynamicChildren: true } : {}),
+              ...(hasTextChildren ? { hasTextChildren: true } : {}),
               ...(inlineStyleProperties.length > 0 ? { inlineStyleProperties } : {}),
               ...(inlineStyleOccurrences.length > 0 ? { inlineStyleOccurrences } : {}),
+              ...(cssVarReferences.length > 0 ? { cssVarReferences } : {}),
               ...(textSample ? { textSample } : {}),
               sourceLoc,
               children: allChildren,
@@ -3597,6 +3766,7 @@ function compileFile(options: {
             structureHash: structureHashForCustom(identity.name, allChildren),
             opaque: true,
             ...(hasDynamicChildren ? { hasDynamicChildren: true } : {}),
+            ...(hasTextChildren ? { hasTextChildren: true } : {}),
             sourceLoc,
             children: allChildren,
           },
@@ -3616,10 +3786,13 @@ function compileFile(options: {
               : identity.name,
         ...(Object.keys(props).length > 0 ? { props } : {}),
         ...(presentProps.length > 0 ? { presentProps } : {}),
+        ...(styleProps ? { styleProps } : {}),
         ...(hasSpreadProps ? { hasSpreadProps: true } : {}),
         ...(hasDynamicChildren ? { hasDynamicChildren: true } : {}),
+        ...(hasTextChildren ? { hasTextChildren: true } : {}),
         ...(inlineStyleProperties.length > 0 ? { inlineStyleProperties } : {}),
         ...(inlineStyleOccurrences.length > 0 ? { inlineStyleOccurrences } : {}),
+        ...(cssVarReferences.length > 0 ? { cssVarReferences } : {}),
         ...(textSample ? { textSample } : {}),
         sourceLoc,
         ...(spreadSources.length > 0 ? { spreadSources } : {}),
@@ -4434,7 +4607,7 @@ export function extractCompositionFromFiles(
             continue
           }
 
-          propJsxChildren.push(...nodes)
+          propJsxChildren.push(...tagPropSlot(nodes, key))
         }
 
         if (ir.jsxProps) {
@@ -4444,7 +4617,10 @@ export function extractCompositionFromFiles(
             }
 
             propJsxChildren.push(
-              ...instantiateIrList(fileIndex, propIr, depth, activeStack, evalCtx),
+              ...tagPropSlot(
+                instantiateIrList(fileIndex, propIr, depth, activeStack, evalCtx),
+                key,
+              ),
             )
           }
         }
@@ -4464,14 +4640,17 @@ export function extractCompositionFromFiles(
               ...(transparentHtmlTags.has(ir.tagOrComponent) ? { transparent: true } : {}),
               ...(ir.props ? { props: ir.props } : {}),
               ...(ir.presentProps ? { presentProps: ir.presentProps } : {}),
+              ...(ir.styleProps ? { styleProps: ir.styleProps } : {}),
               ...(ir.hasSpreadProps ? { hasSpreadProps: true } : {}),
               ...(hasDynamicChildren ? { hasDynamicChildren: true } : {}),
+              ...(ir.hasTextChildren ? { hasTextChildren: true } : {}),
               ...(ir.inlineStyleProperties
                 ? { inlineStyleProperties: ir.inlineStyleProperties }
                 : {}),
               ...(ir.inlineStyleOccurrences
                 ? { inlineStyleOccurrences: ir.inlineStyleOccurrences }
                 : {}),
+              ...(ir.cssVarReferences ? { cssVarReferences: ir.cssVarReferences } : {}),
               ...(ir.textSample ? { textSample: ir.textSample } : {}),
               sourceLoc: ir.sourceLoc,
               children: allChildren,
@@ -4489,14 +4668,17 @@ export function extractCompositionFromFiles(
               confidence: 1,
               ...(ir.props ? { props: ir.props } : {}),
               ...(ir.presentProps ? { presentProps: ir.presentProps } : {}),
+              ...(ir.styleProps ? { styleProps: ir.styleProps } : {}),
               ...(ir.hasSpreadProps ? { hasSpreadProps: true } : {}),
               ...(hasDynamicChildren ? { hasDynamicChildren: true } : {}),
+              ...(ir.hasTextChildren ? { hasTextChildren: true } : {}),
               ...(ir.inlineStyleProperties
                 ? { inlineStyleProperties: ir.inlineStyleProperties }
                 : {}),
               ...(ir.inlineStyleOccurrences
                 ? { inlineStyleOccurrences: ir.inlineStyleOccurrences }
                 : {}),
+              ...(ir.cssVarReferences ? { cssVarReferences: ir.cssVarReferences } : {}),
               ...(ir.textSample ? { textSample: ir.textSample } : {}),
               sourceLoc: ir.sourceLoc,
               children: allChildren,
@@ -4511,6 +4693,7 @@ export function extractCompositionFromFiles(
             structureHash: structureHashForCustom(ir.tagOrComponent, allChildren),
             opaque: true,
             ...(hasDynamicChildren ? { hasDynamicChildren: true } : {}),
+            ...(ir.hasTextChildren ? { hasTextChildren: true } : {}),
             sourceLoc: ir.sourceLoc,
             children: allChildren,
           },
@@ -4557,7 +4740,7 @@ export function extractCompositionFromFiles(
               continue
             }
 
-            propJsxChildren.push(...nodes)
+            propJsxChildren.push(...tagPropSlot(nodes, key))
           }
 
           for (const [key, nodes] of jsxPropMap) {
@@ -4565,7 +4748,7 @@ export function extractCompositionFromFiles(
               continue
             }
 
-            propJsxChildren.push(...nodes)
+            propJsxChildren.push(...tagPropSlot(nodes, key))
           }
 
           const allChildren =
@@ -4584,14 +4767,17 @@ export function extractCompositionFromFiles(
               confidence: 1,
               ...(ir.props ? { props: ir.props } : {}),
               ...(ir.presentProps ? { presentProps: ir.presentProps } : {}),
+              ...(ir.styleProps ? { styleProps: ir.styleProps } : {}),
               ...(ir.hasSpreadProps ? { hasSpreadProps: true } : {}),
               ...(hasDynamicChildren ? { hasDynamicChildren: true } : {}),
+              ...(ir.hasTextChildren ? { hasTextChildren: true } : {}),
               ...(ir.inlineStyleProperties
                 ? { inlineStyleProperties: ir.inlineStyleProperties }
                 : {}),
               ...(ir.inlineStyleOccurrences
                 ? { inlineStyleOccurrences: ir.inlineStyleOccurrences }
                 : {}),
+              ...(ir.cssVarReferences ? { cssVarReferences: ir.cssVarReferences } : {}),
               ...(ir.textSample ? { textSample: ir.textSample } : {}),
               sourceLoc: ir.sourceLoc,
               children: allChildren,
@@ -4737,7 +4923,7 @@ export function extractCompositionFromFiles(
             continue
           }
 
-          propJsxChildren.push(...nodes)
+          propJsxChildren.push(...tagPropSlot(nodes, key))
         }
 
         for (const [key, nodes] of jsxPropMap) {
@@ -4745,7 +4931,7 @@ export function extractCompositionFromFiles(
             continue
           }
 
-          propJsxChildren.push(...nodes)
+          propJsxChildren.push(...tagPropSlot(nodes, key))
         }
 
         const allChildren =

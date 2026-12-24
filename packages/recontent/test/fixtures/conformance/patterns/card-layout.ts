@@ -21,12 +21,12 @@ export default definePattern({
     {
       id: 'card-single-primary-cta',
       severity: 'warning',
-      when: { component: 'Card' },
+      when: 'Card',
       assert: {
-        kind: 'max_descendants',
+        kind: 'maxDescendants',
         match: { component: 'Button', props: { variant: 'primary' } },
         max: 1,
-        stopAt: { component: ['Popover', 'Dialog'] },
+        stopAt: ['Popover', 'Dialog'],
       },
       message: 'Card should contain at most one primary Button (excluding nested Cards/Overlays).',
       suggestion: 'Keep one primary CTA per Card and use secondary/ghost for other actions.',
@@ -34,10 +34,10 @@ export default definePattern({
     {
       id: 'card-requires-immediate-body',
       severity: 'info',
-      when: { component: 'Card' },
+      when: 'Card',
       assert: {
-        kind: 'requires_child',
-        match: { component: 'CardBody' },
+        kind: 'requiresChild',
+        match: 'CardBody',
         depth: 'immediate',
       },
       message: 'Card should have CardBody as an immediate child.',
@@ -46,10 +46,10 @@ export default definePattern({
     {
       id: 'card-footer-requires-card',
       severity: 'error',
-      when: { component: 'CardFooter' },
+      when: 'CardFooter',
       assert: {
-        kind: 'requires_ancestor',
-        match: { component: 'Card' },
+        kind: 'requiresAncestor',
+        match: 'Card',
       },
       message: 'CardFooter must be rendered inside a Card.',
       suggestion: 'Move CardFooter inside <Card> or use Dialog.Footer inside <Dialog>.',
@@ -57,9 +57,9 @@ export default definePattern({
     {
       id: 'no-legacy-button-variant',
       severity: 'warning',
-      when: { component: 'Button' },
+      when: 'Button',
       assert: {
-        kind: 'prop_constraints',
+        kind: 'propConstraints',
         props: { variant: { forbidden: ['legacy'] } },
       },
       message: 'Button variant="legacy" is deprecated.',

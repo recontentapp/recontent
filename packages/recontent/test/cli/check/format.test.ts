@@ -22,7 +22,7 @@ const samplePattern: PatternSpec = {
     {
       id: 'no-raw-button',
       severity: 'warning',
-      assert: { kind: 'no_raw_html', tags: ['button'] },
+      assert: { kind: 'noRawHtml', tags: ['button'] },
       message: 'Use Button.',
       suggestion: 'Replace <button> with <Button>.',
     },

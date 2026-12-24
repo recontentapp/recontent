@@ -2,7 +2,7 @@ import fs, { promises as fsp } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { LogLevel, Introspected, diagnoseRegistry } from '@recontentapp/core'
+import { LogLevel, Introspected, diagnoseRegistry, resolvePatterns } from '@recontentapp/core'
 import { loadConfig, loadIntrospection, loadProject } from '@recontentapp/core/node'
 
 import {
@@ -17,6 +17,7 @@ import { exitWithError, reportError } from '../../utils/exit.js'
 import { plural } from '../../utils/format.js'
 import { diffComponents, ComponentsDiff } from './components.js'
 import { countBreakingChanges, formatDiff, formatDiffError, DiffFormat } from './format.js'
+import { diffPatterns, PatternsDiff } from './patterns.js'
 import { diffConfigs } from './tokens.js'
 
 export type DiffOptions = {
@@ -151,7 +152,20 @@ async function diffAgainstRevision(options: DiffOptions): Promise<void> {
     await fsp.rm(tmpDir, { recursive: true, force: true })
   }
 
-  const diff = { tokens: diffConfigs(baseConfig, headConfig), components, componentsNote }
+  let patterns: PatternsDiff | undefined
+
+  if (baseConfig.patterns || headConfig.patterns) {
+    const baseResolved = baseConfig.patterns ? resolvePatterns(baseConfig.patterns).patterns : []
+    const headResolved = headConfig.patterns ? resolvePatterns(headConfig.patterns).patterns : []
+    patterns = diffPatterns(baseResolved, headResolved)
+  }
+
+  const diff = {
+    tokens: diffConfigs(baseConfig, headConfig),
+    components,
+    componentsNote,
+    patterns,
+  }
 
   // The diff is the command's payload (stdout, so `--format json` can be
   // piped). The markdown header stays on stderr; JSON carries the same

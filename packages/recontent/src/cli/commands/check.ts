@@ -6,13 +6,16 @@ import {
   ComponentInfo,
   ConformanceFinding,
   ConformanceReport,
+  DocToken,
   LogLevel,
   PatternConfig,
   PatternSpec,
   UnusedDirectiveLevel,
   applyInlineIgnores,
   closestMatches,
+  collectPluginAnnotations,
   collectPatternPropRequirements,
+  createSnapshot,
   evaluatePatterns,
   sortFindings,
   validatePatternsAgainstComponents,
@@ -32,6 +35,8 @@ import {
   loadImportEdgeCache,
   loadIntrospection,
   loadProject,
+  mergeExtendedPatterns,
+  resolveExtendedProject,
   resolveProjectPatterns,
   pruneBaseline,
   readBaseline,
@@ -67,6 +72,8 @@ export type CheckOptions = {
   maxWarnings?: number
   quiet?: boolean
   ignorePatterns?: string[]
+  patterns?: string[]
+  rules?: string[]
   baseline?: string
   writeBaseline?: string
   pruneBaseline?: string
@@ -453,8 +460,10 @@ export function formatTextReport(
       lines.push(` ${helpPad} ${p.dim('=')} ${p.dim(`path: ${f.structuralPath}`)}`)
     }
 
-    if (f.suggestion) {
-      lines.push(` ${helpPad} ${p.dim('=')} ${p.cyan('help:')} ${f.suggestion}`)
+    const helpText = f.suggestion ?? f.fix?.description
+
+    if (helpText) {
+      lines.push(` ${helpPad} ${p.dim('=')} ${p.cyan('help:')} ${helpText}`)
     }
 
     lines.push('')
@@ -941,6 +950,15 @@ export function formatSarifReport(
                 }
               : {}),
             ...(relatedLocations.length > 0 ? { relatedLocations } : {}),
+            ...(f.fix
+              ? {
+                  fixes: [
+                    {
+                      description: { text: f.fix.description },
+                    },
+                  ],
+                }
+              : {}),
           }
         }),
         ...(stats ? { properties: { stats } } : {}),
@@ -1171,6 +1189,90 @@ function validateCheckFlags(options: CheckOptions): string | undefined {
   return undefined
 }
 
+function filterPatternsByCliSelection(
+  allPatterns: readonly PatternSpec[],
+  selectedPatternIds?: readonly string[],
+  selectedRuleIds?: readonly string[],
+): { patterns: PatternSpec[]; error?: string } {
+  let result = [...allPatterns]
+
+  if (selectedPatternIds && selectedPatternIds.length > 0) {
+    const knownPatternIds = new Set(allPatterns.map((p) => p.id))
+
+    for (const id of selectedPatternIds) {
+      if (!knownPatternIds.has(id)) {
+        const suggestions = closestMatches(id, knownPatternIds)
+        const hint =
+          suggestions.length > 0
+            ? ` Did you mean ${suggestions.map((s) => `"${s}"`).join(', ')}?`
+            : ''
+
+        return { patterns: [], error: `--pattern: unknown pattern "${id}".${hint}` }
+      }
+    }
+
+    const wanted = new Set(selectedPatternIds)
+    result = result.filter((p) => wanted.has(p.id))
+  }
+
+  if (selectedRuleIds && selectedRuleIds.length > 0) {
+    const knownRuleIds = new Set<string>()
+    const knownBareRuleIds = new Set<string>()
+
+    for (const p of result) {
+      if (p.anatomy) {
+        knownRuleIds.add(`${p.id}/anatomy`)
+        knownBareRuleIds.add('anatomy')
+      }
+
+      for (const r of p.rules) {
+        knownRuleIds.add(`${p.id}/${r.id}`)
+        knownBareRuleIds.add(r.id)
+      }
+    }
+
+    const allKnown = new Set([...knownRuleIds, ...knownBareRuleIds])
+
+    for (const id of selectedRuleIds) {
+      if (!allKnown.has(id)) {
+        const suggestions = closestMatches(id, allKnown)
+        const hint =
+          suggestions.length > 0
+            ? ` Did you mean ${suggestions.map((s) => `"${s}"`).join(', ')}?`
+            : ''
+
+        return { patterns: [], error: `--rule: unknown rule "${id}".${hint}` }
+      }
+    }
+
+    const wantedRules = new Set(selectedRuleIds)
+    result = result
+      .map((p): PatternSpec | undefined => {
+        const keepAnatomy =
+          p.anatomy !== undefined &&
+          (wantedRules.has('anatomy') || wantedRules.has(`${p.id}/anatomy`))
+        const filteredRules = p.rules.filter(
+          (r) => wantedRules.has(r.id) || wantedRules.has(`${p.id}/${r.id}`),
+        )
+
+        if (!keepAnatomy && filteredRules.length === 0) {
+          return undefined
+        }
+
+        const { anatomy, ...rest } = p
+
+        return {
+          ...rest,
+          ...(keepAnatomy && anatomy ? { anatomy } : {}),
+          rules: filteredRules,
+        }
+      })
+      .filter((p): p is PatternSpec => p !== undefined)
+  }
+
+  return { patterns: result }
+}
+
 export async function runCheck(options: CheckOptions & { version?: string }): Promise<void> {
   const flagError = validateCheckFlags(options)
 
@@ -1234,6 +1336,7 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
   let patternConfig: PatternConfig | undefined
   let configIgnorePatterns: string[] = []
   let components: ComponentInfo[] | undefined
+  let tokens: DocToken[] | undefined
   const dsSpecifiers = new Set<string>()
   const dsEntryFiles = new Set<string>()
   const defaultExcludedFileSet = new Set<string>()
@@ -1286,6 +1389,7 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
     patternConfig = snapshot.patternConfig
     configIgnorePatterns = snapshot.patternConfig?.ignorePatterns ?? []
     components = snapshot.components
+    tokens = snapshot.tokens
 
     if (patterns.length === 0) {
       emitCheckError(options.format, `snapshot "${options.from}" defines no patterns to check.`, 2)
@@ -1385,29 +1489,64 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
 
     anchorRoot = path.resolve(project.root)
 
-    if (!project.config.patterns) {
+    let extended
+
+    if (project.config.extends) {
+      try {
+        extended = resolveExtendedProject(project)
+      } catch (error) {
+        emitCheckError(options.format, error instanceof Error ? error.message : String(error), 2)
+
+        return
+      }
+    }
+
+    if (!project.config.patterns && !extended?.snapshot.patterns?.length) {
       emitCheckError(
         options.format,
-        `no patterns configured in ${displayPath(options.cwd, options.configPath)}. Add a \`patterns\` field to your config.`,
+        `no patterns configured in ${displayPath(options.cwd, options.configPath)}. Add a \`patterns\` or \`extends\` field to your config.`,
         2,
       )
 
       return
     }
 
-    configIgnorePatterns = project.config.patterns.ignorePatterns ?? []
-    let resolved
+    let localResolved
 
-    try {
-      resolved = resolveProjectPatterns(project)
-    } catch (error) {
-      emitCheckError(options.format, error instanceof Error ? error.message : String(error), 2)
+    if (project.config.patterns) {
+      try {
+        localResolved = resolveProjectPatterns(project)
+      } catch (error) {
+        emitCheckError(options.format, error instanceof Error ? error.message : String(error), 2)
 
-      return
+        return
+      }
     }
 
-    patterns = resolved.patterns
-    patternConfig = resolved.patternConfig
+    const merged = extended
+      ? mergeExtendedPatterns(
+          {
+            patterns: extended.snapshot.patterns,
+            patternConfig: extended.snapshot.patternConfig,
+          },
+          localResolved,
+        )
+      : (localResolved ?? { patterns: [] })
+
+    patterns = merged.patterns
+    patternConfig = merged.patternConfig
+    configIgnorePatterns = patternConfig?.ignorePatterns ?? []
+
+    if (project.config.registry.size > 0) {
+      try {
+        const annotations = collectPluginAnnotations(project.config, project.root)
+        tokens = createSnapshot(project.config, undefined, undefined, annotations).tokens
+      } catch {
+        tokens = createSnapshot(project.config).tokens
+      }
+    } else if (extended?.snapshot.tokens) {
+      tokens = extended.snapshot.tokens
+    }
 
     if (patterns.length === 0) {
       emitCheckError(options.format, 'no patterns found to check.', 2)
@@ -1437,9 +1576,15 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
     }
 
     if (affectedSeeds !== undefined) {
+      const triggerAbsPaths = [...collectLocalImports(options.configPath)]
+
+      if (extended && project.config.extends && isSnapshotFilePath(project.config.extends)) {
+        triggerAbsPaths.push(extended.file)
+      }
+
       const changedConfigOrPatterns = findChangedTriggerFiles({
         affectedSeeds,
-        triggerAbsPaths: [...collectLocalImports(options.configPath)],
+        triggerAbsPaths,
         anchorRoot,
         cwd: options.cwd,
       })
@@ -1449,6 +1594,51 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
           `note: pattern or config changed (${formatTriggerList(changedConfigOrPatterns)}); running full check instead of --affected.\n`,
         )
         affectedSeeds = undefined
+      }
+    }
+
+    if (extended?.snapshot.components && !project.config.introspection) {
+      components = extended.snapshot.components
+      const isLocalExtSnapshot =
+        Boolean(project.config.extends) && isSnapshotFilePath(project.config.extends!)
+      const isSameRootExtSnapshot =
+        isLocalExtSnapshot &&
+        !toPosix(path.relative(safeRealpath(anchorRoot), safeRealpath(extended.file))).startsWith(
+          '..',
+        )
+
+      if (isSameRootExtSnapshot) {
+        for (const dir of extended.snapshot.patternConfig?.dsExcludedDirs ?? []) {
+          if (dir && !dir.startsWith('..')) {
+            defaultExcludedDirSet.add(dir)
+          }
+        }
+
+        for (const file of extended.snapshot.patternConfig?.dsExcludedFiles ?? []) {
+          if (file && !file.startsWith('..')) {
+            defaultExcludedFileSet.add(file)
+          }
+        }
+      }
+
+      for (const comp of extended.snapshot.components) {
+        knownDsComponentsSet.add(comp.name)
+        dsComponentImports.push(parseComponentImport(comp))
+
+        if (comp.sourceFilePath && isSameRootExtSnapshot) {
+          const relSource = toPosix(comp.sourceFilePath)
+          dsEntryFiles.add(relSource)
+
+          if (!relSource.startsWith('..')) {
+            defaultExcludedFileSet.add(relSource)
+          }
+        }
+
+        const importMatch = comp.import ? /from\s+['"]([^'"]+)['"]/.exec(comp.import) : null
+
+        if (importMatch?.[1]) {
+          dsSpecifiers.add(importMatch[1])
+        }
       }
     }
 
@@ -1529,6 +1719,18 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
         defaultExcludedFileSet.add(file)
       }
     }
+  }
+
+  if (options.patterns?.length || options.rules?.length) {
+    const filtered = filterPatternsByCliSelection(patterns, options.patterns, options.rules)
+
+    if (filtered.error) {
+      emitCheckError(options.format, filtered.error, 2)
+
+      return
+    }
+
+    patterns = filtered.patterns
   }
 
   // Validate pattern structure (duplicate IDs) and component/prop references
@@ -1834,6 +2036,7 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
     tree: extraction.tree,
     patterns,
     patternConfig,
+    ...(tokens && tokens.length > 0 ? { tokens } : {}),
     partialScope: !coversAllAnchorRoot,
     ...(affectedSet !== undefined ? { metricsScope: affectedSet } : {}),
     ...(callerContextFiles !== undefined ? { callerContextFilesOut: callerContextFiles } : {}),

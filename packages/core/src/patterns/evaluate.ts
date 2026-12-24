@@ -1,3 +1,4 @@
+import { DocToken } from '../snapshot/doc-token.js'
 import { compileGlob, matchesGlobList } from './glob.js'
 import {
   ChildMatchDepth,
@@ -5,19 +6,23 @@ import {
   ConformanceFinding,
   ConformanceReport,
   CoverageBreakdown,
+  CssVarReference,
   DEFAULT_INTERACTIVE_HTML_TAGS,
   DEFAULT_NON_VISUAL_COMPONENTS,
   DEFAULT_TRANSPARENT_HTML_TAGS,
+  FindingFix,
   InlineStyleOccurrence,
   NodeSelector,
   PatternConfig,
   PatternNode,
   PatternRule,
+  PatternSeverityOverride,
   PatternSpec,
   PropConstraint,
   RuleCondition,
   compareCodepoints,
 } from './model.js'
+import { TokenMatcher } from './token-matcher.js'
 
 // Pure-JS synchronous SHA-256 (edge/browser-safe, zero node:crypto dependency).
 const SHA256_K = new Uint32Array([
@@ -123,6 +128,10 @@ type CompiledSelector = {
   singlePropKey?: string
   singlePropConstraint?: PropConstraint
   propEntries?: [string, PropConstraint][]
+  anyOf?: CompiledSelector[]
+  hasChildren?: boolean
+  hasTextChildren?: boolean
+  styleEntries?: [string, PropConstraint][]
 }
 
 function compileSelector(selector: NodeSelector): CompiledSelector {
@@ -161,6 +170,9 @@ function compileSelector(selector: NodeSelector): CompiledSelector {
   const propEntries = selector.props ? Object.entries(selector.props) : undefined
   const singlePropKey = propEntries?.length === 1 ? propEntries[0][0] : undefined
   const singlePropConstraint = propEntries?.length === 1 ? propEntries[0][1] : undefined
+  const styleEntries = selector.style ? Object.entries(selector.style) : undefined
+  const anyOf =
+    selector.anyOf && selector.anyOf.length > 0 ? selector.anyOf.map(compileSelector) : undefined
 
   return {
     singleComponent,
@@ -173,6 +185,12 @@ function compileSelector(selector: NodeSelector): CompiledSelector {
     singlePropKey,
     singlePropConstraint,
     propEntries: propEntries && propEntries.length > 0 ? propEntries : undefined,
+    ...(anyOf ? { anyOf } : {}),
+    ...(selector.hasChildren !== undefined ? { hasChildren: selector.hasChildren } : {}),
+    ...(selector.hasTextChildren !== undefined
+      ? { hasTextChildren: selector.hasTextChildren }
+      : {}),
+    ...(styleEntries && styleEntries.length > 0 ? { styleEntries } : {}),
   }
 }
 
@@ -186,6 +204,18 @@ function matchesPropConstraint(
       (value !== undefined && (typeof value !== 'string' || value.trim() !== '')) ||
       isPresentDynamic
     )
+  }
+
+  if ('present' in constraint) {
+    return value !== undefined || isPresentDynamic
+  }
+
+  if ('absent' in constraint) {
+    return value === undefined && !isPresentDynamic
+  }
+
+  if ('not' in constraint) {
+    return value === undefined || value !== constraint.not
   }
 
   if ('forbidden' in constraint) {
@@ -210,6 +240,21 @@ function matchesPropConstraint(
 function matchesCompiledSelector(node: CompositionNode, selector: CompiledSelector): boolean {
   if (node.kind === 'branch') {
     return false
+  }
+
+  if (selector.anyOf) {
+    let anyMatched = false
+
+    for (let i = 0; i < selector.anyOf.length; i++) {
+      if (matchesCompiledSelector(node, selector.anyOf[i])) {
+        anyMatched = true
+        break
+      }
+    }
+
+    if (!anyMatched) {
+      return false
+    }
   }
 
   if (selector.singleComponent !== undefined) {
@@ -247,6 +292,21 @@ function matchesCompiledSelector(node: CompositionNode, selector: CompiledSelect
     }
   }
 
+  if (selector.hasChildren !== undefined) {
+    const has =
+      node.children.length > 0 || node.hasDynamicChildren === true || node.hasTextChildren === true
+
+    if (has !== selector.hasChildren) {
+      return false
+    }
+  }
+
+  if (selector.hasTextChildren !== undefined) {
+    if (Boolean(node.hasTextChildren) !== selector.hasTextChildren) {
+      return false
+    }
+  }
+
   if (selector.singlePropKey !== undefined) {
     if (node.kind === 'custom') {
       return false
@@ -272,6 +332,23 @@ function matchesCompiledSelector(node: CompositionNode, selector: CompiledSelect
       const isDynamic = present?.includes(propName) ?? false
 
       if (!matchesPropConstraint(val, isDynamic, constraint)) {
+        return false
+      }
+    }
+  }
+
+  if (selector.styleEntries) {
+    if (node.kind === 'custom') {
+      return false
+    }
+
+    const styleProps = node.styleProps
+
+    for (let i = 0; i < selector.styleEntries.length; i++) {
+      const [styleKey, constraint] = selector.styleEntries[i]
+      const val = styleProps ? styleProps[styleKey] : undefined
+
+      if (!matchesPropConstraint(val, false, constraint)) {
         return false
       }
     }
@@ -355,6 +432,17 @@ function getProjectedSemanticChildren(
   return projected
 }
 
+function filterChildrenByInProp(
+  children: readonly CompositionNode[],
+  inProp?: ReadonlySet<string>,
+): readonly CompositionNode[] {
+  if (!inProp) {
+    return children
+  }
+
+  return children.filter((c) => c.propSlot !== undefined && inProp.has(c.propSlot))
+}
+
 /**
  * Counts matching descendants up to `limit` (early-exits once `count >= limit`).
  * Branch nodes take the maximum count across mutually exclusive branches.
@@ -370,6 +458,7 @@ function countScopedDescendantsUpTo(options: {
   boundarySelector?: CompiledSelector
   includeNestedScopes?: boolean
   includeRoot?: boolean
+  inProp?: ReadonlySet<string>
   memoCache?: WeakMap<CompositionNode, number>
 }): number {
   const {
@@ -381,6 +470,7 @@ function countScopedDescendantsUpTo(options: {
     boundarySelector,
     includeNestedScopes,
     includeRoot = false,
+    inProp,
     memoCache,
   } = options
 
@@ -475,7 +565,7 @@ function countScopedDescendantsUpTo(options: {
     return evalList([root], limit)
   }
 
-  return evalList(root.children, limit)
+  return evalList(filterChildrenByInProp(root.children, inProp), limit)
 }
 
 /**
@@ -578,6 +668,7 @@ function hasUnknownSubtree(options: {
   stopAt?: CompiledSelector
   boundarySelector?: CompiledSelector
   includeNestedScopes?: boolean
+  inProp?: ReadonlySet<string>
   transparentComponents: ReadonlySet<string>
   transparentHtmlTags: ReadonlySet<string>
   descendIntoDs?: CompiledSelector
@@ -590,15 +681,26 @@ function hasUnknownSubtree(options: {
     stopAt,
     boundarySelector,
     includeNestedScopes,
+    inProp,
     transparentComponents,
     transparentHtmlTags,
     descendIntoDs,
     memoCache,
   } = options
 
-  if (root.kind !== 'branch' && root.hasDynamicChildren) {
+  if (!inProp && root.kind !== 'branch' && root.hasDynamicChildren) {
     return true
   }
+
+  if (inProp && root.kind !== 'branch' && root.kind !== 'custom') {
+    for (const p of inProp) {
+      if (root.presentProps?.includes(p) && !root.children.some((c) => c.propSlot === p)) {
+        return true
+      }
+    }
+  }
+
+  const startChildren = filterChildrenByInProp(root.children, inProp)
 
   if (depth === 'immediate') {
     function walkImmediate(children: readonly CompositionNode[]): boolean {
@@ -625,10 +727,10 @@ function hasUnknownSubtree(options: {
       return false
     }
 
-    return walkImmediate(root.children)
+    return walkImmediate(startChildren)
   }
 
-  if (depth === 'semantic_child') {
+  if (depth === 'semantic') {
     function walkSemantic(children: readonly CompositionNode[]): boolean {
       for (let i = 0; i < children.length; i++) {
         const child = children[i]
@@ -661,7 +763,7 @@ function hasUnknownSubtree(options: {
       return false
     }
 
-    return walkSemantic(root.children)
+    return walkSemantic(startChildren)
   }
 
   function evalChild(child: CompositionNode): boolean {
@@ -749,7 +851,7 @@ function hasUnknownSubtree(options: {
     return false
   }
 
-  return walk(root.children)
+  return walk(startChildren)
 }
 
 function hasRequiredChild(options: {
@@ -758,6 +860,7 @@ function hasRequiredChild(options: {
   depth: ChildMatchDepth
   stopAt?: CompiledSelector
   boundarySelector?: CompiledSelector
+  inProp?: ReadonlySet<string>
   transparentComponents: ReadonlySet<string>
   transparentHtmlTags: ReadonlySet<string>
   semanticCache: WeakMap<CompositionNode, CompositionNode[]>
@@ -768,9 +871,12 @@ function hasRequiredChild(options: {
     depth,
     stopAt,
     boundarySelector,
+    inProp,
     transparentComponents,
     transparentHtmlTags,
   } = options
+
+  const startChildren = filterChildrenByInProp(root.children, inProp)
 
   function checkImmediate(list: readonly CompositionNode[]): boolean {
     for (let i = 0; i < list.length; i++) {
@@ -793,7 +899,7 @@ function hasRequiredChild(options: {
   }
 
   if (depth === 'immediate') {
-    return checkImmediate(root.children)
+    return checkImmediate(startChildren)
   }
 
   function checkSemanticList(list: readonly CompositionNode[]): boolean {
@@ -826,7 +932,7 @@ function hasRequiredChild(options: {
     return false
   }
 
-  return checkSemanticList(root.children)
+  return checkSemanticList(startChildren)
 }
 
 function countSemanticMatchesInList(
@@ -927,15 +1033,23 @@ function cardinalityBounds(cardinality: PatternNode['cardinality']): {
 type CompiledAnatomyNode = {
   raw: PatternNode
   selector: CompiledSelector
+  when?: CompiledCondition
   min: number
   max: number
   order: 'strict' | 'any'
   strictSlots: boolean
+  prop?: string
+  depth: ChildMatchDepth
+  message?: string
+  suggestion?: string
   enforceSeverity?: 'info' | 'warning' | 'error'
   children?: CompiledAnatomyNode[]
 }
 
-function compileAnatomyNode(node: PatternNode): CompiledAnatomyNode {
+function compileAnatomyNode(
+  node: PatternNode,
+  registerAncestorSelector?: (sel: CompiledSelector) => number,
+): CompiledAnatomyNode {
   const { min, max } = cardinalityBounds(node.cardinality)
   const enforceSeverity =
     node.enforce === true
@@ -943,6 +1057,10 @@ function compileAnatomyNode(node: PatternNode): CompiledAnatomyNode {
       : node.enforce === 'info' || node.enforce === 'warning' || node.enforce === 'error'
         ? node.enforce
         : undefined
+  const when =
+    node.when && registerAncestorSelector
+      ? compileCondition(node.when, registerAncestorSelector)
+      : undefined
 
   return {
     raw: node,
@@ -950,15 +1068,63 @@ function compileAnatomyNode(node: PatternNode): CompiledAnatomyNode {
       component: node.component,
       ...(node.props ? { props: node.props } : {}),
     }),
+    ...(when ? { when } : {}),
     min,
     max,
     order: node.order ?? 'any',
     strictSlots: node.strictSlots ?? false,
+    ...(node.prop !== undefined ? { prop: node.prop } : {}),
+    depth: node.depth ?? 'semantic',
+    ...(node.message !== undefined ? { message: node.message } : {}),
+    ...(node.suggestion !== undefined ? { suggestion: node.suggestion } : {}),
     ...(enforceSeverity ? { enforceSeverity } : {}),
     ...(node.children && node.children.length > 0
-      ? { children: node.children.map(compileAnatomyNode) }
+      ? { children: node.children.map((c) => compileAnatomyNode(c, registerAncestorSelector)) }
       : {}),
   }
+}
+
+function flattenListForAnatomy(
+  list: readonly CompositionNode[],
+  depth: ChildMatchDepth,
+  transparentComponents: ReadonlySet<string>,
+  transparentHtmlTags: ReadonlySet<string>,
+): CompositionNode[] {
+  const flat: CompositionNode[] = []
+
+  function expand(items: readonly CompositionNode[], out: CompositionNode[]): void {
+    for (const item of items) {
+      if (item.kind === 'branch') {
+        let picked = false
+
+        for (const branch of item.branches) {
+          const branchFlat: CompositionNode[] = []
+          expand(branch, branchFlat)
+
+          if (branchFlat.length > 0) {
+            out.push(...branchFlat)
+            picked = true
+            break
+          }
+        }
+
+        if (!picked && item.branches.length > 0) {
+          expand(item.branches[0], out)
+        }
+      } else if (
+        depth === 'semantic' &&
+        isTransparentNode(item, transparentComponents, transparentHtmlTags)
+      ) {
+        expand(item.children, out)
+      } else {
+        out.push(item)
+      }
+    }
+  }
+
+  expand(list, flat)
+
+  return flat
 }
 
 function flattenSemanticForAnatomy(
@@ -980,41 +1146,45 @@ function flattenSemanticForAnatomy(
     transparentHtmlTags,
     semanticCache,
   )
-  const flat: CompositionNode[] = []
-
-  function expand(list: readonly CompositionNode[], out: CompositionNode[]): void {
-    for (const item of list) {
-      if (item.kind === 'branch') {
-        // Pick the first branch with semantically non-empty content (or evaluate all branches
-        // when distinct slots appear across branches).
-        let picked = false
-
-        for (const branch of item.branches) {
-          const branchFlat: CompositionNode[] = []
-          expand(branch, branchFlat)
-
-          if (branchFlat.length > 0) {
-            out.push(...branchFlat)
-            picked = true
-            break
-          }
-        }
-
-        if (!picked && item.branches.length > 0) {
-          expand(item.branches[0], out)
-        }
-      } else if (isTransparentNode(item, transparentComponents, transparentHtmlTags)) {
-        expand(item.children, out)
-      } else {
-        out.push(item)
-      }
-    }
-  }
-
-  expand(projected, flat)
+  const flat = flattenListForAnatomy(
+    projected,
+    'semantic',
+    transparentComponents,
+    transparentHtmlTags,
+  )
   anatomyFlatCache.set(node, flat)
 
   return flat
+}
+
+function getAnatomyCandidatesForSlot(
+  node: CompositionNode,
+  childSpec: CompiledAnatomyNode,
+  defaultProjected: CompositionNode[],
+  transparentComponents: ReadonlySet<string>,
+  transparentHtmlTags: ReadonlySet<string>,
+): CompositionNode[] {
+  if (childSpec.prop !== undefined) {
+    const propChildren = node.children.filter((c) => c.propSlot === childSpec.prop)
+
+    return flattenListForAnatomy(
+      propChildren,
+      childSpec.depth,
+      transparentComponents,
+      transparentHtmlTags,
+    )
+  }
+
+  if (childSpec.depth === 'immediate') {
+    return flattenListForAnatomy(
+      node.children,
+      'immediate',
+      transparentComponents,
+      transparentHtmlTags,
+    )
+  }
+
+  return defaultProjected
 }
 
 function matchesCompiledAnatomy(
@@ -1046,13 +1216,21 @@ function matchesCompiledAnatomy(
 
   for (let s = 0; s < anatomy.children.length; s++) {
     const childSpec = anatomy.children[s]
+    const candidates = getAnatomyCandidatesForSlot(
+      node,
+      childSpec,
+      projected,
+      transparentComponents,
+      transparentHtmlTags,
+    )
+    const trackDefaultOrder = childSpec.prop === undefined && childSpec.depth === 'semantic'
     let matchedCount = 0
     let firstMatchIdx = -1
     let lastMatchIdx = -1
     const matchedNodes: CompositionNode[] = []
 
-    for (let i = 0; i < projected.length; i++) {
-      if (matchesCompiledSelector(projected[i], childSpec.selector)) {
+    for (let i = 0; i < candidates.length; i++) {
+      if (matchesCompiledSelector(candidates[i], childSpec.selector)) {
         matchedCount += 1
 
         if (firstMatchIdx === -1) {
@@ -1060,10 +1238,13 @@ function matchesCompiledAnatomy(
         }
 
         lastMatchIdx = i
-        matchedChildIndices?.add(i)
+
+        if (trackDefaultOrder) {
+          matchedChildIndices?.add(i)
+        }
 
         if (childSpec.children && childSpec.children.length > 0) {
-          matchedNodes.push(projected[i])
+          matchedNodes.push(candidates[i])
         }
       }
     }
@@ -1072,7 +1253,7 @@ function matchesCompiledAnatomy(
       return false
     }
 
-    if (anatomy.order === 'strict' && matchedCount > 0) {
+    if (trackDefaultOrder && anatomy.order === 'strict' && matchedCount > 0) {
       if (firstMatchIdx < lastOrderPos) {
         return false
       }
@@ -1105,8 +1286,14 @@ function matchesCompiledAnatomy(
 
 function formatSlotLabel(spec: CompiledAnatomyNode): string {
   const comp = Array.isArray(spec.raw.component) ? spec.raw.component.join('|') : spec.raw.component
+  const base = spec.raw.slot ? `"${spec.raw.slot}" (${comp})` : comp
 
-  return spec.raw.slot ? `"${spec.raw.slot}" (${comp})` : comp
+  return spec.prop ? `${base} in prop "${spec.prop}"` : base
+}
+
+type AnatomyViolation = {
+  message: string
+  suggestion?: string
 }
 
 function collectAnatomyViolations(options: {
@@ -1117,7 +1304,7 @@ function collectAnatomyViolations(options: {
   transparentHtmlTags: ReadonlySet<string>
   semanticCache: WeakMap<CompositionNode, CompositionNode[]>
   anatomyFlatCache: WeakMap<CompositionNode, CompositionNode[]>
-}): { violations: string[]; skippedMissing: number } {
+}): { violations: AnatomyViolation[]; skippedMissing: number } {
   const {
     node,
     anatomy,
@@ -1127,7 +1314,7 @@ function collectAnatomyViolations(options: {
     semanticCache,
     anatomyFlatCache,
   } = options
-  const violations: string[] = []
+  const violations: AnatomyViolation[] = []
   let skippedMissing = 0
 
   if (!anatomy.children || anatomy.children.length === 0) {
@@ -1144,32 +1331,47 @@ function collectAnatomyViolations(options: {
   )
   const matchedChildIndices = anatomy.strictSlots ? new Set<number>() : undefined
   let lastOrderPos = -1
-  let unknownSubtreeChecked: boolean | undefined
+  const unknownCache = new Map<string, boolean>()
 
-  function isUnknownSubtree(): boolean {
-    if (unknownSubtreeChecked === undefined) {
-      unknownSubtreeChecked = hasUnknownSubtree({
-        root: node,
-        depth: 'semantic_child',
-        whenSelector: anatomy.selector,
-        boundarySelector,
-        includeNestedScopes: false,
-        transparentComponents,
-        transparentHtmlTags,
-      })
+  function isUnknownSubtreeFor(childSpec: CompiledAnatomyNode): boolean {
+    const key = `${childSpec.depth}|${childSpec.prop ?? ''}`
+    const cached = unknownCache.get(key)
+
+    if (cached !== undefined) {
+      return cached
     }
 
-    return unknownSubtreeChecked
+    const res = hasUnknownSubtree({
+      root: node,
+      depth: childSpec.depth,
+      whenSelector: anatomy.selector,
+      boundarySelector,
+      includeNestedScopes: false,
+      ...(childSpec.prop !== undefined ? { inProp: new Set([childSpec.prop]) } : {}),
+      transparentComponents,
+      transparentHtmlTags,
+    })
+    unknownCache.set(key, res)
+
+    return res
   }
 
   for (const childSpec of anatomy.children) {
+    const candidates = getAnatomyCandidatesForSlot(
+      node,
+      childSpec,
+      projected,
+      transparentComponents,
+      transparentHtmlTags,
+    )
+    const trackDefaultOrder = childSpec.prop === undefined && childSpec.depth === 'semantic'
     let matchedCount = 0
     let firstMatchIdx = -1
     let lastMatchIdx = -1
     const matchedNodes: CompositionNode[] = []
 
-    for (let i = 0; i < projected.length; i++) {
-      if (matchesCompiledSelector(projected[i], childSpec.selector)) {
+    for (let i = 0; i < candidates.length; i++) {
+      if (matchesCompiledSelector(candidates[i], childSpec.selector)) {
         matchedCount += 1
 
         if (firstMatchIdx === -1) {
@@ -1177,31 +1379,44 @@ function collectAnatomyViolations(options: {
         }
 
         lastMatchIdx = i
-        matchedChildIndices?.add(i)
+
+        if (trackDefaultOrder) {
+          matchedChildIndices?.add(i)
+        }
 
         if (childSpec.children && childSpec.children.length > 0) {
-          matchedNodes.push(projected[i])
+          matchedNodes.push(candidates[i])
         }
       }
     }
 
     if (matchedCount < childSpec.min) {
-      if (isUnknownSubtree()) {
+      if (isUnknownSubtreeFor(childSpec)) {
         skippedMissing += 1
       } else {
-        violations.push(
-          `${rootLabel} is missing required slot ${formatSlotLabel(childSpec)} (expected at least ${childSpec.min}, found ${matchedCount}).`,
-        )
+        violations.push({
+          message:
+            childSpec.message ??
+            `${rootLabel} is missing required slot ${formatSlotLabel(childSpec)} (expected at least ${childSpec.min}, found ${matchedCount}).`,
+          ...(childSpec.suggestion !== undefined ? { suggestion: childSpec.suggestion } : {}),
+        })
       }
     } else if (matchedCount > childSpec.max) {
-      violations.push(
-        `${rootLabel} has too many ${formatSlotLabel(childSpec)} slots (expected at most ${childSpec.max}, found ${matchedCount}).`,
-      )
+      violations.push({
+        message:
+          childSpec.message ??
+          `${rootLabel} has too many ${formatSlotLabel(childSpec)} slots (expected at most ${childSpec.max}, found ${matchedCount}).`,
+        ...(childSpec.suggestion !== undefined ? { suggestion: childSpec.suggestion } : {}),
+      })
     }
 
-    if (anatomy.order === 'strict' && matchedCount > 0) {
+    if (trackDefaultOrder && anatomy.order === 'strict' && matchedCount > 0) {
       if (firstMatchIdx < lastOrderPos) {
-        violations.push(`${rootLabel} slot ${formatSlotLabel(childSpec)} is out of order.`)
+        violations.push({
+          message:
+            childSpec.message ?? `${rootLabel} slot ${formatSlotLabel(childSpec)} is out of order.`,
+          ...(childSpec.suggestion !== undefined ? { suggestion: childSpec.suggestion } : {}),
+        })
       }
 
       lastOrderPos = lastMatchIdx
@@ -1227,7 +1442,9 @@ function collectAnatomyViolations(options: {
     const unexpected = projected
       .filter((_, idx) => !matchedChildIndices.has(idx))
       .map((n) => nodeLabel(n))
-    violations.push(`${rootLabel} contains unexpected slot(s): ${unexpected.join(', ')}.`)
+    violations.push({
+      message: `${rootLabel} contains unexpected slot(s): ${unexpected.join(', ')}.`,
+    })
   }
 
   return { violations, skippedMissing }
@@ -1294,6 +1511,7 @@ function compileCondition(
 type CompiledRule = {
   pattern: PatternSpec
   rule: PatternRule
+  severity: 'info' | 'warning' | 'error'
   include?: RegExp[]
   exclude?: RegExp[]
   when?: CompiledSelector
@@ -1301,13 +1519,41 @@ type CompiledRule = {
   match?: CompiledSelector
   matchAncestorIdx?: number
   stopAt?: CompiledSelector
+  inProp?: Set<string>
+  orderSelectors?: CompiledSelector[]
   descendIntoDs?: CompiledSelector
   allowedPropEntries?: [string, PropConstraint][]
   descendantCountCache?: WeakMap<CompositionNode, number>
   unknownSubtreeCache?: WeakMap<CompositionNode, boolean>
 }
 
-function compileRulesIndex(patterns: readonly PatternSpec[]): {
+function resolveOverrideSeverity(
+  overrides: Readonly<Record<string, PatternSeverityOverride>> | undefined,
+  patternId: string,
+  ruleId: string,
+  fallback: 'info' | 'warning' | 'error',
+): PatternSeverityOverride {
+  if (!overrides) {
+    return fallback
+  }
+
+  const ruleKey = `${patternId}/${ruleId}`
+
+  if (Object.hasOwn(overrides, ruleKey)) {
+    return overrides[ruleKey]
+  }
+
+  if (Object.hasOwn(overrides, patternId)) {
+    return overrides[patternId]
+  }
+
+  return fallback
+}
+
+function compileRulesIndex(
+  patterns: readonly PatternSpec[],
+  overrides?: Readonly<Record<string, PatternSeverityOverride>>,
+): {
   totalRules: number
   rulesByComponent: Map<string, CompiledRule[]>
   wildcardComponentRules: CompiledRule[]
@@ -1315,7 +1561,12 @@ function compileRulesIndex(patterns: readonly PatternSpec[]): {
   globalDsRules: CompiledRule[]
   globalHtmlRules: CompiledRule[]
   globalStyleRules: CompiledRule[]
+  globalCssVarRules: CompiledRule[]
   rootOnlyRules: CompiledRule[]
+  rootSiblingOrderRules: CompiledRule[]
+  rootUniquePropRules: CompiledRule[]
+  anatomyByComponent: Map<string, { pattern: PatternSpec; compiled: CompiledAnatomyNode }[]>
+  wildcardAnatomy: { pattern: PatternSpec; compiled: CompiledAnatomyNode }[]
   ancestorSelectors: CompiledSelector[]
   ancestorByComponent: Map<string, number[]>
   ancestorByHtmlTag: Map<string, number[]>
@@ -1330,7 +1581,15 @@ function compileRulesIndex(patterns: readonly PatternSpec[]): {
   const globalDsRules: CompiledRule[] = []
   const globalHtmlRules: CompiledRule[] = []
   const globalStyleRules: CompiledRule[] = []
+  const globalCssVarRules: CompiledRule[] = []
   const rootOnlyRules: CompiledRule[] = []
+  const rootSiblingOrderRules: CompiledRule[] = []
+  const rootUniquePropRules: CompiledRule[] = []
+  const anatomyByComponent = new Map<
+    string,
+    { pattern: PatternSpec; compiled: CompiledAnatomyNode }[]
+  >()
+  const wildcardAnatomy: { pattern: PatternSpec; compiled: CompiledAnatomyNode }[] = []
   const ancestorSelectors: CompiledSelector[] = []
   const ancestorByComponent = new Map<string, number[]>()
   const ancestorByHtmlTag = new Map<string, number[]>()
@@ -1353,11 +1612,11 @@ function compileRulesIndex(patterns: readonly PatternSpec[]): {
     const idx = ancestorSelectors.length
     ancestorSelectors.push(sel)
 
-    if (sel.hasComponentFilter && !sel.wildcardPrefixes && sel.exactComponents) {
+    if (!sel.anyOf && sel.hasComponentFilter && !sel.wildcardPrefixes && sel.exactComponents) {
       for (const comp of sel.exactComponents) {
         addIndexToBucket(ancestorByComponent, comp, idx)
       }
-    } else if (!sel.hasComponentFilter && sel.hasHtmlFilter && sel.htmlTags) {
+    } else if (!sel.anyOf && !sel.hasComponentFilter && sel.hasHtmlFilter && sel.htmlTags) {
       for (const tag of sel.htmlTags) {
         addIndexToBucket(ancestorByHtmlTag, tag, idx)
       }
@@ -1380,7 +1639,7 @@ function compileRulesIndex(patterns: readonly PatternSpec[]): {
   }
 
   function indexBySelector(sel: CompiledSelector, compiled: CompiledRule): void {
-    if (sel.hasComponentFilter) {
+    if (!sel.anyOf && sel.hasComponentFilter) {
       if (sel.wildcardPrefixes) {
         wildcardComponentRules.push(compiled)
       } else if (sel.exactComponents) {
@@ -1388,7 +1647,7 @@ function compileRulesIndex(patterns: readonly PatternSpec[]): {
           addToBucket(rulesByComponent, comp, compiled)
         }
       }
-    } else if (sel.hasHtmlFilter && sel.htmlTags) {
+    } else if (!sel.anyOf && sel.hasHtmlFilter && sel.htmlTags) {
       for (const tag of sel.htmlTags) {
         addToBucket(rulesByHtmlTag, tag, compiled)
       }
@@ -1398,8 +1657,126 @@ function compileRulesIndex(patterns: readonly PatternSpec[]): {
     }
   }
 
+  function toInPropSet(inProp: string | string[] | undefined): Set<string> | undefined {
+    if (inProp === undefined) {
+      return undefined
+    }
+
+    return new Set(Array.isArray(inProp) ? inProp : [inProp])
+  }
+
   for (const pattern of patterns) {
+    if (overrides && Object.hasOwn(overrides, pattern.id) && overrides[pattern.id] === 'off') {
+      continue
+    }
+
+    if (pattern.anatomy) {
+      const compiled = compileAnatomyNode(pattern.anatomy, registerAncestorSelector)
+      const anatomyRuleKey = `${pattern.id}/anatomy`
+
+      if (overrides && Object.hasOwn(overrides, anatomyRuleKey)) {
+        const ov = overrides[anatomyRuleKey]
+        compiled.enforceSeverity = ov === 'off' ? undefined : ov
+      } else if (compiled.enforceSeverity && overrides && Object.hasOwn(overrides, pattern.id)) {
+        const ov = overrides[pattern.id]
+        compiled.enforceSeverity = ov === 'off' ? undefined : ov
+      }
+
+      if (compiled.when?.siblings) {
+        hasSiblingConditions = true
+      }
+
+      const entry = { pattern, compiled }
+
+      if (compiled.selector.wildcardPrefixes) {
+        wildcardAnatomy.push(entry)
+      } else if (compiled.selector.exactComponents) {
+        for (const comp of compiled.selector.exactComponents) {
+          let bucket = anatomyByComponent.get(comp)
+
+          if (!bucket) {
+            bucket = []
+            anatomyByComponent.set(comp, bucket)
+          }
+
+          bucket.push(entry)
+        }
+      }
+
+      // Register synthetic upward containment checks for any anatomy child with `ownedByParent: true`
+      const ownedBaseSeverity = compiled.enforceSeverity ?? 'warning'
+      const ownedSeverity = resolveOverrideSeverity(
+        overrides,
+        pattern.id,
+        'anatomy-owned',
+        ownedBaseSeverity,
+      )
+
+      if (ownedSeverity !== 'off') {
+        const effectiveOwnedSeverity = ownedSeverity
+
+        function registerOwned(parentNode: PatternNode): void {
+          if (!parentNode.children) {
+            return
+          }
+
+          const parentLabel = Array.isArray(parentNode.component)
+            ? parentNode.component.join(' | ')
+            : parentNode.component
+
+          for (const childNode of parentNode.children) {
+            if (childNode.ownedByParent) {
+              const childLabel = Array.isArray(childNode.component)
+                ? childNode.component.join(' | ')
+                : childNode.component
+              const childWhen = compileSelector({
+                component: childNode.component,
+                ...(childNode.props ? { props: childNode.props } : {}),
+              })
+              const parentMatch = compileSelector({ component: parentNode.component })
+              const matchAncestorIdx = registerAncestorSelector(parentMatch)
+              const syntheticRule: PatternRule = {
+                id: 'anatomy-owned',
+                severity: effectiveOwnedSeverity,
+                message:
+                  childNode.message ?? `${childLabel} must be rendered inside ${parentLabel}.`,
+                ...(childNode.suggestion !== undefined ? { suggestion: childNode.suggestion } : {}),
+                when: {
+                  component: childNode.component,
+                  ...(childNode.props ? { props: childNode.props } : {}),
+                },
+                assert: { kind: 'requiresAncestor', match: { component: parentNode.component } },
+              }
+              indexBySelector(childWhen, {
+                pattern,
+                rule: syntheticRule,
+                severity: effectiveOwnedSeverity,
+                when: childWhen,
+                match: parentMatch,
+                matchAncestorIdx,
+              })
+            }
+
+            registerOwned(childNode)
+          }
+        }
+
+        registerOwned(pattern.anatomy)
+      }
+    }
+
     for (const rule of pattern.rules) {
+      const effectiveSeverity = resolveOverrideSeverity(
+        overrides,
+        pattern.id,
+        rule.id,
+        rule.severity,
+      )
+
+      if (effectiveSeverity === 'off') {
+        continue
+      }
+
       totalRules += 1
       const when = rule.when ? compileSelector(rule.when) : undefined
       const condition = compileCondition(rule.condition, registerAncestorSelector)
@@ -1413,44 +1790,68 @@ function compileRulesIndex(patterns: readonly PatternSpec[]): {
       let match: CompiledSelector | undefined
       let matchAncestorIdx: number | undefined
       let stopAt: CompiledSelector | undefined
+      let inProp: Set<string> | undefined
+      let orderSelectors: CompiledSelector[] | undefined
       let descendIntoDs: CompiledSelector | undefined
       let allowedPropEntries: [string, PropConstraint][] | undefined
       let descendantCountCache: WeakMap<CompositionNode, number> | undefined
       let unknownSubtreeCache: WeakMap<CompositionNode, boolean> | undefined
 
       switch (assertion.kind) {
-        case 'max_descendants':
-        case 'forbids_descendant': {
+        case 'maxDescendants':
+        case 'forbidsDescendant': {
           match = compileSelector(assertion.match)
           stopAt = assertion.stopAt ? compileSelector(assertion.stopAt) : undefined
+          inProp = toInPropSet(assertion.inProp)
           descendantCountCache = new WeakMap()
           break
         }
-        case 'min_descendants':
-        case 'requires_descendant': {
+        case 'minDescendants':
+        case 'requiresDescendant': {
           match = compileSelector(assertion.match)
           stopAt = assertion.stopAt ? compileSelector(assertion.stopAt) : undefined
+          inProp = toInPropSet(assertion.inProp)
           descendIntoDs = collectAnatomyAncestorsForMatch(pattern.anatomy, match)
           descendantCountCache = new WeakMap()
           unknownSubtreeCache = new WeakMap()
           break
         }
-        case 'requires_child': {
+        case 'requiresChild':
+        case 'forbidsChild': {
           match = compileSelector(assertion.match)
           stopAt = assertion.stopAt ? compileSelector(assertion.stopAt) : undefined
+          inProp = toInPropSet(assertion.inProp)
           break
         }
-        case 'requires_ancestor': {
+        case 'requiresAncestor':
+        case 'forbidsAncestor': {
           match = compileSelector(assertion.match)
           matchAncestorIdx = registerAncestorSelector(match)
           break
         }
-        case 'requires_parent': {
+        case 'requiresParent':
+        case 'forbidsParent': {
           match = compileSelector(assertion.match)
           parentSelectors.push(match)
           break
         }
-        case 'forbidden_component': {
+        case 'requiresSibling':
+        case 'forbidsSibling': {
+          match = compileSelector(assertion.match)
+          hasSiblingConditions = true
+          break
+        }
+        case 'siblingOrder': {
+          orderSelectors = assertion.order.map(compileSelector)
+          hasSiblingConditions = true
+          break
+        }
+        case 'uniqueProp': {
+          match = compileSelector(assertion.match)
+          stopAt = assertion.stopAt ? compileSelector(assertion.stopAt) : undefined
+          break
+        }
+        case 'forbidsComponent': {
           if (assertion.match) {
             match = compileSelector(assertion.match)
           } else if (assertion.component) {
@@ -1459,12 +1860,13 @@ function compileRulesIndex(patterns: readonly PatternSpec[]): {
 
           break
         }
-        case 'prop_constraints': {
+        case 'propConstraints': {
           allowedPropEntries = Object.entries(assertion.props)
           break
         }
-        case 'no_raw_html':
-        case 'token_only_styles': {
+        case 'noRawHtml':
+        case 'tokenOnlyStyles':
+        case 'validTokens': {
           break
         }
       }
@@ -1472,6 +1874,7 @@ function compileRulesIndex(patterns: readonly PatternSpec[]): {
       const compiled: CompiledRule = {
         pattern,
         rule,
+        severity: effectiveSeverity,
         ...(rule.include && rule.include.length > 0
           ? { include: rule.include.map((p) => compileGlob(p)) }
           : {}),
@@ -1483,6 +1886,8 @@ function compileRulesIndex(patterns: readonly PatternSpec[]): {
         match,
         matchAncestorIdx,
         stopAt,
+        ...(inProp ? { inProp } : {}),
+        ...(orderSelectors ? { orderSelectors } : {}),
         descendIntoDs,
         allowedPropEntries,
         descendantCountCache,
@@ -1491,22 +1896,31 @@ function compileRulesIndex(patterns: readonly PatternSpec[]): {
 
       if (when) {
         indexBySelector(when, compiled)
-      } else if (assertion.kind === 'no_raw_html') {
-        for (const tag of assertion.tags) {
+      } else if (assertion.kind === 'noRawHtml') {
+        const tagList = Array.isArray(assertion.tags) ? assertion.tags : Object.keys(assertion.tags)
+
+        for (const tag of tagList) {
           addToBucket(rulesByHtmlTag, tag, compiled)
         }
-      } else if (assertion.kind === 'forbidden_component' && match) {
+      } else if (assertion.kind === 'forbidsComponent' && match) {
         indexBySelector(match, compiled)
+      } else if (assertion.kind === 'siblingOrder') {
+        rootSiblingOrderRules.push(compiled)
+      } else if (assertion.kind === 'uniqueProp') {
+        rootUniquePropRules.push(compiled)
       } else if (
-        assertion.kind === 'max_descendants' ||
-        assertion.kind === 'min_descendants' ||
-        assertion.kind === 'requires_child' ||
-        assertion.kind === 'requires_descendant' ||
-        assertion.kind === 'forbids_descendant'
+        assertion.kind === 'maxDescendants' ||
+        assertion.kind === 'minDescendants' ||
+        assertion.kind === 'requiresChild' ||
+        assertion.kind === 'forbidsChild' ||
+        assertion.kind === 'requiresDescendant' ||
+        assertion.kind === 'forbidsDescendant'
       ) {
         rootOnlyRules.push(compiled)
-      } else if (assertion.kind === 'token_only_styles') {
+      } else if (assertion.kind === 'tokenOnlyStyles') {
         globalStyleRules.push(compiled)
+      } else if (assertion.kind === 'validTokens') {
+        globalCssVarRules.push(compiled)
       }
     }
   }
@@ -1519,7 +1933,12 @@ function compileRulesIndex(patterns: readonly PatternSpec[]): {
     globalDsRules,
     globalHtmlRules,
     globalStyleRules,
+    globalCssVarRules,
     rootOnlyRules,
+    rootSiblingOrderRules,
+    rootUniquePropRules,
+    anatomyByComponent,
+    wildcardAnatomy,
     ancestorSelectors,
     ancestorByComponent,
     ancestorByHtmlTag,
@@ -1595,10 +2014,11 @@ function formatUseInsteadSuggestion(useInstead: string | undefined): string | un
 
 function isElementLevelAssertion(kind: PatternRule['assert']['kind']): boolean {
   return (
-    kind === 'no_raw_html' ||
-    kind === 'prop_constraints' ||
-    kind === 'token_only_styles' ||
-    kind === 'forbidden_component'
+    kind === 'noRawHtml' ||
+    kind === 'propConstraints' ||
+    kind === 'tokenOnlyStyles' ||
+    kind === 'validTokens' ||
+    kind === 'forbidsComponent'
   )
 }
 
@@ -1693,6 +2113,8 @@ export type EvaluatePatternsOptions = {
   tree: CompositionNode | CompositionNode[]
   patterns: readonly PatternSpec[]
   patternConfig?: PatternConfig
+  /** Optional DS tokens enabling `validTokens` validation and token-aware `tokenOnlyStyles` suggestions/fixes. */
+  tokens?: readonly DocToken[]
   suppressedFingerprints?: ReadonlySet<string>
   /**
    * True when evaluating a partial subset of project files (e.g. a single-file or subdirectory
@@ -1901,12 +2323,14 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
     tree,
     patterns,
     patternConfig,
+    tokens,
     suppressedFingerprints,
     partialScope = false,
     metricsScope,
     callerContextFilesOut,
   } = options
   const roots = Array.isArray(tree) ? tree : [tree]
+  const tokenMatcher = tokens && tokens.length > 0 ? new TokenMatcher(tokens) : undefined
 
   const transparentComponents = new Set(patternConfig?.transparentComponents ?? [])
   const transparentHtmlTags = new Set(
@@ -1947,8 +2371,10 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
   const elementBaselineOrdinals = new Map<string, number>()
   const contextualBaselineOrdinals = new Map<string, number>()
 
-  const ruleIndex = compileRulesIndex(patterns)
+  const ruleIndex = compileRulesIndex(patterns, patternConfig?.overrides)
   const {
+    anatomyByComponent,
+    wildcardAnatomy,
     ancestorSelectors,
     ancestorByComponent,
     ancestorByHtmlTag,
@@ -1956,37 +2382,6 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
     parentSelectors,
   } = ruleIndex
   const ancestorMatchCounts = new Int32Array(ancestorSelectors.length)
-
-  // Pre-index patterns with anatomy by root component for O(1) lookup.
-  const anatomyByComponent = new Map<
-    string,
-    { pattern: PatternSpec; compiled: CompiledAnatomyNode }[]
-  >()
-  const wildcardAnatomy: { pattern: PatternSpec; compiled: CompiledAnatomyNode }[] = []
-
-  for (const pattern of patterns) {
-    if (!pattern.anatomy) {
-      continue
-    }
-
-    const compiled = compileAnatomyNode(pattern.anatomy)
-    const entry = { pattern, compiled }
-
-    if (compiled.selector.wildcardPrefixes) {
-      wildcardAnatomy.push(entry)
-    } else if (compiled.selector.exactComponents) {
-      for (const comp of compiled.selector.exactComponents) {
-        let bucket = anatomyByComponent.get(comp)
-
-        if (!bucket) {
-          bucket = []
-          anatomyByComponent.set(comp, bucket)
-        }
-
-        bucket.push(entry)
-      }
-    }
-  }
 
   const ancestors: CompositionNode[] = []
   const callSiteStack: string[] = []
@@ -2340,6 +2735,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
     severity: 'info' | 'warning' | 'error'
     message: string
     suggestion?: string
+    fix?: FindingFix
     node: CompositionNode
     siblingOrdinal: number
     elementLevel: boolean
@@ -2347,6 +2743,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
     downwardCallerDependent?: boolean
     placeholders?: PlaceholderValues
     styleOccurrence?: InlineStyleOccurrence
+    cssVarRef?: CssVarReference
     propViolation?: {
       prop: string
       value?: string | number | boolean
@@ -2364,10 +2761,11 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
       downwardCallerDependent = false,
       placeholders = {},
       styleOccurrence,
+      cssVarRef,
       propViolation,
     } = params
     const structuralPath = pathSegments.join('>')
-    const sourceLoc = styleOccurrence?.sourceLoc ?? node.sourceLoc
+    const sourceLoc = styleOccurrence?.sourceLoc ?? cssVarRef?.sourceLoc ?? node.sourceLoc
     const file = extractFileFromSourceLoc(sourceLoc)
     const callSiteLoc = node.callSiteLoc ?? callSiteStack.at(-1)
     const callChain =
@@ -2379,9 +2777,11 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
 
     const subKey = styleOccurrence
       ? `${styleOccurrence.property}${styleOccurrence.value !== undefined ? `=${styleOccurrence.value}` : ''}`
-      : propViolation
-        ? `prop:${propViolation.prop}`
-        : undefined
+      : cssVarRef
+        ? `${cssVarRef.property ?? ''}=${cssVarRef.name}`
+        : propViolation
+          ? `prop:${propViolation.prop}`
+          : undefined
 
     // Bug #14: Element-level assertions deduplicate by (patternId, ruleId, sourceLoc)
     let elementLocKey: string | undefined
@@ -2571,9 +2971,18 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
       severity,
       message,
       ...(suggestion !== undefined ? { suggestion } : {}),
+      ...(params.fix !== undefined ? { fix: params.fix } : {}),
       ...(node.kind === 'ds' ? { componentName: node.component } : {}),
-      ...(styleOccurrence ? { styleProperty: styleOccurrence.property } : {}),
-      ...(styleOccurrence?.value !== undefined ? { styleValue: styleOccurrence.value } : {}),
+      ...(styleOccurrence
+        ? { styleProperty: styleOccurrence.property }
+        : cssVarRef?.property !== undefined
+          ? { styleProperty: cssVarRef.property }
+          : {}),
+      ...(styleOccurrence?.value !== undefined
+        ? { styleValue: styleOccurrence.value }
+        : cssVarRef
+          ? { styleValue: cssVarRef.name }
+          : {}),
       structuralPath,
       ...(sourceLoc !== undefined ? { sourceLoc } : {}),
       ...(!elementLevel && callSiteLoc ? { callSiteLoc } : {}),
@@ -2622,6 +3031,276 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
     return file !== undefined && metricsScope.has(file)
   }
 
+  function projectSemanticListFlat(list: readonly CompositionNode[]): CompositionNode[] {
+    const out: CompositionNode[] = []
+
+    function walk(items: readonly CompositionNode[]): void {
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i]
+
+        if (
+          item.kind !== 'branch' &&
+          isTransparentNode(item, transparentComponents, transparentHtmlTags)
+        ) {
+          walk(item.children)
+        } else {
+          out.push(item)
+        }
+      }
+    }
+
+    walk(list)
+
+    return out
+  }
+
+  function findSemanticSiblingsContext(target: CompositionNode): {
+    siblings: CompositionNode[]
+    targetIndex: number
+    hasDynamicSiblingContainer: boolean
+  } {
+    let parentChildren: readonly CompositionNode[] = roots
+    let hasDynamicSiblingContainer = false
+
+    for (let i = ancestors.length - 1; i >= 0; i--) {
+      const anc = ancestors[i]
+
+      if (anc.kind !== 'branch' && anc.hasDynamicChildren) {
+        hasDynamicSiblingContainer = true
+      }
+
+      if (!isTransparentNode(anc, transparentComponents, transparentHtmlTags)) {
+        parentChildren = anc.children
+        break
+      }
+    }
+
+    function containsTarget(items: readonly CompositionNode[]): boolean {
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i]
+
+        if (item === target) {
+          return true
+        }
+
+        if (item.kind === 'branch') {
+          if (item.branches.some((b) => containsTarget(b))) {
+            return true
+          }
+        } else if (isTransparentNode(item, transparentComponents, transparentHtmlTags)) {
+          if (containsTarget(item.children)) {
+            return true
+          }
+        }
+      }
+
+      return false
+    }
+
+    const siblings: CompositionNode[] = []
+
+    function expand(items: readonly CompositionNode[]): void {
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i]
+
+        if (item === target) {
+          siblings.push(item)
+          continue
+        }
+
+        if (item.kind === 'branch') {
+          let expandedBranch = false
+
+          for (const branch of item.branches) {
+            if (containsTarget(branch)) {
+              expand(branch)
+              expandedBranch = true
+              break
+            }
+          }
+
+          if (!expandedBranch) {
+            siblings.push(item)
+          }
+        } else if (isTransparentNode(item, transparentComponents, transparentHtmlTags)) {
+          if (item.hasDynamicChildren) {
+            hasDynamicSiblingContainer = true
+          }
+
+          expand(item.children)
+        } else {
+          siblings.push(item)
+        }
+      }
+    }
+
+    expand(parentChildren)
+
+    return {
+      siblings,
+      targetIndex: siblings.indexOf(target),
+      hasDynamicSiblingContainer,
+    }
+  }
+
+  function matchesSiblingEntry(
+    entry: CompositionNode,
+    match: CompiledSelector,
+    edge?: 'first' | 'last',
+  ): boolean {
+    if (entry.kind !== 'branch') {
+      return matchesCompiledSelector(entry, match)
+    }
+
+    for (const branch of entry.branches) {
+      const flat = projectSemanticListFlat(branch)
+
+      if (flat.length === 0) {
+        continue
+      }
+
+      if (edge === 'first') {
+        if (matchesSiblingEntry(flat[0], match, 'first')) {
+          return true
+        }
+      } else if (edge === 'last') {
+        if (matchesSiblingEntry(flat.at(-1)!, match, 'last')) {
+          return true
+        }
+      } else if (flat.some((item) => matchesSiblingEntry(item, match))) {
+        return true
+      }
+    }
+
+    return false
+  }
+
+  function checkSiblingOrderList(
+    list: readonly CompositionNode[],
+    compiled: CompiledRule,
+    reportNode: CompositionNode | undefined,
+    siblingOrdinal: number,
+    upwardCallerDependent: boolean,
+    downwardCallerDependent: boolean,
+  ): void {
+    const order = compiled.orderSelectors!
+    const projected = flattenListForAnatomy(
+      list,
+      'semantic',
+      transparentComponents,
+      transparentHtmlTags,
+    )
+    let maxSeenIdx = -1
+
+    for (let i = 0; i < projected.length; i++) {
+      const child = projected[i]
+      let matchedOrderIdx = -1
+
+      for (let o = 0; o < order.length; o++) {
+        if (matchesCompiledSelector(child, order[o])) {
+          matchedOrderIdx = o
+          break
+        }
+      }
+
+      if (matchedOrderIdx === -1) {
+        continue
+      }
+
+      if (matchedOrderIdx < maxSeenIdx) {
+        pushFinding({
+          pattern: compiled.pattern,
+          ruleId: compiled.rule.id,
+          severity: compiled.severity,
+          message: compiled.rule.message,
+          suggestion: compiled.rule.suggestion,
+          node: reportNode ?? child,
+          siblingOrdinal,
+          elementLevel: false,
+          upwardCallerDependent,
+          downwardCallerDependent,
+        })
+
+        return
+      }
+
+      maxSeenIdx = matchedOrderIdx
+    }
+  }
+
+  function checkUniquePropInList(
+    startNodes: readonly CompositionNode[],
+    compiled: CompiledRule,
+    propName: string,
+    siblingOrdinal: number,
+    upwardCallerDependent: boolean,
+    downwardCallerDependent: boolean,
+  ): void {
+    const match = compiled.match!
+    const stopAt = compiled.stopAt
+    const whenSelector = compiled.when
+    const includeNestedScopes =
+      compiled.rule.assert.kind === 'uniqueProp' ? compiled.rule.assert.includeNestedScopes : false
+    const hasStop = stopAt !== undefined || boundarySelector !== undefined
+
+    function walk(
+      nodes: readonly CompositionNode[],
+      seen: Map<string | number | boolean, CompositionNode>,
+    ): void {
+      for (let i = 0; i < nodes.length; i++) {
+        const child = nodes[i]
+
+        if (child.kind === 'branch') {
+          for (const branch of child.branches) {
+            walk(branch, new Map(seen))
+          }
+
+          continue
+        }
+
+        if (hasStop && isStopped(child, stopAt, boundarySelector)) {
+          continue
+        }
+
+        const isNestedScope =
+          !includeNestedScopes &&
+          whenSelector !== undefined &&
+          matchesCompiledSelector(child, whenSelector)
+
+        if (matchesCompiledSelector(child, match) && child.kind !== 'custom') {
+          const val = child.props?.[propName]
+
+          if (val !== undefined) {
+            if (seen.has(val)) {
+              pushFinding({
+                pattern: compiled.pattern,
+                ruleId: compiled.rule.id,
+                severity: compiled.severity,
+                message: compiled.rule.message,
+                suggestion: compiled.rule.suggestion,
+                node: child,
+                siblingOrdinal,
+                elementLevel: false,
+                upwardCallerDependent,
+                downwardCallerDependent,
+                placeholders: { prop: propName, value: val },
+                propViolation: { prop: propName, value: val, annotateMessage: false },
+              })
+            } else {
+              seen.set(val, child)
+            }
+          }
+        }
+
+        if (!isNestedScope && child.children.length > 0) {
+          walk(child.children, seen)
+        }
+      }
+    }
+
+    walk(startNodes, new Map())
+  }
+
   function evaluateRuleOnNode(
     compiled: CompiledRule,
     node: CompositionNode,
@@ -2639,7 +3318,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
       }
     }
 
-    const { pattern, rule, when, condition } = compiled
+    const { pattern, rule, severity, when, condition } = compiled
 
     if (when && !matchesCompiledSelector(node, when)) {
       return
@@ -2652,23 +3331,30 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
     const assertion = rule.assert
     const elementLevel = isElementLevelAssertion(assertion.kind)
     const upwardCallerDependent =
-      assertion.kind === 'requires_ancestor' ||
-      assertion.kind === 'requires_parent' ||
+      assertion.kind === 'requiresAncestor' ||
+      assertion.kind === 'requiresParent' ||
+      assertion.kind === 'forbidsAncestor' ||
+      assertion.kind === 'forbidsParent' ||
+      assertion.kind === 'requiresSibling' ||
+      assertion.kind === 'forbidsSibling' ||
       rule.condition?.ancestor !== undefined ||
       rule.condition?.notAncestor !== undefined ||
       rule.condition?.siblings !== undefined
     const downwardCallerDependent =
-      assertion.kind === 'max_descendants' ||
-      assertion.kind === 'min_descendants' ||
-      assertion.kind === 'requires_child' ||
-      assertion.kind === 'requires_descendant' ||
-      assertion.kind === 'forbids_descendant' ||
+      assertion.kind === 'maxDescendants' ||
+      assertion.kind === 'minDescendants' ||
+      assertion.kind === 'requiresChild' ||
+      assertion.kind === 'forbidsChild' ||
+      assertion.kind === 'requiresDescendant' ||
+      assertion.kind === 'forbidsDescendant' ||
+      assertion.kind === 'siblingOrder' ||
+      assertion.kind === 'uniqueProp' ||
       rule.condition?.descendants !== undefined
 
     const includeRoot = when === undefined
 
     switch (assertion.kind) {
-      case 'max_descendants': {
+      case 'maxDescendants': {
         const count = countScopedDescendantsUpTo({
           root: node,
           match: compiled.match!,
@@ -2678,14 +3364,15 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
           boundarySelector,
           includeNestedScopes: assertion.includeNestedScopes,
           includeRoot,
-          memoCache: compiled.descendantCountCache,
+          inProp: compiled.inProp,
+          memoCache: compiled.inProp ? undefined : compiled.descendantCountCache,
         })
 
         if (count > assertion.max) {
           pushFinding({
             pattern,
             ruleId: rule.id,
-            severity: rule.severity,
+            severity,
             message: rule.message,
             suggestion: rule.suggestion,
             node,
@@ -2699,7 +3386,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
 
         break
       }
-      case 'min_descendants': {
+      case 'minDescendants': {
         const count = countScopedDescendantsUpTo({
           root: node,
           match: compiled.match!,
@@ -2709,7 +3396,8 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
           boundarySelector,
           includeNestedScopes: assertion.includeNestedScopes,
           includeRoot,
-          memoCache: compiled.descendantCountCache,
+          inProp: compiled.inProp,
+          memoCache: compiled.inProp ? undefined : compiled.descendantCountCache,
         })
 
         if (count < assertion.min) {
@@ -2721,10 +3409,11 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
               stopAt: compiled.stopAt,
               boundarySelector,
               includeNestedScopes: assertion.includeNestedScopes,
+              inProp: compiled.inProp,
               transparentComponents,
               transparentHtmlTags,
               descendIntoDs: compiled.descendIntoDs,
-              memoCache: compiled.unknownSubtreeCache,
+              memoCache: compiled.inProp ? undefined : compiled.unknownSubtreeCache,
             })
           ) {
             if (isNodeInMetricsScope(node)) {
@@ -2734,7 +3423,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
             pushFinding({
               pattern,
               ruleId: rule.id,
-              severity: rule.severity,
+              severity,
               message: rule.message,
               suggestion: rule.suggestion,
               node,
@@ -2749,14 +3438,15 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
 
         break
       }
-      case 'requires_child': {
-        const depth = assertion.depth ?? 'semantic_child'
+      case 'requiresChild': {
+        const depth = assertion.depth ?? 'semantic'
         const ok = hasRequiredChild({
           root: node,
           match: compiled.match!,
           depth,
           stopAt: compiled.stopAt,
           boundarySelector,
+          inProp: compiled.inProp,
           transparentComponents,
           transparentHtmlTags,
           semanticCache,
@@ -2771,6 +3461,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
               stopAt: compiled.stopAt,
               boundarySelector,
               includeNestedScopes: false,
+              inProp: compiled.inProp,
               transparentComponents,
               transparentHtmlTags,
             })
@@ -2782,7 +3473,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
             pushFinding({
               pattern,
               ruleId: rule.id,
-              severity: rule.severity,
+              severity,
               message: rule.message,
               suggestion: rule.suggestion,
               node,
@@ -2796,73 +3487,25 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
 
         break
       }
-      case 'requires_descendant': {
-        const count = countScopedDescendantsUpTo({
+      case 'forbidsChild': {
+        const depth = assertion.depth ?? 'semantic'
+        const found = hasRequiredChild({
           root: node,
           match: compiled.match!,
-          limit: 1,
-          whenSelector: when,
+          depth,
           stopAt: compiled.stopAt,
           boundarySelector,
-          includeNestedScopes: assertion.includeNestedScopes,
-          includeRoot,
-          memoCache: compiled.descendantCountCache,
+          inProp: compiled.inProp,
+          transparentComponents,
+          transparentHtmlTags,
+          semanticCache,
         })
 
-        if (count === 0) {
-          if (
-            hasUnknownSubtree({
-              root: node,
-              depth: 'descendant',
-              whenSelector: when,
-              stopAt: compiled.stopAt,
-              boundarySelector,
-              includeNestedScopes: assertion.includeNestedScopes,
-              transparentComponents,
-              transparentHtmlTags,
-              descendIntoDs: compiled.descendIntoDs,
-              memoCache: compiled.unknownSubtreeCache,
-            })
-          ) {
-            if (isNodeInMetricsScope(node)) {
-              skippedUnknownChecks.unknownSubtree += 1
-            }
-          } else {
-            pushFinding({
-              pattern,
-              ruleId: rule.id,
-              severity: rule.severity,
-              message: rule.message,
-              suggestion: rule.suggestion,
-              node,
-              siblingOrdinal,
-              elementLevel,
-              upwardCallerDependent,
-              downwardCallerDependent,
-            })
-          }
-        }
-
-        break
-      }
-      case 'forbids_descendant': {
-        const count = countScopedDescendantsUpTo({
-          root: node,
-          match: compiled.match!,
-          limit: 1,
-          whenSelector: when,
-          stopAt: compiled.stopAt,
-          boundarySelector,
-          includeNestedScopes: assertion.includeNestedScopes,
-          includeRoot,
-          memoCache: compiled.descendantCountCache,
-        })
-
-        if (count > 0) {
+        if (found) {
           pushFinding({
             pattern,
             ruleId: rule.id,
-            severity: rule.severity,
+            severity,
             message: rule.message,
             suggestion: rule.suggestion,
             node,
@@ -2875,7 +3518,89 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
 
         break
       }
-      case 'requires_ancestor': {
+      case 'requiresDescendant': {
+        const count = countScopedDescendantsUpTo({
+          root: node,
+          match: compiled.match!,
+          limit: 1,
+          whenSelector: when,
+          stopAt: compiled.stopAt,
+          boundarySelector,
+          includeNestedScopes: assertion.includeNestedScopes,
+          includeRoot,
+          inProp: compiled.inProp,
+          memoCache: compiled.inProp ? undefined : compiled.descendantCountCache,
+        })
+
+        if (count === 0) {
+          if (
+            hasUnknownSubtree({
+              root: node,
+              depth: 'descendant',
+              whenSelector: when,
+              stopAt: compiled.stopAt,
+              boundarySelector,
+              includeNestedScopes: assertion.includeNestedScopes,
+              inProp: compiled.inProp,
+              transparentComponents,
+              transparentHtmlTags,
+              descendIntoDs: compiled.descendIntoDs,
+              memoCache: compiled.inProp ? undefined : compiled.unknownSubtreeCache,
+            })
+          ) {
+            if (isNodeInMetricsScope(node)) {
+              skippedUnknownChecks.unknownSubtree += 1
+            }
+          } else {
+            pushFinding({
+              pattern,
+              ruleId: rule.id,
+              severity,
+              message: rule.message,
+              suggestion: rule.suggestion,
+              node,
+              siblingOrdinal,
+              elementLevel,
+              upwardCallerDependent,
+              downwardCallerDependent,
+            })
+          }
+        }
+
+        break
+      }
+      case 'forbidsDescendant': {
+        const count = countScopedDescendantsUpTo({
+          root: node,
+          match: compiled.match!,
+          limit: 1,
+          whenSelector: when,
+          stopAt: compiled.stopAt,
+          boundarySelector,
+          includeNestedScopes: assertion.includeNestedScopes,
+          includeRoot,
+          inProp: compiled.inProp,
+          memoCache: compiled.inProp ? undefined : compiled.descendantCountCache,
+        })
+
+        if (count > 0) {
+          pushFinding({
+            pattern,
+            ruleId: rule.id,
+            severity,
+            message: rule.message,
+            suggestion: rule.suggestion,
+            node,
+            siblingOrdinal,
+            elementLevel,
+            upwardCallerDependent,
+            downwardCallerDependent,
+          })
+        }
+
+        break
+      }
+      case 'requiresAncestor': {
         if (!when) {
           break
         }
@@ -2896,7 +3621,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
             pushFinding({
               pattern,
               ruleId: rule.id,
-              severity: rule.severity,
+              severity,
               message: rule.message,
               suggestion: rule.suggestion,
               node,
@@ -2910,12 +3635,38 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
 
         break
       }
-      case 'requires_parent': {
+      case 'forbidsAncestor': {
         if (!when) {
           break
         }
 
-        const depth = assertion.depth ?? 'semantic_child'
+        const hasAncestor =
+          compiled.matchAncestorIdx !== undefined &&
+          ancestorMatchCounts[compiled.matchAncestorIdx] > 0
+
+        if (hasAncestor) {
+          pushFinding({
+            pattern,
+            ruleId: rule.id,
+            severity,
+            message: rule.message,
+            suggestion: rule.suggestion,
+            node,
+            siblingOrdinal,
+            elementLevel,
+            upwardCallerDependent,
+            downwardCallerDependent,
+          })
+        }
+
+        break
+      }
+      case 'requiresParent': {
+        if (!when) {
+          break
+        }
+
+        const depth = assertion.depth ?? 'semantic'
         let parentNode: CompositionNode | undefined
 
         if (depth === 'immediate') {
@@ -2940,7 +3691,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
             pushFinding({
               pattern,
               ruleId: rule.id,
-              severity: rule.severity,
+              severity,
               message: rule.message,
               suggestion: rule.suggestion,
               node,
@@ -2954,7 +3705,140 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
 
         break
       }
-      case 'forbidden_component': {
+      case 'forbidsParent': {
+        if (!when) {
+          break
+        }
+
+        const depth = assertion.depth ?? 'semantic'
+        let parentNode: CompositionNode | undefined
+
+        if (depth === 'immediate') {
+          parentNode = ancestors.at(-1)
+        } else {
+          for (let i = ancestors.length - 1; i >= 0; i--) {
+            if (!isTransparentNode(ancestors[i], transparentComponents, transparentHtmlTags)) {
+              parentNode = ancestors[i]
+              break
+            }
+          }
+        }
+
+        if (parentNode !== undefined && matchesCompiledSelector(parentNode, compiled.match!)) {
+          pushFinding({
+            pattern,
+            ruleId: rule.id,
+            severity,
+            message: rule.message,
+            suggestion: rule.suggestion,
+            node,
+            siblingOrdinal,
+            elementLevel,
+            upwardCallerDependent,
+            downwardCallerDependent,
+          })
+        }
+
+        break
+      }
+      case 'requiresSibling':
+      case 'forbidsSibling': {
+        if (!when) {
+          break
+        }
+
+        const { siblings, targetIndex, hasDynamicSiblingContainer } =
+          findSemanticSiblingsContext(node)
+
+        if (targetIndex === -1) {
+          break
+        }
+
+        let foundMatch = false
+
+        if (assertion.adjacent) {
+          const prev = targetIndex > 0 ? siblings[targetIndex - 1] : undefined
+          const next = targetIndex + 1 < siblings.length ? siblings[targetIndex + 1] : undefined
+          foundMatch = Boolean(
+            (prev && matchesSiblingEntry(prev, compiled.match!, 'last')) ||
+            (next && matchesSiblingEntry(next, compiled.match!, 'first')),
+          )
+        } else {
+          for (let i = 0; i < siblings.length; i++) {
+            if (i === targetIndex) {
+              continue
+            }
+
+            if (matchesSiblingEntry(siblings[i], compiled.match!)) {
+              foundMatch = true
+              break
+            }
+          }
+        }
+
+        if (assertion.kind === 'requiresSibling' && !foundMatch) {
+          if (
+            hasDynamicSiblingContainer ||
+            unknownAncestorDepth > 0 ||
+            isPartialRootTopLevel(node)
+          ) {
+            if (isNodeInMetricsScope(node)) {
+              skippedUnknownChecks.unknownAncestor += 1
+            }
+          } else {
+            pushFinding({
+              pattern,
+              ruleId: rule.id,
+              severity,
+              message: rule.message,
+              suggestion: rule.suggestion,
+              node,
+              siblingOrdinal,
+              elementLevel,
+              upwardCallerDependent,
+              downwardCallerDependent,
+            })
+          }
+        } else if (assertion.kind === 'forbidsSibling' && foundMatch) {
+          pushFinding({
+            pattern,
+            ruleId: rule.id,
+            severity,
+            message: rule.message,
+            suggestion: rule.suggestion,
+            node,
+            siblingOrdinal,
+            elementLevel,
+            upwardCallerDependent,
+            downwardCallerDependent,
+          })
+        }
+
+        break
+      }
+      case 'siblingOrder': {
+        checkSiblingOrderList(
+          node.children,
+          compiled,
+          node,
+          siblingOrdinal,
+          upwardCallerDependent,
+          downwardCallerDependent,
+        )
+        break
+      }
+      case 'uniqueProp': {
+        checkUniquePropInList(
+          node.children,
+          compiled,
+          assertion.prop,
+          siblingOrdinal,
+          upwardCallerDependent,
+          downwardCallerDependent,
+        )
+        break
+      }
+      case 'forbidsComponent': {
         const matched = compiled.match
           ? matchesCompiledSelector(node, compiled.match)
           : Boolean(when)
@@ -2964,13 +3848,22 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
             rule.suggestion === undefined
               ? formatUseInsteadSuggestion(assertion.useInstead)
               : rule.suggestion
+          const fix: FindingFix | undefined =
+            assertion.useInstead && COMPONENT_NAME_RE.test(assertion.useInstead)
+              ? {
+                  kind: 'replaceComponent',
+                  replacement: assertion.useInstead,
+                  description: `Replace ${nodeLabel(node)} with ${assertion.useInstead}`,
+                }
+              : undefined
 
           pushFinding({
             pattern,
             ruleId: rule.id,
-            severity: rule.severity,
+            severity,
             message: rule.message,
             suggestion: defaultSuggestion,
+            ...(fix ? { fix } : {}),
             node,
             siblingOrdinal,
             elementLevel,
@@ -2982,7 +3875,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
 
         break
       }
-      case 'prop_constraints': {
+      case 'propConstraints': {
         if (
           !when ||
           node.kind === 'custom' ||
@@ -3008,6 +3901,14 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
             if (isEmptyString || (val === undefined && !isDynamic && !node.hasSpreadProps)) {
               violated = true
             }
+          } else if ('present' in constraint) {
+            if (val === undefined && !isDynamic && !node.hasSpreadProps) {
+              violated = true
+            }
+          } else if ('absent' in constraint) {
+            if (val !== undefined || isDynamic) {
+              violated = true
+            }
           } else if (val !== undefined) {
             if (!matchesPropConstraint(val, false, constraint)) {
               violated = true
@@ -3018,7 +3919,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
             pushFinding({
               pattern,
               ruleId: rule.id,
-              severity: rule.severity,
+              severity,
               message: rule.message,
               suggestion: rule.suggestion,
               node,
@@ -3034,43 +3935,88 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
 
         break
       }
-      case 'no_raw_html': {
-        if (node.kind === 'html' && assertion.tags.includes(node.tag)) {
-          const defaultSuggestion =
-            rule.suggestion === undefined
-              ? formatUseInsteadSuggestion(assertion.useInstead)
-              : rule.suggestion
+      case 'noRawHtml': {
+        if (node.kind === 'html') {
+          const isMatch = Array.isArray(assertion.tags)
+            ? assertion.tags.includes(node.tag)
+            : Object.hasOwn(assertion.tags, node.tag)
 
-          pushFinding({
-            pattern,
-            ruleId: rule.id,
-            severity: rule.severity,
-            message: rule.message,
-            suggestion: defaultSuggestion,
-            node,
-            siblingOrdinal,
-            elementLevel,
-            upwardCallerDependent,
-            downwardCallerDependent,
-            placeholders: { tag: node.tag, useInstead: assertion.useInstead },
-          })
+          if (isMatch) {
+            const mappedReplacement = Array.isArray(assertion.tags)
+              ? assertion.useInstead
+              : (assertion.tags[node.tag] ?? assertion.useInstead)
+            const defaultSuggestion =
+              rule.suggestion === undefined
+                ? formatUseInsteadSuggestion(mappedReplacement)
+                : rule.suggestion
+            const fix: FindingFix | undefined =
+              mappedReplacement && COMPONENT_NAME_RE.test(mappedReplacement)
+                ? {
+                    kind: 'replaceTag',
+                    replacement: mappedReplacement,
+                    description: `Replace <${node.tag}> with <${mappedReplacement}>`,
+                  }
+                : undefined
+
+            pushFinding({
+              pattern,
+              ruleId: rule.id,
+              severity,
+              message: rule.message,
+              suggestion: defaultSuggestion,
+              ...(fix ? { fix } : {}),
+              node,
+              siblingOrdinal,
+              elementLevel,
+              upwardCallerDependent,
+              downwardCallerDependent,
+              placeholders: { tag: node.tag, useInstead: mappedReplacement },
+            })
+          }
         }
 
         break
       }
-      case 'token_only_styles': {
+      case 'tokenOnlyStyles': {
         if (node.kind !== 'custom' && node.kind !== 'branch') {
           if (node.inlineStyleOccurrences?.length) {
             for (let i = 0; i < node.inlineStyleOccurrences.length; i++) {
               const occ = node.inlineStyleOccurrences[i]
 
               if (assertion.properties.includes(occ.category)) {
+                const occFile = extractFileFromSourceLoc(occ.sourceLoc ?? node.sourceLoc)
+                const styleContext = occFile?.endsWith('.css') ? 'css' : 'js'
+                const tokenMatch = tokenMatcher?.matchStyleValue(
+                  occ.category,
+                  occ.value,
+                  styleContext,
+                )
+
+                let suggestion = rule.suggestion
+                let fix: FindingFix | undefined
+
+                if (tokenMatch) {
+                  const tokenHint = tokenMatch.exact
+                    ? `Use ${tokenMatch.syntax} (${tokenMatch.token.path}) instead of ${occ.value}.`
+                    : `Nearest token: ${tokenMatch.syntax} (${tokenMatch.token.path}, ${tokenMatch.token.values.default}).`
+                  suggestion = suggestion ? `${tokenHint} ${suggestion}` : tokenHint
+
+                  if (tokenMatch.exact) {
+                    fix = {
+                      kind: 'replaceValue',
+                      replacement: tokenMatch.syntax,
+                      description: `Replace ${occ.value} with ${tokenMatch.syntax} (${tokenMatch.token.path})`,
+                    }
+                  }
+                }
+
                 pushFinding({
                   pattern,
                   ruleId: rule.id,
-                  severity: rule.severity,
+                  severity,
                   message: rule.message,
-                  suggestion: rule.suggestion,
+                  suggestion,
+                  ...(fix ? { fix } : {}),
                   node,
                   siblingOrdinal,
                   elementLevel,
@@ -3090,7 +4036,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
                 pushFinding({
                   pattern,
                   ruleId: rule.id,
-                  severity: rule.severity,
+                  severity,
                   message: rule.message,
                   suggestion: rule.suggestion,
                   node,
@@ -3102,6 +4048,100 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
                 break
               }
             }
+          }
+        }
+
+        break
+      }
+      case 'validTokens': {
+        if (
+          !tokenMatcher ||
+          node.kind === 'custom' ||
+          node.kind === 'branch' ||
+          !node.cssVarReferences?.length
+        ) {
+          break
+        }
+
+        for (let i = 0; i < node.cssVarReferences.length; i++) {
+          const ref = node.cssVarReferences[i]
+          const refFile = extractFileFromSourceLoc(ref.sourceLoc ?? node.sourceLoc)
+          const styleContext = refFile?.endsWith('.css') ? 'css' : 'js'
+          const result = tokenMatcher.checkCssVar(ref.name, {
+            prefixes: assertion.prefixes,
+            checkDeprecated: assertion.checkDeprecated,
+            context: styleContext,
+          })
+
+          if (result.status === 'unknown') {
+            const didYouMean =
+              result.suggestions.length > 0
+                ? ` Did you mean ${result.suggestions.map((s) => `"${s}"`).join(', ')}?`
+                : ''
+            const message = `Unknown design system token "${ref.name}".${didYouMean}`
+            const suggestion =
+              result.suggestions.length > 0
+                ? `Replace with ${result.suggestions[0]}.`
+                : rule.suggestion
+            const fix: FindingFix | undefined =
+              result.suggestions.length === 1
+                ? {
+                    kind: 'replaceValue',
+                    replacement: result.suggestions[0],
+                    description: `Replace unknown token ${ref.name} with ${result.suggestions[0]}`,
+                  }
+                : undefined
+
+            pushFinding({
+              pattern,
+              ruleId: rule.id,
+              severity,
+              message,
+              suggestion,
+              ...(fix ? { fix } : {}),
+              node,
+              siblingOrdinal,
+              elementLevel,
+              upwardCallerDependent,
+              downwardCallerDependent,
+              placeholders: {
+                ...(ref.property !== undefined ? { prop: ref.property } : {}),
+                value: ref.name,
+              },
+              cssVarRef: ref,
+            })
+          } else if (result.status === 'deprecated') {
+            const reasonSuffix = result.reason ? `: ${result.reason}` : '.'
+            const message = `Deprecated design system token "${ref.name}" (${result.token.path})${reasonSuffix}`
+            const suggestion = result.replacement
+              ? `Use ${result.replacement.syntax} (${result.replacement.token.path}) instead.`
+              : rule.suggestion
+            const fix: FindingFix | undefined = result.replacement
+              ? {
+                  kind: 'replaceValue',
+                  replacement: result.replacement.token.cssVar,
+                  description: `Replace deprecated token ${ref.name} with ${result.replacement.token.cssVar} (${result.replacement.token.path})`,
+                }
+              : undefined
+
+            pushFinding({
+              pattern,
+              ruleId: rule.id,
+              severity,
+              message,
+              suggestion,
+              ...(fix ? { fix } : {}),
+              node,
+              siblingOrdinal,
+              elementLevel,
+              upwardCallerDependent,
+              downwardCallerDependent,
+              placeholders: {
+                ...(ref.property !== undefined ? { prop: ref.property } : {}),
+                value: ref.name,
+              },
+              cssVarRef: ref,
+            })
           }
         }
 
@@ -3121,6 +4161,10 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
       const { pattern, compiled } = entries[i]
 
       if (!matchesCompiledSelector(node, compiled.selector)) {
+        continue
+      }
+
+      if (compiled.when && !matchesCondition(compiled.when, node)) {
         continue
       }
 
@@ -3178,12 +4222,13 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
           skippedUnknownChecks.unknownSubtree += skippedMissing
         }
 
-        for (const msg of violations) {
+        for (const violation of violations) {
           pushFinding({
             pattern,
             ruleId: 'anatomy',
             severity: compiled.enforceSeverity,
-            message: msg,
+            message: violation.message,
+            ...(violation.suggestion !== undefined ? { suggestion: violation.suggestion } : {}),
             node,
             siblingOrdinal,
             elementLevel: false,
@@ -3317,6 +4362,12 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
           evaluateRuleOnNode(ruleIndex.globalStyleRules[i], node, siblingOrdinal)
         }
       }
+
+      if (ruleIndex.globalCssVarRules.length > 0 && node.cssVarReferences?.length) {
+        for (let i = 0; i < ruleIndex.globalCssVarRules.length; i++) {
+          evaluateRuleOnNode(ruleIndex.globalCssVarRules[i], node, siblingOrdinal)
+        }
+      }
     } else if (node.kind === 'html') {
       const tagRules = ruleIndex.rulesByHtmlTag.get(node.tag)
 
@@ -3336,6 +4387,12 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
       ) {
         for (let i = 0; i < ruleIndex.globalStyleRules.length; i++) {
           evaluateRuleOnNode(ruleIndex.globalStyleRules[i], node, siblingOrdinal)
+        }
+      }
+
+      if (ruleIndex.globalCssVarRules.length > 0 && node.cssVarReferences?.length) {
+        for (let i = 0; i < ruleIndex.globalCssVarRules.length; i++) {
+          evaluateRuleOnNode(ruleIndex.globalCssVarRules[i], node, siblingOrdinal)
         }
       }
     }
@@ -3532,6 +4589,51 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
     const ordinal = rootOrdinals.get(ordinalKey) ?? 0
     rootOrdinals.set(ordinalKey, ordinal + 1)
     visit(root, ordinal)
+  }
+
+  // Evaluate root-level (unscoped) siblingOrder and uniqueProp rules grouped per file.
+  if (ruleIndex.rootSiblingOrderRules.length > 0 || ruleIndex.rootUniquePropRules.length > 0) {
+    const rootsByFile = new Map<string, CompositionNode[]>()
+
+    for (let i = 0; i < roots.length; i++) {
+      const rootFile = extractFileFromSourceLoc(roots[i].sourceLoc) ?? ''
+      let group = rootsByFile.get(rootFile)
+
+      if (!group) {
+        group = []
+        rootsByFile.set(rootFile, group)
+      }
+
+      group.push(roots[i])
+    }
+
+    for (const [fileKey, fileRoots] of rootsByFile) {
+      for (const compiled of ruleIndex.rootSiblingOrderRules) {
+        if (compiled.include && (!fileKey || !matchesGlobList(fileKey, compiled.include))) {
+          continue
+        }
+
+        if (compiled.exclude && fileKey && matchesGlobList(fileKey, compiled.exclude)) {
+          continue
+        }
+
+        checkSiblingOrderList(fileRoots, compiled, undefined, 0, false, false)
+      }
+
+      for (const compiled of ruleIndex.rootUniquePropRules) {
+        if (compiled.include && (!fileKey || !matchesGlobList(fileKey, compiled.include))) {
+          continue
+        }
+
+        if (compiled.exclude && fileKey && matchesGlobList(fileKey, compiled.exclude)) {
+          continue
+        }
+
+        if (compiled.rule.assert.kind === 'uniqueProp') {
+          checkUniquePropInList(fileRoots, compiled, compiled.rule.assert.prop, 0, false, false)
+        }
+      }
+    }
   }
 
   // Layout wrappers (`dsTransparent` and `rawLayoutHtml`) are intentionally excluded from both

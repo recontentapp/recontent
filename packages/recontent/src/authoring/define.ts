@@ -8,6 +8,7 @@ import {
   NormalizedGuidesConfig,
   NormalizedIntrospectionConfig,
   NormalizedPatternsConfig,
+  PatternSeverityOverride,
   PatternsConfigInput,
   RecontentPlugin,
   isRawToken,
@@ -257,6 +258,11 @@ export type DefineThemesInput =
   | Record<string, Record<string, ThemeOverride> | ThemeAxisDefinition>
 
 export type DefineConfigInput = {
+  /**
+   * Inherit tokens, components, types, guides, and composition patterns from a published
+   * design system package (e.g. `'@acme/ds'`) or a relative path to a `recontent.json` snapshot.
+   */
+  extends?: string
   tokens?: {
     ref?: TokenTree
     system?: TokenTree
@@ -575,10 +581,41 @@ function normalizePatterns(
 
   const config = patterns as Exclude<PatternsConfigInput, readonly unknown[]>
 
-  if (!Array.isArray(config.patterns)) {
+  if (config.patterns !== undefined && !Array.isArray(config.patterns)) {
     throw new TypeError(
       "defineConfig's `patterns.patterns` must be an array of PatternSpec objects.",
     )
+  }
+
+  let overrides: Record<string, PatternSeverityOverride> | undefined
+
+  if (config.overrides !== undefined) {
+    if (
+      typeof config.overrides !== 'object' ||
+      config.overrides === null ||
+      Array.isArray(config.overrides)
+    ) {
+      throw new TypeError(
+        'defineConfig\'s `patterns.overrides` must be an object mapping pattern or rule IDs to "off" | "info" | "warning" | "error".',
+      )
+    }
+
+    const validSeverities = new Set(['off', 'info', 'warning', 'error'])
+    const out: Record<string, PatternSeverityOverride> = {}
+
+    for (const [key, val] of Object.entries(config.overrides)) {
+      if (typeof val !== 'string' || !validSeverities.has(val)) {
+        throw new Error(
+          `defineConfig's \`patterns.overrides[${JSON.stringify(key)}]\` must be "off", "info", "warning", or "error".`,
+        )
+      }
+
+      out[key] = val
+    }
+
+    if (Object.keys(out).length > 0) {
+      overrides = out
+    }
   }
 
   const ignorePatterns = validateStringOrArray(config.ignorePatterns, 'patterns.ignorePatterns')
@@ -618,13 +655,14 @@ function normalizePatterns(
   }
 
   return {
-    patterns: Array.from(config.patterns),
+    patterns: config.patterns ? Array.from(config.patterns) : [],
     ...(ignorePatterns !== undefined ? { ignorePatterns } : {}),
     ...(transparentComponents !== undefined ? { transparentComponents } : {}),
     ...(boundaryComponents !== undefined ? { boundaryComponents } : {}),
     ...(transparentHtmlTags !== undefined ? { transparentHtmlTags } : {}),
     ...(interactiveHtmlTags !== undefined ? { interactiveHtmlTags } : {}),
     ...(nonVisualComponents !== undefined ? { nonVisualComponents } : {}),
+    ...(overrides !== undefined ? { overrides } : {}),
     ...(config.maxInlineDepth !== undefined ? { maxInlineDepth: config.maxInlineDepth } : {}),
     ...(config.maxInlinedNodes !== undefined ? { maxInlinedNodes: config.maxInlinedNodes } : {}),
   }
@@ -804,19 +842,33 @@ export function defineConfig(input: DefineConfigInput): Config {
     }
   }
 
+  let extendsTarget: string | undefined
+
+  if (input.extends !== undefined) {
+    if (typeof input.extends !== 'string' || input.extends.trim() === '') {
+      throw new Error("defineConfig's `extends` must be a non-empty package name or snapshot path.")
+    }
+
+    extendsTarget = input.extends.trim()
+  }
+
   const hasLayer =
     input.tokens && (input.tokens.ref || input.tokens.system || input.tokens.components)
 
   if (
+    !extendsTarget &&
     !hasLayer &&
     !input.introspection &&
     input.guides === undefined &&
     input.patterns === undefined
   ) {
-    throw new Error('defineConfig requires tokens, an introspection block, guides, or patterns.')
+    throw new Error(
+      'defineConfig requires extends, tokens, an introspection block, guides, or patterns.',
+    )
   }
 
   return {
+    ...(extendsTarget !== undefined ? { extends: extendsTarget } : {}),
     registry,
     groups,
     diagnostics,

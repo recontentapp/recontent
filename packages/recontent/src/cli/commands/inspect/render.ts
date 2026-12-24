@@ -873,6 +873,23 @@ function componentLine(component: ComponentInfo): string {
   return `- ${code(component.name)} (${tags})${description}`
 }
 
+function patternsForComponents(
+  selected: readonly ComponentInfo[],
+  allPatterns: readonly PatternSpec[] | undefined,
+): PatternSpec[] {
+  if (!allPatterns || allPatterns.length === 0 || selected.length === 0) {
+    return []
+  }
+
+  const names = selected.map((c) => c.name)
+
+  return allPatterns.filter((pattern) =>
+    pattern.relatedComponents.some((rc) =>
+      names.some((name) => rc === name || rc.startsWith(`${name}.`) || name.startsWith(`${rc}.`)),
+    ),
+  )
+}
+
 export function renderComponents(
   components: ComponentInfo[],
   options: {
@@ -881,6 +898,8 @@ export function renderComponents(
     /** Full snapshot component list, used to resolve replacement targets accurately. */
     allComponents?: readonly ComponentInfo[]
     types: TypeInfo[]
+    /** Optional patterns for component <-> pattern cross-linking. */
+    patterns?: readonly PatternSpec[]
     /** See `sharedDeclarations`, over all components, not only the selected ones. */
     shared?: Set<string>
     /** Only these props, in full. */
@@ -894,6 +913,7 @@ export function renderComponents(
     summary,
     allComponents = components,
     types,
+    patterns,
     shared = new Set(),
     props: only,
     deprecated: deprecatedOnly = false,
@@ -902,6 +922,7 @@ export function renderComponents(
   const filtered = deprecatedOnly
     ? components.filter((component) => component.deprecated)
     : components
+  const relatedPatterns = summary ? [] : patternsForComponents(filtered, patterns)
 
   if (format === 'json') {
     const shown = only ? filtered.map((component) => narrowed(component, only)) : filtered
@@ -918,6 +939,17 @@ export function renderComponents(
           ]),
           types,
         ),
+        ...(relatedPatterns.length > 0
+          ? {
+              patterns: relatedPatterns.map((p) => ({
+                id: p.id,
+                name: p.name,
+                ...(p.category ? { category: p.category } : {}),
+                status: p.status,
+                ...(p.description ? { description: p.description } : {}),
+              })),
+            }
+          : {}),
       },
       null,
       2,
@@ -1035,6 +1067,10 @@ export function renderComponents(
     )
   }
 
+  if (relatedPatterns.length > 0) {
+    sections.push(['## Patterns', '', ...relatedPatterns.map(patternLine)].join('\n'))
+  }
+
   if (!only) {
     const first = filtered[0]
     const nextHints: Hint[] = []
@@ -1080,6 +1116,10 @@ export function renderComponents(
 
       if (type) {
         nextHints.push({ target: 'types', query: [type] })
+      }
+
+      if (relatedPatterns[0]) {
+        nextHints.push({ target: 'patterns', query: [relatedPatterns[0].id] })
       }
     }
 
@@ -1305,8 +1345,12 @@ function patternLine(pattern: PatternSpec): string {
     ? ` · ${inlineCode(formatAnatomySummary(pattern.anatomy))}${pattern.anatomy.enforce ? '' : ' (not enforced)'}`
     : ''
   const ruleCount = plural(pattern.rules.length, 'rule')
+  const meta = [...(pattern.category ? [pattern.category] : []), pattern.status, ruleCount].join(
+    ', ',
+  )
+  const desc = pattern.description ? ` — ${escapeText(pattern.description)}` : ''
 
-  return `- ${code(pattern.id)} (${pattern.category}, ${pattern.status}, ${ruleCount}) — ${escapeText(pattern.description)}${anatomy}`
+  return `- ${code(pattern.id)} (${meta})${desc}${anatomy}`
 }
 
 export function renderPatterns(

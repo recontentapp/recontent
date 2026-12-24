@@ -1,7 +1,11 @@
 import { describe, expect, test } from '@jest/globals'
 import { definePattern, searchSnapshot, selectPatterns, type PatternSpec } from '@recontentapp/core'
 
-import { renderPatterns, renderSearch } from '../../../src/cli/commands/inspect/render.js'
+import {
+  renderComponents,
+  renderPatterns,
+  renderSearch,
+} from '../../../src/cli/commands/inspect/render.js'
 
 const dialogPattern: PatternSpec = definePattern({
   id: 'confirm-dialog',
@@ -18,7 +22,7 @@ const dialogPattern: PatternSpec = definePattern({
       id: 'single-primary',
       severity: 'warning',
       when: { component: 'Dialog.Footer' },
-      assert: { kind: 'max_descendants', match: { component: 'Button' }, max: 2 },
+      assert: { kind: 'maxDescendants', match: { component: 'Button' }, max: 2 },
       message: 'Keep at most 2 buttons.',
     },
   ],
@@ -84,5 +88,46 @@ describe('inspect patterns selection & rendering', () => {
       renderSearch(result, { format: 'json', queries: ['dialog'], themes: [] }),
     )
     expect(json.patterns).toHaveLength(2)
+  })
+
+  test('renderComponents cross-links related patterns in markdown and JSON', () => {
+    const dialogComponent = {
+      name: 'Dialog',
+      sourceFilePath: 'src/Dialog.tsx',
+      import: 'import { Dialog } from "@acme/ds"',
+      documented: true,
+      props: [],
+      inherits: [],
+      references: [],
+    }
+
+    const md = renderComponents([dialogComponent], {
+      format: 'markdown',
+      summary: false,
+      types: [],
+      patterns: [dialogPattern],
+      hints: true,
+    })
+    expect(md).toContain('## Patterns')
+    expect(md).toContain('`confirm-dialog`')
+    expect(md).toContain('recontent inspect patterns confirm-dialog')
+
+    const json = JSON.parse(
+      renderComponents([dialogComponent], {
+        format: 'json',
+        summary: false,
+        types: [],
+        patterns: [dialogPattern],
+      }),
+    )
+    expect(json.patterns).toEqual([
+      {
+        id: 'confirm-dialog',
+        name: 'Confirm Dialog',
+        category: 'overlay',
+        status: 'recommended',
+        description: 'Confirms destructive user actions.',
+      },
+    ])
   })
 })

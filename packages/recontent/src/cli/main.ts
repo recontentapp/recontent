@@ -703,6 +703,16 @@ program
     'Exclude matching source files (repeatable; supports ! negation)',
     (pattern: string, previous: string[] = []) => [...previous, pattern],
   )
+  .option(
+    '--pattern <id>',
+    'Only evaluate patterns with this ID (repeatable)',
+    (id: string, previous: string[] = []) => [...previous, id],
+  )
+  .option(
+    '--rule <id>',
+    'Only evaluate rules with this ID or patternId/ruleId (repeatable)',
+    (id: string, previous: string[] = []) => [...previous, id],
+  )
   .option('--baseline <file>', 'Ignore violations listed in the baseline file')
   .option('--write-baseline <file>', 'Snapshot current violations to a baseline file')
   .option('--prune-baseline <file>', 'Remove stale entries from an existing baseline file')
@@ -765,6 +775,8 @@ Exit codes: 0 clean, 1 violations or pattern validation errors, 2 usage/config/p
         maxWarnings?: string
         quiet?: boolean
         ignorePattern?: string[]
+        pattern?: string[]
+        rule?: string[]
         baseline?: string
         writeBaseline?: string
         pruneBaseline?: string
@@ -877,6 +889,8 @@ Exit codes: 0 clean, 1 violations or pattern validation errors, 2 usage/config/p
         maxWarnings,
         quiet: options.quiet,
         ignorePatterns: options.ignorePattern,
+        patterns: options.pattern,
+        rules: options.rule,
         baseline: options.baseline,
         writeBaseline: options.writeBaseline,
         pruneBaseline: options.pruneBaseline,

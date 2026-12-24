@@ -1,6 +1,7 @@
 import {
   ComponentInfo,
   GuideInfo,
+  PatternSpec,
   buildToken,
   deprecation,
   DocToken,
@@ -31,6 +32,7 @@ export type DocsModel = {
   layers: DocLayer[]
   components: ComponentInfo[]
   guides: GuideInfo[]
+  patterns: PatternSpec[]
 }
 
 export function buildDocsModel(ctx: PluginContext, title: string): DocsModel {
@@ -78,5 +80,6 @@ export function buildDocsModel(ctx: PluginContext, title: string): DocsModel {
     layers,
     components: ctx.components ?? [],
     guides: ctx.guides ?? [],
+    patterns: ctx.patterns ?? [],
   }
 }

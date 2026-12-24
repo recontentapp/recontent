@@ -14,11 +14,69 @@ function formatConstraintCompact(constraint: PropConstraint): string {
     return `!${constraint.forbidden.map(String).join('|')}`
   }
 
+  if ('not' in constraint) {
+    return `!${String(constraint.not)}`
+  }
+
+  if ('absent' in constraint) {
+    return 'absent'
+  }
+
+  if ('present' in constraint) {
+    return 'present'
+  }
+
   return 'required'
 }
 
-/** Compact one-liner representation of a pattern's anatomy for DESIGN.md and CLI lists. */
-export function formatAnatomySummary(node: PatternNode): string {
+function formatCardinalitySuffix(cardinality: PatternNode['cardinality']): string {
+  if (cardinality === undefined || cardinality === '1') {
+    return ''
+  }
+
+  if (cardinality === '0..1') {
+    return '?'
+  }
+
+  if (cardinality === '1..*') {
+    return '+'
+  }
+
+  if (cardinality === '0..*') {
+    return '*'
+  }
+
+  const min = cardinality.min
+  const max = cardinality.max
+
+  if (min === 1 && max === 1) {
+    return ''
+  }
+
+  if ((min === undefined || min === 0) && max === 1) {
+    return '?'
+  }
+
+  if (min === 1 && max === undefined) {
+    return '+'
+  }
+
+  if ((min === undefined || min === 0) && max === undefined) {
+    return '*'
+  }
+
+  if (min !== undefined && max !== undefined) {
+    return min === max ? `{${min}}` : `{${min}..${max}}`
+  }
+
+  if (min !== undefined) {
+    return `{${min}..*}`
+  }
+
+  return `{0..${max}}`
+}
+
+function formatAnatomyNode(node: PatternNode, isRoot: boolean): string {
   const comp = Array.isArray(node.component) ? node.component.join('|') : node.component
   const propParts = node.props
     ? Object.entries(node.props).map(([k, v]) =>
@@ -27,24 +85,33 @@ export function formatAnatomySummary(node: PatternNode): string {
           : `${k}:${formatConstraintCompact(v)}`,
       )
     : []
-  const label = propParts.length > 0 ? `${comp}[${propParts.join(', ')}]` : comp
+  const propPrefix = node.prop ? `${node.prop}:` : ''
+  const label = `${propPrefix}${propParts.length > 0 ? `${comp}[${propParts.join(', ')}]` : comp}`
+  const suffix = isRoot ? '' : formatCardinalitySuffix(node.cardinality)
 
   if (!node.children || node.children.length === 0) {
-    return label
+    return `${label}${suffix}`
   }
 
-  const childrenSummary = node.children.map((child) => formatAnatomySummary(child)).join(' + ')
+  const childrenSummary = node.children.map((child) => formatAnatomyNode(child, false)).join(' + ')
+  const combined = `${label} > ${childrenSummary}`
 
-  return `${label} > ${childrenSummary}`
+  return isRoot ? combined : `(${combined})${suffix}`
+}
+
+/** Compact one-liner representation of a pattern's anatomy for DESIGN.md and CLI lists. */
+export function formatAnatomySummary(node: PatternNode): string {
+  return formatAnatomyNode(node, true)
 }
 
 export function renderPatternMarkdown(pattern: PatternSpec): string {
-  const lines: string[] = [
-    `## ${escapeText(pattern.name)} (${code(pattern.id)})`,
-    '',
-    `- **Category:** ${pattern.category}`,
-    `- **Status:** ${pattern.status}`,
-  ]
+  const lines: string[] = [`## ${escapeText(pattern.name)} (${code(pattern.id)})`, '']
+
+  if (pattern.category) {
+    lines.push(`- **Category:** ${pattern.category}`)
+  }
+
+  lines.push(`- **Status:** ${pattern.status}`)
 
   if (pattern.relatedComponents.length > 0) {
     lines.push(`- **Components:** ${pattern.relatedComponents.map(code).join(', ')}`)
@@ -81,10 +148,6 @@ export function renderPatternMarkdown(pattern: PatternSpec): string {
       const suggestion = rule.suggestion ? ` _Suggestion:_ ${rule.suggestion}` : ''
       lines.push(`- **[${rule.severity}]** ${code(rule.id)}: ${rule.message}${suggestion}`)
     }
-  }
-
-  if (pattern.exampleTsx) {
-    lines.push('', '### Example', '', '```tsx', pattern.exampleTsx.trim(), '```')
   }
 
   return lines.join('\n')

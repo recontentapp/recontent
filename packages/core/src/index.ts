@@ -87,12 +87,14 @@ export {
   type DSComponentName,
   type PropConstraintInput,
   type TypedPatternConfigInput,
+  type UntypedMultiRulePatternInput,
   type UntypedNodeSelectorInput,
   type UntypedPatternInput,
   type UntypedPatternNodeInput,
   type UntypedPatternRuleAssertionInput,
   type UntypedPatternRuleInput,
   type UntypedRuleConditionInput,
+  type UntypedSingleRulePatternInput,
 } from './patterns/authoring.js'
 export {
   computeFindingFingerprint,
@@ -101,6 +103,12 @@ export {
   sortFindings,
   type EvaluatePatternsOptions,
 } from './patterns/evaluate.js'
+export {
+  formatTokenUsage,
+  TokenMatcher,
+  type CssVarCheckResult,
+  type TokenMatch,
+} from './patterns/token-matcher.js'
 export { compileGlob, matchesGlobList } from './patterns/glob.js'
 export {
   applyInlineIgnores,
@@ -118,6 +126,7 @@ export {
   DEFAULT_TRANSPARENT_HTML_TAGS,
   deriveRelatedComponents,
   formatAnatomySummary,
+  INLINE_STYLE_PROPERTIES,
   isValidPatternId,
   isValidPatternSpec,
   PATTERN_ASSERTION_KINDS,
@@ -133,6 +142,8 @@ export {
   type ConformanceFinding,
   type ConformanceReport,
   type CoverageBreakdown,
+  type CssVarReference,
+  type FindingFix,
   type InlineStyleOccurrence,
   type InlineStyleProperty,
   type NodeSelector,
@@ -144,6 +155,7 @@ export {
   type PatternPropRequirements,
   type PatternRule,
   type PatternRuleAssertion,
+  type PatternSeverityOverride,
   type PatternsConfigInput,
   type PatternSpec,
   type PatternStatus,

@@ -1,8 +1,12 @@
 import { describe, expect, jest, test } from '@jest/globals'
-import { TOKEN_LAYERS, TOKEN_TYPES } from '@recontentapp/core'
+import { PATTERN_CATEGORIES, PATTERN_STATUSES, TOKEN_LAYERS, TOKEN_TYPES } from '@recontentapp/core'
 
 import { InspectExecution, InspectTarget } from '../../../src/cli/commands/inspect/index.js'
-import { createMcpServer } from '../../../src/cli/commands/mcp/server.js'
+import {
+  CheckUiExecution,
+  CheckUiInput,
+  createMcpServer,
+} from '../../../src/cli/commands/mcp/server.js'
 
 type Message = Record<string, any>
 
@@ -10,17 +14,29 @@ type Message = Record<string, any>
 async function connect(
   options: {
     result?: InspectExecution
+    checkUiResult?: CheckUiExecution
+    includeCheckUi?: boolean
     hasComponents?: boolean
     hasGuides?: boolean
+    hasPatterns?: boolean
   } = {},
 ) {
   const result = options.result ?? { ok: true, output: '# Overview', warnings: [] }
   const inspect = jest.fn(async (_target: InspectTarget) => result)
+  const checkUiResult = options.checkUiResult ?? {
+    ok: true,
+    output: 'No conformance issues found.',
+  }
+  const checkUi = options.includeCheckUi
+    ? jest.fn(async (_input: CheckUiInput) => checkUiResult)
+    : undefined
   const server = createMcpServer({
     version: '1.2.3',
     inspect,
+    checkUi,
     hasComponents: options.hasComponents,
     hasGuides: options.hasGuides,
+    hasPatterns: options.hasPatterns,
   })
   const replies = new Map<number, (reply: Message) => void>()
   const transport = {
@@ -48,12 +64,12 @@ async function connect(
     return response.result
   }
 
-  return { inspect, request, call }
+  return { inspect, checkUi, request, call }
 }
 
 describe('MCP server', () => {
-  test('exposes eight read-only tools with strict schemas and enum constraints', async () => {
-    const { request } = await connect()
+  test('exposes read-only tools including patterns and check_ui with strict schemas', async () => {
+    const { request } = await connect({ includeCheckUi: true })
     const { tools } = (await request('tools/list')).result
     expect(tools.map((tool: Message) => tool.name)).toEqual([
       'get_design_system_overview',
@@ -63,6 +79,9 @@ describe('MCP server', () => {
       'get_component_types',
       'list_guides',
       'get_guides',
+      'list_patterns',
+      'get_patterns',
+      'check_ui',
       'search_design_system',
     ])
 
@@ -82,12 +101,21 @@ describe('MCP server', () => {
     const byName = Object.fromEntries(tools.map((tool: Message) => [tool.name, tool]))
     expect(byName.get_tokens.inputSchema.properties.layer.enum).toEqual([...TOKEN_LAYERS])
     expect(byName.get_tokens.inputSchema.properties.type.enum).toEqual([...TOKEN_TYPES])
+    expect(byName.list_patterns.inputSchema.properties.category.enum).toEqual([
+      ...PATTERN_CATEGORIES,
+    ])
+    expect(byName.list_patterns.inputSchema.properties.status.enum).toEqual([...PATTERN_STATUSES])
     expect(byName.get_components.inputSchema.required).toEqual(['names'])
+    expect(byName.get_patterns.inputSchema.required).toEqual(['ids'])
     expect(byName.search_design_system.inputSchema.required).toEqual(['queries'])
   })
 
-  test('omits component, type, and guide tools when serving a token-only snapshot', async () => {
-    const { request, call, inspect } = await connect({ hasComponents: false, hasGuides: false })
+  test('omits component, type, guide, and pattern tools when serving a token-only snapshot', async () => {
+    const { request, call, inspect } = await connect({
+      hasComponents: false,
+      hasGuides: false,
+      hasPatterns: false,
+    })
     const { tools } = (await request('tools/list')).result
     expect(tools.map((tool: Message) => tool.name)).toEqual([
       'get_design_system_overview',
@@ -105,8 +133,12 @@ describe('MCP server', () => {
     })
   })
 
-  test('exposes guide tools when serving a tokens + guides snapshot without components', async () => {
-    const { request } = await connect({ hasComponents: false, hasGuides: true })
+  test('exposes guide tools when serving a tokens + guides snapshot without components or patterns', async () => {
+    const { request } = await connect({
+      hasComponents: false,
+      hasGuides: true,
+      hasPatterns: false,
+    })
     const { tools } = (await request('tools/list')).result
     expect(tools.map((tool: Message) => tool.name)).toEqual([
       'get_design_system_overview',
@@ -180,10 +212,28 @@ describe('MCP server', () => {
     ],
     ['get guides', 'get_guides', { ids: ['toast'] }, { kind: 'guides', ids: ['toast'] }],
     [
+      'list patterns with filters',
+      'list_patterns',
+      { category: 'overlay', component: 'Dialog', status: 'recommended' },
+      {
+        kind: 'patterns',
+        ids: [],
+        category: 'overlay',
+        components: ['Dialog'],
+        status: 'recommended',
+      },
+    ],
+    [
+      'get patterns',
+      'get_patterns',
+      { ids: ['destructive-confirm-dialog'] },
+      { kind: 'patterns', ids: ['destructive-confirm-dialog'] },
+    ],
+    [
       'search with scope',
       'search_design_system',
-      { queries: ['#fff'], scope: ['tokens'] },
-      { kind: 'search', queries: ['#fff'], scope: ['tokens'] },
+      { queries: ['#fff'], scope: ['tokens', 'patterns'] },
+      { kind: 'search', queries: ['#fff'], scope: ['tokens', 'patterns'] },
     ],
   ])('%s maps to an inspect target', async (_label, tool, args, target) => {
     const { call, inspect } = await connect()
@@ -191,6 +241,21 @@ describe('MCP server', () => {
       content: [{ type: 'text', text: '# Overview' }],
     })
     expect(inspect).toHaveBeenCalledWith(target)
+  })
+
+  test('check_ui delegates to checkUi handler with files, paths, pattern, and rule filters', async () => {
+    const { call, checkUi } = await connect({ includeCheckUi: true })
+    const res = await call('check_ui', {
+      files: { 'App.tsx': '<Dialog><Dialog /></Dialog>' },
+      pattern: ['no-nested-dialog'],
+    })
+    expect(res).toMatchObject({
+      content: [{ type: 'text', text: 'No conformance issues found.' }],
+    })
+    expect(checkUi).toHaveBeenCalledWith({
+      files: { 'App.tsx': '<Dialog><Dialog /></Dialog>' },
+      pattern: ['no-nested-dialog'],
+    })
   })
 
   test('a failed lookup is a tool error that keeps the suggestions', async () => {
@@ -214,6 +279,8 @@ describe('MCP server', () => {
     ['paths as string instead of array', 'get_tokens', { paths: 'system' }],
     ['missing names on get_components', 'get_components', { props: ['size'] }],
     ['empty names on get_components', 'get_components', { names: [] }],
+    ['empty ids on get_patterns', 'get_patterns', { ids: [] }],
+    ['invalid category on list_patterns', 'list_patterns', { category: 'bogus' }],
     ['empty queries on search', 'search_design_system', { queries: [] }],
     ['invalid scope on search', 'search_design_system', { queries: ['red'], scope: ['themes'] }],
   ])('%s is rejected as a tool error before calling inspect', async (_label, tool, args) => {

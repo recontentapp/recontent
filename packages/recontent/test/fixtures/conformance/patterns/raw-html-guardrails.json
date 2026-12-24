@@ -11,7 +11,7 @@
       "id": "no-raw-html-controls",
       "severity": "warning",
       "assert": {
-        "kind": "no_raw_html",
+        "kind": "noRawHtml",
         "tags": ["button", "input", "dialog", "table"]
       },
       "message": "Use design system components instead of raw interactive HTML elements.",
@@ -21,7 +21,7 @@
       "id": "token-only-styles",
       "severity": "warning",
       "assert": {
-        "kind": "token_only_styles",
+        "kind": "tokenOnlyStyles",
         "properties": ["color", "background", "spacing", "radius"]
       },
       "message": "Avoid hardcoded color, background, spacing, or radius values; use design tokens.",

@@ -1,16 +1,39 @@
 import { McpServer } from '@modelcontextprotocol/server'
-import { SearchScope, TOKEN_LAYERS, TOKEN_TYPES } from '@recontentapp/core'
+import {
+  PATTERN_CATEGORIES,
+  PATTERN_STATUSES,
+  SearchScope,
+  TOKEN_LAYERS,
+  TOKEN_TYPES,
+} from '@recontentapp/core'
 import { z } from 'zod'
 
 import { InspectExecution, InspectTarget } from '../inspect/index.js'
 
-function buildInstructions(hasComponents: boolean, hasGuides: boolean): string {
+export type CheckUiInput = {
+  files?: Record<string, string>
+  paths?: string[]
+  pattern?: string[]
+  rule?: string[]
+}
+
+export type CheckUiExecution =
+  | { ok: true; output: string }
+  | { ok: false; errors: { message: string }[] }
+
+function buildInstructions(
+  hasComponents: boolean,
+  hasGuides: boolean,
+  hasPatterns: boolean,
+  hasCheckUi: boolean,
+): string {
   const parts = ['Query the design system before writing UI.']
   const overviewItems = [
     'themes',
     'token layers',
     ...(hasComponents ? ['components', 'types'] : []),
     ...(hasGuides ? ['guides'] : []),
+    ...(hasPatterns ? ['patterns'] : []),
   ]
   parts.push(
     `Call \`get_design_system_overview\` first to see ${overviewItems.join(', ')}, or \`search_design_system\` to find items by keyword, CSS variable, or raw value.`,
@@ -22,9 +45,21 @@ function buildInstructions(hasComponents: boolean, hasGuides: boolean): string {
     )
   }
 
+  if (hasPatterns) {
+    parts.push(
+      'Call `list_patterns` / `get_patterns` before composing multi-component UI to follow documented anatomy and composition rules.',
+    )
+  }
+
   if (hasGuides) {
     parts.push(
       'Check `list_guides` / `get_guides` for non-component APIs, hooks, patterns, and design system conventions.',
+    )
+  }
+
+  if (hasCheckUi) {
+    parts.push(
+      'After drafting or editing UI, call `check_ui` (with in-memory `files` snippets or workspace `paths`) to verify conformance and fix any violations.',
     )
   }
 
@@ -109,6 +144,51 @@ const getGuidesInputSchema = z.strictObject({
     .describe('Guide IDs or path prefixes to inspect in full (e.g. ["toast"] or ["patterns"]).'),
 })
 
+const listPatternsInputSchema = z.strictObject({
+  category: z
+    .enum(PATTERN_CATEGORIES)
+    .optional()
+    .describe('Filter to patterns in this category (e.g. overlay, layout, form).'),
+  component: z
+    .union([z.string().min(1), z.array(z.string().min(1)).min(1)])
+    .optional()
+    .describe('Filter to patterns involving these component name(s) (e.g. "Dialog").'),
+  status: z
+    .enum(PATTERN_STATUSES)
+    .optional()
+    .describe('Filter by pattern status (candidate, recommended, required, deprecated).'),
+})
+
+const getPatternsInputSchema = z.strictObject({
+  ids: z
+    .array(z.string().min(1))
+    .min(1)
+    .describe('Pattern IDs to inspect in full (e.g. ["destructive-confirm-dialog"]).'),
+})
+
+const checkUiInputSchema = z.strictObject({
+  files: z
+    .record(z.string().min(1), z.string())
+    .optional()
+    .describe(
+      'In-memory map of relative file paths to TSX/JSX/CSS source text (e.g. { "ConfirmDelete.tsx": "..." }) for fast pre-write self-verification.',
+    ),
+  paths: z
+    .array(z.string().min(1))
+    .optional()
+    .describe(
+      'Workspace-relative file or directory paths to check on disk using the full import graph.',
+    ),
+  pattern: z
+    .array(z.string().min(1))
+    .optional()
+    .describe('Optional pattern IDs to restrict verification to.'),
+  rule: z
+    .array(z.string().min(1))
+    .optional()
+    .describe('Optional rule IDs (ruleId or patternId/ruleId) to restrict verification to.'),
+})
+
 function buildSearchInputSchema(scopes: [SearchScope, ...SearchScope[]]) {
   if (scopes.length === 1) {
     return z.strictObject({
@@ -132,7 +212,7 @@ function buildSearchInputSchema(scopes: [SearchScope, ...SearchScope[]]) {
   })
 }
 
-function reply(result: InspectExecution) {
+function reply(result: InspectExecution | CheckUiExecution) {
   return result.ok
     ? { content: [{ type: 'text' as const, text: result.output }] }
     : {
@@ -151,20 +231,26 @@ function reply(result: InspectExecution) {
 export function createMcpServer(options: {
   version: string
   inspect: (target: InspectTarget) => Promise<InspectExecution>
+  /** Optional conformance verification callback backing the `check_ui` tool. */
+  checkUi?: (input: CheckUiInput) => Promise<CheckUiExecution>
   /** Set to false when serving a snapshot without components so component/type tools are omitted. */
   hasComponents?: boolean
   /** Set to false when serving a snapshot without guides so guide tools are omitted. */
   hasGuides?: boolean
+  /** Set to false when serving a snapshot without patterns so pattern/check tools are omitted. */
+  hasPatterns?: boolean
 }): McpServer {
   const hasComponents = options.hasComponents ?? true
   const hasGuides = options.hasGuides ?? true
+  const hasPatterns = options.hasPatterns ?? true
+  const hasCheckUi = hasPatterns && options.checkUi !== undefined
   async function run(target: InspectTarget) {
     return reply(await options.inspect(target))
   }
 
   const server = new McpServer(
     { name: 'recontent', version: options.version },
-    { instructions: buildInstructions(hasComponents, hasGuides) },
+    { instructions: buildInstructions(hasComponents, hasGuides, hasPatterns, hasCheckUi) },
   )
 
   const overviewBits = [
@@ -174,7 +260,8 @@ export function createMcpServer(options: {
           'active and deprecated component names with documentation coverage, and active and deprecated project type names',
         ]
       : []),
-    ...(hasGuides ? ['and active/deprecated guide IDs'] : []),
+    ...(hasGuides ? ['active/deprecated guide IDs'] : []),
+    ...(hasPatterns ? ['and composition pattern IDs'] : []),
   ]
 
   server.registerTool(
@@ -220,7 +307,7 @@ export function createMcpServer(options: {
       {
         title: 'Get Component Details',
         description:
-          'Get full documentation for one or more components: import statement, source location, usage notes, examples, active props table, deprecated props list, and directly referenced types. A parent name like "Tabs" also includes subcomponents like "Tabs.Item".',
+          'Get full documentation for one or more components: import statement, source location, usage notes, examples, active props table, deprecated props list, related composition patterns, and directly referenced types. A parent name like "Tabs" also includes subcomponents like "Tabs.Item".',
         inputSchema: getComponentsInputSchema,
         annotations: READ_ONLY_ANNOTATIONS,
       },
@@ -266,10 +353,58 @@ export function createMcpServer(options: {
     )
   }
 
+  if (hasPatterns) {
+    server.registerTool(
+      'list_patterns',
+      {
+        title: 'List Composition Patterns',
+        description:
+          'List composition patterns and conformance rules with category, status, rule counts, and anatomy summaries. Filter by category, component, or status.',
+        inputSchema: listPatternsInputSchema,
+        annotations: READ_ONLY_ANNOTATIONS,
+      },
+      ({ category, component, status }) =>
+        run({
+          kind: 'patterns',
+          ids: [],
+          category,
+          components: component ? (Array.isArray(component) ? component : [component]) : undefined,
+          status,
+        }),
+    )
+
+    server.registerTool(
+      'get_patterns',
+      {
+        title: 'Get Pattern Details',
+        description:
+          'Get full documentation for one or more composition patterns by ID: anatomy, when to / not to use guidance, related components, and enforceable rules.',
+        inputSchema: getPatternsInputSchema,
+        annotations: READ_ONLY_ANNOTATIONS,
+      },
+      ({ ids }) => run({ kind: 'patterns', ids }),
+    )
+  }
+
+  if (hasCheckUi) {
+    server.registerTool(
+      'check_ui',
+      {
+        title: 'Check UI Conformance',
+        description:
+          'Verify TSX/JSX/CSS snippets (via `files`) or workspace files (via `paths`) against the design system composition patterns and tokens. Returns findings with locations, messages, suggestions, and structured fix hints.',
+        inputSchema: checkUiInputSchema,
+        annotations: READ_ONLY_ANNOTATIONS,
+      },
+      async (args) => reply(await options.checkUi!(args)),
+    )
+  }
+
   const activeScopes: [SearchScope, ...SearchScope[]] = [
     'tokens',
     ...(hasComponents ? (['components', 'types'] as const) : []),
     ...(hasGuides ? (['guides'] as const) : []),
+    ...(hasPatterns ? (['patterns'] as const) : []),
   ]
   const searchSubjects = [
     'tokens (paths, values, CSS variables, aliases, descriptions)',
@@ -277,6 +412,7 @@ export function createMcpServer(options: {
       ? ['components (names, categories, descriptions, usage notes, props)', 'types']
       : []),
     ...(hasGuides ? ['guides (ids, titles, categories, tags, descriptions, content)'] : []),
+    ...(hasPatterns ? ['patterns (ids, names, categories, components, rules)'] : []),
   ]
 
   server.registerTool(

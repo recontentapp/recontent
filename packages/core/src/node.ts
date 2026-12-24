@@ -45,8 +45,12 @@ export {
   loadIntrospection,
   loadProject,
   loadProjectGuides,
+  mergeExtendedPatterns,
+  mergeExtendedSnapshot,
+  resolveExtendedProject,
   resolveProjectPatterns,
   type Components,
   type Project,
+  type ResolvedExtendedSnapshot,
 } from './project.js'
 export { isSnapshotFilePath, readSnapshot } from './snapshot/read.js'

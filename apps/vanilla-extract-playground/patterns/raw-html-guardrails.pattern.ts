@@ -6,28 +6,34 @@ export default definePattern({
   category: 'action',
   status: 'required',
   description:
-    'Prevents raw interactive HTML controls and un-tokenized hardcoded color, spacing, or radius styles.',
-  relatedComponents: ['Button', 'Dialog'],
+    'Prevents raw interactive HTML controls, un-tokenized hardcoded styles, and unknown/deprecated CSS token variables.',
   rules: [
     {
       id: 'no-raw-html-controls',
       severity: 'warning',
       assert: {
-        kind: 'no_raw_html',
-        tags: ['button', 'input', 'dialog', 'table'],
+        kind: 'noRawHtml',
+        tags: { button: 'Button', dialog: 'Dialog' },
       },
-      message: 'Use design system components instead of raw interactive HTML elements.',
-      suggestion: 'Replace raw <button>, <input>, <dialog>, or <table> with DS primitives.',
+      message: 'Use design system components instead of raw <{tag}> elements.',
     },
     {
       id: 'token-only-styles',
       severity: 'warning',
       assert: {
-        kind: 'token_only_styles',
+        kind: 'tokenOnlyStyles',
         properties: ['color', 'background', 'spacing', 'radius'],
       },
       message: 'Avoid hardcoded color, background, spacing, or radius values; use design tokens.',
       suggestion: 'Reference CSS custom properties (var(--...)) or vanilla-extract token vars.',
+    },
+    {
+      id: 'valid-tokens',
+      severity: 'error',
+      assert: {
+        kind: 'validTokens',
+      },
+      message: 'Use valid, non-deprecated design system CSS custom properties.',
     },
   ],
 })

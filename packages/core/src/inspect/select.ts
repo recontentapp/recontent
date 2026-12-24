@@ -454,7 +454,7 @@ export function selectPatterns(
       errors.push(unknown('pattern category', query.category, PATTERN_CATEGORIES))
       selected = []
     } else {
-      selected = selected.filter((p) => p.category.toLowerCase() === needle)
+      selected = selected.filter((p) => p.category?.toLowerCase() === needle)
     }
   }
 

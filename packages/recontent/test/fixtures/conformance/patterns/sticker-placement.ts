@@ -11,10 +11,10 @@ export default definePattern({
     {
       id: 'no-sticker-in-dialog-footer',
       severity: 'warning',
-      when: { component: 'Dialog.Footer' },
+      when: 'Dialog.Footer',
       assert: {
-        kind: 'forbids_descendant',
-        match: { component: 'Sticker' },
+        kind: 'forbidsDescendant',
+        match: 'Sticker',
       },
       message: 'Avoid placing Sticker badges inside Dialog.Footer.',
       suggestion: 'Move the Sticker to Dialog.Header or Dialog.Body.',
@@ -22,10 +22,10 @@ export default definePattern({
     {
       id: 'card-max-two-stickers',
       severity: 'info',
-      when: { component: 'Card' },
+      when: 'Card',
       assert: {
-        kind: 'max_descendants',
-        match: { component: 'Sticker' },
+        kind: 'maxDescendants',
+        match: 'Sticker',
         max: 2,
       },
       message: 'Keep at most two Sticker badges per Card to avoid visual clutter.',

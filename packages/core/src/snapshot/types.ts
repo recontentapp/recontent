@@ -254,6 +254,18 @@ export function validateSnapshot(
         throw new Error(`${sourceLabel} is not a recontent snapshot.`)
       }
     }
+
+    if (cfg.overrides !== undefined) {
+      const validOverrides =
+        isRecord(cfg.overrides) &&
+        Object.values(cfg.overrides).every(
+          (v) => v === 'off' || v === 'info' || v === 'warning' || v === 'error',
+        )
+
+      if (!validOverrides) {
+        throw new Error(`${sourceLabel} is not a recontent snapshot.`)
+      }
+    }
   }
 
   if (snapshot.components) {

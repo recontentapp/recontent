@@ -11,11 +11,15 @@ import { introspect, watchableFiles } from './introspection/index.js'
 import { resolveInputs } from './introspection/program.js'
 import { Logger, LogLevel, createLogger } from './logger.js'
 import {
+  type PatternConfig,
   type PatternPropRequirements,
+  type PatternSpec,
   type ResolvedPatterns,
   resolvePatterns,
+  sortPatterns,
 } from './patterns/model.js'
-import { Introspected } from './snapshot/types.js'
+import { readSnapshot } from './snapshot/read.js'
+import { Introspected, Snapshot } from './snapshot/types.js'
 
 export type Project = {
   config: Config
@@ -197,4 +201,179 @@ export function resolveProjectPatterns(project: Project): ResolvedPatterns {
   }
 
   return resolvePatterns(project.config.patterns)
+}
+
+export type ResolvedExtendedSnapshot = {
+  snapshot: Snapshot
+  source: string
+  file: string
+}
+
+/** Reads the extended DS snapshot referenced by `config.extends`, if configured. */
+export function resolveExtendedProject(project: Project): ResolvedExtendedSnapshot | undefined {
+  if (!project.config.extends) {
+    return undefined
+  }
+
+  return readSnapshot(project.config.extends, project.root, 'extends')
+}
+
+function unionStringArrays(
+  base?: readonly string[],
+  local?: readonly string[],
+): string[] | undefined {
+  if (!base?.length && !local?.length) {
+    return undefined
+  }
+
+  const out: string[] = []
+  const seen = new Set<string>()
+
+  for (const list of [base, local]) {
+    if (!list) {
+      continue
+    }
+
+    for (const item of list) {
+      if (!seen.has(item)) {
+        seen.add(item)
+        out.push(item)
+      }
+    }
+  }
+
+  return out
+}
+
+/**
+ * Merges inherited DS patterns and `patternConfig` with consumer-local patterns and overrides.
+ * Local patterns with a matching `id` replace inherited ones; array fields union-merge;
+ * local `overrides` take precedence over inherited `overrides`.
+ */
+export function mergeExtendedPatterns(
+  base: { patterns?: readonly PatternSpec[]; patternConfig?: PatternConfig },
+  local?: ResolvedPatterns,
+): ResolvedPatterns {
+  const byId = new Map<string, PatternSpec>()
+
+  for (const p of base.patterns ?? []) {
+    byId.set(p.id, p)
+  }
+
+  for (const p of local?.patterns ?? []) {
+    byId.set(p.id, p)
+  }
+
+  const baseCfg = base.patternConfig
+  const localCfg = local?.patternConfig
+  const ignorePatterns = unionStringArrays(baseCfg?.ignorePatterns, localCfg?.ignorePatterns)
+  const transparentComponents = unionStringArrays(
+    baseCfg?.transparentComponents,
+    localCfg?.transparentComponents,
+  )
+  const boundaryComponents = unionStringArrays(
+    baseCfg?.boundaryComponents,
+    localCfg?.boundaryComponents,
+  )
+  const transparentHtmlTags = unionStringArrays(
+    baseCfg?.transparentHtmlTags,
+    localCfg?.transparentHtmlTags,
+  )
+  const interactiveHtmlTags = unionStringArrays(
+    baseCfg?.interactiveHtmlTags,
+    localCfg?.interactiveHtmlTags,
+  )
+  const nonVisualComponents = unionStringArrays(
+    baseCfg?.nonVisualComponents,
+    localCfg?.nonVisualComponents,
+  )
+  const mergedOverrides =
+    baseCfg?.overrides || localCfg?.overrides
+      ? { ...baseCfg?.overrides, ...localCfg?.overrides }
+      : undefined
+  const maxInlineDepth = localCfg?.maxInlineDepth ?? baseCfg?.maxInlineDepth
+  const maxInlinedNodes = localCfg?.maxInlinedNodes ?? baseCfg?.maxInlinedNodes
+  const dsExcludedDirs = unionStringArrays(baseCfg?.dsExcludedDirs, localCfg?.dsExcludedDirs)
+  const dsExcludedFiles = unionStringArrays(baseCfg?.dsExcludedFiles, localCfg?.dsExcludedFiles)
+
+  const hasConfig =
+    ignorePatterns ||
+    transparentComponents ||
+    boundaryComponents ||
+    transparentHtmlTags ||
+    interactiveHtmlTags ||
+    nonVisualComponents ||
+    (mergedOverrides && Object.keys(mergedOverrides).length > 0) ||
+    maxInlineDepth !== undefined ||
+    maxInlinedNodes !== undefined ||
+    dsExcludedDirs ||
+    dsExcludedFiles
+
+  const patternConfig: PatternConfig | undefined = hasConfig
+    ? {
+        ...(ignorePatterns ? { ignorePatterns } : {}),
+        ...(dsExcludedDirs ? { dsExcludedDirs } : {}),
+        ...(dsExcludedFiles ? { dsExcludedFiles } : {}),
+        ...(transparentComponents ? { transparentComponents } : {}),
+        ...(boundaryComponents ? { boundaryComponents } : {}),
+        ...(transparentHtmlTags ? { transparentHtmlTags } : {}),
+        ...(interactiveHtmlTags ? { interactiveHtmlTags } : {}),
+        ...(nonVisualComponents ? { nonVisualComponents } : {}),
+        ...(mergedOverrides && Object.keys(mergedOverrides).length > 0
+          ? { overrides: mergedOverrides }
+          : {}),
+        ...(maxInlineDepth !== undefined ? { maxInlineDepth } : {}),
+        ...(maxInlinedNodes !== undefined ? { maxInlinedNodes } : {}),
+      }
+    : undefined
+
+  return {
+    patterns: sortPatterns([...byId.values()]),
+    ...(patternConfig ? { patternConfig } : {}),
+  }
+}
+
+/** Merges a local project snapshot on top of an extended DS snapshot. */
+export function mergeExtendedSnapshot(
+  local: Snapshot,
+  extended: Snapshot,
+  localPatterns?: ResolvedPatterns,
+): Snapshot {
+  const hasLocalTokens = local.tokens.length > 0
+  const hasLocalThemes = local.themes.length > 0
+  const hasAnyPatterns =
+    extended.patterns !== undefined || local.patterns !== undefined || localPatterns !== undefined
+  const mergedPatterns = hasAnyPatterns
+    ? mergeExtendedPatterns(
+        { patterns: extended.patterns, patternConfig: extended.patternConfig },
+        localPatterns ??
+          (local.patterns !== undefined
+            ? { patterns: local.patterns, patternConfig: local.patternConfig }
+            : undefined),
+      )
+    : undefined
+
+  return {
+    schemaVersion: local.schemaVersion,
+    kind: 'snapshot',
+    themes: hasLocalThemes ? local.themes : extended.themes,
+    tokens: hasLocalTokens ? local.tokens : extended.tokens,
+    ...((local.themeUsage ?? extended.themeUsage)
+      ? { themeUsage: local.themeUsage ?? extended.themeUsage }
+      : {}),
+    ...((local.notes ?? extended.notes) ? { notes: local.notes ?? extended.notes } : {}),
+    ...((local.components ?? extended.components)
+      ? {
+          components: local.components ?? extended.components,
+          types: local.types ?? extended.types ?? [],
+        }
+      : {}),
+    ...((local.guides ?? extended.guides) ? { guides: local.guides ?? extended.guides } : {}),
+    ...(mergedPatterns
+      ? {
+          patterns: mergedPatterns.patterns,
+          ...(mergedPatterns.patternConfig ? { patternConfig: mergedPatterns.patternConfig } : {}),
+        }
+      : {}),
+  }
 }

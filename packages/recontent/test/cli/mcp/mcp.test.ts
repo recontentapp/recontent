@@ -98,6 +98,9 @@ describe('recontent mcp', () => {
       'get_component_types',
       'list_guides',
       'get_guides',
+      'list_patterns',
+      'get_patterns',
+      'check_ui',
       'search_design_system',
     ])
 
@@ -254,6 +257,94 @@ describe('recontent mcp', () => {
     expect(text(await server.call('get_guides', { ids: ['toast'] }))).toContain(
       'toast.error("Failed")',
     )
+    expect((await server.close()).code).toBe(0)
+  }, 60_000)
+
+  test('serves patterns via list_patterns / get_patterns and verifies snippets via check_ui', async () => {
+    const dir = makeScratchDir('mcp-patterns')
+    writeFileSync(
+      path.join(dir, 'recontent.config.ts'),
+      `import { defineConfig, definePattern, definePatterns, defineSystemTokens, tokens } from 'recontent'
+
+const system = defineSystemTokens({
+  colors: { error: tokens.color('#ef4444') },
+})
+
+const noNestedDialog = definePattern({
+  id: 'no-nested-dialog',
+  description: 'Do not nest a Dialog inside another Dialog.',
+  severity: 'error',
+  when: 'Dialog',
+  assert: { kind: 'forbidsDescendant', match: 'Dialog' },
+  suggestion: 'Transition steps inside one Dialog.',
+})
+
+const noRawButton = definePattern({
+  id: 'no-raw-button',
+  assert: { kind: 'noRawHtml', tags: { button: 'Button' } },
+})
+
+export default defineConfig({
+  tokens: { system },
+  patterns: definePatterns({ patterns: [noNestedDialog, noRawButton] }),
+})
+`,
+    )
+
+    const server = startServer(['--cwd', dir])
+    await server.request('initialize', INITIALIZE)
+
+    expect(text(await server.call('list_patterns'))).toContain('`no-nested-dialog`')
+    expect(text(await server.call('get_patterns', { ids: ['no-nested-dialog'] }))).toContain(
+      'Do not nest a Dialog inside another Dialog.',
+    )
+
+    const badCheck = text(
+      await server.call('check_ui', {
+        files: {
+          'App.tsx': `
+            import { Dialog } from 'design-system'
+            export function App() {
+              return <Dialog><Dialog /><button>Click</button></Dialog>
+            }
+          `,
+        },
+      }),
+    )
+    expect(badCheck).toContain('no-nested-dialog')
+    expect(badCheck).toContain('no-raw-button')
+    expect(badCheck).toContain('Fix (replaceTag): `Button`')
+
+    const filteredCheck = text(
+      await server.call('check_ui', {
+        files: {
+          'App.tsx': `
+            import { Dialog } from 'design-system'
+            export function App() {
+              return <Dialog><Dialog /><button>Click</button></Dialog>
+            }
+          `,
+        },
+        pattern: ['no-nested-dialog'],
+      }),
+    )
+    expect(filteredCheck).toContain('no-nested-dialog')
+    expect(filteredCheck).not.toContain('no-raw-button')
+
+    const cleanCheck = text(
+      await server.call('check_ui', {
+        files: {
+          'App.tsx': `
+            import { Dialog, Button } from 'design-system'
+            export function App() {
+              return <Dialog><Button>Ok</Button></Dialog>
+            }
+          `,
+        },
+      }),
+    )
+    expect(cleanCheck).toContain('No conformance issues found')
+
     expect((await server.close()).code).toBe(0)
   }, 60_000)
 })

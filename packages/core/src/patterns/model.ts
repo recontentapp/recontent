@@ -46,7 +46,15 @@ export const DEFAULT_NON_VISUAL_COMPONENTS = [
   '*.Consumer',
 ] as const
 
-const INLINE_STYLE_PROPERTIES = ['color', 'background', 'spacing', 'radius'] as const
+export const INLINE_STYLE_PROPERTIES = [
+  'color',
+  'background',
+  'spacing',
+  'radius',
+  'typography',
+  'shadow',
+  'border',
+] as const
 
 export type InlineStyleProperty = (typeof INLINE_STYLE_PROPERTIES)[number]
 
@@ -60,6 +68,15 @@ export type InlineStyleOccurrence = {
   sourceLoc?: string
 }
 
+export type CssVarReference = {
+  /** Full CSS custom property name including leading `--` (e.g. "--system-colors-error"). */
+  name: string
+  /** CSS or JS style property where the variable is referenced (e.g. "color", "backgroundColor"). */
+  property?: string
+  /** Exact source location of the reference (e.g. "app.tsx:4:14"). */
+  sourceLoc?: string
+}
+
 export type CompositionNode =
   | {
       kind: 'ds'
@@ -70,12 +87,19 @@ export type CompositionNode =
       props?: Record<string, string | boolean | number>
       /** Prop names present on the element whose value is a dynamic (non-literal) expression. */
       presentProps?: string[]
+      /** Literal inline style properties extracted from `style={{ ... }}`. */
+      styleProps?: Record<string, string | number>
+      /** JSX prop attribute name when this subtree came from a JSX/render prop (e.g. "rightButtons"). */
+      propSlot?: string
       /** True when the JSX element has a spread attribute (`{...props}`). */
       hasSpreadProps?: boolean
       /** True when the element has dynamic non-JSX children (e.g. `{children}`, `{renderBody()}`). */
       hasDynamicChildren?: boolean
+      /** True when the element directly contains non-whitespace text or text-expression children. */
+      hasTextChildren?: boolean
       inlineStyleProperties?: InlineStyleProperty[]
       inlineStyleOccurrences?: InlineStyleOccurrence[]
+      cssVarReferences?: CssVarReference[]
       sourceLoc?: string
       /** Call-site location when this node was produced by inlining a helper component. */
       callSiteLoc?: string
@@ -98,12 +122,19 @@ export type CompositionNode =
       props?: Record<string, string | boolean | number>
       /** Prop names present on the element whose value is a dynamic (non-literal) expression. */
       presentProps?: string[]
+      /** Literal inline style properties extracted from `style={{ ... }}`. */
+      styleProps?: Record<string, string | number>
+      /** JSX prop attribute name when this subtree came from a JSX/render prop. */
+      propSlot?: string
       /** True when the JSX element has a spread attribute (`{...props}`). */
       hasSpreadProps?: boolean
       /** True when the element has dynamic non-JSX children (e.g. `{children}`). */
       hasDynamicChildren?: boolean
+      /** True when the element directly contains non-whitespace text or text-expression children. */
+      hasTextChildren?: boolean
       inlineStyleProperties?: InlineStyleProperty[]
       inlineStyleOccurrences?: InlineStyleOccurrence[]
+      cssVarReferences?: CssVarReference[]
       /** Canonical CSS declaration signature (e.g. `color:#ff0000`) for content-aware baselines. */
       styleSignature?: string
       sourceLoc?: string
@@ -126,6 +157,8 @@ export type CompositionNode =
       name?: string
       structureHash: string
       tagSummary?: string
+      /** JSX prop attribute name when this subtree came from a JSX/render prop. */
+      propSlot?: string
       /** True when this component could not be inlined (external, unresolved, or max depth). */
       opaque?: boolean
       /** True when this wrapper represents an inlined local helper component. */
@@ -134,6 +167,8 @@ export type CompositionNode =
       shared?: boolean
       /** True when the element has dynamic non-JSX children. */
       hasDynamicChildren?: boolean
+      /** True when the element directly contains non-whitespace text children. */
+      hasTextChildren?: boolean
       sourceLoc?: string
       /** Call-site location when this node was produced by inlining a helper component. */
       callSiteLoc?: string
@@ -156,6 +191,7 @@ export type CompositionNode =
   | {
       kind: 'branch'
       branches: CompositionNode[][]
+      propSlot?: string
       sourceLoc?: string
       callSiteLoc?: string
       callSiteChain?: string[]
@@ -163,6 +199,8 @@ export type CompositionNode =
       unknownAncestor?: boolean
       children: CompositionNode[]
     }
+
+export type PatternSeverityOverride = 'off' | 'info' | 'warning' | 'error'
 
 export type PatternConfig = {
   /**
@@ -204,6 +242,11 @@ export type PatternConfig = {
    * `DEFAULT_NON_VISUAL_COMPONENTS`.
    */
   nonVisualComponents?: string[]
+  /**
+   * Per-pattern or per-rule severity overrides keyed by `patternId` or `patternId/ruleId`.
+   * Set `'off'` to disable an inherited pattern or rule, or remap severity to `'info' | 'warning' | 'error'`.
+   */
+  overrides?: Record<string, PatternSeverityOverride>
   /** Maximum depth when inlining local helper components (default 8). */
   maxInlineDepth?: number
   /** Maximum total inlined composition nodes before stopping further inlining (default 500_000). */
@@ -231,11 +274,31 @@ export type PropConstraint =
   | { oneOf: (string | number | boolean)[] }
   | { forbidden: (string | number | boolean)[] }
   | { required: true }
+  | { present: true }
+  | { absent: true }
+  | { not: string | number | boolean }
 
 export type NodeSelector = {
   component?: string | string[]
   htmlTag?: string | string[]
   props?: Record<string, PropConstraint>
+  /** Matches when any sub-selector matches. */
+  anyOf?: NodeSelector[]
+  /** Matches based on whether the element has any children (JSX, text, or dynamic). */
+  hasChildren?: boolean
+  /** Matches based on whether the element directly contains non-whitespace text children. */
+  hasTextChildren?: boolean
+  /** Matches literal inline style properties (e.g. `{ overflow: 'hidden' }`). */
+  style?: Record<string, PropConstraint>
+}
+
+export type ChildMatchDepth = 'semantic' | 'immediate'
+
+export type RuleCondition = {
+  siblings?: { match: NodeSelector; min?: number; max?: number }
+  descendants?: { match: NodeSelector; min?: number; max?: number; stopAt?: NodeSelector }
+  ancestor?: NodeSelector
+  notAncestor?: NodeSelector
 }
 
 export type PatternNode = {
@@ -246,6 +309,24 @@ export type PatternNode = {
   order?: 'strict' | 'any'
   strictSlots?: boolean
   /**
+   * Optional root discriminator: only enforce/match this anatomy on root instances
+   * satisfying this condition (e.g. Dialogs containing a destructive Button).
+   */
+  when?: RuleCondition
+  /**
+   * When true on a child anatomy node, automatically enforces that this child component
+   * must appear under its anatomy parent component anywhere in the codebase (independent of `anatomy.when`).
+   */
+  ownedByParent?: boolean
+  /** Scopes this anatomy child slot to JSX passed via a specific prop (e.g. "rightButtons") instead of `children`. */
+  prop?: string
+  /** Match depth for this anatomy child slot (`'semantic'` default or `'immediate'`). */
+  depth?: ChildMatchDepth
+  /** Custom diagnostic message when this anatomy slot is violated. */
+  message?: string
+  /** Custom remediation suggestion when this anatomy slot is violated. */
+  suggestion?: string
+  /**
    * Opt-in anatomy enforcement on the root anatomy node.
    * When omitted or false, anatomy is descriptive only (DESIGN.md, inspect, matchedPatterns).
    * Setting `true` enforces with `'warning'` severity, or pass an explicit severity.
@@ -255,21 +336,14 @@ export type PatternNode = {
   children?: PatternNode[]
 }
 
-export type ChildMatchDepth = 'semantic_child' | 'immediate'
-
-export type RuleCondition = {
-  siblings?: { match: NodeSelector; min?: number; max?: number }
-  descendants?: { match: NodeSelector; min?: number; max?: number; stopAt?: NodeSelector }
-  ancestor?: NodeSelector
-  notAncestor?: NodeSelector
-}
-
 export type PatternRuleAssertionBase<
   TSelector,
   TProp,
   TComponent = string | string[],
-  TTags = string[],
+  TTags = string[] | Record<string, string>,
   TProperties = InlineStyleProperty[],
+  TInProp = string | string[],
+  TPrefixes = string[],
 > =
   | {
       /**
@@ -283,90 +357,142 @@ export type PatternRuleAssertionBase<
        * additively because mutual exclusion is not proven without dataflow. Prefer ternaries
        * for mutually exclusive variants or suppress intentional cases with `recontent-ignore-next-line`.
        */
-      kind: 'max_descendants'
+      kind: 'maxDescendants'
       match: TSelector
       max: number
       stopAt?: TSelector
       includeNestedScopes?: boolean
+      inProp?: TInProp
     }
   | {
-      kind: 'min_descendants'
+      kind: 'minDescendants'
       match: TSelector
       min: number
       stopAt?: TSelector
       includeNestedScopes?: boolean
+      inProp?: TInProp
     }
   | {
       /**
        * Requires a matching child directly under the matched node (or through transparent
-       * wrappers when `depth` is `'semantic_child'`, the default). Does NOT descend through
+       * wrappers when `depth` is `'semantic'`, the default). Does NOT descend through
        * non-transparent DS components (e.g. `Modal.Header` or `DropdownMenu.Trigger`).
        *
-       * Use `'requires_descendant'` instead when the target may live inside a nested compound
+       * Use `'requiresDescendant'` instead when the target may live inside a nested compound
        * subcomponent or trigger composition (e.g. `Modal > Modal.Header > Modal.Title`).
-       * Modeling nested compound structure in `anatomy` enables automatic warnings when a
-       * `requires_child` target only appears under a non-transparent intermediate component.
        */
-      kind: 'requires_child'
+      kind: 'requiresChild'
       match: TSelector
       depth?: ChildMatchDepth
       stopAt?: TSelector
+      inProp?: TInProp
+    }
+  | {
+      /**
+       * Forbids a matching child directly under the matched node (or through transparent
+       * wrappers when `depth` is `'semantic'`, the default).
+       * Particularly useful with `depth: 'immediate'` for React ref-forwarding / `asChild` traps.
+       */
+      kind: 'forbidsChild'
+      match: TSelector
+      depth?: ChildMatchDepth
+      stopAt?: TSelector
+      inProp?: TInProp
     }
   | {
       /**
        * Requires at least one matching descendant anywhere within the matched node's scope
        * (stopping at nested instances of the same `when` selector, `stopAt`, and
        * `boundaryComponents`).
-       *
-       * Prefer this over `'requires_child'` for compound components whose required slots may be
-       * nested inside another non-transparent component (e.g. `Modal > Modal.Header > Modal.Title`
-       * or composed triggers).
        */
-      kind: 'requires_descendant'
+      kind: 'requiresDescendant'
       match: TSelector
+      stopAt?: TSelector
+      includeNestedScopes?: boolean
+      inProp?: TInProp
+    }
+  | {
+      kind: 'forbidsDescendant'
+      match: TSelector
+      stopAt?: TSelector
+      includeNestedScopes?: boolean
+      inProp?: TInProp
+    }
+  | { kind: 'requiresAncestor'; match: TSelector }
+  | { kind: 'requiresParent'; match: TSelector; depth?: ChildMatchDepth }
+  | { kind: 'forbidsAncestor'; match: TSelector }
+  | { kind: 'forbidsParent'; match: TSelector; depth?: ChildMatchDepth }
+  | { kind: 'requiresSibling'; match: TSelector; adjacent?: boolean }
+  | { kind: 'forbidsSibling'; match: TSelector; adjacent?: boolean }
+  | { kind: 'siblingOrder'; order: readonly TSelector[] }
+  | {
+      kind: 'uniqueProp'
+      match: TSelector
+      prop: string
       stopAt?: TSelector
       includeNestedScopes?: boolean
     }
   | {
-      kind: 'forbids_descendant'
-      match: TSelector
-      stopAt?: TSelector
-      includeNestedScopes?: boolean
-    }
-  | { kind: 'requires_ancestor'; match: TSelector }
-  | { kind: 'requires_parent'; match: TSelector; depth?: ChildMatchDepth }
-  | {
-      kind: 'forbidden_component'
+      kind: 'forbidsComponent'
       component?: TComponent
       match?: TSelector
       useInstead?: string
     }
-  | { kind: 'prop_constraints'; props: Record<string, TProp> }
-  | { kind: 'no_raw_html'; tags: TTags; useInstead?: string }
-  | { kind: 'token_only_styles'; properties: TProperties }
+  | { kind: 'propConstraints'; props: Record<string, TProp> }
+  | { kind: 'noRawHtml'; tags: TTags; useInstead?: string }
+  | { kind: 'tokenOnlyStyles'; properties: TProperties }
+  | { kind: 'validTokens'; prefixes?: TPrefixes; checkDeprecated?: boolean }
 
 export type PatternRuleAssertion = PatternRuleAssertionBase<NodeSelector, PropConstraint>
 
 /** Every valid `PatternRuleAssertion['kind']`; checked against the union in both directions. */
 export const PATTERN_ASSERTION_KINDS = Object.keys({
-  max_descendants: 0,
-  min_descendants: 0,
-  requires_child: 0,
-  requires_descendant: 0,
-  forbids_descendant: 0,
-  requires_ancestor: 0,
-  requires_parent: 0,
-  forbidden_component: 0,
-  prop_constraints: 0,
-  no_raw_html: 0,
-  token_only_styles: 0,
+  maxDescendants: 0,
+  minDescendants: 0,
+  requiresChild: 0,
+  forbidsChild: 0,
+  requiresDescendant: 0,
+  forbidsDescendant: 0,
+  requiresAncestor: 0,
+  requiresParent: 0,
+  forbidsAncestor: 0,
+  forbidsParent: 0,
+  requiresSibling: 0,
+  forbidsSibling: 0,
+  siblingOrder: 0,
+  uniqueProp: 0,
+  forbidsComponent: 0,
+  propConstraints: 0,
+  noRawHtml: 0,
+  tokenOnlyStyles: 0,
+  validTokens: 0,
 } satisfies Record<PatternRuleAssertion['kind'], 0>) as [
   PatternRuleAssertion['kind'],
   ...PatternRuleAssertion['kind'][],
 ]
 
 const LEGACY_ASSERTION_KIND_SUGGESTIONS: Readonly<Record<string, PatternRuleAssertion['kind']>> = {
-  allowed_props: 'prop_constraints',
+  allowed_props: 'propConstraints',
+  max_descendants: 'maxDescendants',
+  min_descendants: 'minDescendants',
+  requires_child: 'requiresChild',
+  forbids_child: 'forbidsChild',
+  requires_descendant: 'requiresDescendant',
+  forbids_descendant: 'forbidsDescendant',
+  requires_ancestor: 'requiresAncestor',
+  requires_parent: 'requiresParent',
+  forbids_ancestor: 'forbidsAncestor',
+  forbids_parent: 'forbidsParent',
+  requires_sibling: 'requiresSibling',
+  forbids_sibling: 'forbidsSibling',
+  sibling_order: 'siblingOrder',
+  unique_prop: 'uniqueProp',
+  forbidden_component: 'forbidsComponent',
+  forbids_component: 'forbidsComponent',
+  prop_constraints: 'propConstraints',
+  no_raw_html: 'noRawHtml',
+  token_only_styles: 'tokenOnlyStyles',
+  valid_tokens: 'validTokens',
 }
 
 function suggestAssertionKind(kind: string): string {
@@ -396,16 +522,15 @@ export type PatternSpec = {
   schemaVersion: '1'
   id: string
   name: string
-  category: PatternCategory
+  category?: PatternCategory
   status: PatternStatus
-  description: string
+  description?: string
   whenToUse?: string[]
   whenNotToUse?: string[]
   tags?: string[]
   relatedComponents: string[]
   anatomy?: PatternNode
   rules: PatternRule[]
-  exampleTsx?: string
   sourceFilePath?: string
   minedFrom?: {
     frequency: number
@@ -420,6 +545,12 @@ export type PatternDismissalCategory =
   | 'edge_case_exception'
   | 'rule_outdated'
 
+export type FindingFix = {
+  kind: 'replaceValue' | 'replaceTag' | 'replaceComponent' | 'replaceProp'
+  replacement: string
+  description: string
+}
+
 export type ConformanceFinding = {
   id: string
   /** Stable, line- and severity-independent key for ratcheting baselines. */
@@ -430,10 +561,11 @@ export type ConformanceFinding = {
   severity: 'info' | 'warning' | 'error'
   message: string
   suggestion?: string
+  fix?: FindingFix
   componentName?: string
-  /** Offending CSS/JS property or Tailwind utility for `token_only_styles` findings. */
+  /** Offending CSS/JS property or Tailwind utility for `tokenOnlyStyles` / `validTokens` findings. */
   styleProperty?: string
-  /** Offending literal style value for `token_only_styles` findings. */
+  /** Offending literal style value or CSS variable for `tokenOnlyStyles` / `validTokens` findings. */
   styleValue?: string
   structuralPath?: string
   sourceLoc?: string
@@ -503,7 +635,7 @@ export type PatternsConfigInput =
   | readonly PatternSpec[]
   | {
       /** Pattern specifications imported directly into `recontent.config.ts`. */
-      patterns: readonly PatternSpec[]
+      patterns?: readonly PatternSpec[]
       /**
        * Glob(s) of checked app source files (`.tsx`/`.jsx`/`.css`/`.css.ts`) to ignore during
        * `recontent check` (supports `!` negation).
@@ -517,6 +649,8 @@ export type PatternsConfigInput =
       transparentHtmlTags?: readonly string[]
       interactiveHtmlTags?: readonly string[]
       nonVisualComponents?: readonly string[]
+      /** Per-pattern or per-rule severity overrides keyed by `patternId` or `patternId/ruleId`. */
+      overrides?: Readonly<Record<string, PatternSeverityOverride>>
       maxInlineDepth?: number
       maxInlinedNodes?: number
     }
@@ -529,6 +663,7 @@ export type NormalizedPatternsConfig = {
   transparentHtmlTags?: string[]
   interactiveHtmlTags?: string[]
   nonVisualComponents?: string[]
+  overrides?: Record<string, PatternSeverityOverride>
   maxInlineDepth?: number
   maxInlinedNodes?: number
 }
@@ -566,6 +701,24 @@ function collectFromSelector(target: Set<string>, selector: NodeSelector | undef
   }
 
   addComponentNames(target, selector.component)
+
+  if (selector.anyOf) {
+    for (const sub of selector.anyOf) {
+      collectFromSelector(target, sub)
+    }
+  }
+}
+
+function collectFromCondition(target: Set<string>, condition: RuleCondition | undefined): void {
+  if (!condition) {
+    return
+  }
+
+  collectFromSelector(target, condition.siblings?.match)
+  collectFromSelector(target, condition.descendants?.match)
+  collectFromSelector(target, condition.descendants?.stopAt)
+  collectFromSelector(target, condition.ancestor)
+  collectFromSelector(target, condition.notAncestor)
 }
 
 function collectFromAnatomy(target: Set<string>, node: PatternNode | undefined): void {
@@ -574,6 +727,7 @@ function collectFromAnatomy(target: Set<string>, node: PatternNode | undefined):
   }
 
   addComponentNames(target, node.component)
+  collectFromCondition(target, node.when)
 
   if (node.children) {
     for (const child of node.children) {
@@ -593,42 +747,57 @@ export function deriveRelatedComponents(input: {
 
   for (const rule of input.rules) {
     collectFromSelector(names, rule.when)
-
-    if (rule.condition) {
-      collectFromSelector(names, rule.condition.siblings?.match)
-      collectFromSelector(names, rule.condition.descendants?.match)
-      collectFromSelector(names, rule.condition.descendants?.stopAt)
-      collectFromSelector(names, rule.condition.ancestor)
-      collectFromSelector(names, rule.condition.notAncestor)
-    }
+    collectFromCondition(names, rule.condition)
 
     if (!rule.assert || typeof rule.assert !== 'object') {
       continue
     }
 
     switch (rule.assert.kind) {
-      case 'max_descendants':
-      case 'min_descendants':
-      case 'requires_child':
-      case 'requires_descendant':
-      case 'forbids_descendant': {
+      case 'maxDescendants':
+      case 'minDescendants':
+      case 'requiresChild':
+      case 'forbidsChild':
+      case 'requiresDescendant':
+      case 'forbidsDescendant':
+      case 'uniqueProp': {
         collectFromSelector(names, rule.assert.match)
         collectFromSelector(names, rule.assert.stopAt)
         break
       }
-      case 'requires_ancestor':
-      case 'requires_parent': {
+      case 'requiresAncestor':
+      case 'requiresParent':
+      case 'forbidsAncestor':
+      case 'forbidsParent':
+      case 'requiresSibling':
+      case 'forbidsSibling': {
         collectFromSelector(names, rule.assert.match)
         break
       }
-      case 'forbidden_component': {
+      case 'siblingOrder': {
+        for (const sel of rule.assert.order) {
+          collectFromSelector(names, sel)
+        }
+
+        break
+      }
+      case 'forbidsComponent': {
         addComponentNames(names, rule.assert.component)
         collectFromSelector(names, rule.assert.match)
         break
       }
-      case 'no_raw_html':
-      case 'prop_constraints':
-      case 'token_only_styles': {
+      case 'noRawHtml': {
+        if (!Array.isArray(rule.assert.tags)) {
+          for (const replacement of Object.values(rule.assert.tags)) {
+            addComponentNames(names, replacement)
+          }
+        }
+
+        break
+      }
+      case 'propConstraints':
+      case 'tokenOnlyStyles':
+      case 'validTokens': {
         break
       }
     }
@@ -688,6 +857,7 @@ export function resolvePatterns(config: NormalizedPatternsConfig): ResolvedPatte
     })
   }
 
+  const hasOverrides = config.overrides && Object.keys(config.overrides).length > 0
   const patternConfig: PatternConfig | undefined =
     (config.ignorePatterns && config.ignorePatterns.length > 0) ||
     config.transparentComponents ||
@@ -695,6 +865,7 @@ export function resolvePatterns(config: NormalizedPatternsConfig): ResolvedPatte
     config.transparentHtmlTags ||
     config.interactiveHtmlTags ||
     config.nonVisualComponents ||
+    hasOverrides ||
     config.maxInlineDepth !== undefined ||
     config.maxInlinedNodes !== undefined
       ? {
@@ -716,6 +887,7 @@ export function resolvePatterns(config: NormalizedPatternsConfig): ResolvedPatte
           ...(config.nonVisualComponents
             ? { nonVisualComponents: [...config.nonVisualComponents] }
             : {}),
+          ...(hasOverrides ? { overrides: { ...config.overrides } } : {}),
           ...(config.maxInlineDepth !== undefined ? { maxInlineDepth: config.maxInlineDepth } : {}),
           ...(config.maxInlinedNodes !== undefined
             ? { maxInlinedNodes: config.maxInlinedNodes }
@@ -776,18 +948,26 @@ function isNonNegativeNumber(value: unknown): value is number {
 
 function validatePropConstraint(value: unknown, fieldPath: string): string | undefined {
   if (!isRecord(value)) {
-    return `${fieldPath}: expected prop constraint object ({ eq }, { oneOf }, { forbidden }, or { required: true }), got ${formatValueForDiagnostic(value)}.`
+    return `${fieldPath}: expected prop constraint object ({ eq }, { oneOf }, { forbidden }, { required: true }, { present: true }, { absent: true }, or { not }), got ${formatValueForDiagnostic(value)}.`
   }
 
   const keys = Object.keys(value)
 
   if (keys.length !== 1) {
-    return `${fieldPath}: prop constraint must specify exactly one operator ({ eq }, { oneOf }, { forbidden }, or { required: true }), got keys [${keys.map((k) => JSON.stringify(k)).join(', ')}].`
+    return `${fieldPath}: prop constraint must specify exactly one operator, got keys [${keys.map((k) => JSON.stringify(k)).join(', ')}].`
   }
 
   if ('eq' in value) {
     if (!isPrimitiveLiteral(value.eq)) {
       return `${fieldPath}.eq: expected string, number, or boolean, got ${formatValueForDiagnostic(value.eq)}.`
+    }
+
+    return undefined
+  }
+
+  if ('not' in value) {
+    if (!isPrimitiveLiteral(value.not)) {
+      return `${fieldPath}.not: expected string, number, or boolean, got ${formatValueForDiagnostic(value.not)}.`
     }
 
     return undefined
@@ -825,7 +1005,23 @@ function validatePropConstraint(value: unknown, fieldPath: string): string | und
     return undefined
   }
 
-  return `${fieldPath}: expected one of { eq }, { oneOf }, { forbidden }, or { required: true }.`
+  if ('present' in value) {
+    if (value.present !== true) {
+      return `${fieldPath}.present: expected true, got ${formatValueForDiagnostic(value.present)}.`
+    }
+
+    return undefined
+  }
+
+  if ('absent' in value) {
+    if (value.absent !== true) {
+      return `${fieldPath}.absent: expected true, got ${formatValueForDiagnostic(value.absent)}.`
+    }
+
+    return undefined
+  }
+
+  return `${fieldPath}: expected one of { eq }, { oneOf }, { forbidden }, { required: true }, { present: true }, { absent: true }, or { not }.`
 }
 
 function validatePropsRecord(
@@ -859,8 +1055,16 @@ function validateNodeSelector(value: unknown, fieldPath: string): string | undef
     return `${fieldPath}: expected a selector object, got ${formatValueForDiagnostic(value)}.`
   }
 
-  if (value.component === undefined && value.htmlTag === undefined && value.props === undefined) {
-    return `${fieldPath}: selector must specify at least one of "component", "htmlTag", or "props".`
+  if (
+    value.component === undefined &&
+    value.htmlTag === undefined &&
+    value.props === undefined &&
+    value.anyOf === undefined &&
+    value.hasChildren === undefined &&
+    value.hasTextChildren === undefined &&
+    value.style === undefined
+  ) {
+    return `${fieldPath}: selector must specify at least one of "component", "htmlTag", "props", "anyOf", "hasChildren", "hasTextChildren", or "style".`
   }
 
   if (value.component !== undefined && !isNonEmptyStringOrStringArray(value.component)) {
@@ -876,6 +1080,36 @@ function validateNodeSelector(value: unknown, fieldPath: string): string | undef
 
     if (propsErr) {
       return propsErr
+    }
+  }
+
+  if (value.style !== undefined) {
+    const styleErr = validatePropsRecord(value.style, `${fieldPath}.style`, false)
+
+    if (styleErr) {
+      return styleErr
+    }
+  }
+
+  if (value.hasChildren !== undefined && typeof value.hasChildren !== 'boolean') {
+    return `${fieldPath}.hasChildren: expected boolean, got ${formatValueForDiagnostic(value.hasChildren)}.`
+  }
+
+  if (value.hasTextChildren !== undefined && typeof value.hasTextChildren !== 'boolean') {
+    return `${fieldPath}.hasTextChildren: expected boolean, got ${formatValueForDiagnostic(value.hasTextChildren)}.`
+  }
+
+  if (value.anyOf !== undefined) {
+    if (!Array.isArray(value.anyOf) || value.anyOf.length === 0) {
+      return `${fieldPath}.anyOf: expected non-empty array of selectors, got ${formatValueForDiagnostic(value.anyOf)}.`
+    }
+
+    for (let i = 0; i < value.anyOf.length; i++) {
+      const subErr = validateNodeSelector(value.anyOf[i], `${fieldPath}.anyOf[${i}]`)
+
+      if (subErr) {
+        return subErr
+      }
     }
   }
 
@@ -983,8 +1217,18 @@ function validateRuleCondition(value: unknown, fieldPath: string): string | unde
 }
 
 function validateChildMatchDepth(value: unknown, fieldPath: string): string | undefined {
-  if (value !== undefined && value !== 'semantic_child' && value !== 'immediate') {
-    return `${fieldPath}: expected "semantic_child" or "immediate", got ${formatValueForDiagnostic(value)}.`
+  if (value !== undefined && value !== 'semantic' && value !== 'immediate') {
+    const hint = value === 'semantic_child' ? ' Did you mean "semantic"?' : ''
+
+    return `${fieldPath}: expected "semantic" or "immediate", got ${formatValueForDiagnostic(value)}.${hint}`
+  }
+
+  return undefined
+}
+
+function validateInProp(value: unknown, fieldPath: string): string | undefined {
+  if (value !== undefined && !isNonEmptyStringOrStringArray(value)) {
+    return `${fieldPath}: expected non-empty string or string[], got ${formatValueForDiagnostic(value)}.`
   }
 
   return undefined
@@ -1001,7 +1245,7 @@ function validateRuleAssertion(
   const ctx = `pattern "${patternId}" rule "${ruleId}"`
 
   switch (kind) {
-    case 'max_descendants': {
+    case 'maxDescendants': {
       const matchErr = validateNodeSelector(assert.match, `${ctx} (${prefix}.assert.match)`)
 
       if (matchErr) {
@@ -1027,9 +1271,9 @@ function validateRuleAssertion(
         return `${ctx} (${prefix}.assert.includeNestedScopes): expected boolean, got ${formatValueForDiagnostic(assert.includeNestedScopes)}.`
       }
 
-      return undefined
+      return validateInProp(assert.inProp, `${ctx} (${prefix}.assert.inProp)`)
     }
-    case 'min_descendants': {
+    case 'minDescendants': {
       const matchErr = validateNodeSelector(assert.match, `${ctx} (${prefix}.assert.match)`)
 
       if (matchErr) {
@@ -1055,9 +1299,10 @@ function validateRuleAssertion(
         return `${ctx} (${prefix}.assert.includeNestedScopes): expected boolean, got ${formatValueForDiagnostic(assert.includeNestedScopes)}.`
       }
 
-      return undefined
+      return validateInProp(assert.inProp, `${ctx} (${prefix}.assert.inProp)`)
     }
-    case 'requires_child': {
+    case 'requiresChild':
+    case 'forbidsChild': {
       const matchErr = validateNodeSelector(assert.match, `${ctx} (${prefix}.assert.match)`)
 
       if (matchErr) {
@@ -1078,10 +1323,10 @@ function validateRuleAssertion(
         }
       }
 
-      return undefined
+      return validateInProp(assert.inProp, `${ctx} (${prefix}.assert.inProp)`)
     }
-    case 'requires_descendant':
-    case 'forbids_descendant': {
+    case 'requiresDescendant':
+    case 'forbidsDescendant': {
       const matchErr = validateNodeSelector(assert.match, `${ctx} (${prefix}.assert.match)`)
 
       if (matchErr) {
@@ -1103,18 +1348,20 @@ function validateRuleAssertion(
         return `${ctx} (${prefix}.assert.includeNestedScopes): expected boolean, got ${formatValueForDiagnostic(assert.includeNestedScopes)}.`
       }
 
-      return undefined
+      return validateInProp(assert.inProp, `${ctx} (${prefix}.assert.inProp)`)
     }
-    case 'requires_ancestor': {
+    case 'requiresAncestor':
+    case 'forbidsAncestor': {
       if (rule.when === undefined) {
-        return `${ctx} (${prefix}.when): "requires_ancestor" requires a "when" selector.`
+        return `${ctx} (${prefix}.when): "${kind}" requires a "when" selector.`
       }
 
       return validateNodeSelector(assert.match, `${ctx} (${prefix}.assert.match)`)
     }
-    case 'requires_parent': {
+    case 'requiresParent':
+    case 'forbidsParent': {
       if (rule.when === undefined) {
-        return `${ctx} (${prefix}.when): "requires_parent" requires a "when" selector.`
+        return `${ctx} (${prefix}.when): "${kind}" requires a "when" selector.`
       }
 
       const matchErr = validateNodeSelector(assert.match, `${ctx} (${prefix}.assert.match)`)
@@ -1125,9 +1372,70 @@ function validateRuleAssertion(
 
       return validateChildMatchDepth(assert.depth, `${ctx} (${prefix}.assert.depth)`)
     }
-    case 'forbidden_component': {
+    case 'requiresSibling':
+    case 'forbidsSibling': {
+      if (rule.when === undefined) {
+        return `${ctx} (${prefix}.when): "${kind}" requires a "when" selector.`
+      }
+
+      const matchErr = validateNodeSelector(assert.match, `${ctx} (${prefix}.assert.match)`)
+
+      if (matchErr) {
+        return matchErr
+      }
+
+      if (assert.adjacent !== undefined && typeof assert.adjacent !== 'boolean') {
+        return `${ctx} (${prefix}.assert.adjacent): expected boolean, got ${formatValueForDiagnostic(assert.adjacent)}.`
+      }
+
+      return undefined
+    }
+    case 'siblingOrder': {
+      if (!Array.isArray(assert.order) || assert.order.length < 2) {
+        return `${ctx} (${prefix}.assert.order): expected array of at least 2 selectors, got ${formatValueForDiagnostic(assert.order)}.`
+      }
+
+      for (let i = 0; i < assert.order.length; i++) {
+        const err = validateNodeSelector(assert.order[i], `${ctx} (${prefix}.assert.order[${i}])`)
+
+        if (err) {
+          return err
+        }
+      }
+
+      return undefined
+    }
+    case 'uniqueProp': {
+      const matchErr = validateNodeSelector(assert.match, `${ctx} (${prefix}.assert.match)`)
+
+      if (matchErr) {
+        return matchErr
+      }
+
+      if (typeof assert.prop !== 'string' || assert.prop.trim() === '') {
+        return `${ctx} (${prefix}.assert.prop): expected non-empty string, got ${formatValueForDiagnostic(assert.prop)}.`
+      }
+
+      if (assert.stopAt !== undefined) {
+        const stopErr = validateNodeSelector(assert.stopAt, `${ctx} (${prefix}.assert.stopAt)`)
+
+        if (stopErr) {
+          return stopErr
+        }
+      }
+
+      if (
+        assert.includeNestedScopes !== undefined &&
+        typeof assert.includeNestedScopes !== 'boolean'
+      ) {
+        return `${ctx} (${prefix}.assert.includeNestedScopes): expected boolean, got ${formatValueForDiagnostic(assert.includeNestedScopes)}.`
+      }
+
+      return undefined
+    }
+    case 'forbidsComponent': {
       if (assert.component === undefined && assert.match === undefined && rule.when === undefined) {
-        return `${ctx} (${prefix}.assert): "forbidden_component" requires "component", "match", or a "when" selector.`
+        return `${ctx} (${prefix}.assert): "forbidsComponent" requires "component", "match", or a "when" selector.`
       }
 
       if (assert.component !== undefined && !isNonEmptyStringOrStringArray(assert.component)) {
@@ -1148,20 +1456,32 @@ function validateRuleAssertion(
 
       return undefined
     }
-    case 'prop_constraints': {
+    case 'propConstraints': {
       if (rule.when === undefined) {
-        return `${ctx} (${prefix}.when): "prop_constraints" requires a "when" selector.`
+        return `${ctx} (${prefix}.when): "propConstraints" requires a "when" selector.`
       }
 
       return validatePropsRecord(assert.props, `${ctx} (${prefix}.assert.props)`, true)
     }
-    case 'no_raw_html': {
-      if (
-        !Array.isArray(assert.tags) ||
-        assert.tags.length === 0 ||
-        !assert.tags.every((t) => typeof t === 'string' && t.trim() !== '')
-      ) {
-        return `${ctx} (${prefix}.assert.tags): expected non-empty string[], got ${formatValueForDiagnostic(assert.tags)}.`
+    case 'noRawHtml': {
+      if (Array.isArray(assert.tags)) {
+        if (
+          assert.tags.length === 0 ||
+          !assert.tags.every((t) => typeof t === 'string' && t.trim() !== '')
+        ) {
+          return `${ctx} (${prefix}.assert.tags): expected non-empty string[] or Record<string, string>, got ${formatValueForDiagnostic(assert.tags)}.`
+        }
+      } else if (isRecord(assert.tags)) {
+        const entries = Object.entries(assert.tags)
+
+        if (
+          entries.length === 0 ||
+          !entries.every(([k, v]) => k.trim() !== '' && typeof v === 'string' && v.trim() !== '')
+        ) {
+          return `${ctx} (${prefix}.assert.tags): expected non-empty Record<string, string> mapping HTML tag names to DS component names.`
+        }
+      } else {
+        return `${ctx} (${prefix}.assert.tags): expected non-empty string[] or Record<string, string>, got ${formatValueForDiagnostic(assert.tags)}.`
       }
 
       if (assert.useInstead !== undefined && typeof assert.useInstead !== 'string') {
@@ -1170,7 +1490,7 @@ function validateRuleAssertion(
 
       return undefined
     }
-    case 'token_only_styles': {
+    case 'tokenOnlyStyles': {
       if (!Array.isArray(assert.properties) || assert.properties.length === 0) {
         return `${ctx} (${prefix}.assert.properties): expected non-empty array of ${INLINE_STYLE_PROPERTIES.map((p) => `"${p}"`).join(', ')}, got ${formatValueForDiagnostic(assert.properties)}.`
       }
@@ -1179,6 +1499,21 @@ function validateRuleAssertion(
         if (!(INLINE_STYLE_PROPERTIES as readonly string[]).includes(String(prop))) {
           return `${ctx} (${prefix}.assert.properties): unknown style category ${formatValueForDiagnostic(prop)}. Expected one of ${INLINE_STYLE_PROPERTIES.map((p) => `"${p}"`).join(', ')}.`
         }
+      }
+
+      return undefined
+    }
+    case 'validTokens': {
+      if (
+        assert.prefixes !== undefined &&
+        (!Array.isArray(assert.prefixes) ||
+          !assert.prefixes.every((p) => typeof p === 'string' && p.trim() !== ''))
+      ) {
+        return `${ctx} (${prefix}.assert.prefixes): expected string[], got ${formatValueForDiagnostic(assert.prefixes)}.`
+      }
+
+      if (assert.checkDeprecated !== undefined && typeof assert.checkDeprecated !== 'boolean') {
+        return `${ctx} (${prefix}.assert.checkDeprecated): expected boolean, got ${formatValueForDiagnostic(assert.checkDeprecated)}.`
       }
 
       return undefined
@@ -1239,6 +1574,36 @@ function validatePatternNode(value: unknown, fieldPath: string): string | undefi
 
   if (value.strictSlots !== undefined && typeof value.strictSlots !== 'boolean') {
     return `${fieldPath}.strictSlots: expected boolean, got ${formatValueForDiagnostic(value.strictSlots)}.`
+  }
+
+  if (value.ownedByParent !== undefined && typeof value.ownedByParent !== 'boolean') {
+    return `${fieldPath}.ownedByParent: expected boolean, got ${formatValueForDiagnostic(value.ownedByParent)}.`
+  }
+
+  if (value.prop !== undefined && (typeof value.prop !== 'string' || value.prop.trim() === '')) {
+    return `${fieldPath}.prop: expected non-empty string, got ${formatValueForDiagnostic(value.prop)}.`
+  }
+
+  const depthErr = validateChildMatchDepth(value.depth, `${fieldPath}.depth`)
+
+  if (depthErr) {
+    return depthErr
+  }
+
+  if (value.message !== undefined && typeof value.message !== 'string') {
+    return `${fieldPath}.message: expected string, got ${formatValueForDiagnostic(value.message)}.`
+  }
+
+  if (value.suggestion !== undefined && typeof value.suggestion !== 'string') {
+    return `${fieldPath}.suggestion: expected string, got ${formatValueForDiagnostic(value.suggestion)}.`
+  }
+
+  if (value.when !== undefined) {
+    const whenErr = validateRuleCondition(value.when, `${fieldPath}.when`)
+
+    if (whenErr) {
+      return whenErr
+    }
   }
 
   if (value.props !== undefined) {
@@ -1307,11 +1672,14 @@ export function validatePatternSpec(value: unknown): string | undefined {
     return `name: expected non-empty string, got ${formatValueForDiagnostic(value.name)}.`
   }
 
-  if (typeof value.description !== 'string') {
+  if (value.description !== undefined && typeof value.description !== 'string') {
     return `description: expected string, got ${formatValueForDiagnostic(value.description)}.`
   }
 
-  if (!(PATTERN_CATEGORIES as readonly string[]).includes(String(value.category))) {
+  if (
+    value.category !== undefined &&
+    !(PATTERN_CATEGORIES as readonly string[]).includes(String(value.category))
+  ) {
     return `category: expected one of ${PATTERN_CATEGORIES.map((c) => `"${c}"`).join(', ')}, got ${formatValueForDiagnostic(value.category)}.`
   }
 
@@ -1440,7 +1808,7 @@ export type PatternPropRequirements = {
 
 /**
  * Collects every component (and wildcard prefix) whose props are referenced in pattern
- * selectors, anatomy nodes, or `prop_constraints` assertions, along with the prop names
+ * selectors, anatomy nodes, or `propConstraints` / `uniqueProp` assertions, along with the prop names
  * checked on each. Allows `recontent check` to skip prop/type expansion for components
  * that no pattern constrains props on.
  */
@@ -1450,17 +1818,11 @@ export function collectPatternPropRequirements(
   const exactSets = new Map<string, Set<string>>()
   const prefixSets = new Map<string, Set<string>>()
 
-  function record(
+  function recordNames(
     component: string | readonly string[] | undefined,
-    props: Record<string, PropConstraint> | undefined,
+    propNames: readonly string[],
   ): void {
-    if (!component || !props) {
-      return
-    }
-
-    const propNames = Object.keys(props)
-
-    if (propNames.length === 0) {
+    if (!component || propNames.length === 0) {
       return
     }
 
@@ -1487,10 +1849,43 @@ export function collectPatternPropRequirements(
     }
   }
 
+  function record(
+    component: string | readonly string[] | undefined,
+    props: Record<string, PropConstraint> | undefined,
+  ): void {
+    if (!component || !props) {
+      return
+    }
+
+    recordNames(component, Object.keys(props))
+  }
+
   function walkSelector(selector: NodeSelector | undefined): void {
-    if (selector?.component && selector.props) {
+    if (!selector) {
+      return
+    }
+
+    if (selector.component && selector.props) {
       record(selector.component, selector.props)
     }
+
+    if (selector.anyOf) {
+      for (const sub of selector.anyOf) {
+        walkSelector(sub)
+      }
+    }
+  }
+
+  function walkCondition(condition: RuleCondition | undefined): void {
+    if (!condition) {
+      return
+    }
+
+    walkSelector(condition.siblings?.match)
+    walkSelector(condition.descendants?.match)
+    walkSelector(condition.descendants?.stopAt)
+    walkSelector(condition.ancestor)
+    walkSelector(condition.notAncestor)
   }
 
   function walkAnatomy(node: PatternNode | undefined): void {
@@ -1499,6 +1894,7 @@ export function collectPatternPropRequirements(
     }
 
     record(node.component, node.props)
+    walkCondition(node.when)
 
     if (node.children) {
       for (const child of node.children) {
@@ -1512,44 +1908,56 @@ export function collectPatternPropRequirements(
 
     for (const rule of pattern.rules) {
       walkSelector(rule.when)
-
-      if (rule.condition) {
-        walkSelector(rule.condition.siblings?.match)
-        walkSelector(rule.condition.descendants?.match)
-        walkSelector(rule.condition.descendants?.stopAt)
-        walkSelector(rule.condition.ancestor)
-        walkSelector(rule.condition.notAncestor)
-      }
+      walkCondition(rule.condition)
 
       if (!rule.assert || typeof rule.assert !== 'object') {
         continue
       }
 
       switch (rule.assert.kind) {
-        case 'max_descendants':
-        case 'min_descendants':
-        case 'requires_child':
-        case 'requires_descendant':
-        case 'forbids_descendant': {
+        case 'maxDescendants':
+        case 'minDescendants':
+        case 'requiresChild':
+        case 'forbidsChild':
+        case 'requiresDescendant':
+        case 'forbidsDescendant': {
           walkSelector(rule.assert.match)
           walkSelector(rule.assert.stopAt)
           break
         }
-        case 'requires_ancestor':
-        case 'requires_parent': {
+        case 'uniqueProp': {
+          walkSelector(rule.assert.match)
+          walkSelector(rule.assert.stopAt)
+          recordNames(rule.assert.match.component, [rule.assert.prop])
+          break
+        }
+        case 'requiresAncestor':
+        case 'requiresParent':
+        case 'forbidsAncestor':
+        case 'forbidsParent':
+        case 'requiresSibling':
+        case 'forbidsSibling': {
           walkSelector(rule.assert.match)
           break
         }
-        case 'forbidden_component': {
+        case 'siblingOrder': {
+          for (const sel of rule.assert.order) {
+            walkSelector(sel)
+          }
+
+          break
+        }
+        case 'forbidsComponent': {
           walkSelector(rule.assert.match)
           break
         }
-        case 'prop_constraints': {
+        case 'propConstraints': {
           record(rule.when?.component, rule.assert.props)
           break
         }
-        case 'no_raw_html':
-        case 'token_only_styles': {
+        case 'noRawHtml':
+        case 'tokenOnlyStyles':
+        case 'validTokens': {
           break
         }
       }
@@ -1604,7 +2012,15 @@ export function validatePatternsAgainstComponents(options: {
   const transparentSet = new Set(transparentComponents ?? [])
 
   function selectorMatchesComponentName(selector: NodeSelector | undefined, name: string): boolean {
-    if (!selector?.component) {
+    if (!selector) {
+      return false
+    }
+
+    if (selector.anyOf) {
+      return selector.anyOf.some((sub) => selectorMatchesComponentName(sub, name))
+    }
+
+    if (!selector.component) {
       return false
     }
 
@@ -1682,21 +2098,22 @@ export function validatePatternsAgainstComponents(options: {
 
       seenRuleIds.add(rule.id)
 
-      // Warn when a `requires_child` target only appears nested inside an intermediate
+      // Warn when a `requiresChild` target only appears nested inside an intermediate
       // non-transparent component in the same pattern's anatomy (common compound-component footgun).
       if (
         pattern.anatomy &&
         rule.when?.component &&
         rule.assert &&
         typeof rule.assert === 'object' &&
-        rule.assert.kind === 'requires_child' &&
-        rule.assert.match?.component
+        rule.assert.kind === 'requiresChild' &&
+        rule.assert.match?.component &&
+        !rule.assert.inProp
       ) {
         const scopeNodes: PatternNode[] = []
         collectAnatomyNodesMatching(pattern.anatomy, rule.when, scopeNodes)
 
         if (scopeNodes.length > 0) {
-          const depth = rule.assert.depth ?? 'semantic_child'
+          const depth = rule.assert.depth ?? 'semantic'
           const matchSelector = rule.assert.match
           let hasDirectMatch = false
           const blockingAncestors = new Set<string>()
@@ -1712,7 +2129,7 @@ export function validatePatternsAgainstComponents(options: {
                 continue
               }
 
-              if (depth === 'semantic_child' && isAnatomyNodeTransparent(child)) {
+              if (depth === 'semantic' && isAnatomyNodeTransparent(child)) {
                 inspectChildren(child.children)
                 continue
               }
@@ -1737,14 +2154,14 @@ export function validatePatternsAgainstComponents(options: {
             const viaLabel = [...blockingAncestors].map((c) => `"${c}"`).join(', ')
             const hint =
               depth === 'immediate'
-                ? '"requires_child" with depth "immediate" only checks direct children; use default "semantic_child" or "requires_descendant" instead.'
-                : '"requires_child" does not descend through non-transparent components; use "requires_descendant" instead.'
+                ? '"requiresChild" with depth "immediate" only checks direct children; use default "semantic" or "requiresDescendant" instead.'
+                : '"requiresChild" does not descend through non-transparent components; use "requiresDescendant" instead.'
 
             addDiagnostic({
               severity: 'warning',
               patternId: pattern.id,
               ruleId: rule.id,
-              message: `Rule "${rule.id}" in pattern "${pattern.id}" uses "requires_child" for "${targetLabel}", which is nested inside ${viaLabel} in anatomy. ${hint}`,
+              message: `Rule "${rule.id}" in pattern "${pattern.id}" uses "requiresChild" for "${targetLabel}", which is nested inside ${viaLabel} in anatomy. ${hint}`,
             })
           }
         }
@@ -1882,11 +2299,13 @@ export function validatePatternsAgainstComponents(options: {
       const checkValues: (string | number | boolean)[] =
         'eq' in constraint
           ? [constraint.eq]
-          : 'oneOf' in constraint
-            ? constraint.oneOf
-            : 'forbidden' in constraint
-              ? constraint.forbidden
-              : []
+          : 'not' in constraint
+            ? [constraint.not]
+            : 'oneOf' in constraint
+              ? constraint.oneOf
+              : 'forbidden' in constraint
+                ? constraint.forbidden
+                : []
 
       if (checkValues.length === 0) {
         continue
@@ -1943,15 +2362,42 @@ export function validatePatternsAgainstComponents(options: {
     patternId: string,
     ruleId?: string,
   ): ComponentInfo[] {
-    if (!selector?.component) {
+    if (!selector) {
       return []
     }
 
-    const list = Array.isArray(selector.component) ? selector.component : [selector.component]
-    const matched = list.flatMap((name) => checkComponentName(name, patternId, ruleId))
-    checkProps(matched, selector.props, patternId, ruleId)
+    const matched: ComponentInfo[] = []
+
+    if (selector.component) {
+      const list = Array.isArray(selector.component) ? selector.component : [selector.component]
+      const own = list.flatMap((name) => checkComponentName(name, patternId, ruleId))
+      checkProps(own, selector.props, patternId, ruleId)
+      matched.push(...own)
+    }
+
+    if (selector.anyOf) {
+      for (const sub of selector.anyOf) {
+        matched.push(...checkSelector(sub, patternId, ruleId))
+      }
+    }
 
     return matched
+  }
+
+  function checkCondition(
+    condition: RuleCondition | undefined,
+    patternId: string,
+    ruleId?: string,
+  ): void {
+    if (!condition) {
+      return
+    }
+
+    checkSelector(condition.siblings?.match, patternId, ruleId)
+    checkSelector(condition.descendants?.match, patternId, ruleId)
+    checkSelector(condition.descendants?.stopAt, patternId, ruleId)
+    checkSelector(condition.ancestor, patternId, ruleId)
+    checkSelector(condition.notAncestor, patternId, ruleId)
   }
 
   function checkAnatomy(node: PatternNode | undefined, patternId: string): void {
@@ -1962,6 +2408,7 @@ export function validatePatternsAgainstComponents(options: {
     const list = Array.isArray(node.component) ? node.component : [node.component]
     const matched = list.flatMap((name) => checkComponentName(name, patternId))
     checkProps(matched, node.props, patternId)
+    checkCondition(node.when, patternId)
 
     if (node.children) {
       for (const child of node.children) {
@@ -1975,35 +2422,41 @@ export function validatePatternsAgainstComponents(options: {
 
     for (const rule of pattern.rules) {
       const whenMatched = checkSelector(rule.when, pattern.id, rule.id)
-
-      if (rule.condition) {
-        checkSelector(rule.condition.siblings?.match, pattern.id, rule.id)
-        checkSelector(rule.condition.descendants?.match, pattern.id, rule.id)
-        checkSelector(rule.condition.descendants?.stopAt, pattern.id, rule.id)
-        checkSelector(rule.condition.ancestor, pattern.id, rule.id)
-        checkSelector(rule.condition.notAncestor, pattern.id, rule.id)
-      }
+      checkCondition(rule.condition, pattern.id, rule.id)
 
       if (!rule.assert || typeof rule.assert !== 'object') {
         continue
       }
 
       switch (rule.assert.kind) {
-        case 'max_descendants':
-        case 'min_descendants':
-        case 'requires_child':
-        case 'requires_descendant':
-        case 'forbids_descendant': {
+        case 'maxDescendants':
+        case 'minDescendants':
+        case 'requiresChild':
+        case 'forbidsChild':
+        case 'requiresDescendant':
+        case 'forbidsDescendant':
+        case 'uniqueProp': {
           checkSelector(rule.assert.match, pattern.id, rule.id)
           checkSelector(rule.assert.stopAt, pattern.id, rule.id)
           break
         }
-        case 'requires_ancestor':
-        case 'requires_parent': {
+        case 'requiresAncestor':
+        case 'requiresParent':
+        case 'forbidsAncestor':
+        case 'forbidsParent':
+        case 'requiresSibling':
+        case 'forbidsSibling': {
           checkSelector(rule.assert.match, pattern.id, rule.id)
           break
         }
-        case 'forbidden_component': {
+        case 'siblingOrder': {
+          for (const sel of rule.assert.order) {
+            checkSelector(sel, pattern.id, rule.id)
+          }
+
+          break
+        }
+        case 'forbidsComponent': {
           if (rule.assert.component) {
             const list = Array.isArray(rule.assert.component)
               ? rule.assert.component
@@ -2017,12 +2470,21 @@ export function validatePatternsAgainstComponents(options: {
           checkSelector(rule.assert.match, pattern.id, rule.id)
           break
         }
-        case 'prop_constraints': {
+        case 'propConstraints': {
           checkProps(whenMatched, rule.assert.props, pattern.id, rule.id)
           break
         }
-        case 'no_raw_html':
-        case 'token_only_styles': {
+        case 'noRawHtml': {
+          if (!Array.isArray(rule.assert.tags)) {
+            for (const replacement of Object.values(rule.assert.tags)) {
+              checkComponentName(replacement, pattern.id, rule.id)
+            }
+          }
+
+          break
+        }
+        case 'tokenOnlyStyles':
+        case 'validTokens': {
           break
         }
       }

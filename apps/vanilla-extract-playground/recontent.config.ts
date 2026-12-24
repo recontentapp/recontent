@@ -17,6 +17,15 @@ import type * as DS from './src/components'
 
 const { definePattern, definePatterns } = createPatternHelpers<typeof DS>()
 
+const noNestedDialog = definePattern({
+  id: 'no-nested-dialog',
+  description: 'Do not nest a Dialog inside another Dialog.',
+  severity: 'error',
+  when: 'Dialog',
+  assert: { kind: 'forbidsDescendant', match: 'Dialog' },
+  suggestion: 'Transition steps inside one Dialog body or promote to a dedicated route.',
+})
+
 const stickerPlacement = definePattern({
   id: 'sticker-placement',
   name: 'Sticker Placement',
@@ -28,10 +37,10 @@ const stickerPlacement = definePattern({
     {
       id: 'no-sticker-in-dialog-footer',
       severity: 'warning',
-      when: { component: 'Dialog.Footer' },
+      when: 'Dialog.Footer',
       assert: {
-        kind: 'forbids_descendant',
-        match: { component: 'Sticker' },
+        kind: 'forbidsDescendant',
+        match: 'Sticker',
       },
       message: 'Avoid placing Sticker badges inside Dialog.Footer.',
       suggestion: 'Move the Sticker to Dialog.Header or Dialog.Body.',
@@ -39,10 +48,10 @@ const stickerPlacement = definePattern({
     {
       id: 'card-max-two-stickers',
       severity: 'info',
-      when: { component: 'Card' },
+      when: 'Card',
       assert: {
-        kind: 'max_descendants',
-        match: { component: 'Sticker' },
+        kind: 'maxDescendants',
+        match: 'Sticker',
         max: 2,
       },
       message: 'Keep at most two Sticker badges per Card to avoid visual clutter.',
@@ -624,7 +633,13 @@ export default defineConfig({
   introspection: { entry: 'src/components.ts', importPath: { root: 'src' } },
   guides: 'guides',
   patterns: definePatterns({
-    patterns: [cardLayout, destructiveConfirmDialog, rawHtmlGuardrails, stickerPlacement],
+    patterns: [
+      cardLayout,
+      destructiveConfirmDialog,
+      noNestedDialog,
+      rawHtmlGuardrails,
+      stickerPlacement,
+    ],
     transparentComponents: ['Box', 'Stack'],
   }),
   tokens: { ref, system, components },

@@ -1,9 +1,11 @@
 import {
+  formatAnatomySummary,
   groupByCategory,
   groupGuidesByCategory,
   propCount,
   ComponentInfo,
   GuideInfo,
+  PatternSpec,
   PropInfo,
   DocToken,
   GeneratorContext,
@@ -147,7 +149,7 @@ function valueHtml(token: DocToken): string {
 function searchAttrs(
   name: string,
   haystack: string[],
-  kind: 'token' | 'component' | 'guide',
+  kind: 'token' | 'component' | 'guide' | 'pattern',
   meta: string,
   swatch?: string,
 ): string {
@@ -224,6 +226,122 @@ function encodeSourcePath(sourceFilePath: string): string {
 
 function guideId(id: string) {
   return `guide-${id}`
+}
+
+function patternId(id: string) {
+  return `pattern-${slug(id)}`
+}
+
+function patternSearchAttrs(pattern: PatternSpec): string {
+  const meta = [pattern.category, pattern.status].filter(Boolean).join(' · ') || 'Pattern'
+
+  return searchAttrs(
+    pattern.name,
+    [
+      pattern.id,
+      pattern.category ?? '',
+      pattern.status,
+      pattern.description ?? '',
+      ...pattern.relatedComponents,
+      ...(pattern.tags ?? []),
+    ],
+    'pattern',
+    meta,
+  )
+}
+
+function patternCardHtml(pattern: PatternSpec): string {
+  const id = escapeHtml(patternId(pattern.id))
+  const statusBadge =
+    pattern.status === 'deprecated'
+      ? '<span class="capsule">Deprecated</span>'
+      : `<span class="pill">${escapeHtml(pattern.status)}</span>`
+
+  return `<a class="comp-card" href="#${id}" data-goto="${id}"><strong><span class="comp-name">${escapeHtml(pattern.name)}</span>${statusBadge}</strong>${pattern.description ? `<span>${escapeHtml(pattern.description)}</span>` : ''}</a>`
+}
+
+function patternHtml(pattern: PatternSpec, knownComponents: ReadonlySet<string>): string {
+  const id = patternId(pattern.id)
+  const crumb = `<a class="crumb" href="#patterns-overview" data-goto="patterns-overview">Patterns</a>${pattern.category ? ` / ${escapeHtml(pattern.category)}` : ''}`
+  const badges: string[] = [
+    `<span class="pill">${escapeHtml(pattern.status)}</span>`,
+    ...(pattern.category ? [`<span class="tag">${escapeHtml(pattern.category)}</span>`] : []),
+  ]
+
+  const anatomySection = pattern.anatomy
+    ? `<div class="comp-section">
+    <h4>Anatomy</h4>
+    <pre><code>${escapeHtml(formatAnatomySummary(pattern.anatomy))}</code></pre>
+    <p class="lead">${
+      pattern.anatomy.enforce
+        ? `Enforced as <code>${escapeHtml(pattern.anatomy.enforce === true ? 'warning' : pattern.anatomy.enforce)}</code>.`
+        : 'Descriptive only (not enforced).'
+    }</p>
+  </div>`
+    : ''
+
+  const guidanceParts: string[] = []
+
+  if (pattern.whenToUse?.length) {
+    guidanceParts.push(
+      `<div class="comp-section"><h4>When to use</h4><div class="md"><ul>${pattern.whenToUse.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul></div></div>`,
+    )
+  }
+
+  if (pattern.whenNotToUse?.length) {
+    guidanceParts.push(
+      `<div class="comp-section"><h4>When not to use</h4><div class="md"><ul>${pattern.whenNotToUse.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul></div></div>`,
+    )
+  }
+
+  const componentsSection =
+    pattern.relatedComponents.length > 0
+      ? `<div class="comp-section">
+    <h4>Components</h4>
+    <div class="tags">${pattern.relatedComponents
+      .map((name) =>
+        knownComponents.has(name)
+          ? `<a class="tag" href="#${escapeHtml(componentId(name))}" data-goto="${escapeHtml(componentId(name))}">${escapeHtml(name)}</a>`
+          : `<span class="tag">${escapeHtml(name)}</span>`,
+      )
+      .join('')}</div>
+  </div>`
+      : ''
+
+  const rulesSection =
+    pattern.rules.length > 0
+      ? `<div class="comp-section">
+    <h4>Rules</h4>
+    <div class="list"><table class="props">
+      <thead><tr><th>Rule</th><th>Severity</th><th>Message</th><th>Suggestion</th></tr></thead>
+      <tbody>${pattern.rules
+        .map(
+          (rule) => `<tr>
+        <td><code>${escapeHtml(rule.id)}</code></td>
+        <td><span class="${rule.severity === 'error' ? 'capsule' : 'pill'}">${escapeHtml(rule.severity)}</span></td>
+        <td>${escapeHtml(rule.message)}</td>
+        <td>${rule.suggestion ? escapeHtml(rule.suggestion) : ''}</td>
+      </tr>`,
+        )
+        .join('\n')}</tbody>
+    </table></div>
+  </div>`
+      : ''
+
+  return `<section class="group" id="${escapeHtml(id)}" data-page ${patternSearchAttrs(pattern)} hidden>
+  <header class="comp-head">
+    <p class="breadcrumb">${crumb}</p>
+    <div class="comp-intro">
+      <h2 class="title">${escapeHtml(pattern.name)}</h2>
+      ${pattern.description ? `<p class="lead">${escapeHtml(pattern.description)}</p>` : ''}
+      <div class="tags">${badges.join('')}</div>
+    </div>
+  </header>
+  ${anatomySection}
+  ${guidanceParts.join('\n  ')}
+  ${componentsSection}
+  ${rulesSection}
+</section>`
 }
 
 function extractGuideHeadings(content: string): string[] {
@@ -544,6 +662,7 @@ function componentHtml(
   gitBaseUrl: string | undefined,
   stories: Story[] | undefined,
   storybookUrl: string | undefined,
+  relatedPatterns: readonly PatternSpec[] = [],
 ): string {
   const inherits = component.inherits
     .map(
@@ -558,6 +677,13 @@ function componentHtml(
     ...linkTags(component, gitBaseUrl),
   ].join('')
   const crumb = `<a class="crumb" href="#components-overview" data-goto="components-overview">Components</a>${component.category ? ` / ${escapeHtml(component.category)}` : ''}`
+  const patternsSection =
+    relatedPatterns.length > 0
+      ? `<div class="comp-section">
+    <h4>Patterns</h4>
+    <div class="comp-grid">${relatedPatterns.map(patternCardHtml).join('')}</div>
+  </div>`
+      : ''
 
   return `<section class="group" id="${escapeHtml(componentId(component.name))}" data-page ${componentSearchAttrs(component)} hidden>
   <header class="comp-head">
@@ -572,6 +698,7 @@ function componentHtml(
   ${usageHtml(component.usage)}
   ${examplesHtml(component)}
   ${storiesHtml(stories, storybookUrl)}
+  ${patternsSection}
   <div class="comp-section">
     <h4>Props</h4>
     ${
@@ -980,7 +1107,7 @@ const MODE_INIT = `
 
 const SCRIPT = `
 (function () {
-  var viewKeys = ["tokens", "components", "guides"];
+  var viewKeys = ["tokens", "components", "patterns", "guides"];
   var layerKeys = ["ref", "system", "layer-components"];
   var viewTabs = document.querySelectorAll("[data-view-tab]");
   var views = document.querySelectorAll("[data-view]");
@@ -989,6 +1116,7 @@ const SCRIPT = `
 
   function defaultPage(view) {
     if (view === "components") return "components-overview";
+    if (view === "patterns") return "patterns-overview";
     var root = document.querySelector('[data-view="' + view + '"]');
     var first = root && root.querySelector("[data-page]");
     return first ? first.id : null;
@@ -1283,7 +1411,7 @@ const SCRIPT = `
   var LIMIT = 50;
   var MAX_RECENT = 5;
   var RECENT_KEY = "recontent-docs-recent:" + location.pathname;
-  var LABELS = { recent: "Recent", guide: "Guides", component: "Components", token: "Tokens" };
+  var LABELS = { recent: "Recent", pattern: "Patterns", guide: "Guides", component: "Components", token: "Tokens" };
   var index = [];
   var byId = Object.create(null);
   document.querySelectorAll("[data-search]").forEach(function (el) {
@@ -1341,7 +1469,7 @@ const SCRIPT = `
         out.push({ item: byId[id], group: "recent" });
       });
     }
-    ["guide", "component", "token"].forEach(function (kind) {
+    ["pattern", "guide", "component", "token"].forEach(function (kind) {
       var hits = [];
       index.forEach(function (item) {
         if (item.kind !== kind || seen[item.id]) return;
@@ -1488,10 +1616,12 @@ export function renderHtml(
 ): string {
   const hasThemes = model.themes.length > 0
   const hasComponents = model.components.length > 0
+  const hasPatterns = model.patterns.length > 0
   const hasGuides = model.guides.length > 0
   // Without tokens the tab would be empty; keep it only when it is all there is to show.
-  const hasTokens = model.tokenCount > 0 || (!hasComponents && !hasGuides)
+  const hasTokens = model.tokenCount > 0 || (!hasComponents && !hasGuides && !hasPatterns)
   const title = escapeHtml(model.title)
+  const knownComponents = new Set(model.components.map((c) => c.name))
 
   const multiAxis = model.themes.length > 1
   const themeAxes = model.themes
@@ -1606,7 +1736,40 @@ ${categories
   )
   .join('\n')}
       </div>
-${model.components.map((c) => componentHtml(c, gitBaseUrl, stories.get(c.name), storybookUrl)).join('\n')}
+${model.components
+  .map((c) => {
+    const related = model.patterns.filter((p) =>
+      p.relatedComponents.some(
+        (rc) => rc === c.name || rc.startsWith(`${c.name}.`) || c.name.startsWith(`${rc}.`),
+      ),
+    )
+
+    return componentHtml(c, gitBaseUrl, stories.get(c.name), storybookUrl, related)
+  })
+  .join('\n')}
+    </main>
+  </div>
+</div>`
+    : ''
+
+  const patternsView = hasPatterns
+    ? `<div data-view="patterns" hidden>
+  <div class="layout">
+    <aside class="side">
+      ${sideToggle}
+      <nav aria-label="Patterns">${sideLink('patterns-overview', 'Overview')}${model.patterns
+        .map((p) =>
+          sideLink(patternId(p.id), p.name, p.status === 'deprecated' ? 'deprecated' : ''),
+        )
+        .join('')}</nav>
+    </aside>
+    <main>
+      <div class="group" id="patterns-overview" data-page>
+        <h2 class="title">Patterns</h2>
+        <p class="sub">${model.patterns.length} pattern${model.patterns.length === 1 ? '' : 's'}</p>
+        <div class="comp-grid">${model.patterns.map(patternCardHtml).join('')}</div>
+      </div>
+${model.patterns.map((p) => patternHtml(p, knownComponents)).join('\n')}
     </main>
   </div>
 </div>`
@@ -1637,9 +1800,13 @@ ${orderedGuides.map((g) => guideHtml(g, gitBaseUrl)).join('\n')}
     : ''
 
   const safeColor = color && /^[^;{}<>\\\r\n]+$/.test(color.trim()) ? color.trim() : undefined
-  const searchPlaceholder = hasGuides
-    ? 'Search tokens, components and guides'
-    : 'Search tokens and components'
+  const searchParts = [
+    'tokens',
+    'components',
+    ...(hasPatterns ? ['patterns'] : []),
+    ...(hasGuides ? ['guides'] : []),
+  ]
+  const searchPlaceholder = `Search ${searchParts.slice(0, -1).join(', ')} and ${searchParts.at(-1)}`
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -1656,7 +1823,7 @@ ${tokenCss(ctx)}
 <body>
 <header class="bar">
   <h1>${title}</h1>
-  <div class="views" role="tablist" aria-label="Sections">${hasTokens ? viewTab('tokens', 'Design tokens', model.tokenCount) : ''}${hasComponents ? viewTab('components', 'Components', model.components.length) : ''}${hasGuides ? viewTab('guides', 'Guides', model.guides.length) : ''}</div>
+  <div class="views" role="tablist" aria-label="Sections">${hasTokens ? viewTab('tokens', 'Design tokens', model.tokenCount) : ''}${hasComponents ? viewTab('components', 'Components', model.components.length) : ''}${hasPatterns ? viewTab('patterns', 'Patterns', model.patterns.length) : ''}${hasGuides ? viewTab('guides', 'Guides', model.guides.length) : ''}</div>
   <div class="bar-end">
     <button type="button" class="search-btn" id="palette-open" aria-haspopup="dialog"><span>Search</span><kbd>⌘K</kbd></button>
     ${themePicker}
@@ -1665,6 +1832,7 @@ ${tokenCss(ctx)}
 </header>
 ${tokensView}
 ${componentsView}
+${patternsView}
 ${guidesView}
 <div class="palette" id="palette" hidden>
   <div class="palette-panel" role="dialog" aria-modal="true" aria-label="${searchPlaceholder}">

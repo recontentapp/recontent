@@ -858,4 +858,60 @@ describe('design.html guides', () => {
     expect(html).not.toContain('data-view-tab="tokens"')
     expect(html).toContain('data-view-tab="guides"')
   })
+
+  test('renders Patterns tab with anatomy and rules, and cross-links patterns from component pages', () => {
+    const html = renderCtx({
+      ...ctxFor(goldenConfig().config),
+      components: [
+        {
+          name: 'Button',
+          sourceFilePath: 'src/Button.tsx',
+          import: 'import { Button } from "@acme/ui"',
+          documented: true,
+          props: [],
+          inherits: [],
+          references: [],
+        },
+      ],
+      patterns: [
+        {
+          schemaVersion: '1',
+          id: 'button-hierarchy',
+          name: 'Button Hierarchy',
+          category: 'action',
+          status: 'recommended',
+          description: 'Limit primary buttons per section.',
+          relatedComponents: ['Button'],
+          anatomy: {
+            component: 'Button',
+            enforce: 'warning',
+          },
+          rules: [
+            {
+              id: 'single-primary',
+              severity: 'warning',
+              message: 'Use one primary Button.',
+              suggestion: 'Downgrade secondary actions.',
+              when: { component: 'Button' },
+              assert: {
+                kind: 'propConstraints',
+                props: { variant: { oneOf: ['solid', 'ghost'] } },
+              },
+            },
+          ],
+        },
+      ],
+    })
+
+    expect(html).toContain('data-view-tab="patterns"')
+    expect(html).toContain('data-view="patterns"')
+    expect(html).toContain('id="pattern-button-hierarchy"')
+    expect(html).toContain('Limit primary buttons per section.')
+    expect(html).toContain('single-primary')
+    // Cross-link from Button component page to pattern-button-hierarchy
+    const compStart = html.indexOf('id="c-Button"')
+    const compSection = html.slice(compStart, html.indexOf('</section>', compStart))
+    expect(compSection).toContain('<h4>Patterns</h4>')
+    expect(compSection).toContain('data-goto="pattern-button-hierarchy"')
+  })
 })

@@ -27,6 +27,7 @@ import {
   ComponentsDiff,
   EntitiesDiff,
 } from './components.js'
+import { countPatternBreakingChanges, PatternChange, PatternsDiff } from './patterns.js'
 import { countTokenBreakingChanges, stableStringify, themeDiffMeta, TokenDiff } from './tokens.js'
 
 type Diff = {
@@ -34,12 +35,14 @@ type Diff = {
   components?: ComponentsDiff
   /** Why they were not, when that is worth telling. */
   componentsNote?: string
+  patterns?: PatternsDiff
 }
 
 export function countBreakingChanges(diff: Diff): number {
   return (
     countTokenBreakingChanges(diff.tokens) +
-    (diff.components ? countComponentBreakingChanges(diff.components) : 0)
+    (diff.components ? countComponentBreakingChanges(diff.components) : 0) +
+    (diff.patterns ? countPatternBreakingChanges(diff.patterns) : 0)
   )
 }
 
@@ -582,6 +585,103 @@ function formatEntitiesMarkdown<T>(
   return sections.join('\n\n')
 }
 
+function describePatternChange(change: PatternChange): string {
+  switch (change.kind) {
+    case 'ruleAdded': {
+      return `**added rule** ${code(change.ruleId)} (${change.severity})`
+    }
+    case 'ruleRemoved': {
+      return `**removed rule** ${code(change.ruleId)} (was ${change.severity})`
+    }
+    case 'ruleSeverityChanged': {
+      return `**rule** ${code(change.ruleId)}: severity ${code(change.from)} -> ${code(change.to)}`
+    }
+    case 'ruleAssertionChanged': {
+      return `**rule** ${code(change.ruleId)}: assertion changed (${change.severity})`
+    }
+    case 'anatomyEnforceChanged': {
+      return `**anatomy enforcement** ${code(change.from)} -> ${code(change.to)}`
+    }
+    case 'statusChanged': {
+      return `**status** ${code(change.from)} -> ${code(change.to)}`
+    }
+  }
+}
+
+function formatPatternsMarkdown(diff: PatternsDiff): string {
+  const sections: string[] = []
+  const breakingLines: string[] = []
+  let breakingCount = 0
+
+  for (const p of diff.added) {
+    if (p.breaking) {
+      breakingCount += 1
+      breakingLines.push(`- **added** ${code(p.id)} (includes error-severity enforcement)`)
+    }
+  }
+
+  for (const p of diff.changed) {
+    const breakingChanges = p.changes.filter((c) => c.breaking)
+
+    if (breakingChanges.length > 0) {
+      breakingCount += breakingChanges.length
+      breakingLines.push(
+        `- ${code(p.id)}`,
+        ...breakingChanges.map((c) => `  - ${describePatternChange(c)}`),
+      )
+    }
+  }
+
+  if (breakingCount > 0) {
+    sections.push([`## Breaking (${breakingCount})`, '', ...breakingLines].join('\n'))
+  }
+
+  const nonBreakingAdded = diff.added.filter((p) => !p.breaking)
+
+  if (nonBreakingAdded.length > 0) {
+    sections.push(
+      [
+        `## Added (${nonBreakingAdded.length})`,
+        '',
+        ...nonBreakingAdded.map((p) => `- ${code(p.id)} (${p.ruleCount} rules)`),
+      ].join('\n'),
+    )
+  }
+
+  if (diff.removed.length > 0) {
+    sections.push(
+      [
+        `## Removed (${diff.removed.length})`,
+        '',
+        ...diff.removed.map((p) => `- ${code(p.id)}`),
+      ].join('\n'),
+    )
+  }
+
+  const nonBreakingChangedLines: string[] = []
+  let nonBreakingChangedCount = 0
+
+  for (const p of diff.changed) {
+    const items = p.changes.filter((c) => !c.breaking)
+
+    if (items.length > 0) {
+      nonBreakingChangedCount += items.length
+      nonBreakingChangedLines.push(
+        `- ${code(p.id)}`,
+        ...items.map((c) => `  - ${describePatternChange(c)}`),
+      )
+    }
+  }
+
+  if (nonBreakingChangedCount > 0) {
+    sections.push(
+      [`## Changed (${nonBreakingChangedCount})`, '', ...nonBreakingChangedLines].join('\n'),
+    )
+  }
+
+  return sections.join('\n\n')
+}
+
 function formatDiffMarkdown(diff: Diff, rev: string): string {
   const sections: string[] = []
   const tokens = formatTokensMarkdown(diff.tokens)
@@ -608,6 +708,14 @@ function formatDiffMarkdown(diff: Diff, rev: string): string {
 
     if (types) {
       sections.push(`# Types\n\n${types}`)
+    }
+  }
+
+  if (diff.patterns) {
+    const patterns = formatPatternsMarkdown(diff.patterns)
+
+    if (patterns) {
+      sections.push(`# Patterns\n\n${patterns}`)
     }
   }
 
@@ -641,7 +749,7 @@ function entityCounts(diff: EntitiesDiff<unknown>) {
 // line) so stdout is a single self-contained JSON document.
 function formatDiffJson(diff: Diff, context: DiffContext): string {
   const breaking = countBreakingChanges(diff)
-  const { tokens, components } = diff
+  const { tokens, components, patterns } = diff
 
   return JSON.stringify(
     {
@@ -663,10 +771,19 @@ function formatDiffJson(diff: Diff, context: DiffContext): string {
           components: entityCounts(components.components),
           types: entityCounts(components.types),
         }),
+        ...(patterns && {
+          patterns: {
+            added: patterns.added.length,
+            removed: patterns.removed.length,
+            changed: patterns.changed.length,
+            breaking: countPatternBreakingChanges(patterns),
+          },
+        }),
         breaking,
       },
       tokens,
       ...components,
+      ...(patterns && { patterns }),
       componentsNote: diff.componentsNote,
     },
     null,
