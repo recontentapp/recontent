@@ -51,11 +51,23 @@ describe('inspect patterns selection & rendering', () => {
     expect(byComp.selected.map((p) => p.id)).toEqual(['confirm-dialog'])
   })
 
-  test('renderPatterns renders summary, detail, and JSON output without escaped union pipes', () => {
-    const summary = renderPatterns([dialogPattern], { format: 'markdown', summary: true })
+  test('renderPatterns renders summary (separating deprecated), detail, and JSON output without escaped union pipes', () => {
+    const summary = renderPatterns([deprecatedPattern, dialogPattern], {
+      format: 'markdown',
+      summary: true,
+    })
     expect(summary).toContain('# Patterns')
+    expect(summary).toContain('1 active pattern, 1 deprecated.')
+    expect(summary).toContain('## Deprecated (do not use)')
     expect(summary).toContain('`Dialog > Dialog.Header|Dialog.Title + Dialog.Footer`')
     expect(summary).not.toContain('Dialog.Header\\|Dialog.Title')
+    expect(summary).toContain('Next: `recontent inspect patterns confirm-dialog`')
+
+    const deprecatedOnlySummary = renderPatterns([deprecatedPattern], {
+      format: 'markdown',
+      summary: true,
+    })
+    expect(deprecatedOnlySummary).not.toContain('recontent inspect patterns legacy-dialog')
 
     const json = JSON.parse(renderPatterns([dialogPattern], { format: 'json', summary: false }))
     expect(json.kind).toBe('patterns')

@@ -263,8 +263,12 @@ function patternCardHtml(pattern: PatternSpec): string {
 function patternHtml(pattern: PatternSpec, knownComponents: ReadonlySet<string>): string {
   const id = patternId(pattern.id)
   const crumb = `<a class="crumb" href="#patterns-overview" data-goto="patterns-overview">Patterns</a>${pattern.category ? ` / ${escapeHtml(pattern.category)}` : ''}`
+  const statusBadge =
+    pattern.status === 'deprecated'
+      ? '<span class="capsule">Deprecated</span>'
+      : `<span class="pill">${escapeHtml(pattern.status)}</span>`
   const badges: string[] = [
-    `<span class="pill">${escapeHtml(pattern.status)}</span>`,
+    statusBadge,
     ...(pattern.category ? [`<span class="tag">${escapeHtml(pattern.category)}</span>`] : []),
   ]
 
@@ -312,7 +316,7 @@ function patternHtml(pattern: PatternSpec, knownComponents: ReadonlySet<string>)
     pattern.rules.length > 0
       ? `<div class="comp-section">
     <h4>Rules</h4>
-    <div class="list"><table class="props">
+    <div class="list"><table class="props rules">
       <thead><tr><th>Rule</th><th>Severity</th><th>Message</th><th>Suggestion</th></tr></thead>
       <tbody>${pattern.rules
         .map(
@@ -1021,6 +1025,8 @@ pre { margin: 0 0 16px; padding: 12px 14px; overflow-x: auto; border-radius: 12p
 .props td { vertical-align: top; padding: 10px 18px; border-top: 1px solid var(--hig-bg-2); word-break: break-word; }
 .props td:first-child { white-space: nowrap; }
 .props th:nth-child(2), .props td.type { width: 36%; }
+.props.rules th:nth-child(2) { width: auto; white-space: nowrap; }
+.props.rules td:nth-child(2) { white-space: nowrap; }
 .props td.type code { overflow-wrap: anywhere; }
 .props td.type > * + * { display: block; margin-top: 4px; }
 .type-long > summary { cursor: pointer; }
@@ -1705,6 +1711,71 @@ ${tokenPanels}
     return c.deprecated ? 'deprecated' : c.experimental ? 'experimental' : ''
   }
 
+  const patternsByRoot = new Map<string, PatternSpec[]>()
+  const patternsByExact = new Map<string, PatternSpec[]>()
+
+  for (const pattern of model.patterns) {
+    const seenRoots = new Set<string>()
+    const seenExact = new Set<string>()
+
+    for (const rc of pattern.relatedComponents) {
+      if (!seenExact.has(rc)) {
+        seenExact.add(rc)
+        const list = patternsByExact.get(rc)
+
+        if (list) {
+          list.push(pattern)
+        } else {
+          patternsByExact.set(rc, [pattern])
+        }
+      }
+
+      const root = rc.split('.')[0]
+
+      if (!seenRoots.has(root)) {
+        seenRoots.add(root)
+        const list = patternsByRoot.get(root)
+
+        if (list) {
+          list.push(pattern)
+        } else {
+          patternsByRoot.set(root, [pattern])
+        }
+      }
+    }
+  }
+
+  function relatedPatternsFor(componentName: string): PatternSpec[] {
+    if (model.patterns.length === 0) {
+      return []
+    }
+
+    const root = componentName.split('.')[0]
+    const candidates =
+      componentName === root
+        ? (patternsByRoot.get(root) ?? [])
+        : [...(patternsByExact.get(componentName) ?? []), ...(patternsByExact.get(root) ?? [])]
+    const seen = new Set<string>()
+    const result: PatternSpec[] = []
+
+    for (const p of candidates) {
+      if (
+        !seen.has(p.id) &&
+        p.relatedComponents.some(
+          (rc) =>
+            rc === componentName ||
+            rc.startsWith(`${componentName}.`) ||
+            componentName.startsWith(`${rc}.`),
+        )
+      ) {
+        seen.add(p.id)
+        result.push(p)
+      }
+    }
+
+    return result
+  }
+
   const componentsView = hasComponents
     ? `<div data-view="components" hidden>
   <div class="layout">
@@ -1737,15 +1808,9 @@ ${categories
   .join('\n')}
       </div>
 ${model.components
-  .map((c) => {
-    const related = model.patterns.filter((p) =>
-      p.relatedComponents.some(
-        (rc) => rc === c.name || rc.startsWith(`${c.name}.`) || c.name.startsWith(`${rc}.`),
-      ),
-    )
-
-    return componentHtml(c, gitBaseUrl, stories.get(c.name), storybookUrl, related)
-  })
+  .map((c) =>
+    componentHtml(c, gitBaseUrl, stories.get(c.name), storybookUrl, relatedPatternsFor(c.name)),
+  )
   .join('\n')}
     </main>
   </div>
@@ -1801,12 +1866,15 @@ ${orderedGuides.map((g) => guideHtml(g, gitBaseUrl)).join('\n')}
 
   const safeColor = color && /^[^;{}<>\\\r\n]+$/.test(color.trim()) ? color.trim() : undefined
   const searchParts = [
-    'tokens',
-    'components',
+    ...(hasTokens ? ['tokens'] : []),
+    ...(hasComponents ? ['components'] : []),
     ...(hasPatterns ? ['patterns'] : []),
     ...(hasGuides ? ['guides'] : []),
   ]
-  const searchPlaceholder = `Search ${searchParts.slice(0, -1).join(', ')} and ${searchParts.at(-1)}`
+  const searchPlaceholder =
+    searchParts.length <= 1
+      ? `Search ${searchParts[0] ?? 'design system'}`
+      : `Search ${searchParts.slice(0, -1).join(', ')} and ${searchParts.at(-1)}`
 
   return `<!DOCTYPE html>
 <html lang="en">

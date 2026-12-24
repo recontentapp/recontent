@@ -1,28 +1,18 @@
 import fs from 'node:fs'
-import { createRequire } from 'node:module'
+import { isBuiltin } from 'node:module'
 import path from 'node:path'
 
-import ts from 'typescript'
+import {
+  DsComponentImport,
+  DsImportRoot,
+  createDsIdentityCatalog,
+  stripModuleExt,
+  stripQueryAndHash,
+  toPosix,
+} from './ds-identity.js'
+import { CachedTsconfig, loadNearestTsconfig, matchTsconfigPaths } from './tsconfig-paths.js'
 
-import { compareCodepoints } from './model.js'
-
-export type DsComponentImport = {
-  /** Component name (e.g. "Button", "Modal"). */
-  component: string
-  /** Module specifier (e.g. "@acme/ds", "src/Modal", "./Modal"). */
-  specifier?: string
-  /** Export name (`"default"` or named export like `"Button"`). */
-  exportName?: string
-  /** Relative posix source file path of the component (e.g. "src/components/Modal/index.tsx"). */
-  sourceFilePath?: string
-}
-
-export type DsImportRoot = {
-  /** Directory root relative to cwd (or posix prefix), e.g. "." or "src/components". */
-  root: string
-  /** Optional package/alias prefix stripped before matching against `root`. */
-  prefix?: string
-}
+export type { DsComponentImport, DsImportRoot } from './ds-identity.js'
 
 export type ImportResolution =
   | { kind: 'ds' }
@@ -30,15 +20,6 @@ export type ImportResolution =
   | { kind: 'local-non-jsx'; file?: string }
   | { kind: 'external' }
   | { kind: 'unresolved-local' }
-
-type CachedTsconfig = {
-  configDir: string
-  /** Absolute baseUrl directory if declared. */
-  baseUrl?: string
-  /** Absolute directory that `paths` targets are resolved against. */
-  pathsBaseDir?: string
-  paths?: Record<string, string[]>
-}
 
 const RESOLVE_EXTENSIONS = [
   '',
@@ -52,6 +33,8 @@ const RESOLVE_EXTENSIONS = [
   '/index.ts',
   '/index.jsx',
   '/index.js',
+  '/index.mts',
+  '/index.mjs',
 ]
 
 const EXISTING_LOCAL_EXTENSIONS = [
@@ -75,222 +58,44 @@ const EXISTING_LOCAL_EXTENSIONS = [
   '/index.cjs',
 ]
 
-function toPosix(filePath: string): string {
-  return filePath.replaceAll('\\', '/')
-}
-
-function stripQueryAndHash(specifier: string): string {
-  const idx = specifier.search(/[?#]/)
-
-  return idx === -1 ? specifier : specifier.slice(0, idx)
-}
-
-function stripModuleExt(filePath: string): string {
-  return filePath
-    .replaceAll('\\', '/')
-    .replace(/^\.\//, '')
-    .replace(/\.(?:tsx|ts|jsx|js|mts|mjs)$/, '')
-    .replace(/\/index$/, '')
-}
-
-function normalizeRoot(root: string): string {
-  const posix = toPosix(root).replace(/^\.\//, '').replace(/\/+$/, '')
-
-  return posix === '.' ? '' : posix
-}
-
-function resolveExtendsPath(fromConfigPath: string, extendsSpec: string): string | undefined {
-  const fromDir = path.dirname(fromConfigPath)
-
-  if (extendsSpec.startsWith('.') || path.isAbsolute(extendsSpec)) {
-    const base = path.resolve(fromDir, extendsSpec)
-
-    if (fs.statSync(base, { throwIfNoEntry: false })?.isFile()) {
-      return base
-    }
-
-    if (fs.statSync(`${base}.json`, { throwIfNoEntry: false })?.isFile()) {
-      return `${base}.json`
-    }
-
-    const dirTsconfig = path.join(base, 'tsconfig.json')
-
-    if (fs.statSync(dirTsconfig, { throwIfNoEntry: false })?.isFile()) {
-      return dirTsconfig
-    }
-
-    return undefined
+function joinCandidateExt(normalized: string, ext: string): string | undefined {
+  if (normalized === '') {
+    // Root-relative imports (e.g. `'.'` from root file or `'..'` from 1-level file):
+    // only probe index files (never leading `/index.tsx`).
+    return ext.startsWith('/') ? ext.slice(1) : undefined
   }
 
-  try {
-    const req = createRequire(fromConfigPath)
-
-    return req.resolve(extendsSpec)
-  } catch {
-    try {
-      const req = createRequire(fromConfigPath)
-
-      return req.resolve(`${extendsSpec}/tsconfig.json`)
-    } catch {
-      return undefined
-    }
-  }
+  return `${normalized}${ext}`
 }
 
-/**
- * Lightweight tsconfig.json reader that extracts only `compilerOptions.baseUrl` and
- * `compilerOptions.paths` (following `extends`), without scanning the filesystem.
- */
-function readTsconfigPaths(configPath: string, seen = new Set<string>()): CachedTsconfig | null {
-  const absConfig = path.resolve(configPath)
-
-  if (seen.has(absConfig)) {
-    return null
-  }
-
-  seen.add(absConfig)
-
-  try {
-    const { config, error } = ts.readConfigFile(absConfig, ts.sys.readFile)
-
-    if (error || !config || typeof config !== 'object') {
-      return null
-    }
-
-    const configDir = path.dirname(absConfig)
-    let baseUrl: string | undefined
-    let pathsBaseDir: string | undefined
-    let paths: Record<string, string[]> | undefined
-
-    const rawExtends = (config as { extends?: unknown }).extends
-    const extendsList =
-      typeof rawExtends === 'string'
-        ? [rawExtends]
-        : Array.isArray(rawExtends)
-          ? rawExtends.filter((e): e is string => typeof e === 'string')
-          : []
-
-    for (const extSpec of extendsList) {
-      const parentPath = resolveExtendsPath(absConfig, extSpec)
-
-      if (!parentPath) {
-        continue
-      }
-
-      const parent = readTsconfigPaths(parentPath, seen)
-
-      if (!parent) {
-        continue
-      }
-
-      if (parent.baseUrl !== undefined) {
-        baseUrl = parent.baseUrl
-      }
-
-      if (parent.paths !== undefined) {
-        paths = parent.paths
-        pathsBaseDir = parent.pathsBaseDir
-      }
-    }
-
-    const compilerOptions = (config as { compilerOptions?: Record<string, unknown> })
-      .compilerOptions
-
-    if (compilerOptions && typeof compilerOptions === 'object') {
-      if (typeof compilerOptions.baseUrl === 'string' && compilerOptions.baseUrl !== '') {
-        baseUrl = path.resolve(configDir, compilerOptions.baseUrl)
-      }
-
-      if (
-        compilerOptions.paths &&
-        typeof compilerOptions.paths === 'object' &&
-        !Array.isArray(compilerOptions.paths)
-      ) {
-        paths = compilerOptions.paths as Record<string, string[]>
-        pathsBaseDir = baseUrl ?? configDir
-      }
-    }
-
-    return {
-      configDir,
-      ...(baseUrl !== undefined ? { baseUrl } : {}),
-      ...(pathsBaseDir !== undefined ? { pathsBaseDir } : {}),
-      ...(paths !== undefined ? { paths } : {}),
-    }
-  } catch {
-    return null
-  }
-}
-
-function loadNearestTsconfig(
-  dir: string,
-  cache: Map<string, CachedTsconfig | null>,
-): CachedTsconfig | null {
-  const visited: string[] = []
-  let current = path.resolve(dir)
-
-  while (true) {
-    if (cache.has(current)) {
-      const hit = cache.get(current)!
-
-      for (const v of visited) {
-        cache.set(v, hit)
-      }
-
-      return hit
-    }
-
-    visited.push(current)
-    const candidate = path.join(current, 'tsconfig.json')
-
-    if (fs.statSync(candidate, { throwIfNoEntry: false })?.isFile()) {
-      const parsed = readTsconfigPaths(candidate)
-
-      for (const v of visited) {
-        cache.set(v, parsed)
-      }
-
-      return parsed
-    }
-
-    const parent = path.dirname(current)
-
-    if (parent === current) {
-      for (const v of visited) {
-        cache.set(v, null)
-      }
-
-      return null
-    }
-
-    current = parent
-  }
-}
-
-function probeFileInSet(basePosix: string, allFiles: ReadonlySet<string>): string | undefined {
+function probeCandidate(
+  basePosix: string,
+  extensions: readonly string[],
+  esmRemapExts: readonly string[],
+  hasCandidate: (candidate: string) => boolean,
+): string | undefined {
   const normalized = stripQueryAndHash(basePosix).replace(/^\.\//, '')
 
-  // ESM `.js` / `.jsx` -> `.ts` / `.tsx` remapping
-  if (/\.(?:js|jsx|mjs)$/.test(normalized)) {
-    if (allFiles.has(normalized)) {
+  if (normalized !== '' && /\.(?:js|jsx|mjs|cjs)$/i.test(normalized)) {
+    if (hasCandidate(normalized)) {
       return normalized
     }
 
-    const stem = normalized.replace(/\.(?:js|jsx|mjs)$/, '')
+    const stem = normalized.replace(/\.(?:js|jsx|mjs|cjs)$/i, '')
 
-    for (const ext of ['.tsx', '.ts', '.mts', '.jsx', '.js']) {
+    for (const ext of esmRemapExts) {
       const candidate = `${stem}${ext}`
 
-      if (allFiles.has(candidate)) {
+      if (hasCandidate(candidate)) {
         return candidate
       }
     }
   }
 
-  for (const ext of RESOLVE_EXTENSIONS) {
-    const candidate = `${normalized}${ext}`
+  for (const ext of extensions) {
+    const candidate = joinCandidateExt(normalized, ext)
 
-    if (allFiles.has(candidate)) {
+    if (candidate !== undefined && hasCandidate(candidate)) {
       return candidate
     }
   }
@@ -322,102 +127,6 @@ function resolveRelativePosix(fromFile: string, specifier: string): string {
   return fromParts.join('/')
 }
 
-function matchTsconfigPaths(
-  specifier: string,
-  paths: Record<string, string[]>,
-): string[] | undefined {
-  let bestPattern: string | undefined
-  let bestPrefixLen = -1
-  let bestWildcardMatch = ''
-
-  for (const pattern of Object.keys(paths)) {
-    const targets = paths[pattern]
-
-    if (!Array.isArray(targets)) {
-      continue
-    }
-
-    const starIdx = pattern.indexOf('*')
-
-    if (starIdx === -1) {
-      if (specifier === pattern) {
-        return targets.filter((t): t is string => typeof t === 'string')
-      }
-    } else {
-      const prefix = pattern.slice(0, starIdx)
-      const suffix = pattern.slice(starIdx + 1)
-
-      if (
-        specifier.startsWith(prefix) &&
-        specifier.endsWith(suffix) &&
-        specifier.length >= prefix.length + suffix.length &&
-        prefix.length > bestPrefixLen
-      ) {
-        bestPattern = pattern
-        bestPrefixLen = prefix.length
-        bestWildcardMatch = specifier.slice(prefix.length, specifier.length - suffix.length)
-      }
-    }
-  }
-
-  if (!bestPattern) {
-    return undefined
-  }
-
-  const bestTargets = paths[bestPattern]
-
-  if (!Array.isArray(bestTargets)) {
-    return undefined
-  }
-
-  return bestTargets
-    .filter((t): t is string => typeof t === 'string')
-    .map((target) => target.replace('*', () => bestWildcardMatch))
-}
-
-function inferCanonicalNameFromSpecifier(
-  specifier: string,
-  knownDsSet: ReadonlySet<string>,
-  knownDsRoots?: ReadonlySet<string>,
-): string | undefined {
-  const clean = stripModuleExt(specifier)
-  const segments = clean.split('/').filter(Boolean)
-
-  if (segments.length === 0) {
-    return undefined
-  }
-
-  if (knownDsSet.size > 0) {
-    // Try trailing compound segments first (e.g. `ui/Modal/Header` -> `Modal.Header`)
-    for (let len = Math.min(4, segments.length); len >= 2; len--) {
-      const compound = segments.slice(-len).join('.')
-
-      if (knownDsSet.has(compound)) {
-        return compound
-      }
-    }
-
-    const last = segments.at(-1)
-
-    if (last && (knownDsSet.has(last) || knownDsRoots?.has(last))) {
-      return last
-    }
-
-    return undefined
-  }
-
-  for (let i = segments.length - 1; i >= 0; i--) {
-    const seg = segments[i]
-
-    // Match PascalCase component segment (e.g. `design-system/Modal` -> `Modal`)
-    if (/^[A-Z][A-Za-z0-9]*$/.test(seg)) {
-      return seg
-    }
-  }
-
-  return undefined
-}
-
 export type ImportResolver = {
   resolveSpecifier: (fromFile: string, specifier: string) => ImportResolution
   resolveDsDefaultName: (fromFile: string, specifier: string, localName: string) => string
@@ -439,107 +148,17 @@ export function createImportResolver(options: {
   dsImportRoots?: readonly DsImportRoot[]
   knownDsComponents?: readonly string[]
 }): ImportResolver {
-  const {
-    cwd,
-    allFiles,
-    existingLocalFiles,
-    dsSpecifiers = ['design-system'],
-    dsEntryFiles = [],
-    dsComponentImports = [],
-    dsImportRoots = [],
-    knownDsComponents = [],
-  } = options
+  const { cwd, allFiles, existingLocalFiles } = options
+  const catalog = createDsIdentityCatalog(options)
 
-  const dsSpecifierList = [...new Set(dsSpecifiers.filter(Boolean))]
-  const dsSpecifierSet = new Set(dsSpecifierList)
-  const dsEntryBasenames = new Set(dsEntryFiles.map((f) => stripModuleExt(f)))
-  const knownDsSet = new Set(knownDsComponents)
-  const knownDsRoots = new Set<string>()
-
-  for (const name of knownDsComponents) {
-    knownDsRoots.add(name.split('.')[0])
-  }
-
-  // Map: `${specifier}|${exportName}` -> canonical root component name
-  const exactComponentImportMap = new Map<string, string>()
-  const componentSpecifiers = new Set<string>()
-  // Map: stripped sourceFilePath -> all canonical component names defined in that file
-  const dsSourceBasenameToComponents = new Map<string, string[]>()
-  // Map: component directory (e.g. `ui/Button` for `ui/Button/Button.tsx`) -> default component name
-  const dsComponentDirToDefault = new Map<string, string>()
-
-  for (const item of dsComponentImports) {
-    knownDsRoots.add(item.component.split('.')[0])
-
-    if (item.specifier) {
-      componentSpecifiers.add(item.specifier)
-
-      if (item.exportName) {
-        const rootName = item.component.split('.')[0]
-        const key = `${item.specifier}|${item.exportName}`
-
-        if (!exactComponentImportMap.has(key)) {
-          exactComponentImportMap.set(key, rootName)
-        }
-      }
-    }
-
-    if (item.sourceFilePath) {
-      const base = stripModuleExt(item.sourceFilePath)
-      dsEntryBasenames.add(base)
-      let list = dsSourceBasenameToComponents.get(base)
-
-      if (!list) {
-        list = []
-        dsSourceBasenameToComponents.set(base, list)
-      }
-
-      if (!list.includes(item.component)) {
-        list.push(item.component)
-      }
-
-      // Support folder barrel imports like `import Button from 'ui/Button'` or plain namespace
-      // barrels like `import Select from 'ui/Select'` (exporting `{ Root, Input, Menu }`) when
-      // introspection resolved `sourceFilePath` to `ui/Select/Select.tsx` or `ui/Select/SelectMenu.tsx`.
-      const parentDir = path.posix.dirname(base)
-      const rootName = item.component.split('.')[0]
-
-      if (parentDir && parentDir !== '.' && path.posix.basename(parentDir) === rootName) {
-        dsComponentDirToDefault.set(parentDir, rootName)
-      }
-    }
-  }
-
-  const hasKnownComponentCatalog =
-    knownDsSet.size > 0 || dsSourceBasenameToComponents.size > 0 || dsComponentImports.length > 0
-
-  // Prefer the shortest component name when a file defines multiple (e.g. Button + Button.Secondary -> Button).
-  // When a file only defines dotted subcomponents sharing a single root that matches the file's
-  // basename (e.g. `ui/Select/Select.tsx` exporting `{ Root, Input, Menu }`), map default imports
-  // to the namespace root (`Select`) instead of an arbitrary subcomponent (`Select.Root`).
-  const dsSourceBasenameToDefaultComponent = new Map<string, string>()
-
-  for (const [base, comps] of dsSourceBasenameToComponents) {
-    const sorted = comps.toSorted((a, b) => a.length - b.length || compareCodepoints(a, b))
-    dsSourceBasenameToComponents.set(base, sorted)
-    const firstRoot = sorted[0].split('.')[0]
-    const allDottedSameRoot = sorted.every((c) => c.includes('.') && c.split('.')[0] === firstRoot)
-    const defaultComp =
-      allDottedSameRoot && path.posix.basename(base) === firstRoot ? firstRoot : sorted[0]
-    dsSourceBasenameToDefaultComponent.set(base, defaultComp)
-  }
-
-  const normalizedRoots = dsImportRoots.map((r) => ({
-    root: normalizeRoot(r.root),
-    prefix: r.prefix ? r.prefix.replace(/\/+$/, '') : undefined,
-  }))
-
-  const tsconfigCache = new Map<string, CachedTsconfig | null>()
+  const tsconfigDirCache = new Map<string, CachedTsconfig | null>()
+  const parsedTsconfigByPath = new Map<string, CachedTsconfig | null>()
   const dirEntriesCache = new Map<string, { all: Set<string>; files: Set<string> } | null>()
   const specifierCacheByDir = new Map<string, Map<string, ImportResolution>>()
+
   type TsconfigResolveResult = {
     resolvedFile?: string
-    candidatePosix?: string
+    existingLocalFile?: string
     candidatePosixList?: string[]
     matchedAlias: boolean
   }
@@ -593,18 +212,13 @@ export function createImportResolver(options: {
     return readDirEntriesCached(parentDir)?.files.has(baseName) ?? false
   }
 
-  /**
-   * Checks whether a bare package specifier resolves to an installed package in any
-   * ancestor `node_modules` directory (matching TypeScript's fallback when a `paths`
-   * entry points to a non-existent location).
-   */
-  function existsInNodeModules(fromFile: string, specifier: string): boolean {
-    if (!cwd || specifier.startsWith('.') || path.isAbsolute(specifier)) {
+  function existsInNodeModules(fromFile: string, cleanSpec: string): boolean {
+    if (!cwd || cleanSpec.startsWith('.') || path.isAbsolute(cleanSpec)) {
       return false
     }
 
-    const parts = specifier.split('/')
-    const isScoped = specifier.startsWith('@')
+    const parts = cleanSpec.split('/')
+    const isScoped = cleanSpec.startsWith('@')
 
     if (isScoped && parts.length < 2) {
       return false
@@ -655,37 +269,25 @@ export function createImportResolver(options: {
     return fileExistsOnDiskCached(candidate)
   }
 
-  function probeExistingLocalFile(basePosix: string): string | undefined {
-    const normalized = stripQueryAndHash(basePosix).replace(/^\.\//, '')
-
-    if (/\.(?:js|jsx|mjs|cjs)$/.test(normalized)) {
-      if (hasExistingLocalCandidate(normalized)) {
-        return normalized
-      }
-
-      const stem = normalized.replace(/\.(?:js|jsx|mjs|cjs)$/, '')
-
-      for (const ext of ['.tsx', '.ts', '.d.ts', '.mts', '.jsx', '.js', '.mjs', '.cjs']) {
-        const candidate = `${stem}${ext}`
-
-        if (hasExistingLocalCandidate(candidate)) {
-          return candidate
-        }
-      }
-    }
-
-    for (const ext of EXISTING_LOCAL_EXTENSIONS) {
-      const candidate = `${normalized}${ext}`
-
-      if (hasExistingLocalCandidate(candidate)) {
-        return candidate
-      }
-    }
-
-    return undefined
+  function probeFileInAllFiles(basePosix: string): string | undefined {
+    return probeCandidate(
+      basePosix,
+      RESOLVE_EXTENSIONS,
+      ['.tsx', '.ts', '.mts', '.jsx', '.js'],
+      (c) => allFiles.has(c),
+    )
   }
 
-  function resolveViaTsconfig(fromFile: string, specifier: string): TsconfigResolveResult {
+  function probeExistingLocalFile(basePosix: string): string | undefined {
+    return probeCandidate(
+      basePosix,
+      EXISTING_LOCAL_EXTENSIONS,
+      ['.tsx', '.ts', '.d.ts', '.mts', '.jsx', '.js', '.mjs', '.cjs'],
+      hasExistingLocalCandidate,
+    )
+  }
+
+  function resolveViaTsconfig(fromFile: string, cleanSpec: string): TsconfigResolveResult {
     if (!cwd) {
       return { matchedAlias: false }
     }
@@ -698,26 +300,29 @@ export function createImportResolver(options: {
       tsconfigResolveCacheByDir.set(fromDir, dirCache)
     }
 
-    const cached = dirCache.get(specifier)
+    const cached = dirCache.get(cleanSpec)
 
     if (cached) {
       return cached
     }
 
-    const result = resolveViaTsconfigUncached(fromFile, specifier)
-    dirCache.set(specifier, result)
+    const result = resolveViaTsconfigUncached(fromFile, cleanSpec)
+    dirCache.set(cleanSpec, result)
 
     return result
   }
 
-  function resolveViaTsconfigUncached(fromFile: string, specifier: string): TsconfigResolveResult {
+  function resolveViaTsconfigUncached(fromFile: string, cleanSpec: string): TsconfigResolveResult {
     if (!cwd) {
       return { matchedAlias: false }
     }
 
-    const cleanSpec = stripQueryAndHash(specifier)
     const absFrom = path.resolve(cwd, fromFile)
-    const tsconfig = loadNearestTsconfig(path.dirname(absFrom), tsconfigCache)
+    const tsconfig = loadNearestTsconfig(
+      path.dirname(absFrom),
+      tsconfigDirCache,
+      parsedTsconfigByPath,
+    )
 
     if (!tsconfig) {
       return { matchedAlias: false }
@@ -725,7 +330,7 @@ export function createImportResolver(options: {
 
     const pathsBaseDir = tsconfig.pathsBaseDir ?? tsconfig.baseUrl ?? tsconfig.configDir
 
-    // 1. `paths`
+    // 1. `paths` — check both `allFiles` and `existingLocalFiles` in target priority order
     if (tsconfig.paths) {
       const targets = matchTsconfigPaths(cleanSpec, tsconfig.paths)
 
@@ -736,12 +341,22 @@ export function createImportResolver(options: {
           const absTarget = path.resolve(pathsBaseDir, target)
           const relPosix = toPosix(path.relative(cwd, absTarget))
           candidates.push(relPosix)
-          const found = probeFileInSet(relPosix, allFiles)
+
+          const found = probeFileInAllFiles(relPosix)
 
           if (found) {
             return {
               resolvedFile: found,
-              candidatePosix: relPosix,
+              candidatePosixList: candidates,
+              matchedAlias: true,
+            }
+          }
+
+          const existing = probeExistingLocalFile(relPosix)
+
+          if (existing) {
+            return {
+              existingLocalFile: existing,
               candidatePosixList: candidates,
               matchedAlias: true,
             }
@@ -749,7 +364,6 @@ export function createImportResolver(options: {
         }
 
         return {
-          candidatePosix: candidates[0],
           candidatePosixList: candidates,
           matchedAlias: true,
         }
@@ -760,26 +374,26 @@ export function createImportResolver(options: {
     if (tsconfig.baseUrl && !cleanSpec.startsWith('.')) {
       const absTarget = path.resolve(tsconfig.baseUrl, cleanSpec)
       const relPosix = toPosix(path.relative(cwd, absTarget))
-      const found = probeFileInSet(relPosix, allFiles)
+      const found = probeFileInAllFiles(relPosix)
 
       if (found) {
         return {
           resolvedFile: found,
-          candidatePosix: relPosix,
           candidatePosixList: [relPosix],
           matchedAlias: true,
         }
       }
 
       const clean = stripModuleExt(relPosix)
+      const existing = probeExistingLocalFile(relPosix)
 
       if (
-        dsEntryBasenames.has(clean) ||
-        dsComponentDirToDefault.has(clean) ||
-        probeExistingLocalFile(relPosix) !== undefined
+        catalog.dsEntryBasenames.has(clean) ||
+        catalog.dsComponentDirToDefault.has(clean) ||
+        existing !== undefined
       ) {
         return {
-          candidatePosix: relPosix,
+          ...(existing ? { existingLocalFile: existing } : {}),
           candidatePosixList: [relPosix],
           matchedAlias: true,
         }
@@ -789,120 +403,48 @@ export function createImportResolver(options: {
     return { matchedAlias: false }
   }
 
-  function isPathUnderRoot(candidatePosix: string, root: string): boolean {
-    if (root === '') {
-      return !candidatePosix.startsWith('..')
-    }
-
-    return candidatePosix === root || candidatePosix.startsWith(`${root}/`)
-  }
-
-  function matchesDsSubpathByName(subpath: string): boolean {
-    const inferred = inferCanonicalNameFromSpecifier(subpath, knownDsSet, knownDsRoots)
-
-    return inferred !== undefined && (knownDsSet.has(inferred) || knownDsRoots.has(inferred))
-  }
-
-  function matchesDsImportRoots(
-    specifier: string,
-    candidatePosixList?: readonly string[],
-  ): boolean {
-    if (normalizedRoots.length === 0) {
-      return false
-    }
-
-    for (const { root, prefix } of normalizedRoots) {
-      if (prefix) {
-        if (specifier === prefix) {
-          return true
-        }
-
-        if (specifier.startsWith(`${prefix}/`)) {
-          if (!hasKnownComponentCatalog) {
-            return true
-          }
-
-          const sub = specifier.slice(prefix.length + 1)
-          const mapped = root ? `${root}/${sub}` : sub
-          const cleanMapped = stripModuleExt(mapped)
-
-          if (dsEntryBasenames.has(cleanMapped) || dsComponentDirToDefault.has(cleanMapped)) {
-            return true
-          }
-
-          if (dsSourceBasenameToComponents.size === 0 && matchesDsSubpathByName(sub)) {
-            return true
-          }
-        }
-      } else if (candidatePosixList && candidatePosixList.length > 0) {
-        for (const candidatePosix of candidatePosixList) {
-          const clean = stripModuleExt(candidatePosix)
-
-          if (isPathUnderRoot(clean, root)) {
-            // Only treat as DS if it matches a known DS entry/source file or a known DS component name
-            if (dsEntryBasenames.has(clean) || dsComponentDirToDefault.has(clean)) {
-              return true
-            }
-
-            if (dsSourceBasenameToComponents.size === 0 && matchesDsSubpathByName(clean)) {
-              return true
-            }
-          }
-        }
-      } else if (!specifier.startsWith('.')) {
-        // Non-relative specifier matching root (e.g. `importPath: { root: '.' }` with `src/Modal` or `Modal`)
-        const clean = stripModuleExt(specifier)
-
-        if (isPathUnderRoot(clean, root)) {
-          if (dsEntryBasenames.has(clean) || dsComponentDirToDefault.has(clean)) {
-            return true
-          }
-
-          if (dsSourceBasenameToComponents.size === 0 && matchesDsSubpathByName(clean)) {
-            return true
-          }
-        }
-      }
-    }
-
-    return false
-  }
-
   function resolveSpecifierUncached(fromFile: string, specifier: string): ImportResolution {
+    const cleanSpec = stripQueryAndHash(specifier)
+
+    // Node built-in modules are always external (prevents catch-all `"*"` path aliases from marking them unresolved-local).
+    if (cleanSpec.startsWith('node:') || isBuiltin(cleanSpec)) {
+      return { kind: 'external' }
+    }
+
     // Rule 1: Exact match in `dsSpecifiers` (or permissive subpath when no component catalog exists)
-    if (dsSpecifierSet.has(specifier)) {
+    if (catalog.dsSpecifierSet.has(cleanSpec)) {
       return { kind: 'ds' }
     }
 
-    const matchedPrefix = dsSpecifierList.find((s) => specifier.startsWith(`${s}/`))
+    const matchedPrefix = catalog.dsSpecifierList.find((s) => cleanSpec.startsWith(`${s}/`))
 
-    if (matchedPrefix && !hasKnownComponentCatalog) {
+    if (matchedPrefix && !catalog.hasKnownComponentCatalog) {
       return { kind: 'ds' }
     }
 
     // Rule 3: Exact specifier match in `dsComponentImports`
-    if (componentSpecifiers.has(specifier)) {
+    if (catalog.componentSpecifiers.has(cleanSpec)) {
       return { kind: 'ds' }
     }
 
-    const isRelative = specifier.startsWith('.')
+    const isRelative = cleanSpec.startsWith('.')
     let resolvedFile: string | undefined
-    let candidatePosix: string | undefined
+    let existingLocalFile: string | undefined
     let candidatePosixList: string[] | undefined
     let matchedAlias = false
 
     if (isRelative) {
-      if (/(?:^|\/)node_modules(?:\/|$)/.test(specifier)) {
+      if (/(?:^|\/)node_modules(?:\/|$)/.test(cleanSpec)) {
         return { kind: 'external' }
       }
 
-      candidatePosix = resolveRelativePosix(fromFile, specifier)
+      const candidatePosix = resolveRelativePosix(fromFile, cleanSpec)
       candidatePosixList = [candidatePosix]
-      resolvedFile = probeFileInSet(candidatePosix, allFiles)
+      resolvedFile = probeFileInAllFiles(candidatePosix)
     } else {
-      const tsRes = resolveViaTsconfig(fromFile, specifier)
+      const tsRes = resolveViaTsconfig(fromFile, cleanSpec)
       resolvedFile = tsRes.resolvedFile
-      candidatePosix = tsRes.candidatePosix
+      existingLocalFile = tsRes.existingLocalFile
       candidatePosixList = tsRes.candidatePosixList
       matchedAlias = tsRes.matchedAlias
     }
@@ -912,23 +454,25 @@ export function createImportResolver(options: {
       candidatePosixList?.some((c) => {
         const clean = stripModuleExt(c)
 
-        return dsEntryBasenames.has(clean) || dsComponentDirToDefault.has(clean)
+        return catalog.dsEntryBasenames.has(clean) || catalog.dsComponentDirToDefault.has(clean)
       })
     ) {
       return { kind: 'ds' }
     }
 
-    // Subpath import under `dsSpecifiers` (e.g. `ui/Button` or `@acme/ds/Modal`) when introspection
-    // or snapshot components are known: only classify as DS if it resolves to a known component
-    // directory barrel or (for external/unmapped packages) matches a known DS component name.
+    // Subpath import under `dsSpecifiers` when introspection or snapshot components are known
     if (matchedPrefix) {
-      if (candidatePosixList?.some((c) => dsComponentDirToDefault.has(stripModuleExt(c)))) {
+      if (candidatePosixList?.some((c) => catalog.dsComponentDirToDefault.has(stripModuleExt(c)))) {
         return { kind: 'ds' }
       }
 
-      const sub = specifier.slice(matchedPrefix.length + 1)
+      const sub = cleanSpec.slice(matchedPrefix.length + 1)
 
-      if (!matchedAlias && dsSourceBasenameToComponents.size === 0 && matchesDsSubpathByName(sub)) {
+      if (
+        !matchedAlias &&
+        catalog.dsSourceBasenameToComponents.size === 0 &&
+        catalog.matchesDsSubpathByName(sub)
+      ) {
         return { kind: 'ds' }
       }
     }
@@ -938,7 +482,7 @@ export function createImportResolver(options: {
       ? [resolvedFile, ...(candidatePosixList ?? [])]
       : candidatePosixList
 
-    if (matchesDsImportRoots(specifier, rootCandidates)) {
+    if (catalog.matchesDsImportRoots(cleanSpec, rootCandidates)) {
       return { kind: 'ds' }
     }
 
@@ -951,18 +495,22 @@ export function createImportResolver(options: {
         return { kind: 'external' }
       }
 
+      if (existingLocalFile !== undefined) {
+        return { kind: 'local-non-jsx', file: existingLocalFile }
+      }
+
       if (candidatePosixList) {
         for (const c of candidatePosixList) {
-          const existingLocalFile = probeExistingLocalFile(c)
+          const foundLocal = probeExistingLocalFile(c)
 
-          if (existingLocalFile !== undefined) {
-            return { kind: 'local-non-jsx', file: existingLocalFile }
+          if (foundLocal !== undefined) {
+            return { kind: 'local-non-jsx', file: foundLocal }
           }
         }
       }
 
       // TypeScript falls back to normal node_modules resolution when a tsconfig `paths` target doesn't exist
-      if (!isRelative && existsInNodeModules(fromFile, specifier)) {
+      if (!isRelative && existsInNodeModules(fromFile, cleanSpec)) {
         return { kind: 'external' }
       }
 
@@ -993,25 +541,20 @@ export function createImportResolver(options: {
     return result
   }
 
-  function resolveDsSourceCandidates(fromFile: string, specifier: string): string[] | undefined {
-    if (specifier.startsWith('.')) {
-      return [resolveRelativePosix(fromFile, specifier)]
+  function resolveDsSourceCandidates(fromFile: string, cleanSpec: string): string[] | undefined {
+    if (cleanSpec.startsWith('.')) {
+      return [resolveRelativePosix(fromFile, cleanSpec)]
     }
 
-    const tsRes = resolveViaTsconfig(fromFile, specifier)
+    const tsRes = resolveViaTsconfig(fromFile, cleanSpec)
 
     if (tsRes.candidatePosixList && tsRes.candidatePosixList.length > 0) {
       return tsRes.candidatePosixList
     }
 
-    if (tsRes.candidatePosix) {
-      return [tsRes.candidatePosix]
-    }
-
-    // Also try matching against `dsImportRoots` (e.g. `prefix: 'ds'`, `root: 'ds'`)
-    for (const { root, prefix } of normalizedRoots) {
-      if (prefix && specifier.startsWith(`${prefix}/`)) {
-        const sub = specifier.slice(prefix.length + 1)
+    for (const { root, prefix } of catalog.normalizedRoots) {
+      if (prefix && cleanSpec.startsWith(`${prefix}/`)) {
+        const sub = cleanSpec.slice(prefix.length + 1)
 
         return [root ? `${root}/${sub}` : sub]
       }
@@ -1021,35 +564,13 @@ export function createImportResolver(options: {
   }
 
   function resolveDsDefaultName(fromFile: string, specifier: string, localName: string): string {
-    const exact = exactComponentImportMap.get(`${specifier}|default`)
+    const cleanSpec = stripQueryAndHash(specifier)
 
-    if (exact) {
-      return exact
-    }
-
-    // Try source file path mapping (prefers shortest component name when a file defines several)
-    const candidates = resolveDsSourceCandidates(fromFile, specifier)
-
-    if (candidates) {
-      for (const candidate of candidates) {
-        const clean = stripModuleExt(candidate)
-        const fromSource =
-          dsSourceBasenameToDefaultComponent.get(clean) ?? dsComponentDirToDefault.get(clean)
-
-        if (fromSource) {
-          return fromSource
-        }
-      }
-    }
-
-    // Extract canonical name from trailing segment of subpath (e.g. `design-system/Modal` -> `Modal`)
-    const inferred = inferCanonicalNameFromSpecifier(specifier, knownDsSet, knownDsRoots)
-
-    if (inferred) {
-      return inferred
-    }
-
-    return localName
+    return catalog.resolveDsDefaultName(
+      cleanSpec,
+      localName,
+      resolveDsSourceCandidates(fromFile, cleanSpec),
+    )
   }
 
   function resolveDsNamedName(
@@ -1057,59 +578,13 @@ export function createImportResolver(options: {
     specifier: string,
     importedName: string,
   ): string | undefined {
-    const exact = exactComponentImportMap.get(`${specifier}|${importedName}`)
+    const cleanSpec = stripQueryAndHash(specifier)
 
-    if (exact) {
-      return exact
-    }
-
-    // Resolve deep named imports from a subcomponent's own source file
-    // (e.g. `import { SecondaryButton } from 'ds/SecondaryButton'` -> `Button.Secondary`,
-    // `import { Footer } from './BaseModal'` -> `Modal.Footer`) without misidentifying
-    // unrelated sibling exports defined in the same file.
-    const candidates = resolveDsSourceCandidates(fromFile, specifier)
-    let matchedKnownSourceFile = false
-
-    if (candidates) {
-      for (const candidate of candidates) {
-        const comps = dsSourceBasenameToComponents.get(stripModuleExt(candidate))
-
-        if (!comps || comps.length === 0) {
-          continue
-        }
-
-        matchedKnownSourceFile = true
-
-        if (comps.includes(importedName) || comps.some((c) => c.startsWith(`${importedName}.`))) {
-          return importedName
-        }
-
-        const suffixMatches = comps.filter((c) => c.endsWith(`.${importedName}`))
-
-        if (suffixMatches.length === 1) {
-          return suffixMatches[0]
-        }
-
-        const concatMatches = comps.filter((c) => {
-          const parts = c.split('.')
-
-          return (
-            parts.length >= 2 &&
-            (parts.join('') === importedName || parts.toReversed().join('') === importedName)
-          )
-        })
-
-        if (concatMatches.length === 1) {
-          return concatMatches[0]
-        }
-      }
-    }
-
-    if (matchedKnownSourceFile && knownDsSet.size > 0 && !knownDsSet.has(importedName)) {
-      return undefined
-    }
-
-    return importedName
+    return catalog.resolveDsNamedName(
+      cleanSpec,
+      importedName,
+      resolveDsSourceCandidates(fromFile, cleanSpec),
+    )
   }
 
   return {

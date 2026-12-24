@@ -181,7 +181,7 @@ Calm, dense UI components and tokens for the vanilla-extract playground.
 
 Keys mirror token paths and CSS variables: `system-border-default` is `system.border.default` (`--system-border-default`).
 
-Query tokens, props, types and guides on demand with `recontent inspect` (or over MCP with `recontent mcp`).
+Query tokens, props, types, guides and patterns on demand with `recontent inspect` (or over MCP with `recontent mcp`).
 
 ## Colors
 

@@ -108,7 +108,7 @@ function resolveRelativeFile(fromFile: string, specifier: string): string | unde
   const candidates = [base, ...remapped, ...RESOLVABLE_EXTENSIONS.map((e) => `${base}${e}`)]
 
   for (const candidate of candidates) {
-    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+    if (fs.statSync(candidate, { throwIfNoEntry: false })?.isFile()) {
       return candidate
     }
   }
@@ -116,7 +116,7 @@ function resolveRelativeFile(fromFile: string, specifier: string): string | unde
   for (const e of RESOLVABLE_EXTENSIONS) {
     const indexCandidate = path.join(base, `index${e}`)
 
-    if (fs.existsSync(indexCandidate) && fs.statSync(indexCandidate).isFile()) {
+    if (fs.statSync(indexCandidate, { throwIfNoEntry: false })?.isFile()) {
       return indexCandidate
     }
   }
@@ -149,7 +149,7 @@ export function collectLocalImports(entry: string): Set<string> {
 
     visited.add(current)
 
-    if (current.endsWith('.json')) {
+    if (/\.json$/i.test(current)) {
       continue
     }
 

@@ -97,46 +97,28 @@ export {
   type UntypedSingleRulePatternInput,
 } from './patterns/authoring.js'
 export {
-  computeFindingFingerprint,
   evaluatePatterns,
-  matchesSelector,
   sortFindings,
   type EvaluatePatternsOptions,
 } from './patterns/evaluate.js'
-export {
-  formatTokenUsage,
-  TokenMatcher,
-  type CssVarCheckResult,
-  type TokenMatch,
-} from './patterns/token-matcher.js'
-export { compileGlob, matchesGlobList } from './patterns/glob.js'
+export { compileGlob } from './patterns/glob.js'
 export {
   applyInlineIgnores,
-  extractCssComments,
-  parseIgnoreDirectivesFromComments,
-  type CommentLike,
   type IgnoreDirective,
   type IgnoreDirectiveKind,
   type UnusedDirectiveLevel,
 } from './patterns/ignore-directives.js'
 export {
   collectPatternPropRequirements,
-  DEFAULT_INTERACTIVE_HTML_TAGS,
-  DEFAULT_NON_VISUAL_COMPONENTS,
-  DEFAULT_TRANSPARENT_HTML_TAGS,
-  deriveRelatedComponents,
-  formatAnatomySummary,
-  INLINE_STYLE_PROPERTIES,
-  isValidPatternId,
-  isValidPatternSpec,
-  PATTERN_ASSERTION_KINDS,
+  validatePatternsAgainstComponents,
+  type PatternPropRequirements,
+  type PatternValidationDiagnostic,
+} from './patterns/cross-check.js'
+export { formatAnatomySummary, renderPatternMarkdown } from './patterns/render.js'
+export { resolvePatterns } from './patterns/validate.js'
+export {
   PATTERN_CATEGORIES,
   PATTERN_STATUSES,
-  renderPatternMarkdown,
-  resolvePatterns,
-  sortPatterns,
-  validatePatternsAgainstComponents,
-  validatePatternSpec,
   type ChildMatchDepth,
   type CompositionNode,
   type ConformanceFinding,
@@ -150,21 +132,18 @@ export {
   type NormalizedPatternsConfig,
   type PatternCategory,
   type PatternConfig,
-  type PatternDismissalCategory,
   type PatternNode,
-  type PatternPropRequirements,
   type PatternRule,
   type PatternRuleAssertion,
   type PatternSeverityOverride,
   type PatternsConfigInput,
   type PatternSpec,
   type PatternStatus,
-  type PatternValidationDiagnostic,
-  type PatternWarning,
   type PropConstraint,
   type ResolvedPatterns,
   type RuleCondition,
 } from './patterns/model.js'
+export { mergeExtendedPatterns, mergeExtendedSnapshot } from './snapshot/merge.js'
 
 export {
   groupByCategory,

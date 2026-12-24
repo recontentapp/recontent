@@ -1,4 +1,4 @@
-import { code, escapeText, inlineCode } from '../markdown.js'
+import { escapeText, inlineCode } from '../markdown.js'
 import type { PatternNode, PatternSpec, PropConstraint } from './model.js'
 
 function formatConstraintCompact(constraint: PropConstraint): string {
@@ -105,7 +105,7 @@ export function formatAnatomySummary(node: PatternNode): string {
 }
 
 export function renderPatternMarkdown(pattern: PatternSpec): string {
-  const lines: string[] = [`## ${escapeText(pattern.name)} (${code(pattern.id)})`, '']
+  const lines: string[] = [`## ${escapeText(pattern.name)} (${inlineCode(pattern.id)})`, '']
 
   if (pattern.category) {
     lines.push(`- **Category:** ${pattern.category}`)
@@ -114,7 +114,7 @@ export function renderPatternMarkdown(pattern: PatternSpec): string {
   lines.push(`- **Status:** ${pattern.status}`)
 
   if (pattern.relatedComponents.length > 0) {
-    lines.push(`- **Components:** ${pattern.relatedComponents.map(code).join(', ')}`)
+    lines.push(`- **Components:** ${pattern.relatedComponents.map(inlineCode).join(', ')}`)
   }
 
   if (pattern.description) {
@@ -122,11 +122,21 @@ export function renderPatternMarkdown(pattern: PatternSpec): string {
   }
 
   if (pattern.whenToUse && pattern.whenToUse.length > 0) {
-    lines.push('', '### When to use', '', ...pattern.whenToUse.map((item) => `- ${item}`))
+    lines.push(
+      '',
+      '### When to use',
+      '',
+      ...pattern.whenToUse.map((item) => `- ${escapeText(item)}`),
+    )
   }
 
   if (pattern.whenNotToUse && pattern.whenNotToUse.length > 0) {
-    lines.push('', '### When not to use', '', ...pattern.whenNotToUse.map((item) => `- ${item}`))
+    lines.push(
+      '',
+      '### When not to use',
+      '',
+      ...pattern.whenNotToUse.map((item) => `- ${escapeText(item)}`),
+    )
   }
 
   if (pattern.anatomy) {
@@ -145,8 +155,10 @@ export function renderPatternMarkdown(pattern: PatternSpec): string {
     lines.push('', '### Rules', '')
 
     for (const rule of pattern.rules) {
-      const suggestion = rule.suggestion ? ` _Suggestion:_ ${rule.suggestion}` : ''
-      lines.push(`- **[${rule.severity}]** ${code(rule.id)}: ${rule.message}${suggestion}`)
+      const suggestion = rule.suggestion ? ` _Suggestion:_ ${escapeText(rule.suggestion)}` : ''
+      lines.push(
+        `- **[${rule.severity}]** ${inlineCode(rule.id)}: ${escapeText(rule.message)}${suggestion}`,
+      )
     }
   }
 

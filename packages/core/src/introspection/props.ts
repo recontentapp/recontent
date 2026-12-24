@@ -1113,13 +1113,18 @@ export function describeMembers(
   return { props, inherits: groupInherited(analysis, inherited) }
 }
 
-export function describeComponent(
+function resolveComponentTarget(
   analysis: Analysis,
   candidate: Candidate,
   root: string,
-): ComponentInfo {
+): {
+  located: ts.Declaration
+  impl: ResolvedImplementation | undefined
+  implInProject: boolean
+  sourceFilePath: string
+} {
   const { checker } = analysis
-  const { symbol, type, matches } = candidate
+  const { symbol } = candidate
   const declaration = locate(checker, symbol)
   const located = declaration ?? declarationOf(symbol) ?? candidate.fallbackDeclaration
 
@@ -1127,6 +1132,25 @@ export function describeComponent(
     throw new Error(`Cannot find the declaration of ${candidate.name}.`)
   }
 
+  const impl = findImplementation(analysis, located)
+  const locatedFile = located.getSourceFile()
+  const locatedPath = path.relative(root, locatedFile.fileName).split(path.sep).join('/')
+  const implFile = impl?.node.getSourceFile()
+  const implPath =
+    implFile && !isExternal(analysis, implFile) && !implFile.isDeclarationFile
+      ? path.relative(root, implFile.fileName).split(path.sep).join('/')
+      : undefined
+  const implInProject = implPath !== undefined && isWithinRoot(implPath)
+  const sourceFilePath = implInProject && implFile !== locatedFile ? implPath : locatedPath
+
+  return { located, impl, implInProject, sourceFilePath }
+}
+
+function collectCandidatePropsTypes(
+  checker: ts.TypeChecker,
+  matches: Candidate['matches'],
+  located: ts.Declaration,
+): Set<ts.Type> {
   const propsTypes = new Set<ts.Type>()
 
   for (const { signature } of matches) {
@@ -1145,7 +1169,23 @@ export function describeComponent(
     }
   }
 
-  const impl = findImplementation(analysis, located)
+  return propsTypes
+}
+
+export function describeComponent(
+  analysis: Analysis,
+  candidate: Candidate,
+  root: string,
+): ComponentInfo {
+  const { checker } = analysis
+  const { symbol, type, matches } = candidate
+  const { located, impl, implInProject, sourceFilePath } = resolveComponentTarget(
+    analysis,
+    candidate,
+    root,
+  )
+  const propsTypes = collectCandidatePropsTypes(checker, matches, located)
+
   const defaults = new Map([
     ...defaultPropsDefaults(checker, type, impl?.node),
     ...implementationDefaults(impl?.node),
@@ -1157,16 +1197,6 @@ export function describeComponent(
     defaults,
     candidate.name,
   )
-
-  const locatedFile = located.getSourceFile()
-  const locatedPath = path.relative(root, locatedFile.fileName).split(path.sep).join('/')
-  const implFile = impl?.node.getSourceFile()
-  const implPath =
-    implFile && !isExternal(analysis, implFile) && !implFile.isDeclarationFile
-      ? path.relative(root, implFile.fileName).split(path.sep).join('/')
-      : undefined
-  const implInProject = implPath !== undefined && isWithinRoot(implPath)
-  const sourceFilePath = implInProject && implFile !== locatedFile ? implPath : locatedPath
 
   const locatedSymbol = symbolOfDeclaration(checker, located)
   const implSymbol = implInProject ? impl?.symbol : undefined
@@ -1205,7 +1235,8 @@ export function describeComponent(
  * Lightweight component description for `recontent check`: resolves `sourceFilePath`
  * identically to `describeComponent`, skips JSDoc/type-string/referenced-type expansion,
  * and inspects props ONLY when `checkedPropNames` is non-empty (computing literal enum
- * values only for the specifically constrained prop names).
+ * values only for the specifically constrained prop names while keeping unconstrained
+ * prop names compactly in `inherits`).
  */
 export function describeComponentForCheck(
   analysis: Analysis,
@@ -1214,24 +1245,7 @@ export function describeComponentForCheck(
   checkedPropNames: ReadonlySet<string> | undefined,
 ): ComponentInfo {
   const { checker } = analysis
-  const { symbol, matches } = candidate
-  const declaration = locate(checker, symbol)
-  const located = declaration ?? declarationOf(symbol) ?? candidate.fallbackDeclaration
-
-  if (!located) {
-    throw new Error(`Cannot find the declaration of ${candidate.name}.`)
-  }
-
-  const impl = findImplementation(analysis, located)
-  const locatedFile = located.getSourceFile()
-  const locatedPath = path.relative(root, locatedFile.fileName).split(path.sep).join('/')
-  const implFile = impl?.node.getSourceFile()
-  const implPath =
-    implFile && !isExternal(analysis, implFile) && !implFile.isDeclarationFile
-      ? path.relative(root, implFile.fileName).split(path.sep).join('/')
-      : undefined
-  const implInProject = implPath !== undefined && isWithinRoot(implPath)
-  const sourceFilePath = implInProject && implFile !== locatedFile ? implPath : locatedPath
+  const { located, sourceFilePath } = resolveComponentTarget(analysis, candidate, root)
 
   if (!checkedPropNames || checkedPropNames.size === 0) {
     return {
@@ -1244,24 +1258,7 @@ export function describeComponentForCheck(
     }
   }
 
-  const propsTypes = new Set<ts.Type>()
-
-  for (const { signature } of matches) {
-    const parameter = signature.parameters[0]
-
-    if (!parameter) {
-      continue
-    }
-
-    const propsType = checker.getNonNullableType(
-      checker.getTypeOfSymbolAtLocation(parameter, located),
-    )
-
-    for (const member of propsType.isUnion() ? propsType.types : [propsType]) {
-      propsTypes.add(member)
-    }
-  }
-
+  const propsTypes = collectCandidatePropsTypes(checker, candidate.matches, located)
   const byName = new Map<string, ts.Symbol[]>()
 
   for (const member of propsTypes) {
@@ -1283,8 +1280,8 @@ export function describeComponentForCheck(
 
   for (const [name, symbols] of byName) {
     if (!checkedPropNames.has(name)) {
-      // Unconstrained props only need their names present for unknown-prop checks & suggestions.
-      props.push({ name, type: '', required: false })
+      // Store unconstrained prop names compactly in `inherits` (avoids bloating `props[]` with 250+ React/DOM entries).
+      inheritedNames.push(name)
       continue
     }
 
@@ -1303,7 +1300,25 @@ export function describeComponentForCheck(
       continue
     }
 
-    const ownTypes = ownSymbols.map((property) => ({
+    // Deduplicate identical symbols across union branches (matching `describeMembers`)
+    let uniqueOwn = ownSymbols
+
+    if (ownSymbols.length > 1) {
+      uniqueOwn = []
+
+      for (const sym of ownSymbols) {
+        const symDecl = declarationOf(sym)
+        const dup = uniqueOwn.some((prev) =>
+          symDecl !== undefined ? declarationOf(prev) === symDecl : prev === sym,
+        )
+
+        if (!dup) {
+          uniqueOwn.push(sym)
+        }
+      }
+    }
+
+    const ownTypes = uniqueOwn.map((property) => ({
       symbol: property,
       type: checker.getTypeOfSymbolAtLocation(property, located),
     }))

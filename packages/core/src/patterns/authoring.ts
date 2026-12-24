@@ -209,8 +209,9 @@ type ValidateComponentField<DS, C> = C extends readonly unknown[]
   ? readonly DSComponentName<DS>[]
   : DSComponentName<DS>
 
-type ValidatePropsFor<DS, Comp, P> =
-  IsSingleExactComponent<DS, Comp> extends true
+type ValidatePropsFor<DS, Comp, P> = P extends undefined
+  ? undefined
+  : IsSingleExactComponent<DS, Comp> extends true
     ? Comp extends ExactComponentName<DS>
       ? {
           [K in keyof P]: K extends keyof ComponentPropsMap<DS>[Comp]
@@ -299,12 +300,22 @@ type ExtractWhenComponent<W> = W extends string
       ? C
       : undefined
 
+type ValidateUniquePropName<DS, Comp, Prop> =
+  IsSingleExactComponent<DS, Comp> extends true
+    ? Comp extends ExactComponentName<DS>
+      ? keyof ComponentPropsMap<DS>[Comp] & string
+      : Prop
+    : Prop
+
 type ValidateAssertion<DS, A, WhenComp> = A extends { kind: 'propConstraints'; props: infer P }
   ? { [K in keyof A]: K extends 'props' ? ValidatePropsFor<DS, WhenComp, P> : A[K] }
   : A extends { kind: 'forbidsComponent' }
     ? {
         [K in keyof A]: K extends 'component'
-          ? ValidateComponentField<DS, A[K]>
+          ? A[K] extends undefined
+            ? undefined
+            : | ValidateComponentField<DS, Exclude<A[K], undefined>>
+              | (undefined extends A[K] ? undefined : never)
           : K extends 'match'
             ? ValidateSelector<DS, A[K]>
             : A[K]
@@ -322,12 +333,20 @@ type ValidateAssertion<DS, A, WhenComp> = A extends { kind: 'propConstraints'; p
             [K in keyof A]: K extends 'tags'
               ? Tags extends readonly unknown[]
                 ? readonly string[]
-                : { readonly [Tag in keyof Tags]: DSComponentName<DS> }
+                : { readonly [Tag in keyof Tags]: ExactComponentName<DS> }
               : A[K]
           }
-        : {
-            [K in keyof A]: K extends 'match' | 'stopAt' ? ValidateSelector<DS, A[K]> : A[K]
-          }
+        : A extends { kind: 'uniqueProp'; match: infer M; prop: infer Prop }
+          ? {
+              [K in keyof A]: K extends 'match' | 'stopAt'
+                ? ValidateSelector<DS, A[K]>
+                : K extends 'prop'
+                  ? ValidateUniquePropName<DS, ExtractWhenComponent<M>, Prop>
+                  : A[K]
+            }
+          : {
+              [K in keyof A]: K extends 'match' | 'stopAt' ? ValidateSelector<DS, A[K]> : A[K]
+            }
 
 type ValidateRule<DS, R> = {
   [K in keyof R]: K extends 'when'
@@ -474,6 +493,10 @@ export type UntypedMultiRulePatternInput = PatternMetadataInput & {
 export type UntypedPatternInput = UntypedSingleRulePatternInput | UntypedMultiRulePatternInput
 
 function titleCaseFromId(id: string): string {
+  if (typeof id !== 'string') {
+    return ''
+  }
+
   return id
     .split('-')
     .filter((part) => part.length > 0)
@@ -496,8 +519,12 @@ function normalizePropConstraint(input: PropConstraintInput): PropConstraint {
 function normalizeProps(
   props: Record<string, PropConstraintInput> | undefined,
 ): Record<string, PropConstraint> | undefined {
-  if (!props) {
+  if (props === undefined) {
     return undefined
+  }
+
+  if (!props || typeof props !== 'object' || Array.isArray(props)) {
+    return props as unknown as Record<string, PropConstraint>
   }
 
   const out: Record<string, PropConstraint> = {}
@@ -508,7 +535,7 @@ function normalizeProps(
     }
   }
 
-  return Object.keys(out).length > 0 ? out : undefined
+  return out
 }
 
 function normalizeSelector(
@@ -526,6 +553,10 @@ function normalizeSelector(
     return { component: [...selector] }
   }
 
+  if (!selector || typeof selector !== 'object') {
+    return selector
+  }
+
   const obj = selector as Exclude<UntypedNodeSelectorInput, string | readonly string[]>
   const out: NodeSelector = {}
 
@@ -537,16 +568,12 @@ function normalizeSelector(
     out.htmlTag = Array.isArray(obj.htmlTag) ? [...obj.htmlTag] : (obj.htmlTag as string)
   }
 
-  const props = normalizeProps(obj.props)
-
-  if (props) {
-    out.props = props
+  if (obj.props !== undefined) {
+    out.props = normalizeProps(obj.props)
   }
 
-  const style = normalizeProps(obj.style)
-
-  if (style) {
-    out.style = style
+  if (obj.style !== undefined) {
+    out.style = normalizeProps(obj.style)
   }
 
   if (obj.hasChildren !== undefined) {
@@ -558,15 +585,21 @@ function normalizeSelector(
   }
 
   if (obj.anyOf !== undefined) {
-    out.anyOf = obj.anyOf.map((sub) => normalizeSelector(sub)!)
+    out.anyOf = Array.isArray(obj.anyOf)
+      ? obj.anyOf.map((sub) => normalizeSelector(sub)!)
+      : (obj.anyOf as unknown as NodeSelector[])
   }
 
   return out
 }
 
 function normalizePatternNode(node: UntypedPatternNodeInput | undefined): PatternNode | undefined {
-  if (!node) {
+  if (node === undefined) {
     return undefined
+  }
+
+  if (!node || typeof node !== 'object' || Array.isArray(node)) {
+    return node as unknown as PatternNode
   }
 
   const props = normalizeProps(node.props)
@@ -575,11 +608,11 @@ function normalizePatternNode(node: UntypedPatternNodeInput | undefined): Patter
   return {
     ...(node.slot !== undefined ? { slot: node.slot } : {}),
     component: Array.isArray(node.component) ? [...node.component] : (node.component as string),
-    ...(props ? { props } : {}),
+    ...(props !== undefined ? { props } : {}),
     ...(node.cardinality !== undefined ? { cardinality: node.cardinality } : {}),
     ...(node.order !== undefined ? { order: node.order } : {}),
     ...(node.strictSlots !== undefined ? { strictSlots: node.strictSlots } : {}),
-    ...(when ? { when } : {}),
+    ...(when !== undefined ? { when } : {}),
     ...(node.ownedByParent !== undefined ? { ownedByParent: node.ownedByParent } : {}),
     ...(node.prop !== undefined ? { prop: node.prop } : {}),
     ...(node.depth !== undefined ? { depth: node.depth } : {}),
@@ -587,41 +620,69 @@ function normalizePatternNode(node: UntypedPatternNodeInput | undefined): Patter
     ...(node.suggestion !== undefined ? { suggestion: node.suggestion } : {}),
     ...(node.enforce !== undefined ? { enforce: node.enforce } : {}),
     ...(node.description !== undefined ? { description: node.description } : {}),
-    ...(node.children ? { children: node.children.map((c) => normalizePatternNode(c)!) } : {}),
+    ...(node.children !== undefined
+      ? {
+          children: Array.isArray(node.children)
+            ? node.children.map((c) => normalizePatternNode(c)!)
+            : (node.children as unknown as PatternNode[]),
+        }
+      : {}),
   }
 }
 
 function normalizeCondition(
   condition: UntypedRuleConditionInput | undefined,
 ): RuleCondition | undefined {
-  if (!condition) {
+  if (condition === undefined) {
     return undefined
   }
 
+  if (!condition || typeof condition !== 'object' || Array.isArray(condition)) {
+    return condition as unknown as RuleCondition
+  }
+
   return {
-    ...(condition.siblings
+    ...(condition.siblings !== undefined
       ? {
-          siblings: {
-            match: normalizeSelector(condition.siblings.match)!,
-            ...(condition.siblings.min !== undefined ? { min: condition.siblings.min } : {}),
-            ...(condition.siblings.max !== undefined ? { max: condition.siblings.max } : {}),
-          },
+          siblings:
+            condition.siblings &&
+            typeof condition.siblings === 'object' &&
+            !Array.isArray(condition.siblings)
+              ? {
+                  match: normalizeSelector(condition.siblings.match)!,
+                  ...(condition.siblings.min !== undefined ? { min: condition.siblings.min } : {}),
+                  ...(condition.siblings.max !== undefined ? { max: condition.siblings.max } : {}),
+                }
+              : (condition.siblings as unknown as RuleCondition['siblings']),
         }
       : {}),
-    ...(condition.descendants
+    ...(condition.descendants !== undefined
       ? {
-          descendants: {
-            match: normalizeSelector(condition.descendants.match)!,
-            ...(condition.descendants.min !== undefined ? { min: condition.descendants.min } : {}),
-            ...(condition.descendants.max !== undefined ? { max: condition.descendants.max } : {}),
-            ...(condition.descendants.stopAt
-              ? { stopAt: normalizeSelector(condition.descendants.stopAt) }
-              : {}),
-          },
+          descendants:
+            condition.descendants &&
+            typeof condition.descendants === 'object' &&
+            !Array.isArray(condition.descendants)
+              ? {
+                  match: normalizeSelector(condition.descendants.match)!,
+                  ...(condition.descendants.min !== undefined
+                    ? { min: condition.descendants.min }
+                    : {}),
+                  ...(condition.descendants.max !== undefined
+                    ? { max: condition.descendants.max }
+                    : {}),
+                  ...(condition.descendants.stopAt !== undefined
+                    ? { stopAt: normalizeSelector(condition.descendants.stopAt) }
+                    : {}),
+                }
+              : (condition.descendants as unknown as RuleCondition['descendants']),
         }
       : {}),
-    ...(condition.ancestor ? { ancestor: normalizeSelector(condition.ancestor) } : {}),
-    ...(condition.notAncestor ? { notAncestor: normalizeSelector(condition.notAncestor) } : {}),
+    ...(condition.ancestor !== undefined
+      ? { ancestor: normalizeSelector(condition.ancestor) }
+      : {}),
+    ...(condition.notAncestor !== undefined
+      ? { notAncestor: normalizeSelector(condition.notAncestor) }
+      : {}),
   }
 }
 
@@ -760,7 +821,9 @@ function normalizeAssertion(assertion: UntypedPatternRuleAssertionInput): Patter
     case 'siblingOrder': {
       return {
         kind: 'siblingOrder',
-        order: assertion.order.map((sel) => normalizeSelector(sel)!),
+        order: Array.isArray(assertion.order)
+          ? assertion.order.map((sel) => normalizeSelector(sel)!)
+          : (assertion.order as unknown as NodeSelector[]),
       }
     }
     case 'uniqueProp': {
@@ -799,7 +862,9 @@ function normalizeAssertion(assertion: UntypedPatternRuleAssertionInput): Patter
         kind: 'noRawHtml',
         tags: Array.isArray(assertion.tags)
           ? [...assertion.tags]
-          : { ...(assertion.tags as Readonly<Record<string, string>>) },
+          : assertion.tags && typeof assertion.tags === 'object'
+            ? { ...(assertion.tags as Readonly<Record<string, string>>) }
+            : assertion.tags,
         ...(assertion.useInstead !== undefined ? { useInstead: assertion.useInstead } : {}),
       }
     }
@@ -814,7 +879,13 @@ function normalizeAssertion(assertion: UntypedPatternRuleAssertionInput): Patter
     case 'validTokens': {
       return {
         kind: 'validTokens',
-        ...(assertion.prefixes !== undefined ? { prefixes: [...assertion.prefixes] } : {}),
+        ...(assertion.prefixes !== undefined
+          ? {
+              prefixes: Array.isArray(assertion.prefixes)
+                ? [...assertion.prefixes]
+                : (assertion.prefixes as unknown as string[]),
+            }
+          : {}),
         ...(assertion.checkDeprecated !== undefined
           ? { checkDeprecated: assertion.checkDeprecated }
           : {}),
@@ -826,12 +897,40 @@ function normalizeAssertion(assertion: UntypedPatternRuleAssertionInput): Patter
   }
 }
 
+function formatConstraintBrief(key: string, v: PropConstraint): string {
+  if (!v || typeof v !== 'object') {
+    return key
+  }
+
+  if ('eq' in v) {
+    return `${key}=${JSON.stringify(v.eq)}`
+  }
+
+  if ('oneOf' in v && Array.isArray(v.oneOf)) {
+    return `${key} in [${v.oneOf.map((item) => JSON.stringify(item)).join(', ')}]`
+  }
+
+  if ('forbidden' in v && Array.isArray(v.forbidden)) {
+    return `${key} not in [${v.forbidden.map((item) => JSON.stringify(item)).join(', ')}]`
+  }
+
+  if ('not' in v) {
+    return `${key}!=${JSON.stringify(v.not)}`
+  }
+
+  if ('absent' in v) {
+    return `without ${key}`
+  }
+
+  return key
+}
+
 function formatSelectorBrief(selector: NodeSelector | undefined): string {
-  if (!selector) {
+  if (!selector || typeof selector !== 'object') {
     return 'element'
   }
 
-  if (selector.anyOf && selector.anyOf.length > 0) {
+  if (Array.isArray(selector.anyOf) && selector.anyOf.length > 0) {
     return selector.anyOf.map((s) => formatSelectorBrief(s)).join(' or ')
   }
 
@@ -845,41 +944,39 @@ function formatSelectorBrief(selector: NodeSelector | undefined): string {
         : `<${selector.htmlTag}>`
       : 'element'
 
-  if (!selector.props || Object.keys(selector.props).length === 0) {
-    return base
+  const qualifiers: string[] = []
+
+  if (selector.props && typeof selector.props === 'object') {
+    for (const [k, v] of Object.entries(selector.props)) {
+      qualifiers.push(formatConstraintBrief(k, v))
+    }
   }
 
-  const propParts = Object.entries(selector.props).map(([k, v]) => {
-    if ('eq' in v) {
-      return `${k}=${JSON.stringify(v.eq)}`
+  if (selector.style && typeof selector.style === 'object') {
+    for (const [k, v] of Object.entries(selector.style)) {
+      qualifiers.push(`style.${formatConstraintBrief(k, v)}`)
     }
+  }
 
-    if ('oneOf' in v) {
-      return `${k} in [${v.oneOf.map((item) => JSON.stringify(item)).join(', ')}]`
-    }
+  if (selector.hasChildren !== undefined) {
+    qualifiers.push(selector.hasChildren ? 'with children' : 'without children')
+  }
 
-    if ('forbidden' in v) {
-      return `${k} not in [${v.forbidden.map((item) => JSON.stringify(item)).join(', ')}]`
-    }
+  if (selector.hasTextChildren !== undefined) {
+    qualifiers.push(selector.hasTextChildren ? 'with text' : 'without text')
+  }
 
-    if ('not' in v) {
-      return `${k}!=${JSON.stringify(v.not)}`
-    }
-
-    if ('absent' in v) {
-      return `without ${k}`
-    }
-
-    return k
-  })
-
-  return `${base}[${propParts.join(', ')}]`
+  return qualifiers.length > 0 ? `${base}[${qualifiers.join(', ')}]` : base
 }
 
 function synthesizeRuleMessage(
   when: NodeSelector | undefined,
   assert: PatternRuleAssertion,
 ): string {
+  if (!assert || typeof assert !== 'object') {
+    return ''
+  }
+
   const scope = when ? formatSelectorBrief(when) : 'Root'
 
   switch (assert.kind) {
@@ -920,7 +1017,9 @@ function synthesizeRuleMessage(
       return `${scope} must not have ${assert.adjacent ? 'an adjacent' : 'a'} sibling ${formatSelectorBrief(assert.match)}.`
     }
     case 'siblingOrder': {
-      return `Siblings must appear in order: ${assert.order.map((s) => formatSelectorBrief(s)).join(' -> ')}.`
+      const order = Array.isArray(assert.order) ? assert.order : []
+
+      return `Siblings must appear in order: ${order.map((s) => formatSelectorBrief(s)).join(' -> ')}.`
     }
     case 'uniqueProp': {
       return `${formatSelectorBrief(assert.match)} must have a unique "${assert.prop}" value within ${scope}.`
@@ -942,15 +1041,24 @@ function synthesizeRuleMessage(
       return `${scope} violates prop constraints.`
     }
     case 'noRawHtml': {
-      const tags = Array.isArray(assert.tags) ? assert.tags : Object.keys(assert.tags)
+      const tags = Array.isArray(assert.tags)
+        ? assert.tags
+        : assert.tags && typeof assert.tags === 'object'
+          ? Object.keys(assert.tags)
+          : []
 
       return `Use design system components instead of raw HTML elements (${tags.map((t) => `<${t}>`).join(', ')}).`
     }
     case 'tokenOnlyStyles': {
-      return `Use design system tokens instead of hardcoded ${assert.properties.join(', ')} styles.`
+      const props = Array.isArray(assert.properties) ? assert.properties : []
+
+      return `Use design system tokens instead of hardcoded ${props.join(', ')} styles.`
     }
     case 'validTokens': {
       return 'CSS custom property references must use valid, non-deprecated design system tokens.'
+    }
+    default: {
+      return ''
     }
   }
 }
@@ -960,12 +1068,22 @@ function normalizeGlobList(value: string | readonly string[] | undefined): strin
     return undefined
   }
 
-  const list = typeof value === 'string' ? [value] : [...value]
+  if (typeof value === 'string') {
+    return [value]
+  }
 
-  return list.length > 0 ? list : undefined
+  if (Array.isArray(value)) {
+    return [...value]
+  }
+
+  return value as unknown as string[]
 }
 
 function normalizeRule(rule: UntypedPatternRuleInput): PatternRule {
+  if (!rule || typeof rule !== 'object') {
+    return rule
+  }
+
   const include = normalizeGlobList(rule.include)
   const exclude = normalizeGlobList(rule.exclude)
   const when = normalizeSelector(rule.when)
@@ -977,10 +1095,10 @@ function normalizeRule(rule: UntypedPatternRuleInput): PatternRule {
     severity: rule.severity ?? 'warning',
     message: rule.message ?? synthesizeRuleMessage(when, assert),
     ...(rule.suggestion !== undefined ? { suggestion: rule.suggestion } : {}),
-    ...(include ? { include } : {}),
-    ...(exclude ? { exclude } : {}),
-    ...(when ? { when } : {}),
-    ...(condition ? { condition } : {}),
+    ...(include !== undefined ? { include } : {}),
+    ...(exclude !== undefined ? { exclude } : {}),
+    ...(when !== undefined ? { when } : {}),
+    ...(condition !== undefined ? { condition } : {}),
     assert,
   }
 }

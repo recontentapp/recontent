@@ -114,5 +114,64 @@ describe('diffPatterns', () => {
     expect(countPatternBreakingChanges(diff)).toBe(0)
     expect(diff.added).toHaveLength(1)
     expect(diff.removed).toHaveLength(1)
+
+    const md = formatDiff({ tokens: emptyTokenDiff, patterns: diff }, 'markdown', {
+      config: 'recontent.config.ts',
+      rev: 'HEAD',
+    })
+    expect(md).toContain('(1 rule)')
+    expect(md).not.toContain('(1 rules)')
+  })
+
+  test('detects anatomy structure changes and patternConfig overrides escalations', () => {
+    const base = [
+      definePattern({
+        id: 'dialog-rules',
+        anatomy: {
+          component: 'Dialog',
+          enforce: 'error',
+          children: [{ component: 'Dialog.Header', cardinality: '1' }],
+        },
+        rules: [
+          {
+            id: 'r1',
+            severity: 'warning',
+            when: 'Dialog',
+            assert: { kind: 'forbidsDescendant', match: 'Dialog' },
+          },
+        ],
+      }),
+    ]
+    const head = [
+      definePattern({
+        id: 'dialog-rules',
+        anatomy: {
+          component: 'Dialog',
+          enforce: 'error',
+          children: [
+            { component: 'Dialog.Header', cardinality: '1' },
+            { component: 'Dialog.Footer', cardinality: '1' },
+          ],
+        },
+        rules: [
+          {
+            id: 'r1',
+            severity: 'warning',
+            when: 'Dialog',
+            assert: { kind: 'forbidsDescendant', match: 'Dialog' },
+          },
+        ],
+      }),
+    ]
+
+    const diff = diffPatterns(base, head, {
+      baseOverrides: {},
+      headOverrides: { 'dialog-rules/r1': 'error' },
+    })
+    expect(countPatternBreakingChanges(diff)).toBe(2)
+    expect(diff.changed[0].changes.map((c) => c.kind)).toEqual([
+      'anatomyChanged',
+      'ruleSeverityChanged',
+    ])
   })
 })

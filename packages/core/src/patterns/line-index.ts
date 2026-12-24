@@ -34,3 +34,17 @@ export function offsetToLine(starts: readonly number[], offset: number): number 
 
   return Math.max(1, lo)
 }
+
+/**
+ * Converts a 0-based character offset to 1-based `{ line, col }` using a
+ * precomputed `lineStarts` array from `buildLineStarts`.
+ */
+export function offsetToLineCol(
+  starts: readonly number[],
+  offset: number,
+): { line: number; col: number } {
+  const line = offsetToLine(starts, offset)
+  const col = offset - (starts[line - 1] ?? 0) + 1
+
+  return { line, col }
+}

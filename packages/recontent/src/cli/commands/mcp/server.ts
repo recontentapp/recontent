@@ -166,28 +166,42 @@ const getPatternsInputSchema = z.strictObject({
     .describe('Pattern IDs to inspect in full (e.g. ["destructive-confirm-dialog"]).'),
 })
 
-const checkUiInputSchema = z.strictObject({
-  files: z
-    .record(z.string().min(1), z.string())
-    .optional()
-    .describe(
-      'In-memory map of relative file paths to TSX/JSX/CSS source text (e.g. { "ConfirmDelete.tsx": "..." }) for fast pre-write self-verification.',
-    ),
-  paths: z
-    .array(z.string().min(1))
-    .optional()
-    .describe(
-      'Workspace-relative file or directory paths to check on disk using the full import graph.',
-    ),
-  pattern: z
-    .array(z.string().min(1))
-    .optional()
-    .describe('Optional pattern IDs to restrict verification to.'),
-  rule: z
-    .array(z.string().min(1))
-    .optional()
-    .describe('Optional rule IDs (ruleId or patternId/ruleId) to restrict verification to.'),
-})
+const checkUiInputSchema = z
+  .strictObject({
+    files: z
+      .record(z.string().min(1), z.string())
+      .optional()
+      .describe(
+        'In-memory map of relative file paths to TSX/JSX/CSS source text (e.g. { "ConfirmDelete.tsx": "..." }) for fast pre-write self-verification.',
+      ),
+    paths: z
+      .array(z.string().min(1))
+      .min(1)
+      .optional()
+      .describe(
+        'Workspace-relative file or directory paths to check on disk using the full import graph.',
+      ),
+    pattern: z
+      .array(z.string().min(1))
+      .optional()
+      .describe('Optional pattern IDs to restrict verification to.'),
+    rule: z
+      .array(z.string().min(1))
+      .optional()
+      .describe('Optional rule IDs (ruleId or patternId/ruleId) to restrict verification to.'),
+  })
+  .refine((v) => !(v.files !== undefined && v.paths !== undefined), {
+    message: 'Provide either `files` or `paths`, not both.',
+  })
+  .refine(
+    (v) =>
+      (v.files !== undefined && Object.keys(v.files).length > 0) ||
+      (v.paths !== undefined && v.paths.length > 0),
+    {
+      message:
+        'Provide non-empty `files` (in-memory snippets) or `paths` (workspace paths) to check.',
+    },
+  )
 
 function buildSearchInputSchema(scopes: [SearchScope, ...SearchScope[]]) {
   if (scopes.length === 1) {

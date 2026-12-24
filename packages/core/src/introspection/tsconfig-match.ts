@@ -39,8 +39,10 @@ export function compileTsConfigGlob(
 
     if (ch === '*') {
       if (clean[i + 1] === '*') {
-        if (clean[i + 2] === '/') {
-          out += '(?:.+/)?'
+        const atSegmentStart = i === 0 || clean[i - 1] === '/'
+
+        if (atSegmentStart && clean[i + 2] === '/') {
+          out += '(?:.*/)?'
           i += 2
         } else {
           out += '.*'
@@ -56,7 +58,7 @@ export function compileTsConfigGlob(
     }
   }
 
-  // TypeScript treats directory-like patterns (e.g. `.`, `src`) as matching everything
+  // TypeScript treats directory-like patterns (e.g. `.`, `src`, `src/*/`) as matching everything
   // underneath them; in `include`, a trailing `*` (`src/*`) matches only direct files in `src/`,
   // whereas in `exclude` (`packages/*`) it excludes subtrees as well.
   const lastSeg = clean.slice(clean.lastIndexOf('/') + 1)
@@ -78,6 +80,26 @@ export function compileTsConfigGlob(
     regex: new RegExp(out, caseSensitive ? '' : 'i'),
     isLiteral: !hasGlob && !matchesSubtree,
   }
+}
+
+/**
+ * Returns path segments of `entryPosix` beyond the common ancestor with `rootPosix`,
+ * avoiding false matches against unrelated ancestor directories above the project.
+ */
+function segmentsAfterCommonAncestor(rootPosix: string, entryPosix: string): string[] {
+  const rootParts = rootPosix.split('/').filter(Boolean)
+  const entryParts = entryPosix.split('/').filter(Boolean)
+  let common = 0
+
+  while (
+    common < rootParts.length &&
+    common < entryParts.length &&
+    rootParts[common] === entryParts[common]
+  ) {
+    common++
+  }
+
+  return entryParts.slice(common)
 }
 
 /**
@@ -107,7 +129,9 @@ export function createScopedParseConfigHost(entries: readonly string[]): ts.Pars
       const explicitSpecialDirs = new Set<string>()
 
       for (const pat of includeList) {
-        for (const seg of toPosixPath(pat).split('/')) {
+        for (const rawSeg of toPosixPath(pat).split('/')) {
+          const seg = caseSensitive ? rawSeg : rawSeg.toLowerCase()
+
           if (DEFAULT_TS_EXCLUDES.has(seg)) {
             explicitSpecialDirs.add(seg)
           }
@@ -116,13 +140,15 @@ export function createScopedParseConfigHost(entries: readonly string[]): ts.Pars
 
       const posixRoot = toPosixPath(path.resolve(rootDir)).replace(/\/+$/, '')
       const cmpRoot = caseSensitive ? posixRoot : posixRoot.toLowerCase()
+      const normalizedExtensions =
+        extensions && extensions.length > 0
+          ? extensions.map((ext) => (caseSensitive ? ext : ext.toLowerCase()))
+          : undefined
 
       return resolvedEntries
         .filter(({ posix }) => {
-          // Check implicit TS excludes (`node_modules`, `bower_components`, `jspm_packages`)
           const cmpPosix = caseSensitive ? posix : posix.toLowerCase()
-          const rel = path.posix.relative(cmpRoot, cmpPosix)
-          const segments = (rel.startsWith('..') ? cmpPosix : rel).split('/')
+          const segments = segmentsAfterCommonAncestor(cmpRoot, cmpPosix)
 
           for (const seg of segments) {
             if (DEFAULT_TS_EXCLUDES.has(seg) && !explicitSpecialDirs.has(seg)) {
@@ -134,21 +160,12 @@ export function createScopedParseConfigHost(entries: readonly string[]): ts.Pars
             return false
           }
 
-          const matchedInclude = includeMatchers.find((m) => m.regex.test(posix))
+          const matchesExtension =
+            !normalizedExtensions || normalizedExtensions.some((ext) => cmpPosix.endsWith(ext))
 
-          if (!matchedInclude) {
-            return false
-          }
-
-          if (extensions && extensions.length > 0 && !matchedInclude.isLiteral) {
-            const cmp = caseSensitive ? posix : posix.toLowerCase()
-
-            if (!extensions.some((ext) => cmp.endsWith(caseSensitive ? ext : ext.toLowerCase()))) {
-              return false
-            }
-          }
-
-          return true
+          return includeMatchers.some(
+            (m) => m.regex.test(posix) && (m.isLiteral || matchesExtension),
+          )
         })
         .map((e) => e.raw)
     },

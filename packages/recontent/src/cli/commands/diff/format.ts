@@ -20,6 +20,7 @@ import {
   TokenTypeMap,
 } from '@recontentapp/core'
 
+import { plural } from '../../utils/format.js'
 import {
   countComponentBreakingChanges,
   countEntityBreakingChanges,
@@ -602,6 +603,9 @@ function describePatternChange(change: PatternChange): string {
     case 'anatomyEnforceChanged': {
       return `**anatomy enforcement** ${code(change.from)} -> ${code(change.to)}`
     }
+    case 'anatomyChanged': {
+      return `**anatomy** changed (${change.enforce})`
+    }
     case 'statusChanged': {
       return `**status** ${code(change.from)} -> ${code(change.to)}`
     }
@@ -643,7 +647,7 @@ function formatPatternsMarkdown(diff: PatternsDiff): string {
       [
         `## Added (${nonBreakingAdded.length})`,
         '',
-        ...nonBreakingAdded.map((p) => `- ${code(p.id)} (${p.ruleCount} rules)`),
+        ...nonBreakingAdded.map((p) => `- ${code(p.id)} (${plural(p.ruleCount, 'rule')})`),
       ].join('\n'),
     )
   }

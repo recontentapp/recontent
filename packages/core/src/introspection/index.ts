@@ -4,7 +4,7 @@ import { performance } from 'node:perf_hooks'
 import ts from 'typescript'
 
 import { Logger } from '../logger.js'
-import type { PatternPropRequirements } from '../patterns/model.js'
+import type { PatternPropRequirements } from '../patterns/cross-check.js'
 import { Analysis, IntrospectionWarning } from './analysis.js'
 import { findComponents, findReactNode } from './components.js'
 import { createImportResolver } from './imports.js'
@@ -131,6 +131,8 @@ export function introspect(options: {
   root: string
   logger: Logger
   oldProgram?: ts.Program
+  /** Optional pre-resolved inputs (avoids redundant `resolveInputs` from `loadIntrospection`). */
+  resolvedInputs?: ReturnType<typeof resolveInputs>
   /**
    * Lightweight mode for `recontent check`: skips full prop/type/JSDoc expansion and
    * inspects props only for components constrained by active patterns.
@@ -138,7 +140,7 @@ export function introspect(options: {
   checkOnly?: { props?: PatternPropRequirements }
 }): IntrospectionResult {
   const { config, root, logger, checkOnly } = options
-  const { entries, tsconfigPath } = resolveInputs(config, root)
+  const { entries, tsconfigPath } = options.resolvedInputs ?? resolveInputs(config, root)
   const entryPaths = entries.map((item) => item.entry)
 
   const programStart = performance.now()
@@ -246,12 +248,23 @@ export function introspect(options: {
     .filter((file) => !program.isSourceFileDefaultLibrary(file))
     .map((file) => path.resolve(file.fileName))
 
-  const packageJsons = entryPaths
-    .map((entryPath) =>
-      ts.findConfigFile(path.dirname(entryPath), ts.sys.fileExists, 'package.json'),
-    )
-    .filter((pkg): pkg is string => pkg !== undefined)
-    .map((pkg) => path.resolve(pkg))
+  const packageJsonByDir = new Map<string, string | undefined>()
+  const packageJsons: string[] = []
+
+  for (const entryPath of entryPaths) {
+    const dir = path.dirname(entryPath)
+
+    if (!packageJsonByDir.has(dir)) {
+      packageJsonByDir.set(dir, ts.findConfigFile(dir, ts.sys.fileExists, 'package.json'))
+    }
+
+    const pkg = packageJsonByDir.get(dir)
+
+    if (pkg) {
+      packageJsons.push(path.resolve(pkg))
+    }
+  }
+
   const allFiles = [
     ...new Set([
       ...files,
@@ -283,16 +296,17 @@ export function watchableFiles(
   files: string[],
 ): string[] {
   const entryList = typeof entryOrEntries === 'string' ? [entryOrEntries] : entryOrEntries
+  const packageJsonByDir = new Map<string, string | undefined>()
   const packageRoots = [
     ...new Set(
       entryList.map((entry) => {
-        const packageJson = ts.findConfigFile(
-          path.dirname(entry),
-          ts.sys.fileExists,
-          'package.json',
-        )
+        const dir = path.dirname(entry)
 
-        return path.dirname(packageJson ?? entry)
+        if (!packageJsonByDir.has(dir)) {
+          packageJsonByDir.set(dir, ts.findConfigFile(dir, ts.sys.fileExists, 'package.json'))
+        }
+
+        return path.dirname(packageJsonByDir.get(dir) ?? entry)
       }),
     ),
   ]

@@ -3,34 +3,39 @@ import path from 'node:path'
 
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio'
 import {
-  ComponentInfo,
   ConformanceReport,
   LogLevel,
-  PatternSpec,
   Snapshot,
   applyInlineIgnores,
-  closestMatches,
   createSnapshot,
   evaluatePatterns,
   sortFindings,
 } from '@recontentapp/core'
 import {
   Components,
-  DsComponentImport,
-  DsImportRoot,
+  ExtractionDiagnostics,
   LoadedGuides,
   Project,
   extractCompositionFromFiles,
+  loadImportEdgeCache,
   mergeExtendedSnapshot,
   resolveExtendedProject,
 } from '@recontentapp/core/node'
 import ts from 'typescript'
 
 import { collectLocalImports } from '../../config-graph.js'
-import { collectDefaultDsExcludes } from '../../utils/ds-excludes.js'
 import { plural } from '../../utils/format.js'
 import { displayPath } from '../../utils/fs.js'
-import { collectCheckFiles } from '../check-files.js'
+import { isSameOrDescendant, safeRealpath } from '../../utils/paths.js'
+import { collectCheckFiles } from '../check/files.js'
+import { rebaseFindingPaths } from '../check/format.js'
+import { filterPatternsBySelection } from '../check/select.js'
+import {
+  addIntrospectionDsIdentity,
+  addSnapshotDsIdentity,
+  createEmptyDsIdentity,
+  finalizeDsIdentity,
+} from '../check/source.js'
 import {
   collectCheckedAnnotations,
   executeInspect,
@@ -62,6 +67,8 @@ export type McpOptions = {
   | { from: string }
 )
 
+type FinalizedDsIdentity = ReturnType<typeof finalizeDsIdentity>
+
 function stampOf(files: Iterable<string>): string {
   return [...files]
     .map((file) => {
@@ -84,154 +91,103 @@ function unavailable(error: unknown): InspectExecution {
   }
 }
 
-function toPosix(filePath: string): string {
-  return filePath.split(path.sep).join('/')
+/**
+ * Resolves symlinks even when the leaf path does not exist yet (e.g. macOS `/var` -> `/private/var`),
+ * so containment checks against `anchorRoot` are accurate for both existing and missing targets.
+ */
+function canonicalizePath(targetPath: string): string {
+  const resolved = path.resolve(targetPath)
+  const real = safeRealpath(resolved)
+
+  if (real !== resolved || fs.existsSync(resolved)) {
+    return real
+  }
+
+  const tail: string[] = []
+  let current = resolved
+
+  while (!fs.existsSync(current)) {
+    const parent = path.dirname(current)
+
+    if (parent === current) {
+      break
+    }
+
+    tail.push(path.basename(current))
+    current = parent
+  }
+
+  return path.join(safeRealpath(current), ...tail.toReversed())
 }
 
-function parseDsComponentImport(
-  comp: ComponentInfo,
-  sourceBaseRoot?: string,
-  anchorRoot?: string,
-): DsComponentImport {
-  let specifier: string | undefined
-  let exportName: string | undefined
-
-  if (comp.import) {
-    const specMatch = /from\s+['"]([^'"]+)['"]/.exec(comp.import)
-
-    if (specMatch?.[1]) {
-      specifier = specMatch[1]
-    }
-
-    if (/import\s+\{/.test(comp.import)) {
-      const namedMatch = /import\s+\{\s*([A-Za-z_$][\w$]*)/.exec(comp.import)
-      exportName = namedMatch?.[1] ?? comp.name.split('.')[0]
-    } else if (/import\s+[A-Za-z_$]/.test(comp.import)) {
-      exportName = 'default'
-    }
-  }
-
-  let sourceFilePath: string | undefined
-
-  if (comp.sourceFilePath) {
-    sourceFilePath =
-      sourceBaseRoot && anchorRoot && sourceBaseRoot !== anchorRoot
-        ? toPosix(path.relative(anchorRoot, path.resolve(sourceBaseRoot, comp.sourceFilePath)))
-        : toPosix(comp.sourceFilePath)
-  }
-
-  return {
-    component: comp.name,
-    ...(specifier ? { specifier } : {}),
-    ...(exportName ? { exportName } : {}),
-    ...(sourceFilePath ? { sourceFilePath } : {}),
-  }
-}
-
-function filterPatternsForCheckUi(
-  allPatterns: readonly PatternSpec[],
-  patternIds?: readonly string[],
-  ruleIds?: readonly string[],
-): { patterns: PatternSpec[]; error?: string } {
-  let result = [...allPatterns]
-
-  if (patternIds && patternIds.length > 0) {
-    const known = new Set(allPatterns.map((p) => p.id))
-
-    for (const id of patternIds) {
-      if (!known.has(id)) {
-        const suggestions = closestMatches(id, known)
-        const hint =
-          suggestions.length > 0
-            ? ` Did you mean ${suggestions.map((s) => `"${s}"`).join(', ')}?`
-            : ''
-
-        return { patterns: [], error: `Unknown pattern "${id}".${hint}` }
-      }
-    }
-
-    const wanted = new Set(patternIds)
-    result = result.filter((p) => wanted.has(p.id))
-  }
-
-  if (ruleIds && ruleIds.length > 0) {
-    const allKnown = new Set<string>()
-
-    for (const p of result) {
-      if (p.anatomy) {
-        allKnown.add(`${p.id}/anatomy`)
-        allKnown.add('anatomy')
-      }
-
-      for (const r of p.rules) {
-        allKnown.add(`${p.id}/${r.id}`)
-        allKnown.add(r.id)
-      }
-    }
-
-    for (const id of ruleIds) {
-      if (!allKnown.has(id)) {
-        const suggestions = closestMatches(id, allKnown)
-        const hint =
-          suggestions.length > 0
-            ? ` Did you mean ${suggestions.map((s) => `"${s}"`).join(', ')}?`
-            : ''
-
-        return { patterns: [], error: `Unknown rule "${id}".${hint}` }
-      }
-    }
-
-    const wanted = new Set(ruleIds)
-    result = result
-      .map((p): PatternSpec | undefined => {
-        const keepAnatomy =
-          p.anatomy !== undefined && (wanted.has('anatomy') || wanted.has(`${p.id}/anatomy`))
-        const filteredRules = p.rules.filter(
-          (r) => wanted.has(r.id) || wanted.has(`${p.id}/${r.id}`),
-        )
-
-        if (!keepAnatomy && filteredRules.length === 0) {
-          return undefined
-        }
-
-        const { anatomy, ...rest } = p
-
-        return {
-          ...rest,
-          ...(keepAnatomy && anatomy ? { anatomy } : {}),
-          rules: filteredRules,
-        }
-      })
-      .filter((p): p is PatternSpec => p !== undefined)
-  }
-
-  return { patterns: result }
-}
-
-function formatCheckUiReport(report: ConformanceReport, fileCount: number): string {
+function formatCheckUiReport(
+  report: ConformanceReport,
+  fileCount: number,
+  diagnostics: ExtractionDiagnostics,
+  extraWarnings: readonly string[] = [],
+): string {
   const { findings, counts, patternCount, ruleCount } = report
   const total = counts.error + counts.warning + counts.info
+  const notes: string[] = [...extraWarnings]
 
-  if (total === 0) {
-    return `No conformance issues found across ${plural(fileCount, 'file')} (${plural(patternCount, 'pattern')}, ${plural(ruleCount, 'rule')}).`
+  if (diagnostics.parseErrors.length > 0) {
+    const preview = diagnostics.parseErrors
+      .slice(0, 5)
+      .map((err) => `\`${err.file}\`: ${err.message}`)
+      .join('; ')
+    const extra =
+      diagnostics.parseErrors.length > 5 ? ` (+${diagnostics.parseErrors.length - 5} more)` : ''
+    notes.push(
+      `Parse errors in ${plural(diagnostics.parseErrors.length, 'file')}: ${preview}${extra}`,
+    )
   }
 
-  const lines: string[] = [
-    `Found ${plural(total, 'issue')} (${plural(counts.error, 'error')}, ${plural(counts.warning, 'warning')}${counts.info > 0 ? `, ${plural(counts.info, 'info', 'info')}` : ''}) across ${plural(fileCount, 'file')}:`,
-    '',
-  ]
+  if (diagnostics.inlineBudgetExceeded) {
+    notes.push(
+      `Component inlining budget reached (${diagnostics.inlinedNodes ?? 0} nodes); some nested wrappers were not expanded.`,
+    )
+  }
 
-  for (const f of findings) {
-    const ruleLabel = f.patternId ? `${f.patternId}/${f.ruleId}` : f.ruleId
-    const loc = f.sourceLoc ?? f.file ?? '<unknown>'
-    lines.push(`- **[${f.severity}]** \`${ruleLabel}\` at \`${loc}\`: ${f.message}`)
+  const lines: string[] = []
 
-    if (f.suggestion) {
-      lines.push(`  - Suggestion: ${f.suggestion}`)
+  if (fileCount === 0 || diagnostics.filesParsed === 0) {
+    lines.push(
+      fileCount === 0
+        ? 'No checkable files matched the provided paths.'
+        : `No files could be parsed (${plural(fileCount, 'file')} checked).`,
+    )
+  } else if (total === 0) {
+    lines.push(
+      diagnostics.parseErrors.length > 0
+        ? `Checked ${plural(diagnostics.filesParsed, 'parsed file')} of ${plural(fileCount, 'file')} with 0 pattern findings (${plural(diagnostics.parseErrors.length, 'file')} failed to parse).`
+        : `No conformance issues found across ${plural(fileCount, 'file')} (${plural(patternCount, 'pattern')}, ${plural(ruleCount, 'rule')}).`,
+    )
+  } else {
+    lines.push(
+      `Found ${plural(total, 'issue')} (${plural(counts.error, 'error')}, ${plural(counts.warning, 'warning')}${counts.info > 0 ? `, ${plural(counts.info, 'info', 'info')}` : ''}) across ${plural(fileCount, 'file')}:`,
+      '',
+    )
+
+    for (const f of findings) {
+      const ruleLabel = f.patternId ? `${f.patternId}/${f.ruleId}` : f.ruleId
+      const loc = f.sourceLoc ?? f.file ?? '<unknown>'
+      lines.push(`- **[${f.severity}]** \`${ruleLabel}\` at \`${loc}\`: ${f.message}`)
+
+      if (f.suggestion) {
+        lines.push(`  - Suggestion: ${f.suggestion}`)
+      }
+
+      if (f.fix) {
+        lines.push(`  - Fix (${f.fix.kind}): \`${f.fix.replacement}\` — ${f.fix.description}`)
+      }
     }
+  }
 
-    if (f.fix) {
-      lines.push(`  - Fix (${f.fix.kind}): \`${f.fix.replacement}\` — ${f.fix.description}`)
+  if (notes.length > 0) {
+    lines.push('', 'Warnings:')
+
+    for (const note of notes) {
+      lines.push(`- ${note}`)
     }
   }
 
@@ -243,60 +199,22 @@ function runCheckUiOnSnapshot(options: {
   cwd: string
   anchorRoot: string
   input: CheckUiInput
-  dsImportRoots?: DsImportRoot[]
-  dsEntryFiles?: string[]
-  defaultExcludedFiles?: ReadonlySet<string>
-  defaultExcludedDirs?: ReadonlySet<string>
+  dsIdentity: FinalizedDsIdentity
+  warnings?: readonly string[]
 }): CheckUiExecution {
-  const { snapshot, cwd, anchorRoot, input } = options
+  const { snapshot, cwd, anchorRoot, input, dsIdentity, warnings = [] } = options
   const allPatterns = snapshot.patterns ?? []
 
   if (allPatterns.length === 0) {
     return { ok: false, errors: [{ message: 'No composition patterns configured to check.' }] }
   }
 
-  const filtered = filterPatternsForCheckUi(allPatterns, input.pattern, input.rule)
-
-  if (filtered.error) {
-    return { ok: false, errors: [{ message: filtered.error }] }
-  }
-
-  const patterns = filtered.patterns
-  const patternConfig = snapshot.patternConfig
-
-  const dsSpecifiers = new Set<string>()
-  const dsComponentImports: DsComponentImport[] = []
-  const knownDsComponentsSet = new Set<string>()
-
-  for (const comp of snapshot.components ?? []) {
-    knownDsComponentsSet.add(comp.name)
-    dsComponentImports.push(parseDsComponentImport(comp))
-    const m = comp.import ? /from\s+['"]([^'"]+)['"]/.exec(comp.import) : null
-
-    if (m?.[1]) {
-      dsSpecifiers.add(m[1])
+  if (input.files !== undefined && input.paths !== undefined) {
+    return {
+      ok: false,
+      errors: [{ message: 'Provide either `files` or `paths`, not both.' }],
     }
   }
-
-  for (const p of patterns) {
-    for (const c of p.relatedComponents) {
-      knownDsComponentsSet.add(c)
-    }
-  }
-
-  for (const c of patternConfig?.transparentComponents ?? []) {
-    knownDsComponentsSet.add(c)
-  }
-
-  for (const c of patternConfig?.boundaryComponents ?? []) {
-    knownDsComponentsSet.add(c)
-  }
-
-  const effectiveDsSpecifiers =
-    dsSpecifiers.size > 0 || (options.dsEntryFiles?.length ?? 0) > 0
-      ? [...dsSpecifiers]
-      : ['design-system']
-  const knownDsComponents = knownDsComponentsSet.size > 0 ? [...knownDsComponentsSet] : undefined
 
   const hasFiles = input.files !== undefined && Object.keys(input.files).length > 0
   const hasPaths = input.paths !== undefined && input.paths.length > 0
@@ -305,29 +223,65 @@ function runCheckUiOnSnapshot(options: {
     return {
       ok: false,
       errors: [
-        { message: 'Provide `files` (in-memory snippets) or `paths` (workspace paths) to check.' },
+        {
+          message:
+            'Provide non-empty `files` (in-memory snippets) or `paths` (workspace paths) to check.',
+        },
       ],
     }
   }
 
+  const filtered = filterPatternsBySelection(allPatterns, input.pattern, input.rule, {
+    pattern: 'pattern',
+    rule: 'rule',
+  })
+
+  if (filtered.error) {
+    return { ok: false, errors: [{ message: filtered.error }] }
+  }
+
+  const patterns = filtered.patterns
+  const patternConfig = snapshot.patternConfig
+
   let tree
   let directives
+  let diagnostics: ExtractionDiagnostics
   let fileCount = 0
+  let partialScope = true
 
   if (hasFiles) {
     fileCount = Object.keys(input.files!).length
     const extracted = extractCompositionFromFiles({
       files: input.files!,
       cwd: anchorRoot,
-      dsSpecifiers: effectiveDsSpecifiers,
-      dsComponentImports: dsComponentImports.length > 0 ? dsComponentImports : undefined,
-      dsImportRoots: options.dsImportRoots?.length ? options.dsImportRoots : undefined,
-      knownDsComponents,
+      dsSpecifiers: dsIdentity.effectiveDsSpecifiers,
+      dsEntryFiles: dsIdentity.dsEntryFiles,
+      dsComponentImports: dsIdentity.dsComponentImports,
+      dsImportRoots: dsIdentity.dsImportRoots,
+      knownDsComponents: dsIdentity.knownDsComponents,
       patternConfig,
     })
     tree = extracted.tree
     directives = extracted.directives
+    diagnostics = extracted.diagnostics
   } else {
+    const canonicalAnchor = safeRealpath(anchorRoot)
+
+    for (const rawPath of input.paths!) {
+      const candidate = canonicalizePath(path.resolve(cwd, rawPath))
+
+      if (!isSameOrDescendant(candidate, canonicalAnchor)) {
+        return {
+          ok: false,
+          errors: [
+            {
+              message: `Path "${rawPath}" escapes workspace root "${displayPath(cwd, anchorRoot)}".`,
+            },
+          ],
+        }
+      }
+    }
+
     try {
       const collected = collectCheckFiles({
         targetPaths: input.paths!,
@@ -335,24 +289,31 @@ function runCheckUiOnSnapshot(options: {
         anchorRoot,
         defaultToAnchorRoot: false,
         configIgnorePatterns: patternConfig?.ignorePatterns ?? [],
-        defaultExcludedFiles: options.defaultExcludedFiles,
-        defaultExcludedDirs: options.defaultExcludedDirs,
+        defaultExcludedFiles: dsIdentity.defaultExcludedFiles,
+        defaultExcludedDirs: dsIdentity.defaultExcludedDirs,
       })
       fileCount = collected.filePaths.length
+      partialScope = !collected.coversAllAnchorRoot
+
+      const importEdgeCache = loadImportEdgeCache(anchorRoot)
       const extracted = extractCompositionFromFiles({
         filePaths: collected.filePaths,
         readFile: (relPosix) => fs.readFileSync(path.resolve(anchorRoot, relPosix), 'utf8'),
         cwd: anchorRoot,
         existingLocalFiles: collected.existingLocalFiles,
-        dsSpecifiers: effectiveDsSpecifiers,
-        dsEntryFiles: options.dsEntryFiles?.length ? options.dsEntryFiles : undefined,
-        dsComponentImports: dsComponentImports.length > 0 ? dsComponentImports : undefined,
-        dsImportRoots: options.dsImportRoots?.length ? options.dsImportRoots : undefined,
-        knownDsComponents,
+        dsSpecifiers: dsIdentity.effectiveDsSpecifiers,
+        dsEntryFiles: dsIdentity.dsEntryFiles,
+        dsComponentImports: dsIdentity.dsComponentImports,
+        dsImportRoots: dsIdentity.dsImportRoots,
+        knownDsComponents: dsIdentity.knownDsComponents,
         patternConfig,
+        getFileImportScan: (filePath) => importEdgeCache.getScan(filePath),
       })
+      importEdgeCache.save()
+
       tree = extracted.tree
       directives = extracted.directives
+      diagnostics = extracted.diagnostics
     } catch (error) {
       return { ok: false, errors: [{ message: messageOf(error) }] }
     }
@@ -363,7 +324,7 @@ function runCheckUiOnSnapshot(options: {
     patterns,
     patternConfig,
     tokens: snapshot.tokens,
-    partialScope: true,
+    partialScope,
   })
 
   const ignoreResult = applyInlineIgnores({
@@ -372,7 +333,10 @@ function runCheckUiOnSnapshot(options: {
     reportUnused: 'off',
   })
 
-  const activeFindings = sortFindings(ignoreResult.activeFindings)
+  const sortedFindings = sortFindings(ignoreResult.activeFindings)
+  const activeFindings = hasPaths
+    ? sortedFindings.map((f) => rebaseFindingPaths(f, anchorRoot, cwd))
+    : sortedFindings
   const counts = { error: 0, warning: 0, info: 0, dismissed: 0 }
 
   for (const f of activeFindings) {
@@ -389,7 +353,10 @@ function runCheckUiOnSnapshot(options: {
     findings: activeFindings,
   }
 
-  return { ok: true, output: formatCheckUiReport(finalReport, fileCount) }
+  return {
+    ok: true,
+    output: formatCheckUiReport(finalReport, fileCount, diagnostics, warnings),
+  }
 }
 
 type LocalState = {
@@ -397,11 +364,14 @@ type LocalState = {
   configFiles: string[]
   configStamp: string
   baseSnapshot: Snapshot
+  extendedSnapshot?: Snapshot
+  extendedFile?: string
   patternsError?: string
   source: string
   components?: { found?: Components; error?: string; stamp?: string }
   guides?: { found?: LoadedGuides; error?: string; stamp?: string }
   program?: ts.Program
+  dsIdentityCache?: { componentsStamp: string | undefined; value: FinalizedDsIdentity }
 }
 
 /**
@@ -445,10 +415,12 @@ function createLocalInspector(options: Extract<McpOptions, { configPath: string 
       configFiles,
       configStamp: stampOf(configFiles),
       baseSnapshot,
+      extendedSnapshot: extended?.snapshot,
+      extendedFile: extended?.file,
       patternsError,
       source: displayPath(cwd, configPath),
-      // The previous program makes the next one incremental.
-      program: state?.program,
+      // Release the previous TS program if introspection was removed from the config.
+      program: project.config.introspection ? state?.program : undefined,
     }
   }
 
@@ -482,6 +454,7 @@ function createLocalInspector(options: Extract<McpOptions, { configPath: string 
       error,
       stamp: components && introspectionStamp(components),
     }
+    current.dsIdentityCache = undefined
   }
 
   function ensureGuides(current: LocalState): void {
@@ -505,6 +478,45 @@ function createLocalInspector(options: Extract<McpOptions, { configPath: string 
     }
 
     return state
+  }
+
+  function getDsIdentity(current: LocalState, anchorRoot: string): FinalizedDsIdentity {
+    const componentsStamp = current.components?.stamp
+
+    if (current.dsIdentityCache && current.dsIdentityCache.componentsStamp === componentsStamp) {
+      return current.dsIdentityCache.value
+    }
+
+    const dsState = createEmptyDsIdentity()
+
+    if (current.extendedSnapshot) {
+      addSnapshotDsIdentity({
+        state: dsState,
+        snapshot: current.extendedSnapshot,
+        anchorRoot,
+        localSnapshotFile: current.extendedFile,
+      })
+    }
+
+    if (current.project.config.introspection) {
+      addIntrospectionDsIdentity({
+        state: dsState,
+        introspection: current.project.config.introspection,
+        projectRoot: current.project.root,
+        anchorRoot,
+        components: current.components?.found?.introspection.components,
+        watch: current.components?.found?.watch,
+      })
+    }
+
+    const finalized = finalizeDsIdentity(
+      dsState,
+      current.baseSnapshot.patterns ?? [],
+      current.baseSnapshot.patternConfig,
+    )
+    current.dsIdentityCache = { componentsStamp, value: finalized }
+
+    return finalized
   }
 
   return {
@@ -577,43 +589,14 @@ function createLocalInspector(options: Extract<McpOptions, { configPath: string 
       }
 
       const anchorRoot = path.resolve(current.project.root)
-      const dsImportRoots: DsImportRoot[] = []
-      const dsEntryFiles: string[] = []
-      let defaultExcludedFiles: Set<string> | undefined
-      let defaultExcludedDirs: Set<string> | undefined
+      const warnings: string[] = []
 
       if (current.project.config.introspection) {
         await ensureComponents(current)
 
-        for (const entry of current.project.config.introspection.entries) {
-          const relEntry = toPosix(
-            path.relative(anchorRoot, path.resolve(current.project.root, entry.entry)),
-          )
-
-          if (relEntry && !relEntry.startsWith('..')) {
-            dsEntryFiles.push(relEntry)
-          }
-
-          if (typeof entry.importPath !== 'string') {
-            const relRoot = toPosix(
-              path.relative(anchorRoot, path.resolve(current.project.root, entry.importPath.root)),
-            )
-            dsImportRoots.push({
-              root: relRoot === '' ? '.' : relRoot,
-              ...(entry.importPath.prefix ? { prefix: entry.importPath.prefix } : {}),
-            })
-          }
+        if (current.components?.error) {
+          warnings.push(`Component introspection failed: ${current.components.error}`)
         }
-
-        const dsExcludes = collectDefaultDsExcludes({
-          root: current.project.root,
-          anchorRoot,
-          entries: current.project.config.introspection.entries,
-          components: current.components?.found?.introspection.components,
-          watch: current.components?.found?.watch,
-        })
-        defaultExcludedDirs = new Set(dsExcludes.dirs)
-        defaultExcludedFiles = new Set(dsExcludes.files)
       }
 
       const introspected = current.components?.found?.introspection
@@ -627,10 +610,8 @@ function createLocalInspector(options: Extract<McpOptions, { configPath: string 
         cwd,
         anchorRoot,
         input,
-        dsImportRoots,
-        dsEntryFiles,
-        defaultExcludedFiles,
-        defaultExcludedDirs,
+        dsIdentity: getDsIdentity(current, anchorRoot),
+        warnings,
       })
     },
   }
@@ -645,6 +626,7 @@ function createHeadlessInspector(options: Extract<McpOptions, { from: string }>)
   hasPatterns: boolean
 } {
   const { from, cwd } = options
+  const anchorRoot = path.resolve(cwd)
   // Eagerly, so that a missing package or a bad snapshot stops the server before it serves.
   let { loaded, file } = loadHeadlessSnapshot(from, cwd)
   const hasComponents = loaded.snapshot.components !== undefined
@@ -652,16 +634,38 @@ function createHeadlessInspector(options: Extract<McpOptions, { from: string }>)
   const hasPatterns = loaded.snapshot.patterns !== undefined && loaded.snapshot.patterns.length > 0
   let stamp = stampOf([file])
   let broken: unknown
+  let cachedDsIdentity: FinalizedDsIdentity | undefined
+
+  function getDsIdentity(): FinalizedDsIdentity {
+    if (cachedDsIdentity) {
+      return cachedDsIdentity
+    }
+
+    const dsState = createEmptyDsIdentity()
+    addSnapshotDsIdentity({
+      state: dsState,
+      snapshot: loaded.snapshot,
+      anchorRoot,
+      localSnapshotFile: file,
+    })
+    cachedDsIdentity = finalizeDsIdentity(
+      dsState,
+      loaded.snapshot.patterns ?? [],
+      loaded.snapshot.patternConfig,
+    )
+
+    return cachedDsIdentity
+  }
 
   function refreshIfNeeded(): unknown {
     const current = stampOf([file])
 
     if (current !== stamp || broken) {
-      stamp = current
-
       try {
         ;({ loaded, file } = loadHeadlessSnapshot(from, cwd))
+        stamp = stampOf([file])
         broken = undefined
+        cachedDsIdentity = undefined
       } catch (error) {
         broken = error
 
@@ -695,8 +699,9 @@ function createHeadlessInspector(options: Extract<McpOptions, { from: string }>)
       return runCheckUiOnSnapshot({
         snapshot: loaded.snapshot,
         cwd,
-        anchorRoot: path.resolve(cwd),
+        anchorRoot,
         input,
+        dsIdentity: getDsIdentity(),
       })
     },
   }
@@ -755,16 +760,23 @@ export async function runMcp(options: McpOptions): Promise<void> {
   // stdout belongs to the protocol: a config that logs must not corrupt it.
   const { log, info } = console
   console.log = console.info = console.error
+  let onClose: (() => void) | undefined
 
   try {
     await new Promise<void>((resolve, reject) => {
+      onClose = resolve
       server.server.onclose = resolve
       server.server.onerror = (error) => console.error(`error: ${error.message}`)
-      process.once('SIGINT', resolve)
-      process.once('SIGTERM', resolve)
+      process.once('SIGINT', onClose)
+      process.once('SIGTERM', onClose)
       server.connect(new StdioServerTransport()).catch(reject)
     })
   } finally {
+    if (onClose) {
+      process.off('SIGINT', onClose)
+      process.off('SIGTERM', onClose)
+    }
+
     console.log = log
     console.info = info
     await server.close()

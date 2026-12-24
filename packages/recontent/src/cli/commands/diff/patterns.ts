@@ -1,4 +1,4 @@
-import { PatternRule, PatternSpec } from '@recontentapp/core'
+import { PatternNode, PatternRule, PatternSeverityOverride, PatternSpec } from '@recontentapp/core'
 
 import { stableStringify } from './tokens.js'
 
@@ -8,20 +8,25 @@ export type PatternChange =
   | {
       kind: 'ruleSeverityChanged'
       ruleId: string
-      from: PatternRule['severity']
-      to: PatternRule['severity']
+      from: PatternSeverityOverride
+      to: PatternSeverityOverride
       breaking: boolean
     }
   | {
       kind: 'ruleAssertionChanged'
       ruleId: string
-      severity: PatternRule['severity']
+      severity: PatternSeverityOverride
       breaking: boolean
     }
   | {
       kind: 'anatomyEnforceChanged'
-      from: 'off' | 'info' | 'warning' | 'error'
-      to: 'off' | 'info' | 'warning' | 'error'
+      from: PatternSeverityOverride
+      to: PatternSeverityOverride
+      breaking: boolean
+    }
+  | {
+      kind: 'anatomyChanged'
+      enforce: PatternSeverityOverride
       breaking: boolean
     }
   | {
@@ -31,19 +36,19 @@ export type PatternChange =
       breaking: false
     }
 
-export type AddedPatternDiff = {
+type AddedPatternDiff = {
   id: string
   name: string
   ruleCount: number
   breaking: boolean
 }
 
-export type RemovedPatternDiff = {
+type RemovedPatternDiff = {
   id: string
   name: string
 }
 
-export type ChangedPatternDiff = {
+type ChangedPatternDiff = {
   id: string
   name: string
   changes: PatternChange[]
@@ -55,8 +60,27 @@ export type PatternsDiff = {
   changed: ChangedPatternDiff[]
 }
 
-function anatomyEnforceLevel(pattern: PatternSpec): 'off' | 'info' | 'warning' | 'error' {
-  const enforce = pattern.anatomy?.enforce
+function effectiveAnatomyLevel(
+  pattern: PatternSpec,
+  overrides?: Readonly<Record<string, PatternSeverityOverride>>,
+): PatternSeverityOverride {
+  if (!pattern.anatomy) {
+    return 'off'
+  }
+
+  const ruleOverride = overrides?.[`${pattern.id}/anatomy`]
+
+  if (ruleOverride !== undefined) {
+    return ruleOverride
+  }
+
+  const patternOverride = overrides?.[pattern.id]
+
+  if (patternOverride !== undefined) {
+    return patternOverride
+  }
+
+  const enforce = pattern.anatomy.enforce
 
   if (!enforce) {
     return 'off'
@@ -65,10 +89,43 @@ function anatomyEnforceLevel(pattern: PatternSpec): 'off' | 'info' | 'warning' |
   return enforce === true ? 'warning' : enforce
 }
 
+function effectiveRuleSeverity(
+  patternId: string,
+  rule: PatternRule,
+  overrides?: Readonly<Record<string, PatternSeverityOverride>>,
+): PatternSeverityOverride {
+  return overrides?.[`${patternId}/${rule.id}`] ?? overrides?.[patternId] ?? rule.severity
+}
+
+function normalizeAnatomyStructure(node: PatternNode | undefined): unknown {
+  if (!node) {
+    return undefined
+  }
+
+  return {
+    component: node.component,
+    props: node.props,
+    prop: node.prop,
+    depth: node.depth,
+    when: node.when,
+    cardinality: node.cardinality,
+    order: node.order,
+    strictSlots: node.strictSlots,
+    ownedByParent: node.ownedByParent,
+    children: node.children?.map((child) => normalizeAnatomyStructure(child)),
+  }
+}
+
 export function diffPatterns(
   basePatterns: readonly PatternSpec[],
   headPatterns: readonly PatternSpec[],
+  options?: {
+    baseOverrides?: Readonly<Record<string, PatternSeverityOverride>>
+    headOverrides?: Readonly<Record<string, PatternSeverityOverride>>
+  },
 ): PatternsDiff {
+  const baseOverrides = options?.baseOverrides
+  const headOverrides = options?.headOverrides
   const baseById = new Map(basePatterns.map((p) => [p.id, p]))
   const headById = new Map(headPatterns.map((p) => [p.id, p]))
 
@@ -87,7 +144,8 @@ export function diffPatterns(
 
     if (!base) {
       const hasErrorRule =
-        head.rules.some((r) => r.severity === 'error') || anatomyEnforceLevel(head) === 'error'
+        head.rules.some((r) => effectiveRuleSeverity(head.id, r, headOverrides) === 'error') ||
+        effectiveAnatomyLevel(head, headOverrides) === 'error'
       added.push({
         id: head.id,
         name: head.name,
@@ -108,8 +166,8 @@ export function diffPatterns(
       })
     }
 
-    const baseEnforce = anatomyEnforceLevel(base)
-    const headEnforce = anatomyEnforceLevel(head)
+    const baseEnforce = effectiveAnatomyLevel(base, baseOverrides)
+    const headEnforce = effectiveAnatomyLevel(head, headOverrides)
 
     if (baseEnforce !== headEnforce) {
       changes.push({
@@ -117,6 +175,17 @@ export function diffPatterns(
         from: baseEnforce,
         to: headEnforce,
         breaking: baseEnforce !== 'error' && headEnforce === 'error',
+      })
+    }
+
+    const baseAnatomy = stableStringify(normalizeAnatomyStructure(base.anatomy))
+    const headAnatomy = stableStringify(normalizeAnatomyStructure(head.anatomy))
+
+    if (baseAnatomy !== headAnatomy) {
+      changes.push({
+        kind: 'anatomyChanged',
+        enforce: headEnforce,
+        breaking: headEnforce === 'error',
       })
     }
 
@@ -136,24 +205,27 @@ export function diffPatterns(
 
     for (const rule of head.rules) {
       const prev = baseRules.get(rule.id)
+      const nextSeverity = effectiveRuleSeverity(head.id, rule, headOverrides)
 
       if (!prev) {
         changes.push({
           kind: 'ruleAdded',
           ruleId: rule.id,
           severity: rule.severity,
-          breaking: rule.severity === 'error',
+          breaking: nextSeverity === 'error',
         })
         continue
       }
 
-      if (prev.severity !== rule.severity) {
+      const prevSeverity = effectiveRuleSeverity(base.id, prev, baseOverrides)
+
+      if (prevSeverity !== nextSeverity) {
         changes.push({
           kind: 'ruleSeverityChanged',
           ruleId: rule.id,
-          from: prev.severity,
-          to: rule.severity,
-          breaking: prev.severity !== 'error' && rule.severity === 'error',
+          from: prevSeverity,
+          to: nextSeverity,
+          breaking: prevSeverity !== 'error' && nextSeverity === 'error',
         })
       }
 
@@ -176,8 +248,8 @@ export function diffPatterns(
         changes.push({
           kind: 'ruleAssertionChanged',
           ruleId: rule.id,
-          severity: rule.severity,
-          breaking: rule.severity === 'error',
+          severity: nextSeverity,
+          breaking: nextSeverity === 'error',
         })
       }
     }

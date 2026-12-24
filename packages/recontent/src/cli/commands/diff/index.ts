@@ -155,9 +155,12 @@ async function diffAgainstRevision(options: DiffOptions): Promise<void> {
   let patterns: PatternsDiff | undefined
 
   if (baseConfig.patterns || headConfig.patterns) {
-    const baseResolved = baseConfig.patterns ? resolvePatterns(baseConfig.patterns).patterns : []
-    const headResolved = headConfig.patterns ? resolvePatterns(headConfig.patterns).patterns : []
-    patterns = diffPatterns(baseResolved, headResolved)
+    const baseResolved = baseConfig.patterns ? resolvePatterns(baseConfig.patterns) : undefined
+    const headResolved = headConfig.patterns ? resolvePatterns(headConfig.patterns) : undefined
+    patterns = diffPatterns(baseResolved?.patterns ?? [], headResolved?.patterns ?? [], {
+      baseOverrides: baseResolved?.patternConfig?.overrides,
+      headOverrides: headResolved?.patternConfig?.overrides,
+    })
   }
 
   const diff = {

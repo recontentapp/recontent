@@ -13,6 +13,7 @@ export {
   applyBaseline,
   BaselineError,
   baselineKeyFile,
+  baselineKeyRule,
   findingBaselineKey,
   pruneBaseline,
   readBaseline,
@@ -21,16 +22,11 @@ export {
 } from './patterns/baseline.js'
 export {
   extractCompositionFromFiles,
-  extractCompositionTreeFromTsx,
   type ExtractCompositionTreeOptions,
   type ExtractionDiagnostics,
   type ExtractionResult,
 } from './patterns/extract-tsx.js'
-export {
-  isBarrelModuleSource,
-  isLazyNonJsxModule,
-  scanStaticImportSpecifiers,
-} from './patterns/scan-imports.js'
+export { isBarrelModuleSource, isLazyNonJsxModule } from './patterns/scan-imports.js'
 export {
   loadImportEdgeCache,
   type FileImportScan,
@@ -39,7 +35,6 @@ export {
 export { type DsComponentImport, type DsImportRoot } from './patterns/resolve-imports.js'
 export { type IntrospectionWarning } from './introspection/analysis.js'
 export { introspect, watchableFiles, type IntrospectionResult } from './introspection/index.js'
-export { createIntrospectionProgram, resolveInputs } from './introspection/program.js'
 
 export {
   loadIntrospection,

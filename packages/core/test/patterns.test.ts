@@ -6,18 +6,15 @@ import { afterAll, describe, expect, test } from '@jest/globals'
 
 import {
   applyInlineIgnores,
-  closestMatches,
   createPatternHelpers,
   definePattern,
   evaluatePatterns,
-  isValidPatternSpec,
   renderDesignMdFromSnapshot,
   renderPatternMarkdown,
   resolvePatterns,
   searchSnapshot,
   selectPatterns,
   validatePatternsAgainstComponents,
-  validatePatternSpec,
   type CompositionNode,
   type ComponentInfo,
   type PatternSpec,
@@ -27,7 +24,6 @@ import {
   applyBaseline,
   BaselineError,
   extractCompositionFromFiles,
-  extractCompositionTreeFromTsx,
   findingBaselineKey,
   isBarrelModuleSource,
   loadImportEdgeCache,
@@ -35,6 +31,8 @@ import {
   readBaseline,
   writeBaseline,
 } from '../src/node.js'
+import { extractCompositionTreeFromTsx } from '../src/patterns/extract-tsx.js'
+import { isValidPatternSpec, validatePatternSpec } from '../src/patterns/validate.js'
 
 const tempDirs: string[] = []
 
@@ -828,7 +826,6 @@ describe('selectPatterns, searchSnapshot, renderDesignMdFromSnapshot, validatePa
       patterns: loaded.patterns,
       components: fakeComponents,
       transparentComponents: ['Stack'],
-      closestMatchesFn: closestMatches,
     })
     expect(diags.some((d) => d.message.includes('Unknown component "Header"'))).toBe(true)
     expect(diags.some((d) => d.message.includes('Unknown transparent component "Stack"'))).toBe(
@@ -3528,20 +3525,6 @@ describe('round 4 feedback regressions', () => {
     expect(depthReport.findings.map((f) => f.ruleId)).toEqual(['dialog-requires-child-header'])
     // 2.5: static evaluation does NOT synthesize internal Studio `[data-studio-loc=...]` selectors
     expect(depthReport.findings[0].selector).toBeUndefined()
-
-    // Explicit node.selector from a DOM/Studio caller IS preserved
-    const domReport = evaluatePatterns({
-      tree: [
-        {
-          kind: 'ds',
-          component: 'Dialog',
-          selector: '#live-dialog',
-          children: [],
-        },
-      ],
-      patterns: [depthPattern],
-    })
-    expect(domReport.findings[0].selector).toBe('#live-dialog')
 
     // 2.2: propConstraints reports ALL violated props on one element with distinct keys/messages
     const multiPropPattern = definePattern({

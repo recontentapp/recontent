@@ -2,7 +2,8 @@ import { groupGuidesByCategory, GuideInfo } from './guides/model.js'
 import { groupByCategory } from './introspection/markdown.js'
 import { ComponentInfo } from './introspection/model.js'
 import { code, escapeText, inlineCode } from './markdown.js'
-import { formatAnatomySummary, PatternSpec } from './patterns/model.js'
+import { PatternSpec } from './patterns/model.js'
+import { formatAnatomySummary } from './patterns/render.js'
 import { OutputFile } from './plugins/shared/context.js'
 import { PluginContext, ThemeUsage } from './plugins/types.js'
 import { serializeValueCss } from './serialize/values.js'
@@ -265,6 +266,7 @@ function overview(
   items: Item[],
   hasComponents: boolean,
   hasGuides: boolean,
+  hasPatterns: boolean,
   options: DesignMdPluginOptions,
   notes: readonly string[] = [],
 ): string | undefined {
@@ -285,9 +287,19 @@ function overview(
     parts.push(notes.map((note) => `- ${escapeText(note)}`).join('\n'))
   }
 
-  if (example || hasComponents || hasGuides) {
+  if (example || hasComponents || hasGuides || hasPatterns) {
     const from = fromArgument(options)
-    const subject = hasGuides ? 'tokens, props, types and guides' : 'tokens, props and types'
+    const subjectParts = ['tokens', 'props', 'types']
+
+    if (hasGuides) {
+      subjectParts.push('guides')
+    }
+
+    if (hasPatterns) {
+      subjectParts.push('patterns')
+    }
+
+    const subject = `${subjectParts.slice(0, -1).join(', ')} and ${subjectParts.at(-1)}`
     parts.push(
       `Query ${subject} on demand with ${code(`recontent inspect${from}`)} (or over MCP with ${code(`recontent mcp${from}`)}).`,
     )
@@ -553,6 +565,17 @@ function guideGuidance(guides: GuideInfo[]): string[] {
     .map((guide) => avoid(`guide ${code(guide.id)}`, reasonText(guide.deprecated!)))
 }
 
+function patternGuidance(patterns: readonly PatternSpec[]): string[] {
+  return patterns
+    .filter((pattern) => pattern.status === 'deprecated')
+    .map((pattern) =>
+      avoid(
+        `pattern ${code(pattern.id)}`,
+        pattern.description ? escapeText(pattern.description) : undefined,
+      ),
+    )
+}
+
 /** `reason` is Markdown: escape what comes from a token's metadata before passing it in. */
 function avoid(subject: string, reason?: string): string {
   return `- Don't use ${subject}${reason ? `: ${reason}` : '.'}`
@@ -602,6 +625,7 @@ function guidance(
   items: Item[],
   components: ComponentInfo[],
   guides: GuideInfo[],
+  patterns: readonly PatternSpec[],
   options: DesignMdPluginOptions,
 ) {
   const lines = [
@@ -626,7 +650,11 @@ function guidance(
     }
   }
 
-  lines.push(...componentGuidance(components), ...guideGuidance(guides))
+  lines.push(
+    ...componentGuidance(components),
+    ...guideGuidance(guides),
+    ...patternGuidance(patterns),
+  )
 
   return lines
 }
@@ -702,7 +730,14 @@ export function generateDesignMdFiles(
 
   add(
     'Overview',
-    overview(items, components.length > 0, guides.length > 0, options, ctx.annotations?.notes),
+    overview(
+      items,
+      components.length > 0,
+      guides.length > 0,
+      patterns.length > 0,
+      options,
+      ctx.annotations?.notes,
+    ),
   )
 
   for (const section of SECTIONS) {
@@ -713,7 +748,7 @@ export function generateDesignMdFiles(
   add('Components', componentLines(components, options).join('\n'))
   add('Composition Patterns & Rules', patternLines(patterns, options).join('\n'))
   add('Guides', guideLines(guides, options).join('\n'))
-  add("Do's and Don'ts", guidance(ctx, items, components, guides, options).join('\n'))
+  add("Do's and Don'ts", guidance(ctx, items, components, guides, patterns, options).join('\n'))
 
   const content = [frontMatter(ctx, items, options), `# ${escapeText(title)}`, ...sections].join(
     '\n\n',
@@ -782,10 +817,21 @@ export function renderDesignMdFromSnapshot(
     overviewParts.push(snapshot.notes.map((note) => `- ${escapeText(note)}`).join('\n'))
   }
 
-  if (exampleToken || components.length > 0 || guides.length > 0) {
+  const patterns = snapshot.patterns ?? []
+
+  if (exampleToken || components.length > 0 || guides.length > 0 || patterns.length > 0) {
     const from = fromArgument(options)
-    const subject =
-      guides.length > 0 ? 'tokens, props, types and guides' : 'tokens, props and types'
+    const subjectParts = ['tokens', 'props', 'types']
+
+    if (guides.length > 0) {
+      subjectParts.push('guides')
+    }
+
+    if (patterns.length > 0) {
+      subjectParts.push('patterns')
+    }
+
+    const subject = `${subjectParts.slice(0, -1).join(', ')} and ${subjectParts.at(-1)}`
     overviewParts.push(
       `Query ${subject} on demand with ${code(`recontent inspect${from}`)} (or over MCP with ${code(`recontent mcp${from}`)}).`,
     )
@@ -830,6 +876,7 @@ export function renderDesignMdFromSnapshot(
       .map((t) => avoid(code(t.path.replaceAll('.', '-')), reasonText(t.deprecated!))),
     ...componentGuidance(components),
     ...guideGuidance(guides),
+    ...patternGuidance(patterns),
   ]
   add("Do's and Don'ts", guidanceLines.join('\n'))
 

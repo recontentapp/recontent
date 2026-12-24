@@ -8,7 +8,7 @@ import {
   formatTextReport,
   parseSourceLoc,
   rebaseFindingPaths,
-} from '../../../src/cli/commands/check.js'
+} from '../../../src/cli/commands/check/format.js'
 
 const samplePattern: PatternSpec = {
   schemaVersion: '1',
@@ -106,6 +106,24 @@ describe('check formatters & path helpers', () => {
         ],
       },
     ])
+  })
+
+  test('formatSarifReport percent-encodes dynamic route brackets and omits invalid SARIF fixes', () => {
+    const bracketFinding: ConformanceFinding = {
+      ...sampleFinding,
+      file: 'src/routes/[id]/page.tsx',
+      sourceLoc: 'src/routes/[id]/page.tsx:3:5',
+      fix: { kind: 'replaceTag', replacement: 'Button', description: 'Replace with Button' },
+    }
+    const sarif = JSON.parse(
+      formatSarifReport({ ...sampleReport, findings: [bracketFinding] }, [samplePattern], '1.0.0'),
+    )
+    const result = sarif.runs[0].results[0]
+    expect(result.locations[0].physicalLocation.artifactLocation.uri).toBe(
+      'src/routes/%5Bid%5D/page.tsx',
+    )
+    expect(result.fixes).toBeUndefined()
+    expect(result.properties?.fix).toEqual(bracketFinding.fix)
   })
 
   test('formatTextReport, formatSummaryReport, and formatCheckErrorJson render expected output', () => {

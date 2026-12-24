@@ -1,0 +1,574 @@
+import {
+  CompiledAnatomyNode,
+  collectAnatomyAncestorsForMatch,
+  compileAnatomyNode,
+} from './anatomy.js'
+import { compileGlob } from './glob.js'
+import {
+  CompositionNode,
+  PatternNode,
+  PatternRule,
+  PatternSeverityOverride,
+  PatternSpec,
+  PropConstraint,
+} from './model.js'
+import {
+  CompiledCondition,
+  CompiledSelector,
+  compileCondition,
+  compileSelector,
+} from './selector.js'
+
+export type CompiledRule = {
+  pattern: PatternSpec
+  rule: PatternRule
+  severity: 'info' | 'warning' | 'error'
+  include?: RegExp[]
+  exclude?: RegExp[]
+  when?: CompiledSelector
+  condition?: CompiledCondition
+  match?: CompiledSelector
+  matchAncestorIdx?: number
+  stopAt?: CompiledSelector
+  inProp?: Set<string>
+  orderSelectors?: CompiledSelector[]
+  descendIntoDs?: CompiledSelector
+  allowedPropEntries?: [string, PropConstraint][]
+  descendantCountCache?: WeakMap<CompositionNode, number>
+  unknownSubtreeCache?: WeakMap<CompositionNode, boolean>
+}
+
+export type RuleIndex = {
+  totalRules: number
+  rulesByComponent: Map<string, CompiledRule[]>
+  wildcardComponentRules: CompiledRule[]
+  rulesByHtmlTag: Map<string, CompiledRule[]>
+  globalDsRules: CompiledRule[]
+  globalHtmlRules: CompiledRule[]
+  globalStyleRules: CompiledRule[]
+  globalCssVarRules: CompiledRule[]
+  rootOnlyRules: CompiledRule[]
+  rootSiblingOrderRules: CompiledRule[]
+  rootUniquePropRules: CompiledRule[]
+  anatomyByComponent: Map<string, { pattern: PatternSpec; compiled: CompiledAnatomyNode }[]>
+  wildcardAnatomy: { pattern: PatternSpec; compiled: CompiledAnatomyNode }[]
+  ancestorSelectors: CompiledSelector[]
+  ancestorByComponent: Map<string, number[]>
+  ancestorByHtmlTag: Map<string, number[]>
+  ancestorFallbackIndices: number[]
+  parentSelectors: CompiledSelector[]
+  hasSiblingConditions: boolean
+}
+
+function resolveOverrideSeverity(
+  overrides: Readonly<Record<string, PatternSeverityOverride>> | undefined,
+  patternId: string,
+  ruleId: string,
+  fallback: 'info' | 'warning' | 'error',
+): PatternSeverityOverride {
+  if (!overrides) {
+    return fallback
+  }
+
+  const ruleKey = `${patternId}/${ruleId}`
+
+  if (Object.hasOwn(overrides, ruleKey)) {
+    return overrides[ruleKey]
+  }
+
+  if (Object.hasOwn(overrides, patternId)) {
+    return overrides[patternId]
+  }
+
+  return fallback
+}
+
+type SelectorBucketClassification =
+  | { kind: 'exact-components'; components: Set<string> }
+  | { kind: 'wildcard-components' }
+  | { kind: 'html-tags'; tags: Set<string> }
+  | { kind: 'mixed'; components: Set<string>; hasWildcard: boolean; tags: Set<string> }
+  | { kind: 'global' }
+
+function classifySelectorForIndexing(sel: CompiledSelector): SelectorBucketClassification {
+  if (sel.anyOf && sel.anyOf.length > 0 && !sel.hasComponentFilter && !sel.hasHtmlFilter) {
+    const components = new Set<string>()
+    const tags = new Set<string>()
+    let hasWildcard = false
+
+    for (const sub of sel.anyOf) {
+      const subClass = classifySelectorForIndexing(sub)
+
+      if (subClass.kind === 'global') {
+        return { kind: 'global' }
+      }
+
+      if (subClass.kind === 'exact-components') {
+        for (const c of subClass.components) {
+          components.add(c)
+        }
+      } else if (subClass.kind === 'wildcard-components') {
+        hasWildcard = true
+      } else if (subClass.kind === 'html-tags') {
+        for (const t of subClass.tags) {
+          tags.add(t)
+        }
+      } else {
+        for (const c of subClass.components) {
+          components.add(c)
+        }
+
+        for (const t of subClass.tags) {
+          tags.add(t)
+        }
+
+        if (subClass.hasWildcard) {
+          hasWildcard = true
+        }
+      }
+    }
+
+    if (tags.size === 0) {
+      return hasWildcard
+        ? { kind: 'wildcard-components' }
+        : { kind: 'exact-components', components }
+    }
+
+    if (components.size === 0 && !hasWildcard) {
+      return { kind: 'html-tags', tags }
+    }
+
+    return { kind: 'mixed', components, hasWildcard, tags }
+  }
+
+  if (sel.hasComponentFilter) {
+    if (sel.wildcardPrefixes) {
+      return { kind: 'wildcard-components' }
+    }
+
+    if (sel.exactComponents) {
+      return { kind: 'exact-components', components: sel.exactComponents }
+    }
+  } else if (sel.hasHtmlFilter && sel.htmlTags) {
+    return { kind: 'html-tags', tags: sel.htmlTags }
+  }
+
+  return { kind: 'global' }
+}
+
+export function compileRulesIndex(
+  patterns: readonly PatternSpec[],
+  overrides?: Readonly<Record<string, PatternSeverityOverride>>,
+): RuleIndex {
+  let totalRules = 0
+  const rulesByComponent = new Map<string, CompiledRule[]>()
+  const wildcardComponentRules: CompiledRule[] = []
+  const rulesByHtmlTag = new Map<string, CompiledRule[]>()
+  const globalDsRules: CompiledRule[] = []
+  const globalHtmlRules: CompiledRule[] = []
+  const globalStyleRules: CompiledRule[] = []
+  const globalCssVarRules: CompiledRule[] = []
+  const rootOnlyRules: CompiledRule[] = []
+  const rootSiblingOrderRules: CompiledRule[] = []
+  const rootUniquePropRules: CompiledRule[] = []
+  const anatomyByComponent = new Map<
+    string,
+    { pattern: PatternSpec; compiled: CompiledAnatomyNode }[]
+  >()
+  const wildcardAnatomy: { pattern: PatternSpec; compiled: CompiledAnatomyNode }[] = []
+  const ancestorSelectors: CompiledSelector[] = []
+  const ancestorByComponent = new Map<string, number[]>()
+  const ancestorByHtmlTag = new Map<string, number[]>()
+  const ancestorFallbackIndices: number[] = []
+  const parentSelectors: CompiledSelector[] = []
+  let hasSiblingConditions = false
+
+  function addIndexToBucket(map: Map<string, number[]>, key: string, idx: number): void {
+    let bucket = map.get(key)
+
+    if (!bucket) {
+      bucket = []
+      map.set(key, bucket)
+    }
+
+    bucket.push(idx)
+  }
+
+  function registerAncestorSelector(sel: CompiledSelector): number {
+    const idx = ancestorSelectors.length
+    ancestorSelectors.push(sel)
+    const cls = classifySelectorForIndexing(sel)
+
+    if (cls.kind === 'exact-components') {
+      for (const comp of cls.components) {
+        addIndexToBucket(ancestorByComponent, comp, idx)
+      }
+    } else if (cls.kind === 'html-tags') {
+      for (const tag of cls.tags) {
+        addIndexToBucket(ancestorByHtmlTag, tag, idx)
+      }
+    } else if (cls.kind === 'mixed' && !cls.hasWildcard) {
+      for (const comp of cls.components) {
+        addIndexToBucket(ancestorByComponent, comp, idx)
+      }
+
+      for (const tag of cls.tags) {
+        addIndexToBucket(ancestorByHtmlTag, tag, idx)
+      }
+    } else {
+      ancestorFallbackIndices.push(idx)
+    }
+
+    return idx
+  }
+
+  function addToBucket(map: Map<string, CompiledRule[]>, key: string, item: CompiledRule): void {
+    let bucket = map.get(key)
+
+    if (!bucket) {
+      bucket = []
+      map.set(key, bucket)
+    }
+
+    bucket.push(item)
+  }
+
+  function indexBySelector(sel: CompiledSelector, compiled: CompiledRule): void {
+    const cls = classifySelectorForIndexing(sel)
+
+    if (cls.kind === 'exact-components') {
+      for (const comp of cls.components) {
+        addToBucket(rulesByComponent, comp, compiled)
+      }
+    } else if (cls.kind === 'wildcard-components') {
+      wildcardComponentRules.push(compiled)
+    } else if (cls.kind === 'html-tags') {
+      for (const tag of cls.tags) {
+        addToBucket(rulesByHtmlTag, tag, compiled)
+      }
+    } else if (cls.kind === 'mixed') {
+      if (cls.hasWildcard) {
+        wildcardComponentRules.push(compiled)
+      } else {
+        for (const comp of cls.components) {
+          addToBucket(rulesByComponent, comp, compiled)
+        }
+      }
+
+      for (const tag of cls.tags) {
+        addToBucket(rulesByHtmlTag, tag, compiled)
+      }
+    } else {
+      globalDsRules.push(compiled)
+      globalHtmlRules.push(compiled)
+    }
+  }
+
+  function toInPropSet(inProp: string | string[] | undefined): Set<string> | undefined {
+    if (inProp === undefined) {
+      return undefined
+    }
+
+    return new Set(Array.isArray(inProp) ? inProp : [inProp])
+  }
+
+  for (const pattern of patterns) {
+    const patternOverride =
+      overrides && Object.hasOwn(overrides, pattern.id) ? overrides[pattern.id] : undefined
+
+    if (pattern.anatomy) {
+      const anatomyRuleKey = `${pattern.id}/anatomy`
+      const hasAnatomyOverride = Boolean(overrides && Object.hasOwn(overrides, anatomyRuleKey))
+      const anatomyOverride = hasAnatomyOverride ? overrides![anatomyRuleKey] : undefined
+      const ownedRuleKey = `${pattern.id}/anatomy-owned`
+      const hasOwnedOverride = Boolean(overrides && Object.hasOwn(overrides, ownedRuleKey))
+
+      // If pattern-wide `'off'` is set and neither anatomy nor anatomy-owned is explicitly re-enabled, skip anatomy.
+      const skipWholeAnatomy =
+        patternOverride === 'off' &&
+        (!hasAnatomyOverride || anatomyOverride === 'off') &&
+        (!hasOwnedOverride || overrides![ownedRuleKey] === 'off')
+
+      if (!skipWholeAnatomy) {
+        const compiled = compileAnatomyNode(pattern.anatomy, registerAncestorSelector, true)
+
+        if (hasAnatomyOverride) {
+          compiled.enforceSeverity = anatomyOverride === 'off' ? undefined : anatomyOverride
+        } else if (compiled.enforceSeverity && patternOverride !== undefined) {
+          compiled.enforceSeverity = patternOverride === 'off' ? undefined : patternOverride
+        }
+
+        if (compiled.when?.siblings) {
+          hasSiblingConditions = true
+        }
+
+        const entry = { pattern, compiled }
+
+        if (compiled.selector.wildcardPrefixes) {
+          wildcardAnatomy.push(entry)
+        } else if (compiled.selector.exactComponents) {
+          for (const comp of compiled.selector.exactComponents) {
+            let bucket = anatomyByComponent.get(comp)
+
+            if (!bucket) {
+              bucket = []
+              anatomyByComponent.set(comp, bucket)
+            }
+
+            bucket.push(entry)
+          }
+        }
+
+        // Register synthetic upward containment checks for any anatomy child with `ownedByParent: true`
+        const ownedBaseSeverity = compiled.enforceSeverity ?? 'warning'
+        const ownedSeverity = resolveOverrideSeverity(
+          overrides,
+          pattern.id,
+          'anatomy-owned',
+          ownedBaseSeverity,
+        )
+
+        if (ownedSeverity !== 'off') {
+          const effectiveOwnedSeverity = ownedSeverity
+
+          function registerOwned(parentNode: PatternNode): void {
+            if (!parentNode.children) {
+              return
+            }
+
+            const parentLabel = Array.isArray(parentNode.component)
+              ? parentNode.component.join(' | ')
+              : parentNode.component
+
+            for (const childNode of parentNode.children) {
+              if (childNode.ownedByParent) {
+                const childLabel = Array.isArray(childNode.component)
+                  ? childNode.component.join(' | ')
+                  : childNode.component
+                const childWhen = compileSelector({
+                  component: childNode.component,
+                  ...(childNode.props ? { props: childNode.props } : {}),
+                })
+                const parentMatch = compileSelector({ component: parentNode.component })
+                const matchAncestorIdx = registerAncestorSelector(parentMatch)
+                const syntheticRule: PatternRule = {
+                  id: 'anatomy-owned',
+                  severity: effectiveOwnedSeverity,
+                  message:
+                    childNode.message ?? `${childLabel} must be rendered inside ${parentLabel}.`,
+                  ...(childNode.suggestion !== undefined
+                    ? { suggestion: childNode.suggestion }
+                    : {}),
+                  when: {
+                    component: childNode.component,
+                    ...(childNode.props ? { props: childNode.props } : {}),
+                  },
+                  assert: { kind: 'requiresAncestor', match: { component: parentNode.component } },
+                }
+                indexBySelector(childWhen, {
+                  pattern,
+                  rule: syntheticRule,
+                  severity: effectiveOwnedSeverity,
+                  when: childWhen,
+                  match: parentMatch,
+                  matchAncestorIdx,
+                })
+              }
+
+              registerOwned(childNode)
+            }
+          }
+
+          registerOwned(pattern.anatomy)
+        }
+      }
+    }
+
+    for (const rule of pattern.rules) {
+      const effectiveSeverity = resolveOverrideSeverity(
+        overrides,
+        pattern.id,
+        rule.id,
+        rule.severity,
+      )
+
+      if (effectiveSeverity === 'off') {
+        continue
+      }
+
+      const when = rule.when ? compileSelector(rule.when) : undefined
+      const condition = compileCondition(rule.condition, registerAncestorSelector)
+      const assertion = rule.assert
+
+      let match: CompiledSelector | undefined
+      let matchAncestorIdx: number | undefined
+      let stopAt: CompiledSelector | undefined
+      let inProp: Set<string> | undefined
+      let orderSelectors: CompiledSelector[] | undefined
+      let descendIntoDs: CompiledSelector | undefined
+      let allowedPropEntries: [string, PropConstraint][] | undefined
+      let descendantCountCache: WeakMap<CompositionNode, number> | undefined
+      let unknownSubtreeCache: WeakMap<CompositionNode, boolean> | undefined
+
+      switch (assertion.kind) {
+        case 'maxDescendants':
+        case 'forbidsDescendant': {
+          match = compileSelector(assertion.match)
+          stopAt = assertion.stopAt ? compileSelector(assertion.stopAt) : undefined
+          inProp = toInPropSet(assertion.inProp)
+          descendantCountCache = new WeakMap()
+          break
+        }
+        case 'minDescendants':
+        case 'requiresDescendant': {
+          match = compileSelector(assertion.match)
+          stopAt = assertion.stopAt ? compileSelector(assertion.stopAt) : undefined
+          inProp = toInPropSet(assertion.inProp)
+          descendIntoDs = collectAnatomyAncestorsForMatch(pattern.anatomy, match)
+          descendantCountCache = new WeakMap()
+          unknownSubtreeCache = new WeakMap()
+          break
+        }
+        case 'requiresChild':
+        case 'forbidsChild': {
+          match = compileSelector(assertion.match)
+          stopAt = assertion.stopAt ? compileSelector(assertion.stopAt) : undefined
+          inProp = toInPropSet(assertion.inProp)
+          break
+        }
+        case 'requiresAncestor':
+        case 'forbidsAncestor': {
+          match = compileSelector(assertion.match)
+          matchAncestorIdx = registerAncestorSelector(match)
+          break
+        }
+        case 'requiresParent':
+        case 'forbidsParent': {
+          match = compileSelector(assertion.match)
+          parentSelectors.push(match)
+          break
+        }
+        case 'requiresSibling':
+        case 'forbidsSibling': {
+          match = compileSelector(assertion.match)
+          hasSiblingConditions = true
+          break
+        }
+        case 'siblingOrder': {
+          orderSelectors = assertion.order.map(compileSelector)
+          hasSiblingConditions = true
+          break
+        }
+        case 'uniqueProp': {
+          match = compileSelector(assertion.match)
+          stopAt = assertion.stopAt ? compileSelector(assertion.stopAt) : undefined
+          break
+        }
+        case 'forbidsComponent': {
+          if (assertion.match) {
+            match = compileSelector(assertion.match)
+          } else if (assertion.component) {
+            match = compileSelector({ component: assertion.component })
+          }
+
+          break
+        }
+        case 'propConstraints': {
+          allowedPropEntries = Object.entries(assertion.props)
+          break
+        }
+        case 'noRawHtml':
+        case 'tokenOnlyStyles':
+        case 'validTokens': {
+          break
+        }
+      }
+
+      const compiled: CompiledRule = {
+        pattern,
+        rule,
+        severity: effectiveSeverity,
+        ...(rule.include && rule.include.length > 0
+          ? { include: rule.include.map((p) => compileGlob(p)) }
+          : {}),
+        ...(rule.exclude && rule.exclude.length > 0
+          ? { exclude: rule.exclude.map((p) => compileGlob(p)) }
+          : {}),
+        when,
+        condition,
+        match,
+        matchAncestorIdx,
+        stopAt,
+        ...(inProp ? { inProp } : {}),
+        ...(orderSelectors ? { orderSelectors } : {}),
+        descendIntoDs,
+        allowedPropEntries,
+        descendantCountCache,
+        unknownSubtreeCache,
+      }
+
+      let registered = true
+
+      if (when) {
+        indexBySelector(when, compiled)
+      } else if (assertion.kind === 'noRawHtml') {
+        const tagList = Array.isArray(assertion.tags) ? assertion.tags : Object.keys(assertion.tags)
+
+        for (const tag of tagList) {
+          addToBucket(rulesByHtmlTag, tag, compiled)
+        }
+      } else if (assertion.kind === 'forbidsComponent' && match) {
+        indexBySelector(match, compiled)
+      } else if (assertion.kind === 'siblingOrder') {
+        rootSiblingOrderRules.push(compiled)
+      } else if (assertion.kind === 'uniqueProp') {
+        rootUniquePropRules.push(compiled)
+      } else if (
+        assertion.kind === 'maxDescendants' ||
+        assertion.kind === 'minDescendants' ||
+        assertion.kind === 'requiresChild' ||
+        assertion.kind === 'forbidsChild' ||
+        assertion.kind === 'requiresDescendant' ||
+        assertion.kind === 'forbidsDescendant'
+      ) {
+        rootOnlyRules.push(compiled)
+      } else if (assertion.kind === 'tokenOnlyStyles') {
+        globalStyleRules.push(compiled)
+      } else if (assertion.kind === 'validTokens') {
+        globalCssVarRules.push(compiled)
+      } else {
+        registered = false
+      }
+
+      if (registered) {
+        totalRules += 1
+
+        if (condition?.siblings) {
+          hasSiblingConditions = true
+        }
+      }
+    }
+  }
+
+  return {
+    totalRules,
+    rulesByComponent,
+    wildcardComponentRules,
+    rulesByHtmlTag,
+    globalDsRules,
+    globalHtmlRules,
+    globalStyleRules,
+    globalCssVarRules,
+    rootOnlyRules,
+    rootSiblingOrderRules,
+    rootUniquePropRules,
+    anatomyByComponent,
+    wildcardAnatomy,
+    ancestorSelectors,
+    ancestorByComponent,
+    ancestorByHtmlTag,
+    ancestorFallbackIndices,
+    parentSelectors,
+    hasSiblingConditions,
+  }
+}

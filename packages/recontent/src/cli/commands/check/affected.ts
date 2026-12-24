@@ -1,0 +1,249 @@
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+
+import { isBarrelModuleSource, isLazyNonJsxModule } from '@recontentapp/core/node'
+
+import { safeRealpath, toPosix } from '../../utils/paths.js'
+import { CheckUsageError, isCheckableFile } from './files.js'
+
+function firstGitErrorLine(error: unknown): string {
+  if (error && typeof error === 'object' && 'stderr' in error) {
+    const raw = (error as { stderr?: string | Buffer }).stderr
+    const text = typeof raw === 'string' ? raw : raw instanceof Buffer ? raw.toString('utf8') : ''
+    const first = text
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .find((l) => l.length > 0 && !l.startsWith('usage:'))
+
+    if (first) {
+      return first
+    }
+  }
+
+  return error instanceof Error ? error.message.split(/\r?\n/, 1)[0] : String(error)
+}
+
+/**
+ * Returns true if `ref` resolves to a valid git tree-ish (commit, tag, branch, or tree) in `cwd`.
+ */
+export function isGitRevision(cwd: string, ref: string): boolean {
+  if (!ref || ref.startsWith('-')) {
+    return false
+  }
+
+  try {
+    execFileSync('git', ['rev-parse', '--verify', '--quiet', `${ref}^{tree}`], {
+      cwd: path.resolve(cwd),
+      stdio: 'ignore',
+    })
+
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Returns true if a changed seed file could affect conformance findings (checkable file,
+ * deleted checkable file, or non-JSX barrel module).
+ */
+export function isAffectedSeedRelevant(anchorRoot: string, seed: string): boolean {
+  if (isCheckableFile(seed)) {
+    return true
+  }
+
+  if (!isLazyNonJsxModule(seed)) {
+    return false
+  }
+
+  const absPath = path.resolve(anchorRoot, seed)
+
+  if (!fs.statSync(absPath, { throwIfNoEntry: false })?.isFile()) {
+    return true
+  }
+
+  try {
+    const code = fs.readFileSync(absPath, 'utf8')
+
+    return isBarrelModuleSource(code)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Resolves the directly changed seed files for `--affected` / `--affected-files`
+ * (anchored to `anchorRoot`). Runs before file collection and extraction so invalid
+ * git refs fail fast and clean working trees can short-circuit immediately.
+ */
+export function resolveAffectedSeeds(options: {
+  cwd: string
+  /** Root directory that returned seed paths are anchored to (defaults to `cwd`). */
+  anchorRoot?: string
+  gitRef?: string
+  explicitFiles?: readonly string[]
+  /** Optional pre-resolved git repository root to avoid redundant `git rev-parse` calls. */
+  gitRoot?: string
+}): Set<string> {
+  const { cwd, gitRef, explicitFiles } = options
+  const anchorRoot = path.resolve(options.anchorRoot ?? cwd)
+  const resolvedCwd = path.resolve(cwd)
+  const seeds = new Set<string>()
+
+  if (explicitFiles !== undefined) {
+    for (const raw of explicitFiles) {
+      const abs = path.resolve(resolvedCwd, raw)
+      const rel = toPosix(path.relative(anchorRoot, abs))
+      seeds.add(rel)
+    }
+  } else if (gitRef !== undefined) {
+    const ref = gitRef || 'HEAD'
+
+    if (ref.startsWith('-')) {
+      throw new CheckUsageError(
+        `--affected: invalid git revision "${ref}" (revisions cannot start with "-").`,
+      )
+    }
+
+    let gitRoot: string
+
+    if (options.gitRoot) {
+      gitRoot = safeRealpath(options.gitRoot)
+    } else {
+      try {
+        gitRoot = safeRealpath(
+          execFileSync('git', ['rev-parse', '--show-toplevel'], {
+            cwd: resolvedCwd,
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'pipe'],
+          }).trim(),
+        )
+      } catch (error) {
+        throw new CheckUsageError(`--affected: ${firstGitErrorLine(error)}`, { cause: error })
+      }
+    }
+
+    const realAnchorRoot = safeRealpath(anchorRoot)
+    const maxBuffer = 64 * 1024 * 1024
+
+    try {
+      const diffOut = execFileSync(
+        'git',
+        ['diff', '--name-only', '-z', '--no-relative', '--end-of-options', ref, '--'],
+        {
+          cwd: gitRoot,
+          encoding: 'utf8',
+          maxBuffer,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        },
+      )
+
+      for (const entry of diffOut.split('\0')) {
+        if (entry) {
+          const abs = path.resolve(gitRoot, entry)
+          seeds.add(toPosix(path.relative(realAnchorRoot, abs)))
+        }
+      }
+
+      const untrackedOut = execFileSync(
+        'git',
+        ['ls-files', '--others', '--exclude-standard', '-z'],
+        {
+          cwd: gitRoot,
+          encoding: 'utf8',
+          maxBuffer,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        },
+      )
+
+      for (const entry of untrackedOut.split('\0')) {
+        if (entry) {
+          const abs = path.resolve(gitRoot, entry)
+          seeds.add(toPosix(path.relative(realAnchorRoot, abs)))
+        }
+      }
+    } catch (error) {
+      const errLine = firstGitErrorLine(error)
+
+      if (
+        fs.existsSync(path.resolve(resolvedCwd, ref)) &&
+        /bad revision|unknown revision/i.test(errLine)
+      ) {
+        throw new CheckUsageError(
+          `--affected: "${ref}" is not a git revision (it matches a path on disk). Pass paths before --affected, e.g. \`recontent check ${ref} --affected\`.`,
+          { cause: error },
+        )
+      }
+
+      throw new CheckUsageError(
+        `--affected: failed to compute git diff against "${ref}": ${errLine}`,
+        {
+          cause: error,
+        },
+      )
+    }
+  }
+
+  return seeds
+}
+
+/**
+ * Expands `seeds` across the reverse import graph (`{seeds ∩ allFiles} ∪ transitive importers`).
+ */
+export function expandAffectedFiles(options: {
+  seeds: ReadonlySet<string>
+  allFiles: ReadonlySet<string>
+  importEdges: ReadonlyMap<string, ReadonlySet<string>>
+}): Set<string> {
+  const { seeds, allFiles, importEdges } = options
+  const reverseGraph = new Map<string, Set<string>>()
+
+  for (const [importer, targets] of importEdges) {
+    for (const target of targets) {
+      let dependents = reverseGraph.get(target)
+
+      if (!dependents) {
+        dependents = new Set()
+        reverseGraph.set(target, dependents)
+      }
+
+      dependents.add(importer)
+    }
+  }
+
+  const visited = new Set<string>()
+  const queue: string[] = []
+
+  for (const seed of seeds) {
+    if ((allFiles.has(seed) || reverseGraph.has(seed)) && !visited.has(seed)) {
+      visited.add(seed)
+      queue.push(seed)
+    }
+  }
+
+  for (let i = 0; i < queue.length; i++) {
+    const dependents = reverseGraph.get(queue[i])
+
+    if (!dependents) {
+      continue
+    }
+
+    for (const dep of dependents) {
+      if (!visited.has(dep)) {
+        visited.add(dep)
+        queue.push(dep)
+      }
+    }
+  }
+
+  const affected = new Set<string>()
+
+  for (const file of visited) {
+    if (allFiles.has(file)) {
+      affected.add(file)
+    }
+  }
+
+  return affected
+}

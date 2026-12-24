@@ -1,6 +1,6 @@
 import { closestMatches } from '../closest-matches.js'
 import { parseColorString } from '../color/contrast.js'
-import { toOklch } from '../color/convert.js'
+import { toOklab } from '../color/convert.js'
 import { DocToken } from '../snapshot/doc-token.js'
 import { TokenLayer } from '../token-model/model.js'
 import { InlineStyleProperty } from './model.js'
@@ -59,13 +59,6 @@ export type CssVarCheckResult =
     }
   | { status: 'ignored' }
 
-function oklchToOklab(oklch: readonly [number, number, number]): [number, number, number] {
-  const [l, c, h] = oklch
-  const rad = (h * Math.PI) / 180
-
-  return [l, c * Math.cos(rad), c * Math.sin(rad)]
-}
-
 function colorToOklab(raw: string): { lab: [number, number, number]; alpha: number } | null {
   const parsed = parseColorString(raw)
 
@@ -74,18 +67,22 @@ function colorToOklab(raw: string): { lab: [number, number, number]; alpha: numb
   }
 
   try {
-    const oklch = toOklch(parsed.colorSpace, parsed.components)
+    const lab = toOklab(parsed.colorSpace, parsed.components)
 
-    return { lab: oklchToOklab(oklch), alpha: parsed.alpha }
+    return { lab, alpha: parsed.alpha }
   } catch {
     return null
   }
 }
 
-function parseDimensionPx(raw: string): number | null {
+function parseDimensionPx(raw: string, requireUnit = false): number | null {
   const m = DIM_LITERAL_RE.exec(raw.trim())
 
   if (!m) {
+    return null
+  }
+
+  if (requireUnit && !m[2]) {
     return null
   }
 
@@ -124,7 +121,7 @@ function classifyDimensionToken(token: DocToken): Set<InlineStyleProperty> {
 }
 
 /** Formats the preferred consumer syntax for a token in JS/TSX or CSS contexts. */
-export function formatTokenUsage(token: DocToken, context: 'js' | 'css' = 'js'): string {
+function formatTokenUsage(token: DocToken, context: 'js' | 'css' = 'js'): string {
   const cssUsage = `var(${token.cssVar})`
 
   if (context === 'css') {
@@ -132,53 +129,70 @@ export function formatTokenUsage(token: DocToken, context: 'js' | 'css' = 'js'):
   }
 
   if (token.usage && token.usage.length > 0) {
-    const nonCss = token.usage.find(
-      (u) => !u.target.toLowerCase().includes('css') || u.target.toLowerCase().includes('vanilla'),
-    )
+    const jsPreferred = token.usage.find((u) => {
+      const target = u.target.toLowerCase()
 
-    return (nonCss ?? token.usage[0]).syntax
+      if (target.includes('tailwind')) {
+        return false
+      }
+
+      return !target.includes('css') || target.includes('vanilla')
+    })
+
+    if (jsPreferred) {
+      return jsPreferred.syntax
+    }
+
+    const nonTailwind = token.usage.find((u) => !u.target.toLowerCase().includes('tailwind'))
+
+    return nonTailwind ? nonTailwind.syntax : cssUsage
   }
 
   return cssUsage
 }
 
-function extractColorFromCssValue(raw: string): string | null {
+function extractColorFromCssValue(raw: string): { color: string; standalone: boolean } | null {
   const trimmed = raw.trim()
 
   if (parseColorString(trimmed)) {
-    return trimmed
+    return { color: trimmed, standalone: true }
   }
 
-  // Handle shorthand declarations like `1px solid #ff0000` or Tailwind `bg-[#ff0000]`
+  // Handle Tailwind arbitrary values like `bg-[#ff0000]` or `bg-[rgb(255_0_0)]`
   const bracket = /\[([^\]]+)\]/.exec(trimmed)
 
-  if (bracket && parseColorString(bracket[1])) {
-    return bracket[1]
+  if (bracket) {
+    const normalized = bracket[1].replaceAll('_', ' ').trim()
+
+    if (parseColorString(normalized)) {
+      return { color: normalized, standalone: false }
+    }
   }
 
+  // Handle shorthand declarations like `1px solid #ff0000` or `linear-gradient(...)`
   const colorToken =
     /#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color)\([^)]+\)/i.exec(
       trimmed,
     )
 
   if (colorToken && parseColorString(colorToken[0])) {
-    return colorToken[0]
+    return { color: colorToken[0], standalone: false }
   }
 
   return null
 }
 
-function extractDimensionFromCssValue(raw: string): string | null {
+function extractDimensionFromCssValue(raw: string): { dim: string; standalone: boolean } | null {
   const trimmed = raw.trim()
 
   if (DIM_LITERAL_RE.test(trimmed)) {
-    return trimmed
+    return { dim: trimmed, standalone: true }
   }
 
   const bracket = /\[([^\]]+)\]/.exec(trimmed)
 
   if (bracket && DIM_LITERAL_RE.test(bracket[1].trim())) {
-    return bracket[1].trim()
+    return { dim: bracket[1].trim(), standalone: false }
   }
 
   return null
@@ -196,6 +210,7 @@ function normalizeCssPrefix(prefix: string): string {
 
 export class TokenMatcher {
   private readonly byCssVar = new Map<string, DocToken>()
+  private readonly activeCssVars: string[] = []
   private readonly byPath = new Map<string, DocToken>()
   private readonly inferredPrefixes: string[]
   private readonly colorTokens: IndexedColorToken[] = []
@@ -218,6 +233,8 @@ export class TokenMatcher {
       if (token.deprecated !== undefined) {
         continue
       }
+
+      this.activeCssVars.push(token.cssVar)
 
       const defaultValue = token.values.default
 
@@ -296,21 +313,23 @@ export class TokenMatcher {
       return { status: 'ignored' }
     }
 
-    const suggestions = closestMatches(varName, this.byCssVar.keys())
+    const suggestions = closestMatches(varName, this.activeCssVars)
 
     return { status: 'unknown', suggestions }
   }
 
   private findDeprecationReplacement(token: DocToken, reason?: string): DocToken | undefined {
-    // 1. Look for explicit `--...` CSS variable or token path mentioned in deprecation message.
+    // 1. Look for explicit `--...` CSS variables or token paths mentioned in deprecation message.
     if (reason) {
-      const cssVarMatch = /--[a-zA-Z0-9_-]+/.exec(reason)
+      const cssVarMatches = reason.match(/--[a-zA-Z0-9_-]+/g)
 
-      if (cssVarMatch) {
-        const candidate = this.byCssVar.get(cssVarMatch[0])
+      if (cssVarMatches) {
+        for (const cssVar of cssVarMatches) {
+          const candidate = this.byCssVar.get(cssVar)
 
-        if (candidate && candidate.deprecated === undefined) {
-          return candidate
+          if (candidate && candidate.deprecated === undefined) {
+            return candidate
+          }
         }
       }
 
@@ -345,13 +364,13 @@ export class TokenMatcher {
       return undefined
     }
 
-    const colorStr = extractColorFromCssValue(rawValue)
+    const extracted = extractColorFromCssValue(rawValue)
 
-    if (!colorStr) {
+    if (!extracted) {
       return undefined
     }
 
-    const target = colorToOklab(colorStr)
+    const target = colorToOklab(extracted.color)
 
     if (!target) {
       return undefined
@@ -383,7 +402,10 @@ export class TokenMatcher {
         if (
           !bestNear ||
           dist < bestNear.dist - 1e-5 ||
-          (Math.abs(dist - bestNear.dist) <= 1e-5 && entry.layerRank < bestNear.entry.layerRank)
+          (Math.abs(dist - bestNear.dist) <= 1e-5 &&
+            (entry.layerRank < bestNear.entry.layerRank ||
+              (entry.layerRank === bestNear.entry.layerRank &&
+                entry.token.path < bestNear.entry.token.path)))
         ) {
           bestNear = { entry, dist }
         }
@@ -398,7 +420,7 @@ export class TokenMatcher {
 
     return {
       token: winner.token,
-      exact: bestExact !== undefined,
+      exact: bestExact !== undefined && extracted.standalone,
       syntax: formatTokenUsage(winner.token, context),
       cssUsage: `var(${winner.token.cssVar})`,
     }
@@ -414,24 +436,33 @@ export class TokenMatcher {
       return undefined
     }
 
-    const dimStr = extractDimensionFromCssValue(rawValue)
+    const extracted = extractDimensionFromCssValue(rawValue)
 
-    if (!dimStr) {
+    if (!extracted) {
       return undefined
     }
 
-    const targetPx = parseDimensionPx(dimStr)
+    // Do not parse unitless numbers (e.g. `fontWeight: 400`, `lineHeight: 1.5`) as px for typography.
+    const targetPx = parseDimensionPx(extracted.dim, category === 'typography')
 
     if (targetPx === null) {
       return undefined
     }
 
     const categoryMatches = this.dimensionTokens.filter((e) => e.categories.has(category))
-    const candidates = categoryMatches.length > 0 ? categoryMatches : this.dimensionTokens
+    const candidates =
+      categoryMatches.length > 0
+        ? categoryMatches
+        : this.dimensionTokens.filter((e) => e.categories.size === 0)
+
+    if (candidates.length === 0) {
+      return undefined
+    }
 
     let bestExact: IndexedDimensionToken | undefined
     let bestNear: { entry: IndexedDimensionToken; diff: number } | undefined
-    const maxDiff = Math.max(2, Math.abs(targetPx) * 0.15)
+    // Require exact matches for intentional 0px resets and 1px/2px hairlines.
+    const maxDiff = Math.abs(targetPx) <= 2 ? 0 : Math.max(2, Math.abs(targetPx) * 0.15)
 
     for (const entry of candidates) {
       const diff = Math.abs(entry.px - targetPx)
@@ -444,11 +475,14 @@ export class TokenMatcher {
         ) {
           bestExact = entry
         }
-      } else if (diff <= maxDiff) {
+      } else if (maxDiff > 0 && diff <= maxDiff) {
         if (
           !bestNear ||
           diff < bestNear.diff - 1e-5 ||
-          (Math.abs(diff - bestNear.diff) <= 1e-5 && entry.layerRank < bestNear.entry.layerRank)
+          (Math.abs(diff - bestNear.diff) <= 1e-5 &&
+            (entry.layerRank < bestNear.entry.layerRank ||
+              (entry.layerRank === bestNear.entry.layerRank &&
+                entry.token.path < bestNear.entry.token.path)))
         ) {
           bestNear = { entry, diff }
         }
@@ -463,7 +497,7 @@ export class TokenMatcher {
 
     return {
       token: winner.token,
-      exact: bestExact !== undefined,
+      exact: bestExact !== undefined && extracted.standalone,
       syntax: formatTokenUsage(winner.token, context),
       cssUsage: `var(${winner.token.cssVar})`,
     }

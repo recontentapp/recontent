@@ -4,6 +4,61 @@ function escapeRegexChar(ch: string): string {
   return /[.+^$|()\\]/.test(ch) ? `\\${ch}` : ch
 }
 
+function findMatchingBrace(
+  pattern: string,
+  openIdx: number,
+): { close: number; parts: string[] } | undefined {
+  let depth = 0
+  let inClass = false
+  let partStart = openIdx + 1
+  const parts: string[] = []
+
+  for (let i = openIdx + 1; i < pattern.length; i++) {
+    const ch = pattern[i]
+
+    if (ch === '\\') {
+      i++
+      continue
+    }
+
+    if (inClass) {
+      if (ch === ']') {
+        inClass = false
+      }
+
+      continue
+    }
+
+    if (ch === '[') {
+      inClass = true
+      continue
+    }
+
+    if (ch === '{') {
+      depth++
+      continue
+    }
+
+    if (ch === '}') {
+      if (depth === 0) {
+        parts.push(pattern.slice(partStart, i))
+
+        return { close: i, parts }
+      }
+
+      depth--
+      continue
+    }
+
+    if (ch === ',' && depth === 0) {
+      parts.push(pattern.slice(partStart, i))
+      partStart = i + 1
+    }
+  }
+
+  return undefined
+}
+
 function globSegmentToRegex(pattern: string): string {
   let out = ''
   let i = 0
@@ -14,15 +69,33 @@ function globSegmentToRegex(pattern: string): string {
 
     if (ch === '*') {
       if (pattern[i + 1] === '*') {
+        const atSegmentStart = i === 0 || pattern[i - 1] === '/'
+
         // Consume any extra consecutive `*`
         while (pattern[i + 1] === '*') {
           i++
         }
 
-        if (pattern[i + 1] === '/') {
-          // `**/` matches zero or more directories
-          out += '(?:.*/)?'
+        if (atSegmentStart && pattern[i + 1] === '/') {
+          // `**/` at segment start matches zero or more directories.
+          // Collapse consecutive `**/` segments to prevent catastrophic backtracking.
           i += 2
+
+          while (pattern[i] === '*' && pattern[i + 1] === '*') {
+            let j = i + 1
+
+            while (pattern[j + 1] === '*') {
+              j++
+            }
+
+            if (pattern[j + 1] === '/') {
+              i = j + 2
+            } else {
+              break
+            }
+          }
+
+          out += '(?:.*/)?'
           continue
         }
 
@@ -66,7 +139,9 @@ function globSegmentToRegex(pattern: string): string {
           let inner = rawInner
 
           if (inner.startsWith('!') || inner.startsWith('^')) {
-            inner = `^/${inner.slice(1)}`
+            const rest = inner.slice(1)
+            const safeRest = rest.startsWith('-') ? `\\-${rest.slice(1)}` : rest
+            inner = `^/${safeRest}`
           }
 
           try {
@@ -87,16 +162,12 @@ function globSegmentToRegex(pattern: string): string {
     }
 
     if (ch === '{') {
-      // Find matching closing brace (non-nested)
-      const close = pattern.indexOf('}', i + 1)
+      const brace = findMatchingBrace(pattern, i)
 
-      if (close !== -1 && !pattern.slice(i + 1, close).includes('{')) {
-        const parts = pattern
-          .slice(i + 1, close)
-          .split(',')
-          .map((part) => globSegmentToRegex(part))
+      if (brace) {
+        const parts = brace.parts.map((part) => globSegmentToRegex(part))
         out += `(?:${parts.join('|')})`
-        i = close + 1
+        i = brace.close + 1
         continue
       }
 

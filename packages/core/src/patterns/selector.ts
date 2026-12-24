@@ -1,0 +1,451 @@
+import {
+  CompositionNode,
+  DEFAULT_NON_VISUAL_COMPONENTS,
+  NodeSelector,
+  PropConstraint,
+  RuleCondition,
+} from './model.js'
+
+export type CompiledSelector = {
+  singleComponent?: string
+  exactComponents?: Set<string>
+  wildcardPrefixes?: string[]
+  hasComponentFilter: boolean
+  singleHtmlTag?: string
+  htmlTags?: Set<string>
+  hasHtmlFilter: boolean
+  singlePropKey?: string
+  singlePropConstraint?: PropConstraint
+  propEntries?: [string, PropConstraint][]
+  anyOf?: CompiledSelector[]
+  hasChildren?: boolean
+  hasTextChildren?: boolean
+  styleEntries?: [string, PropConstraint][]
+}
+
+export function compileSelector(selector: NodeSelector): CompiledSelector {
+  let singleComponent: string | undefined
+  let exactComponents: Set<string> | undefined
+  let wildcardPrefixes: string[] | undefined
+
+  if (selector.component !== undefined) {
+    const targets = Array.isArray(selector.component) ? selector.component : [selector.component]
+
+    for (const target of targets) {
+      if (target.endsWith('.*')) {
+        wildcardPrefixes ??= []
+        wildcardPrefixes.push(target.slice(0, -2))
+      } else {
+        exactComponents ??= new Set()
+        exactComponents.add(target)
+      }
+    }
+
+    if (exactComponents?.size === 1 && !wildcardPrefixes) {
+      ;[singleComponent] = exactComponents
+    }
+  }
+
+  let singleHtmlTag: string | undefined
+  const htmlTags =
+    selector.htmlTag !== undefined
+      ? new Set(Array.isArray(selector.htmlTag) ? selector.htmlTag : [selector.htmlTag])
+      : undefined
+
+  if (htmlTags?.size === 1) {
+    ;[singleHtmlTag] = htmlTags
+  }
+
+  const propEntries = selector.props ? Object.entries(selector.props) : undefined
+  const singlePropKey = propEntries?.length === 1 ? propEntries[0][0] : undefined
+  const singlePropConstraint = propEntries?.length === 1 ? propEntries[0][1] : undefined
+  const styleEntries = selector.style ? Object.entries(selector.style) : undefined
+  const anyOf =
+    selector.anyOf && selector.anyOf.length > 0 ? selector.anyOf.map(compileSelector) : undefined
+
+  return {
+    singleComponent,
+    exactComponents,
+    wildcardPrefixes,
+    hasComponentFilter: selector.component !== undefined,
+    singleHtmlTag,
+    htmlTags,
+    hasHtmlFilter: selector.htmlTag !== undefined,
+    singlePropKey,
+    singlePropConstraint,
+    propEntries: propEntries && propEntries.length > 0 ? propEntries : undefined,
+    ...(anyOf ? { anyOf } : {}),
+    ...(selector.hasChildren !== undefined ? { hasChildren: selector.hasChildren } : {}),
+    ...(selector.hasTextChildren !== undefined
+      ? { hasTextChildren: selector.hasTextChildren }
+      : {}),
+    ...(styleEntries && styleEntries.length > 0 ? { styleEntries } : {}),
+  }
+}
+
+export function matchesPropConstraint(
+  value: string | boolean | number | undefined,
+  isPresentDynamic: boolean,
+  constraint: PropConstraint,
+): boolean {
+  if ('required' in constraint) {
+    return (
+      (value !== undefined && (typeof value !== 'string' || value.trim() !== '')) ||
+      isPresentDynamic
+    )
+  }
+
+  if ('present' in constraint) {
+    return value !== undefined || isPresentDynamic
+  }
+
+  if ('absent' in constraint) {
+    return value === undefined && !isPresentDynamic
+  }
+
+  if ('not' in constraint) {
+    return value === undefined || value !== constraint.not
+  }
+
+  if ('forbidden' in constraint) {
+    return value === undefined || !constraint.forbidden.includes(value)
+  }
+
+  if (value === undefined) {
+    return false
+  }
+
+  if ('eq' in constraint) {
+    return value === constraint.eq
+  }
+
+  if ('oneOf' in constraint) {
+    return constraint.oneOf.includes(value)
+  }
+
+  return false
+}
+
+export function matchesCompiledSelector(
+  node: CompositionNode,
+  selector: CompiledSelector,
+): boolean {
+  if (node.kind === 'branch') {
+    return false
+  }
+
+  if (selector.anyOf) {
+    let anyMatched = false
+
+    for (let i = 0; i < selector.anyOf.length; i++) {
+      if (matchesCompiledSelector(node, selector.anyOf[i])) {
+        anyMatched = true
+        break
+      }
+    }
+
+    if (!anyMatched) {
+      return false
+    }
+  }
+
+  if (selector.singleComponent !== undefined) {
+    if (node.kind !== 'ds' || node.component !== selector.singleComponent) {
+      return false
+    }
+  } else if (selector.hasComponentFilter) {
+    if (node.kind !== 'ds') {
+      return false
+    }
+
+    let matched = selector.exactComponents?.has(node.component) ?? false
+
+    if (!matched && selector.wildcardPrefixes) {
+      for (const prefix of selector.wildcardPrefixes) {
+        if (node.component === prefix || node.component.startsWith(`${prefix}.`)) {
+          matched = true
+          break
+        }
+      }
+    }
+
+    if (!matched) {
+      return false
+    }
+  }
+
+  if (selector.singleHtmlTag !== undefined) {
+    if (node.kind !== 'html' || node.tag !== selector.singleHtmlTag) {
+      return false
+    }
+  } else if (selector.hasHtmlFilter) {
+    if (node.kind !== 'html' || !selector.htmlTags!.has(node.tag)) {
+      return false
+    }
+  }
+
+  if (selector.hasChildren !== undefined) {
+    const has =
+      node.children.length > 0 || node.hasDynamicChildren === true || node.hasTextChildren === true
+
+    if (has !== selector.hasChildren) {
+      return false
+    }
+  }
+
+  if (selector.hasTextChildren !== undefined) {
+    if (Boolean(node.hasTextChildren) !== selector.hasTextChildren) {
+      return false
+    }
+  }
+
+  if (selector.singlePropKey !== undefined) {
+    if (node.kind === 'custom') {
+      return false
+    }
+
+    const nodeProps = node.props
+    const val =
+      nodeProps && Object.hasOwn(nodeProps, selector.singlePropKey)
+        ? nodeProps[selector.singlePropKey]
+        : undefined
+    const isDynamic = node.presentProps?.includes(selector.singlePropKey) ?? false
+
+    if (!matchesPropConstraint(val, isDynamic, selector.singlePropConstraint!)) {
+      return false
+    }
+  } else if (selector.propEntries) {
+    if (node.kind === 'custom') {
+      return false
+    }
+
+    const nodeProps = node.props
+    const present = node.presentProps
+
+    for (let i = 0; i < selector.propEntries.length; i++) {
+      const [propName, constraint] = selector.propEntries[i]
+      const val = nodeProps && Object.hasOwn(nodeProps, propName) ? nodeProps[propName] : undefined
+      const isDynamic = present?.includes(propName) ?? false
+
+      if (!matchesPropConstraint(val, isDynamic, constraint)) {
+        return false
+      }
+    }
+  }
+
+  if (selector.styleEntries) {
+    if (node.kind === 'custom') {
+      return false
+    }
+
+    const styleProps = node.styleProps
+
+    for (let i = 0; i < selector.styleEntries.length; i++) {
+      const [styleKey, constraint] = selector.styleEntries[i]
+      const val =
+        styleProps && Object.hasOwn(styleProps, styleKey) ? styleProps[styleKey] : undefined
+
+      if (!matchesPropConstraint(val, false, constraint)) {
+        return false
+      }
+    }
+  }
+
+  return true
+}
+
+export function matchesSelector(node: CompositionNode, selector: NodeSelector): boolean {
+  return matchesCompiledSelector(node, compileSelector(selector))
+}
+
+export type CompiledCondition = {
+  siblings?: { match: CompiledSelector; min?: number; max?: number }
+  descendants?: {
+    match: CompiledSelector
+    min?: number
+    max?: number
+    stopAt?: CompiledSelector
+    descendantCountCache: WeakMap<CompositionNode, number>
+  }
+  ancestor?: CompiledSelector
+  ancestorIdx?: number
+  notAncestor?: CompiledSelector
+  notAncestorIdx?: number
+}
+
+export function compileCondition(
+  condition: RuleCondition | undefined,
+  registerAncestorSelector: (sel: CompiledSelector) => number,
+): CompiledCondition | undefined {
+  if (!condition) {
+    return undefined
+  }
+
+  const ancestor = condition.ancestor ? compileSelector(condition.ancestor) : undefined
+  const notAncestor = condition.notAncestor ? compileSelector(condition.notAncestor) : undefined
+
+  return {
+    ...(condition.siblings
+      ? {
+          siblings: {
+            match: compileSelector(condition.siblings.match),
+            min: condition.siblings.min,
+            max: condition.siblings.max,
+          },
+        }
+      : {}),
+    ...(condition.descendants
+      ? {
+          descendants: {
+            match: compileSelector(condition.descendants.match),
+            min: condition.descendants.min,
+            max: condition.descendants.max,
+            stopAt: condition.descendants.stopAt
+              ? compileSelector(condition.descendants.stopAt)
+              : undefined,
+            descendantCountCache: new WeakMap(),
+          },
+        }
+      : {}),
+    ...(ancestor ? { ancestor, ancestorIdx: registerAncestorSelector(ancestor) } : {}),
+    ...(notAncestor ? { notAncestor, notAncestorIdx: registerAncestorSelector(notAncestor) } : {}),
+  }
+}
+
+/**
+ * Returns true if a component name (exact or `Foo.*` wildcard) can overlap with `selector`.
+ */
+export function selectorCanMatchComponentName(selector: CompiledSelector, name: string): boolean {
+  if (selector.anyOf) {
+    if (!selector.anyOf.some((sub) => selectorCanMatchComponentName(sub, name))) {
+      return false
+    }
+
+    if (!selector.hasComponentFilter) {
+      return !selector.hasHtmlFilter
+    }
+  }
+
+  if (!selector.hasComponentFilter) {
+    return !selector.hasHtmlFilter
+  }
+
+  if (name.endsWith('.*')) {
+    const prefix = name.slice(0, -2)
+
+    if (selector.exactComponents) {
+      for (const comp of selector.exactComponents) {
+        if (comp === prefix || comp.startsWith(`${prefix}.`)) {
+          return true
+        }
+      }
+    }
+
+    if (selector.wildcardPrefixes) {
+      for (const wp of selector.wildcardPrefixes) {
+        if (wp === prefix || wp.startsWith(`${prefix}.`) || prefix.startsWith(`${wp}.`)) {
+          return true
+        }
+      }
+    }
+
+    return false
+  }
+
+  if (selector.exactComponents?.has(name)) {
+    return true
+  }
+
+  if (selector.wildcardPrefixes) {
+    for (const wp of selector.wildcardPrefixes) {
+      if (name === wp || name.startsWith(`${wp}.`)) {
+        return true
+      }
+    }
+  }
+
+  return false
+}
+
+export function isTransparentNode(
+  node: CompositionNode,
+  transparentComponents: ReadonlySet<string>,
+  transparentHtmlTags: ReadonlySet<string>,
+): boolean {
+  if (node.kind === 'ds') {
+    return node.transparent === true || transparentComponents.has(node.component)
+  }
+
+  if (node.kind === 'html') {
+    return node.transparent === true || transparentHtmlTags.has(node.tag)
+  }
+
+  if (node.kind === 'custom') {
+    return node.inlined === true
+  }
+
+  return false
+}
+
+export function isStopped(
+  child: CompositionNode,
+  stopAt?: CompiledSelector,
+  boundarySelector?: CompiledSelector,
+): boolean {
+  return Boolean(
+    (stopAt && matchesCompiledSelector(child, stopAt)) ||
+    (boundarySelector && matchesCompiledSelector(child, boundarySelector)),
+  )
+}
+
+export function compileNameMatcher(
+  patterns: readonly string[],
+): (name: string | undefined) => boolean {
+  const exact = new Set<string>()
+  const dotPrefixes: string[] = []
+  const suffixes: string[] = []
+
+  for (const raw of patterns) {
+    const pattern = raw.trim()
+
+    if (!pattern) {
+      continue
+    }
+
+    if (pattern.endsWith('.*') && pattern.length > 2) {
+      dotPrefixes.push(pattern.slice(0, -2))
+    } else if (pattern.startsWith('*') && pattern.length > 1) {
+      suffixes.push(pattern.slice(1))
+    } else {
+      exact.add(pattern)
+    }
+  }
+
+  return (name: string | undefined): boolean => {
+    if (!name) {
+      return false
+    }
+
+    if (exact.has(name)) {
+      return true
+    }
+
+    for (let i = 0; i < dotPrefixes.length; i++) {
+      const prefix = dotPrefixes[i]
+
+      if (name === prefix || name.startsWith(`${prefix}.`)) {
+        return true
+      }
+    }
+
+    for (let i = 0; i < suffixes.length; i++) {
+      if (name.endsWith(suffixes[i])) {
+        return true
+      }
+    }
+
+    return false
+  }
+}
+
+export const DEFAULT_NON_VISUAL_MATCHER = compileNameMatcher(DEFAULT_NON_VISUAL_COMPONENTS)

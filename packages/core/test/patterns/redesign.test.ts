@@ -1,16 +1,16 @@
 import { describe, expect, test } from '@jest/globals'
 
 import {
-  TokenMatcher,
   createPatternHelpers,
   definePattern,
   evaluatePatterns,
   formatAnatomySummary,
   renderPatternMarkdown,
-  validatePatternSpec,
   type DocToken,
 } from '../../src/index.js'
-import { extractCompositionTreeFromTsx } from '../../src/node.js'
+import { extractCompositionTreeFromTsx } from '../../src/patterns/extract-tsx.js'
+import { TokenMatcher } from '../../src/patterns/token-matcher.js'
+import { validatePatternSpec } from '../../src/patterns/validate.js'
 
 const sampleTokens: DocToken[] = [
   {

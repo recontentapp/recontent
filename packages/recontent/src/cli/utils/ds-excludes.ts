@@ -1,10 +1,7 @@
 import path from 'node:path'
 
-const CHECKABLE_FILE_RE = /\.(?:tsx|jsx|css|css\.ts)$/i
-
-function toPosix(filePath: string): string {
-  return filePath.replaceAll('\\', '/')
-}
+import { isCheckableFile } from '../commands/check/files.js'
+import { isRelativeWithinRoot, safeRealpath, toPosix } from './paths.js'
 
 function isInsideDefaultExcludedDir(
   relPosix: string,
@@ -34,20 +31,21 @@ export function collectDefaultDsExcludes(options: {
   components?: readonly { sourceFilePath?: string }[]
   watch?: readonly string[]
 }): { dirs: string[]; files: string[] } {
-  const anchor = path.resolve(options.anchorRoot ?? options.root)
+  const anchor = safeRealpath(options.anchorRoot ?? options.root)
+  const root = safeRealpath(options.root)
   const dirSet = new Set<string>()
   const fileSet = new Set<string>()
 
   for (const entry of options.entries) {
-    const relEntry = toPosix(path.relative(anchor, path.resolve(options.root, entry.entry)))
+    const relEntry = toPosix(path.relative(anchor, safeRealpath(path.resolve(root, entry.entry))))
 
-    if (relEntry && !relEntry.startsWith('..')) {
+    if (isRelativeWithinRoot(relEntry)) {
       fileSet.add(relEntry)
 
       if (/^index\.[^/]+$/i.test(path.posix.basename(relEntry))) {
         const entryDir = path.posix.dirname(relEntry)
 
-        if (entryDir && entryDir !== '.' && entryDir !== 'src' && !entryDir.startsWith('..')) {
+        if (entryDir && entryDir !== '.' && entryDir !== 'src' && isRelativeWithinRoot(entryDir)) {
           dirSet.add(entryDir)
         }
       }
@@ -57,26 +55,26 @@ export function collectDefaultDsExcludes(options: {
   for (const comp of options.components ?? []) {
     if (comp.sourceFilePath) {
       const relSource = toPosix(
-        path.relative(anchor, path.resolve(options.root, comp.sourceFilePath)),
+        path.relative(anchor, safeRealpath(path.resolve(root, comp.sourceFilePath))),
       )
 
-      if (relSource && !relSource.startsWith('..')) {
+      if (isRelativeWithinRoot(relSource)) {
         fileSet.add(relSource)
       }
     }
   }
 
   for (const watched of options.watch ?? []) {
-    const relWatch = toPosix(path.relative(anchor, watched))
+    const relWatch = toPosix(path.relative(anchor, safeRealpath(watched)))
 
-    if (relWatch && !relWatch.startsWith('..')) {
+    if (isRelativeWithinRoot(relWatch)) {
       fileSet.add(relWatch)
     }
   }
 
   const dirs = [...dirSet].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))
   const files = [...fileSet]
-    .filter((f) => CHECKABLE_FILE_RE.test(f) && !isInsideDefaultExcludedDir(f, dirSet))
+    .filter((f) => isCheckableFile(f) && !isInsideDefaultExcludedDir(f, dirSet))
     .toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))
 
   return { dirs, files }

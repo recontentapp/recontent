@@ -5,7 +5,7 @@ import path from 'node:path'
 import { describe, expect, test } from '@jest/globals'
 import { ConformanceReport } from '@recontentapp/core'
 
-import { formatTextReport } from '../../src/cli/commands/check.js'
+import { formatTextReport } from '../../src/cli/commands/check/format.js'
 import { binPath, linkReactTypes, makeScratchDir, runCli, useCliScratch } from '../helpers/cli.js'
 
 useCliScratch()
@@ -2631,12 +2631,13 @@ export function Page() {
     expect(badRuleRes.status).toBe(2)
     expect(badRuleRes.stderr).toContain('token-only-color')
 
-    // SARIF includes structured fixes
+    // SARIF exposes structured fix guidance in properties.fix (and omits invalid SARIF fixes[])
     const sarifRes = runCli(['check', '--rule', 'token-only-color', '--format', 'sarif'], {
       cwd: appDir,
     })
     const sarif = JSON.parse(sarifRes.stdout)
-    expect(sarif.runs[0].results[0].fixes[0].description.text).toContain('vars.colors.error')
+    expect(sarif.runs[0].results[0].fixes).toBeUndefined()
+    expect(sarif.runs[0].results[0].properties.fix.description).toContain('vars.colors.error')
 
     // recontent inspect also inherits components and patterns via extends
     const inspectRes = runCli(['inspect', 'components', 'Dialog'], { cwd: appDir })

@@ -426,7 +426,7 @@ describe('annotations, watchFiles, and cross-output cohesion', () => {
     ])
 
     const snapshot = createSnapshot(config, undefined, undefined, annotations)
-    expect(snapshot.schemaVersion).toBe('6')
+    expect(snapshot.schemaVersion).toBe('7')
     const primary = snapshot.tokens.find((t) => t.path === 'system.primary')!
     expect(primary.cssVar).toBe('--ds-system-primary')
     expect(primary.usage?.some((u) => u.syntax === 'vars.systemPrimary')).toBe(true)

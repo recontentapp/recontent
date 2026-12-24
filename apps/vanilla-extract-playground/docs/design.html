@@ -311,6 +311,8 @@ pre { margin: 0 0 16px; padding: 12px 14px; overflow-x: auto; border-radius: 12p
 .props td { vertical-align: top; padding: 10px 18px; border-top: 1px solid var(--hig-bg-2); word-break: break-word; }
 .props td:first-child { white-space: nowrap; }
 .props th:nth-child(2), .props td.type { width: 36%; }
+.props.rules th:nth-child(2) { width: auto; white-space: nowrap; }
+.props.rules td:nth-child(2) { white-space: nowrap; }
 .props td.type code { overflow-wrap: anywhere; }
 .props td.type > * + * { display: block; margin-top: 4px; }
 .type-long > summary { cursor: pointer; }
@@ -2870,7 +2872,7 @@ body[data-density="compact"] {
   
   <div class="comp-section">
     <h4>Patterns</h4>
-    <div class="comp-grid"><a class="comp-card" href="#pattern-card-section-layout" data-goto="pattern-card-section-layout"><strong><span class="comp-name">Card Section Layout</span><span class="pill">recommended</span></strong><span>Structured surface grouping related content with clear action hierarchy.</span></a><a class="comp-card" href="#pattern-destructive-confirm-dialog" data-goto="pattern-destructive-confirm-dialog"><strong><span class="comp-name">Destructive Confirmation Dialog</span><span class="pill">recommended</span></strong><span>Confirms irreversible actions affecting multiple records or high-impact state.</span></a><a class="comp-card" href="#pattern-no-nested-dialog" data-goto="pattern-no-nested-dialog"><strong><span class="comp-name">No Nested Dialog</span><span class="pill">recommended</span></strong><span>Do not nest a Dialog inside another Dialog.</span></a><a class="comp-card" href="#pattern-raw-html-guardrails" data-goto="pattern-raw-html-guardrails"><strong><span class="comp-name">Raw HTML &amp; Token Style Guardrails</span><span class="pill">required</span></strong><span>Prevents raw interactive HTML controls, un-tokenized hardcoded styles, and unknown/deprecated CSS token variables.</span></a></div>
+    <div class="comp-grid"><a class="comp-card" href="#pattern-destructive-confirm-dialog" data-goto="pattern-destructive-confirm-dialog"><strong><span class="comp-name">Destructive Confirmation Dialog</span><span class="pill">recommended</span></strong><span>Confirms irreversible actions affecting multiple records or high-impact state.</span></a><a class="comp-card" href="#pattern-card-section-layout" data-goto="pattern-card-section-layout"><strong><span class="comp-name">Card Section Layout</span><span class="pill">recommended</span></strong><span>Structured surface grouping related content with clear action hierarchy.</span></a><a class="comp-card" href="#pattern-no-nested-dialog" data-goto="pattern-no-nested-dialog"><strong><span class="comp-name">No Nested Dialog</span><span class="pill">recommended</span></strong><span>Do not nest a Dialog inside another Dialog.</span></a><a class="comp-card" href="#pattern-raw-html-guardrails" data-goto="pattern-raw-html-guardrails"><strong><span class="comp-name">Raw HTML &amp; Token Style Guardrails</span><span class="pill">required</span></strong><span>Prevents raw interactive HTML controls, un-tokenized hardcoded styles, and unknown/deprecated CSS token variables.</span></a></div>
   </div>
   <div class="comp-section">
     <h4>Props</h4>
@@ -2904,7 +2906,7 @@ body[data-density="compact"] {
   
   <div class="comp-section">
     <h4>Patterns</h4>
-    <div class="comp-grid"><a class="comp-card" href="#pattern-card-section-layout" data-goto="pattern-card-section-layout"><strong><span class="comp-name">Card Section Layout</span><span class="pill">recommended</span></strong><span>Structured surface grouping related content with clear action hierarchy.</span></a><a class="comp-card" href="#pattern-destructive-confirm-dialog" data-goto="pattern-destructive-confirm-dialog"><strong><span class="comp-name">Destructive Confirmation Dialog</span><span class="pill">recommended</span></strong><span>Confirms irreversible actions affecting multiple records or high-impact state.</span></a><a class="comp-card" href="#pattern-no-nested-dialog" data-goto="pattern-no-nested-dialog"><strong><span class="comp-name">No Nested Dialog</span><span class="pill">recommended</span></strong><span>Do not nest a Dialog inside another Dialog.</span></a><a class="comp-card" href="#pattern-raw-html-guardrails" data-goto="pattern-raw-html-guardrails"><strong><span class="comp-name">Raw HTML &amp; Token Style Guardrails</span><span class="pill">required</span></strong><span>Prevents raw interactive HTML controls, un-tokenized hardcoded styles, and unknown/deprecated CSS token variables.</span></a><a class="comp-card" href="#pattern-sticker-placement" data-goto="pattern-sticker-placement"><strong><span class="comp-name">Sticker Placement</span><span class="pill">recommended</span></strong><span>Keeps decorative Sticker labels restrained and out of dialog action footers.</span></a></div>
+    <div class="comp-grid"><a class="comp-card" href="#pattern-destructive-confirm-dialog" data-goto="pattern-destructive-confirm-dialog"><strong><span class="comp-name">Destructive Confirmation Dialog</span><span class="pill">recommended</span></strong><span>Confirms irreversible actions affecting multiple records or high-impact state.</span></a><a class="comp-card" href="#pattern-sticker-placement" data-goto="pattern-sticker-placement"><strong><span class="comp-name">Sticker Placement</span><span class="pill">recommended</span></strong><span>Keeps decorative Sticker labels restrained and out of dialog action footers.</span></a><a class="comp-card" href="#pattern-card-section-layout" data-goto="pattern-card-section-layout"><strong><span class="comp-name">Card Section Layout</span><span class="pill">recommended</span></strong><span>Structured surface grouping related content with clear action hierarchy.</span></a><a class="comp-card" href="#pattern-no-nested-dialog" data-goto="pattern-no-nested-dialog"><strong><span class="comp-name">No Nested Dialog</span><span class="pill">recommended</span></strong><span>Do not nest a Dialog inside another Dialog.</span></a><a class="comp-card" href="#pattern-raw-html-guardrails" data-goto="pattern-raw-html-guardrails"><strong><span class="comp-name">Raw HTML &amp; Token Style Guardrails</span><span class="pill">required</span></strong><span>Prevents raw interactive HTML controls, un-tokenized hardcoded styles, and unknown/deprecated CSS token variables.</span></a></div>
   </div>
   <div class="comp-section">
     <h4>Props</h4>
@@ -2944,7 +2946,7 @@ body[data-density="compact"] {
   
   <div class="comp-section">
     <h4>Patterns</h4>
-    <div class="comp-grid"><a class="comp-card" href="#pattern-card-section-layout" data-goto="pattern-card-section-layout"><strong><span class="comp-name">Card Section Layout</span><span class="pill">recommended</span></strong><span>Structured surface grouping related content with clear action hierarchy.</span></a><a class="comp-card" href="#pattern-destructive-confirm-dialog" data-goto="pattern-destructive-confirm-dialog"><strong><span class="comp-name">Destructive Confirmation Dialog</span><span class="pill">recommended</span></strong><span>Confirms irreversible actions affecting multiple records or high-impact state.</span></a><a class="comp-card" href="#pattern-no-nested-dialog" data-goto="pattern-no-nested-dialog"><strong><span class="comp-name">No Nested Dialog</span><span class="pill">recommended</span></strong><span>Do not nest a Dialog inside another Dialog.</span></a><a class="comp-card" href="#pattern-raw-html-guardrails" data-goto="pattern-raw-html-guardrails"><strong><span class="comp-name">Raw HTML &amp; Token Style Guardrails</span><span class="pill">required</span></strong><span>Prevents raw interactive HTML controls, un-tokenized hardcoded styles, and unknown/deprecated CSS token variables.</span></a></div>
+    <div class="comp-grid"><a class="comp-card" href="#pattern-destructive-confirm-dialog" data-goto="pattern-destructive-confirm-dialog"><strong><span class="comp-name">Destructive Confirmation Dialog</span><span class="pill">recommended</span></strong><span>Confirms irreversible actions affecting multiple records or high-impact state.</span></a><a class="comp-card" href="#pattern-card-section-layout" data-goto="pattern-card-section-layout"><strong><span class="comp-name">Card Section Layout</span><span class="pill">recommended</span></strong><span>Structured surface grouping related content with clear action hierarchy.</span></a><a class="comp-card" href="#pattern-no-nested-dialog" data-goto="pattern-no-nested-dialog"><strong><span class="comp-name">No Nested Dialog</span><span class="pill">recommended</span></strong><span>Do not nest a Dialog inside another Dialog.</span></a><a class="comp-card" href="#pattern-raw-html-guardrails" data-goto="pattern-raw-html-guardrails"><strong><span class="comp-name">Raw HTML &amp; Token Style Guardrails</span><span class="pill">required</span></strong><span>Prevents raw interactive HTML controls, un-tokenized hardcoded styles, and unknown/deprecated CSS token variables.</span></a></div>
   </div>
   <div class="comp-section">
     <h4>Props</h4>
@@ -3181,7 +3183,7 @@ sparingly: one tilted sticker per surface keeps it feeling spontaneous.</p>
   </div>
   <div class="comp-section">
     <h4>Rules</h4>
-    <div class="list"><table class="props">
+    <div class="list"><table class="props rules">
       <thead><tr><th>Rule</th><th>Severity</th><th>Message</th><th>Suggestion</th></tr></thead>
       <tbody><tr>
         <td><code>card-single-primary-cta</code></td>
@@ -3232,7 +3234,7 @@ sparingly: one tilted sticker per surface keeps it feeling spontaneous.</p>
   </div>
   <div class="comp-section">
     <h4>Rules</h4>
-    <div class="list"><table class="props">
+    <div class="list"><table class="props rules">
       <thead><tr><th>Rule</th><th>Severity</th><th>Message</th><th>Suggestion</th></tr></thead>
       <tbody><tr>
         <td><code>dialog-footer-single-primary</code></td>
@@ -3278,7 +3280,7 @@ sparingly: one tilted sticker per surface keeps it feeling spontaneous.</p>
   </div>
   <div class="comp-section">
     <h4>Rules</h4>
-    <div class="list"><table class="props">
+    <div class="list"><table class="props rules">
       <thead><tr><th>Rule</th><th>Severity</th><th>Message</th><th>Suggestion</th></tr></thead>
       <tbody><tr>
         <td><code>no-nested-dialog</code></td>
@@ -3306,7 +3308,7 @@ sparingly: one tilted sticker per surface keeps it feeling spontaneous.</p>
   </div>
   <div class="comp-section">
     <h4>Rules</h4>
-    <div class="list"><table class="props">
+    <div class="list"><table class="props rules">
       <thead><tr><th>Rule</th><th>Severity</th><th>Message</th><th>Suggestion</th></tr></thead>
       <tbody><tr>
         <td><code>no-raw-html-controls</code></td>
@@ -3346,7 +3348,7 @@ sparingly: one tilted sticker per surface keeps it feeling spontaneous.</p>
   </div>
   <div class="comp-section">
     <h4>Rules</h4>
-    <div class="list"><table class="props">
+    <div class="list"><table class="props rules">
       <thead><tr><th>Rule</th><th>Severity</th><th>Message</th><th>Suggestion</th></tr></thead>
       <tbody><tr>
         <td><code>no-sticker-in-dialog-footer</code></td>

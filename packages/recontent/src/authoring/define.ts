@@ -601,9 +601,16 @@ function normalizePatterns(
     }
 
     const validSeverities = new Set(['off', 'info', 'warning', 'error'])
-    const out: Record<string, PatternSeverityOverride> = {}
+    const forbiddenOverrideKeys = new Set(['__proto__', 'constructor', 'prototype'])
+    const out: Record<string, PatternSeverityOverride> = Object.create(null)
 
     for (const [key, val] of Object.entries(config.overrides)) {
+      if (key.trim() === '' || forbiddenOverrideKeys.has(key)) {
+        throw new Error(
+          `defineConfig's \`patterns.overrides\` has an invalid key ${JSON.stringify(key)}.`,
+        )
+      }
+
       if (typeof val !== 'string' || !validSeverities.has(val)) {
         throw new Error(
           `defineConfig's \`patterns.overrides[${JSON.stringify(key)}]\` must be "off", "info", "warning", or "error".`,
@@ -614,7 +621,7 @@ function normalizePatterns(
     }
 
     if (Object.keys(out).length > 0) {
-      overrides = out
+      overrides = { ...out }
     }
   }
 

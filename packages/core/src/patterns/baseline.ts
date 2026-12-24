@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+import { decodeBaselineFile, encodeBaselineFile } from './baseline-key.js'
 import { ConformanceFinding, compareCodepoints } from './model.js'
 
 export type BaselineFile = {
@@ -21,8 +22,23 @@ export function findingBaselineKey(finding: ConformanceFinding): string {
   }
 
   const ruleLabel = finding.patternId ? `${finding.patternId}/${finding.ruleId}` : finding.ruleId
+  const encodedFile = finding.file ? encodeBaselineFile(finding.file) : ''
 
-  return `${ruleLabel}:${finding.file ?? ''}:${finding.structuralPath ?? finding.id}`
+  return `${ruleLabel}:${encodedFile}:${finding.structuralPath ?? finding.id}`
+}
+
+/**
+ * Extracts the `<ruleLabel>` segment embedded in a baseline key (`<ruleLabel>:<file>:<structuralPath>`),
+ * or `undefined` if none is present.
+ */
+export function baselineKeyRule(key: string): string | undefined {
+  const firstColon = key.indexOf(':')
+
+  if (firstColon <= 0) {
+    return undefined
+  }
+
+  return key.slice(0, firstColon)
 }
 
 /**
@@ -44,7 +60,7 @@ export function baselineKeyFile(key: string): string | undefined {
 
   const file = key.slice(firstColon + 1, secondColon)
 
-  return file || undefined
+  return file ? decodeBaselineFile(file) : undefined
 }
 
 /**
@@ -136,6 +152,11 @@ export function applyBaseline(
      * are considered stale if absent from `findings`.
      */
     isInScope?: (file: string | undefined) => boolean
+    /**
+     * When provided, only baseline entries whose rule label (`patternId/ruleId` or `ruleId`)
+     * is active in the current run are considered stale if absent from `findings`.
+     */
+    isRuleInScope?: (ruleLabel: string) => boolean
   },
 ): {
   activeFindings: ConformanceFinding[]
@@ -158,8 +179,14 @@ export function applyBaseline(
   }
 
   const isInScope = options?.isInScope
+  const isRuleInScope = options?.isRuleInScope
   const staleKeys = [...baselineKeys]
-    .filter((key) => !matchedKeys.has(key) && (!isInScope || isInScope(baselineKeyFile(key))))
+    .filter(
+      (key) =>
+        !matchedKeys.has(key) &&
+        (!isInScope || isInScope(baselineKeyFile(key))) &&
+        (!isRuleInScope || isRuleInScope(baselineKeyRule(key) ?? '')),
+    )
     .toSorted(compareCodepoints)
 
   return {
@@ -171,25 +198,42 @@ export function applyBaseline(
 
 /**
  * Removes stale entries from an existing baseline file without adding new ones.
- * When `options.isInScope` is provided, entries outside the scanned scope are preserved.
- * Skips rewriting the file when no entries are removed and the file is already canonical.
+ * When `options.isInScope` or `options.isRuleInScope` is provided, entries outside
+ * the scanned scope are preserved.
+ * Skips rewriting the file when no entries are removed (and, if read from disk,
+ * the file is already canonical).
  */
 export function pruneBaseline(
   filePath: string,
   currentKeys: ReadonlySet<string>,
   options?: {
     isInScope?: (file: string | undefined) => boolean
+    isRuleInScope?: (ruleLabel: string) => boolean
     /** Optional preloaded baseline keys to avoid re-reading `filePath` when nothing is pruned. */
     existingKeys?: ReadonlySet<string>
   },
 ): { removedCount: number; remainingCount: number } {
-  const existing = options?.existingKeys ?? readBaseline(filePath)
+  let rawExisting: string | undefined
+  let existing: ReadonlySet<string>
+
+  if (options?.existingKeys) {
+    existing = options.existingKeys
+  } else {
+    existing = readBaseline(filePath)
+    rawExisting = fs.readFileSync(filePath, 'utf8')
+  }
+
   const isInScope = options?.isInScope
+  const isRuleInScope = options?.isRuleInScope
   const kept: string[] = []
   let removedCount = 0
 
   for (const key of existing) {
-    if (currentKeys.has(key) || (isInScope && !isInScope(baselineKeyFile(key)))) {
+    if (
+      currentKeys.has(key) ||
+      (isInScope && !isInScope(baselineKeyFile(key))) ||
+      (isRuleInScope && !isRuleInScope(baselineKeyRule(key) ?? ''))
+    ) {
       kept.push(key)
     } else {
       removedCount += 1
@@ -197,6 +241,10 @@ export function pruneBaseline(
   }
 
   if (removedCount === 0) {
+    if (rawExisting !== undefined && rawExisting !== serializeBaseline(kept).content) {
+      writeBaseline(filePath, kept)
+    }
+
     return {
       removedCount: 0,
       remainingCount: kept.length,

@@ -1,4 +1,5 @@
-import { buildLineStarts, offsetToLine } from './line-index.js'
+import { encodeBaselineFile } from './baseline-key.js'
+import { buildLineStarts, offsetToLine, offsetToLineCol } from './line-index.js'
 import { ConformanceFinding } from './model.js'
 
 export type IgnoreDirectiveKind = 'next-line' | 'line' | 'file'
@@ -27,13 +28,13 @@ export type CommentLike = {
 export type UnusedDirectiveLevel = 'off' | 'warn' | 'warning' | 'error'
 
 const DIRECTIVE_RE =
-  /(?:^|\r?\n)[ \t]*(?:\*[ \t]*)?recontent-ignore-(next-line|line|file)(?=$|[\s,])([^\r\n]*)/
+  /(?:^|\r?\n)[ \t]*(?:\*[ \t]*)?recontent-ignore-(next-line|line|file)(?=$|[\s,])([^\r\n]*)/g
 
 function parseDirectivePayload(rawTail: string): { rules: string[]; reason?: string } {
   const firstLine = rawTail.split(/\r?\n/, 1)[0] ?? ''
-  const dashIdx = firstLine.indexOf('--')
-  const rulesPart = (dashIdx >= 0 ? firstLine.slice(0, dashIdx) : firstLine).trim()
-  const reasonPart = dashIdx >= 0 ? firstLine.slice(dashIdx + 2).trim() : ''
+  const dashMatch = /(?:^|\s)--(?:\s|$)/.exec(firstLine)
+  const rulesPart = (dashMatch ? firstLine.slice(0, dashMatch.index) : firstLine).trim()
+  const reasonPart = dashMatch ? firstLine.slice(dashMatch.index + dashMatch[0].length).trim() : ''
 
   const rules = rulesPart
     ? rulesPart
@@ -67,55 +68,58 @@ export function parseIgnoreDirectivesFromComments(
   const directives: IgnoreDirective[] = []
 
   for (const comment of comments) {
-    const match = DIRECTIVE_RE.exec(comment.value)
+    DIRECTIVE_RE.lastIndex = 0
+    let match: RegExpExecArray | null
 
-    if (!match) {
-      continue
-    }
+    while ((match = DIRECTIVE_RE.exec(comment.value)) !== null) {
+      lineStarts ??= buildLineStarts(code)
+      const kind = match[1] as IgnoreDirectiveKind
+      const commentStartPos = offsetToLineCol(lineStarts, comment.start)
+      const keywordRelIdx = match[0].indexOf('recontent-ignore-')
+      const directiveOffset = comment.start + 2 + match.index + Math.max(0, keywordRelIdx)
+      const directivePos = offsetToLineCol(lineStarts, directiveOffset)
+      const line = directivePos.line
+      const column = line === commentStartPos.line ? commentStartPos.col : directivePos.col
+      const endLine = offsetToLine(lineStarts, Math.max(comment.start, comment.end - 1))
+      const { rules, reason } = parseDirectivePayload(match[2] ?? '')
 
-    lineStarts ??= buildLineStarts(code)
-    const kind = match[1] as IgnoreDirectiveKind
-    const startLine = offsetToLine(lineStarts, comment.start)
-    const column = comment.start - (lineStarts[startLine - 1] ?? 0) + 1
-    const endLine = offsetToLine(lineStarts, Math.max(comment.start, comment.end - 1))
-    const { rules, reason } = parseDirectivePayload(match[2] ?? '')
+      if (kind === 'file') {
+        directives.push({
+          file,
+          kind,
+          line,
+          column,
+          rules,
+          ...(reason ? { reason } : {}),
+        })
+      } else if (kind === 'line') {
+        directives.push({
+          file,
+          kind,
+          line,
+          column,
+          targetLine: line,
+          rules,
+          ...(reason ? { reason } : {}),
+        })
+      } else {
+        // `next-line`: targets the immediately following line; a blank line breaks `next-line`.
+        lines ??= code.split(/\r?\n/)
+        const nextLine = endLine + 1
+        const nextLineText = lines[nextLine - 1]
+        const targetLine =
+          nextLineText !== undefined && nextLineText.trim() !== '' ? nextLine : undefined
 
-    if (kind === 'file') {
-      directives.push({
-        file,
-        kind,
-        line: startLine,
-        column,
-        rules,
-        ...(reason ? { reason } : {}),
-      })
-    } else if (kind === 'line') {
-      directives.push({
-        file,
-        kind,
-        line: startLine,
-        column,
-        targetLine: startLine,
-        rules,
-        ...(reason ? { reason } : {}),
-      })
-    } else {
-      // `next-line`: targets the immediately following line; a blank line breaks `next-line`.
-      lines ??= code.split(/\r?\n/)
-      const nextLine = endLine + 1
-      const nextLineText = lines[nextLine - 1]
-      const targetLine =
-        nextLineText !== undefined && nextLineText.trim() !== '' ? nextLine : undefined
-
-      directives.push({
-        file,
-        kind,
-        line: startLine,
-        column,
-        ...(targetLine !== undefined ? { targetLine } : {}),
-        rules,
-        ...(reason ? { reason } : {}),
-      })
+        directives.push({
+          file,
+          kind,
+          line,
+          column,
+          ...(targetLine !== undefined ? { targetLine } : {}),
+          rules,
+          ...(reason ? { reason } : {}),
+        })
+      }
     }
   }
 
@@ -176,10 +180,18 @@ function parseLineFromSourceLoc(sourceLoc?: string): number | undefined {
     return undefined
   }
 
-  const m = /:(\d+)(?::\d+)?$/.exec(sourceLoc)
+  const withCol = /:(\d+):\d+$/.exec(sourceLoc)
 
-  if (m) {
-    const line = Number(m[1])
+  if (withCol) {
+    const line = Number(withCol[1])
+
+    return Number.isFinite(line) ? line : undefined
+  }
+
+  const lineOnly = /:(\d+)$/.exec(sourceLoc)
+
+  if (lineOnly) {
+    const line = Number(lineOnly[1])
 
     return Number.isFinite(line) ? line : undefined
   }
@@ -187,14 +199,24 @@ function parseLineFromSourceLoc(sourceLoc?: string): number | undefined {
   return undefined
 }
 
-function directiveMatchesRule(directive: IgnoreDirective, finding: ConformanceFinding): boolean {
+function matchedRulesForDirective(
+  directive: IgnoreDirective,
+  finding: ConformanceFinding,
+): string[] | 'wildcard' | undefined {
   if (directive.rules.length === 0) {
-    return true
+    return 'wildcard'
   }
 
   const qualified = finding.patternId ? `${finding.patternId}/${finding.ruleId}` : finding.ruleId
+  const matched: string[] = []
 
-  return directive.rules.includes(qualified) || directive.rules.includes(finding.ruleId)
+  for (const r of directive.rules) {
+    if (r === qualified || r === finding.ruleId) {
+      matched.push(r)
+    }
+  }
+
+  return matched.length > 0 ? matched : undefined
 }
 
 export function applyInlineIgnores(options: {
@@ -246,7 +268,8 @@ export function applyInlineIgnores(options: {
     }
   }
 
-  const usedDirectives = new Set<IgnoreDirective>()
+  const usedWildcardDirectives = new Set<IgnoreDirective>()
+  const usedRulesByDirective = new Map<IgnoreDirective, Set<string>>()
   const activeFindings: ConformanceFinding[] = []
   let suppressedCount = 0
 
@@ -258,16 +281,20 @@ export function applyInlineIgnores(options: {
       continue
     }
 
-    let matched: IgnoreDirective | undefined
+    let matchedDirective: IgnoreDirective | undefined
+    let matchedRules: string[] | 'wildcard' | undefined
 
     for (const d of fileIndex.fileWide) {
-      if (directiveMatchesRule(d, finding)) {
-        matched = d
+      const m = matchedRulesForDirective(d, finding)
+
+      if (m) {
+        matchedDirective = d
+        matchedRules = m
         break
       }
     }
 
-    if (!matched) {
+    if (!matchedDirective) {
       const findingLine = parseLineFromSourceLoc(finding.sourceLoc)
 
       if (findingLine !== undefined) {
@@ -275,8 +302,11 @@ export function applyInlineIgnores(options: {
 
         if (lineDirectives) {
           for (const d of lineDirectives) {
-            if (directiveMatchesRule(d, finding)) {
-              matched = d
+            const m = matchedRulesForDirective(d, finding)
+
+            if (m) {
+              matchedDirective = d
+              matchedRules = m
               break
             }
           }
@@ -284,8 +314,22 @@ export function applyInlineIgnores(options: {
       }
     }
 
-    if (matched) {
-      usedDirectives.add(matched)
+    if (matchedDirective && matchedRules) {
+      if (matchedRules === 'wildcard') {
+        usedWildcardDirectives.add(matchedDirective)
+      } else {
+        let usedSet = usedRulesByDirective.get(matchedDirective)
+
+        if (!usedSet) {
+          usedSet = new Set()
+          usedRulesByDirective.set(matchedDirective, usedSet)
+        }
+
+        for (const r of matchedRules) {
+          usedSet.add(r)
+        }
+      }
+
       suppressedCount += 1
     } else {
       activeFindings.push(finding)
@@ -304,6 +348,7 @@ export function applyInlineIgnores(options: {
     }
 
     const lineSeen = new Map<string, number>()
+    const sigSeen = new Map<string, number>()
 
     for (const directive of directives) {
       const lineKey = `${directive.file}:${directive.line}`
@@ -311,8 +356,14 @@ export function applyInlineIgnores(options: {
       lineSeen.set(lineKey, occ)
       const needsDisambig = (lineCounts.get(lineKey) ?? 0) > 1
       const idDisambig = needsDisambig ? `#${occ}` : ''
-      const keyDisambig = needsDisambig ? `-c${directive.column ?? occ}` : ''
       const col = directive.column ?? 1
+
+      const encodedFile = encodeBaselineFile(directive.file)
+      const ruleListKey = directive.rules.join(',')
+      const sigKey = `${directive.file}\0${directive.kind}\0${ruleListKey}`
+      const sigOcc = (sigSeen.get(sigKey) ?? 0) + 1
+      sigSeen.set(sigKey, sigOcc)
+      const baseKeyBody = `${directive.kind}:${ruleListKey}#${sigOcc}`
 
       // Check for unknown rule IDs if knownRuleIds is provided
       if (knownRuleIds && directive.rules.length > 0) {
@@ -321,7 +372,7 @@ export function applyInlineIgnores(options: {
         if (unknownRules.length > 0) {
           unusedDirectiveFindings.push({
             id: `unused-directive:${directive.file}:${directive.line}${idDisambig}:unknown`,
-            baselineKey: `recontent/unused-disable-directive:${directive.file}:line-${directive.line}${keyDisambig}-unknown`,
+            baselineKey: `recontent/unused-disable-directive:${encodedFile}:${baseKeyBody}-unknown`,
             patternId: 'recontent',
             patternName: 'Recontent',
             ruleId: 'unused-disable-directive',
@@ -334,20 +385,40 @@ export function applyInlineIgnores(options: {
         }
       }
 
-      if (!usedDirectives.has(directive)) {
-        const rulesSuffix = directive.rules.length > 0 ? ` (${directive.rules.join(', ')})` : ''
-        unusedDirectiveFindings.push({
-          id: `unused-directive:${directive.file}:${directive.line}${idDisambig}`,
-          baselineKey: `recontent/unused-disable-directive:${directive.file}:line-${directive.line}${keyDisambig}`,
-          patternId: 'recontent',
-          patternName: 'Recontent',
-          ruleId: 'unused-disable-directive',
-          severity,
-          message: `Unused recontent-ignore-${directive.kind} directive${rulesSuffix}.`,
-          suggestion: 'Remove the unused ignore directive.',
-          sourceLoc: `${directive.file}:${directive.line}:${col}`,
-          file: directive.file,
-        })
+      if (directive.rules.length === 0) {
+        if (!usedWildcardDirectives.has(directive)) {
+          unusedDirectiveFindings.push({
+            id: `unused-directive:${directive.file}:${directive.line}${idDisambig}`,
+            baselineKey: `recontent/unused-disable-directive:${encodedFile}:${baseKeyBody}`,
+            patternId: 'recontent',
+            patternName: 'Recontent',
+            ruleId: 'unused-disable-directive',
+            severity,
+            message: `Unused recontent-ignore-${directive.kind} directive.`,
+            suggestion: 'Remove the unused ignore directive.',
+            sourceLoc: `${directive.file}:${directive.line}:${col}`,
+            file: directive.file,
+          })
+        }
+      } else {
+        const usedRules = usedRulesByDirective.get(directive)
+        const unusedRules = directive.rules.filter((r) => !usedRules?.has(r))
+
+        if (unusedRules.length > 0) {
+          const rulesSuffix = ` (${unusedRules.join(', ')})`
+          unusedDirectiveFindings.push({
+            id: `unused-directive:${directive.file}:${directive.line}${idDisambig}`,
+            baselineKey: `recontent/unused-disable-directive:${encodedFile}:${baseKeyBody}`,
+            patternId: 'recontent',
+            patternName: 'Recontent',
+            ruleId: 'unused-disable-directive',
+            severity,
+            message: `Unused recontent-ignore-${directive.kind} directive${rulesSuffix}.`,
+            suggestion: 'Remove the unused ignore directive.',
+            sourceLoc: `${directive.file}:${directive.line}:${col}`,
+            file: directive.file,
+          })
+        }
       }
     }
   }

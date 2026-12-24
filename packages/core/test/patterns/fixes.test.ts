@@ -6,20 +6,29 @@ import {
   compileGlob,
   definePattern,
   evaluatePatterns,
-  extractCssComments,
-  matchesSelector,
-  parseIgnoreDirectivesFromComments,
   renderDesignMdFromSnapshot,
   resolvePatterns,
   selectComponents,
-  validatePatternSpec,
   validateSnapshot,
   type ComponentInfo,
   type CompositionNode,
   type Snapshot,
 } from '../../src/index.js'
 import { compileTsConfigGlob } from '../../src/introspection/tsconfig-match.js'
-import { extractCompositionFromFiles, extractCompositionTreeFromTsx } from '../../src/node.js'
+import {
+  applyBaseline,
+  baselineKeyFile,
+  baselineKeyRule,
+  extractCompositionFromFiles,
+  findingBaselineKey,
+} from '../../src/node.js'
+import { extractCompositionTreeFromTsx } from '../../src/patterns/extract-tsx.js'
+import {
+  extractCssComments,
+  parseIgnoreDirectivesFromComments,
+} from '../../src/patterns/ignore-directives.js'
+import { matchesSelector } from '../../src/patterns/selector.js'
+import { validatePatternSpec } from '../../src/patterns/validate.js'
 
 describe('Phase 0–2 core pattern & introspection regression tests', () => {
   test('validatePatternSpec rejects invalid prop constraints, empty conditions, inverted bounds, bad anatomy fields, empty include/exclude, and ":" in rule.id', () => {
@@ -619,5 +628,201 @@ describe('Phase 0–2 core pattern & introspection regression tests', () => {
     const ctxFiles = [...(callerContextFiles.get(report.findings[0].id) ?? [])].toSorted()
     expect(ctxFiles).toEqual(['src/Mid.tsx', 'src/PageA.tsx'])
     expect(ctxFiles).not.toContain('src/PageC.tsx')
+  })
+
+  test('glob handles mid-segment **/, negated [!-...], nested braces, and consecutive **/**/', () => {
+    const mid = compileGlob('src/**/test/*.tsx')
+    expect(mid.test('src/test/App.tsx')).toBe(true)
+    expect(mid.test('src/a/b/test/App.tsx')).toBe(true)
+    expect(mid.test('src/a/other/App.tsx')).toBe(false)
+
+    const negated = compileGlob('src/[!-a]*.tsx')
+    expect(negated.test('src/b.tsx')).toBe(true)
+    expect(negated.test('src/-x.tsx')).toBe(false)
+    expect(negated.test('src/a.tsx')).toBe(false)
+
+    const nested = compileGlob('src/{a/{b,c},d}.tsx')
+    expect(nested.test('src/a/b.tsx')).toBe(true)
+    expect(nested.test('src/a/c.tsx')).toBe(true)
+    expect(nested.test('src/d.tsx')).toBe(true)
+    expect(nested.test('src/a/d.tsx')).toBe(false)
+
+    const repeated = compileGlob('**/**/**/**/**/foo.tsx')
+    expect(repeated.test('a/b/c/foo.tsx')).toBe(true)
+  })
+
+  test('ignore directives support multiple directives per comment, -- in rule IDs, and per-rule unused tracking', () => {
+    const source = [
+      '/* recontent-ignore-next-line pat/rule--a -- valid reason',
+      '   recontent-ignore-next-line pat/rule-unused */',
+      '<Button />',
+    ].join('\n')
+    const { directives } = extractCompositionFromFiles({
+      files: { 'src/App.tsx': source },
+      dsSpecifiers: ['design-system'],
+    })
+    expect(directives).toHaveLength(2)
+    expect(directives[0].rules).toEqual(['pat/rule--a'])
+    expect(directives[0].reason).toBe('valid reason')
+    expect(directives[1].rules).toEqual(['pat/rule-unused'])
+
+    const finding = {
+      id: 'f1',
+      patternId: 'pat',
+      patternName: 'Pat',
+      ruleId: 'rule--a',
+      severity: 'warning' as const,
+      message: 'msg',
+      file: 'src/App.tsx',
+      sourceLoc: 'src/App.tsx:3:1',
+    }
+    const res = applyInlineIgnores({
+      findings: [finding],
+      directives,
+      reportUnused: 'warning',
+    })
+    expect(res.activeFindings).toHaveLength(0)
+    expect(res.unusedDirectiveFindings).toHaveLength(1)
+    expect(res.unusedDirectiveFindings[0].message).toContain('pat/rule-unused')
+  })
+
+  test('baseline percent-encodes colons in filenames and respects isRuleInScope', () => {
+    const f1 = {
+      id: 'f1',
+      patternId: 'p1',
+      patternName: 'P1',
+      ruleId: 'r1',
+      severity: 'error' as const,
+      message: 'm1',
+      file: 'src/a:b.tsx',
+      structuralPath: 'Button#0',
+    }
+    const key = findingBaselineKey(f1)
+    expect(baselineKeyFile(key)).toBe('src/a:b.tsx')
+    expect(baselineKeyRule(key)).toBe('p1/r1')
+
+    const applied = applyBaseline([f1], new Set([key, 'p2/r2:src/a:b.tsx:Button#0']), {
+      isInScope: (file) => file === 'src/a:b.tsx',
+      isRuleInScope: (r) => r === 'p1/r1',
+    })
+    expect(applied.baselinedCount).toBe(1)
+    expect(applied.staleKeys).toEqual([])
+  })
+
+  test('evaluator handles multi-branch anatomy, propSlot + strictSlots, cross-file sibling isolation, and pattern off with rule re-enable', () => {
+    const pattern = definePattern({
+      id: 'modal-strict',
+      anatomy: {
+        component: 'Dialog',
+        enforce: 'error',
+        strictSlots: true,
+        children: [
+          { component: 'Dialog.Header', cardinality: '1' },
+          { component: 'Dialog.Body', cardinality: '1' },
+        ],
+      },
+      rules: [
+        {
+          id: 'no-nested',
+          severity: 'warning',
+          when: { component: 'Dialog' },
+          assert: { kind: 'forbidsDescendant', match: { component: 'Dialog' } },
+          message: 'No nested dialogs',
+        },
+        {
+          id: 'needs-sib',
+          severity: 'error',
+          when: { component: 'Chip' },
+          assert: { kind: 'requiresSibling', match: { component: 'Badge' } },
+          message: 'Chip needs sibling Badge',
+        },
+      ],
+    })
+
+    const extracted = extractCompositionFromFiles({
+      files: {
+        'src/A.tsx': [
+          "import { Dialog, Chip, Icon } from 'design-system'",
+          'export function A({ flag }: { flag: boolean }) {',
+          '  return (',
+          '    <>',
+          '      <Dialog icon={<Icon />}>',
+          '        {flag ? <><Dialog.Header /><Dialog.Body /></> : <Dialog.Header />}',
+          '      </Dialog>',
+          '      <Chip />',
+          '    </>',
+          '  )',
+          '}',
+        ].join('\n'),
+        'src/B.tsx': [
+          "import { Badge } from 'design-system'",
+          'export function B() { return <Badge /> }',
+        ].join('\n'),
+      },
+      dsSpecifiers: ['design-system'],
+    })
+
+    const report = evaluatePatterns({
+      tree: extracted.tree,
+      patterns: [pattern],
+    })
+    // Else branch is missing Dialog.Body; propSlot icon={<Icon />} must NOT trigger strictSlots;
+    // Chip in A.tsx must NOT be satisfied by Badge in B.tsx.
+    expect(
+      report.findings.some((f) => f.ruleId === 'anatomy' && f.message.includes('Dialog.Body')),
+    ).toBe(true)
+    expect(report.findings.some((f) => f.ruleId === 'anatomy' && f.message.includes('Icon'))).toBe(
+      false,
+    )
+    expect(report.findings.some((f) => f.ruleId === 'needs-sib')).toBe(true)
+
+    // Pattern-wide 'off' with per-rule override re-enables only that rule
+    const overridden = evaluatePatterns({
+      tree: extracted.tree,
+      patterns: [pattern],
+      patternConfig: { overrides: { 'modal-strict': 'off', 'modal-strict/needs-sib': 'warning' } },
+    })
+    expect(overridden.findings.map((f) => `${f.ruleId}:${f.severity}`)).toEqual([
+      'needs-sib:warning',
+    ])
+  })
+
+  test('TSX extraction handles memo(Comp), template literal children, IIFEs, and spread precedence', () => {
+    const extracted = extractCompositionFromFiles({
+      files: {
+        'src/App.tsx': [
+          "import { memo } from 'react'",
+          "import { Button, Card } from 'design-system'",
+          'const MemoCard = memo(Card)',
+          'export function App({ rest }: { rest: Record<string, unknown> }) {',
+          '  return (',
+          '    <MemoCard>',
+          '      {(() => <Button variant="secondary" {...rest} variant="primary">{`Save`}</Button>)()}',
+          '    </MemoCard>',
+          '  )',
+          '}',
+        ].join('\n'),
+      },
+      dsSpecifiers: ['design-system'],
+    })
+
+    const card = extracted.tree[0]
+    expect(card.kind).toBe('ds')
+
+    if (card.kind !== 'ds') {
+      throw new Error('expected ds node')
+    }
+
+    expect(card.component).toBe('Card')
+    const btn = card.children[0]
+    expect(btn.kind).toBe('ds')
+
+    if (btn.kind !== 'ds') {
+      throw new Error('expected ds node')
+    }
+
+    expect(btn.component).toBe('Button')
+    expect(btn.props?.variant).toBe('primary')
+    expect(btn.hasTextChildren).toBe(true)
   })
 })

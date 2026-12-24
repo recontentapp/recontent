@@ -15,7 +15,7 @@ import {
 import { Command, CommanderError, Option } from 'commander'
 
 import { runBuild } from './commands/build.js'
-import { isGitRevision } from './commands/check-files.js'
+import { isGitRevision } from './commands/check/affected.js'
 import {
   CHECK_FAIL_ON,
   CHECK_FORMATS,
@@ -24,7 +24,7 @@ import {
   emitCheckError,
   formatCheckErrorJson,
   runCheck,
-} from './commands/check.js'
+} from './commands/check/index.js'
 import { DIFF_FORMATS, formatDiffError, DiffFormat } from './commands/diff/format.js'
 import { runDiff } from './commands/diff/index.js'
 import { InstructionFile, McpClient, SkillTarget } from './commands/init/agents/index.js'
@@ -954,11 +954,10 @@ function reportFatalError(error: unknown): void {
 process.on('unhandledRejection', (error: unknown) => {
   if (isCheckSubcommand(argv)) {
     const message = error instanceof Error ? error.message : String(error)
+    reportFatalError(error)
 
     if (isCheckJsonFormat(argv)) {
       process.stdout.write(`${formatCheckErrorJson(message)}\n`)
-    } else {
-      reportFatalError(error)
     }
 
     process.exitCode = 2
@@ -1041,11 +1040,10 @@ program.parseAsync(argv).catch((error: unknown) => {
 
   if (isCheckSubcommand(argv)) {
     const message = error instanceof Error ? error.message : String(error)
+    reportFatalError(error)
 
     if (isCheckJsonFormat(argv)) {
       process.stdout.write(`${formatCheckErrorJson(message)}\n`)
-    } else {
-      reportFatalError(error)
     }
 
     process.exitCode = 2

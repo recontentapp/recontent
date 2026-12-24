@@ -245,6 +245,7 @@ export function renderOverview(overview: Overview, format: Format, hints = true)
           undocumented: number
           names: string[]
           undocumentedNames: string[]
+          error?: string
         }
       | { error: string }
       | undefined
@@ -267,23 +268,35 @@ export function renderOverview(overview: Overview, format: Format, hints = true)
         undocumented: undocumentedNames.length,
         names,
         undocumentedNames,
+        ...(introspectionError !== undefined ? { error: introspectionError } : {}),
       }
     } else if (introspectionError !== undefined) {
       componentsJson = { error: introspectionError }
     }
 
-    let guidesJson: { total: number; ids: string[] } | { error: string } | undefined
+    let guidesJson: { total: number; ids: string[]; error?: string } | { error: string } | undefined
 
     if (guides) {
-      guidesJson = { total: guides.length, ids: guides.map((guide) => guide.id) }
+      guidesJson = {
+        total: guides.length,
+        ids: guides.map((guide) => guide.id),
+        ...(guidesError !== undefined ? { error: guidesError } : {}),
+      }
     } else if (guidesError !== undefined) {
       guidesJson = { error: guidesError }
     }
 
-    let patternsJson: { total: number; ids: string[] } | { error: string } | undefined
+    let patternsJson:
+      | { total: number; ids: string[]; error?: string }
+      | { error: string }
+      | undefined
 
     if (patterns) {
-      patternsJson = { total: patterns.length, ids: patterns.map((pattern) => pattern.id) }
+      patternsJson = {
+        total: patterns.length,
+        ids: patterns.map((pattern) => pattern.id),
+        ...(patternsError !== undefined ? { error: patternsError } : {}),
+      }
     } else if (patternsError !== undefined) {
       patternsJson = { error: patternsError }
     }
@@ -421,6 +434,10 @@ export function renderOverview(overview: Overview, format: Format, hints = true)
         }
       }
     }
+
+    if (introspectionError !== undefined) {
+      lines.push('', `_Local error: ${escapeText(introspectionError)}_`)
+    }
   } else if (introspectionError !== undefined) {
     lines.push('', '## Components', '', `_Unavailable: ${escapeText(introspectionError)}_`)
   }
@@ -451,6 +468,10 @@ export function renderOverview(overview: Overview, format: Format, hints = true)
           deprecatedOverviewList(deprecatedGuides.map((guide) => ({ label: guide.id }))),
         )
       }
+    }
+
+    if (guidesError !== undefined) {
+      lines.push('', `_Local error: ${escapeText(guidesError)}_`)
     }
   } else if (guidesError !== undefined) {
     lines.push('', '## Guides', '', `_Unavailable: ${escapeText(guidesError)}_`)
@@ -483,6 +504,10 @@ export function renderOverview(overview: Overview, format: Format, hints = true)
           deprecatedOverviewList(deprecatedPatterns.map((pattern) => ({ label: pattern.id }))),
         )
       }
+    }
+
+    if (patternsError !== undefined) {
+      lines.push('', `_Local error: ${escapeText(patternsError)}_`)
     }
   } else if (patternsError !== undefined) {
     lines.push('', '## Patterns', '', `_Unavailable: ${escapeText(patternsError)}_`)
@@ -1348,7 +1373,7 @@ function patternLine(pattern: PatternSpec): string {
   const meta = [...(pattern.category ? [pattern.category] : []), pattern.status, ruleCount].join(
     ', ',
   )
-  const desc = pattern.description ? ` — ${escapeText(pattern.description)}` : ''
+  const desc = pattern.description ? ` — ${escapeText(shorten(pattern.description))}` : ''
 
   return `- ${code(pattern.id)} (${meta})${desc}${anatomy}`
 }
@@ -1378,13 +1403,37 @@ export function renderPatterns(
   }
 
   if (summary) {
+    const active = patterns.filter((pattern) => pattern.status !== 'deprecated')
+    const deprecated = patterns.filter((pattern) => pattern.status === 'deprecated')
     const lines = ['# Patterns', '']
 
-    for (const pattern of patterns) {
-      lines.push(patternLine(pattern))
+    if (deprecated.length === 0) {
+      for (const pattern of active) {
+        lines.push(patternLine(pattern))
+      }
+    } else if (active.length === 0) {
+      lines.push(`${plural(deprecated.length, 'deprecated pattern')} (do not use).`, '')
+
+      for (const pattern of deprecated) {
+        lines.push(patternLine(pattern))
+      }
+    } else {
+      lines.push(`${plural(active.length, 'active pattern')}, ${deprecated.length} deprecated.`, '')
+
+      for (const pattern of active) {
+        lines.push(patternLine(pattern))
+      }
+
+      lines.push('', '## Deprecated (do not use)', '')
+
+      for (const pattern of deprecated) {
+        lines.push(patternLine(pattern))
+      }
     }
 
-    return withNext(lines, hints, [{ target: 'patterns', query: [patterns[0].id] }]).join('\n')
+    const nextHints: Hint[] = active[0] ? [{ target: 'patterns', query: [active[0].id] }] : []
+
+    return withNext(lines, hints, nextHints).join('\n')
   }
 
   const sections = patterns.map((pattern) => renderPatternMarkdown(pattern))

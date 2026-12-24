@@ -519,6 +519,7 @@ function executeInspectInternal(
           hints,
         }),
         ({ component }) => component === undefined || names.has(component),
+        patternsError !== undefined ? [{ message: patternsError }] : [],
       )
 
       return trackUndocumented
@@ -573,25 +574,7 @@ function executeInspectInternal(
       )
     }
     case 'patterns': {
-      if (patternsError !== undefined) {
-        return failure([{ message: patternsError }], 1)
-      }
-
-      if (!patterns) {
-        return failure(
-          [
-            {
-              message:
-                sourceKind === 'config'
-                  ? `${source} has no \`patterns\` configured. Add \`patterns\` to defineConfig() to inspect composition patterns.`
-                  : `${source} has no patterns in its snapshot.`,
-            },
-          ],
-          1,
-        )
-      }
-
-      const { selected, errors } = selectPatterns(patterns, {
+      const { selected, errors } = selectPatterns(patterns ?? [], {
         ids: target.ids,
         category: target.category,
         components: target.components,

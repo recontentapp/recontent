@@ -765,7 +765,7 @@ describe('design.html guides', () => {
 
     expect(html).toContain('data-view-tab="guides"')
     expect(html).toContain('data-view="guides"')
-    expect(html).toContain('placeholder="Search tokens, components and guides"')
+    expect(html).toContain('placeholder="Search tokens and guides"')
 
     const navStart = html.indexOf('aria-label="Guides"')
     const navEnd = html.indexOf('</nav>', navStart)

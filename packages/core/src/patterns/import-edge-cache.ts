@@ -2,25 +2,18 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
-import {
-  isBarrelModuleSource,
-  isLazyNonJsxModule,
-  scanStaticImportSpecifiers,
-} from './scan-imports.js'
+import { FileImportScan, scanFileImports } from './scan-imports.js'
+
+export type { FileImportScan } from './scan-imports.js'
 
 /** Bumped when the cache shape or specifier-scanning semantics change. */
-const FORMAT = 2
+const FORMAT = 3
 
 type CachedFileScanEntry = [mtimeMs: number, size: number, flags: number, ...specifiers: string[]]
 
 type ImportEdgeCacheFile = {
   format: number
   entries: Record<string, CachedFileScanEntry>
-}
-
-export type FileImportScan = {
-  specifiers: readonly string[]
-  isBarrel: boolean
 }
 
 export type ImportEdgeCache = {
@@ -67,7 +60,8 @@ export function loadImportEdgeCache(anchorRoot: string): ImportEdgeCache {
   let dirty = false
 
   try {
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<ImportEdgeCacheFile>
+    const raw = fs.readFileSync(file, 'utf8')
+    const parsed = JSON.parse(raw) as Partial<ImportEdgeCacheFile>
 
     if (
       parsed.format === FORMAT &&
@@ -78,11 +72,18 @@ export function loadImportEdgeCache(anchorRoot: string): ImportEdgeCache {
       for (const [key, value] of Object.entries(parsed.entries)) {
         if (isValidEntry(value)) {
           entries.set(key, value)
+        } else {
+          dirty = true
         }
       }
+    } else {
+      dirty = true
     }
-  } catch {
-    // Missing or unreadable cache simply starts cold.
+  } catch (error) {
+    // Missing cache starts cold; corrupt existing cache is repaired on save.
+    if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+      dirty = true
+    }
   }
 
   function getScan(filePath: string): FileImportScan | undefined {
@@ -128,19 +129,18 @@ export function loadImportEdgeCache(anchorRoot: string): ImportEdgeCache {
     try {
       code = fs.readFileSync(absPath, 'utf8')
     } catch {
+      if (entries.delete(filePath)) {
+        dirty = true
+      }
+
       runCache.set(filePath, null)
 
       return undefined
     }
 
-    const isNonJsx = isLazyNonJsxModule(filePath)
-    const isBarrel = isNonJsx ? isBarrelModuleSource(code) : false
-    const specifiers = isNonJsx && !isBarrel ? [] : scanStaticImportSpecifiers(code)
-
-    entries.set(filePath, [stats.mtimeMs, stats.size, isBarrel ? 1 : 0, ...specifiers])
+    const scan = scanFileImports(filePath, code)
+    entries.set(filePath, [stats.mtimeMs, stats.size, scan.isBarrel ? 1 : 0, ...scan.specifiers])
     dirty = true
-
-    const scan: FileImportScan = { specifiers, isBarrel }
     runCache.set(filePath, scan)
 
     return scan

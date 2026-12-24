@@ -283,9 +283,17 @@ describe('MCP server', () => {
     ['invalid category on list_patterns', 'list_patterns', { category: 'bogus' }],
     ['empty queries on search', 'search_design_system', { queries: [] }],
     ['invalid scope on search', 'search_design_system', { queries: ['red'], scope: ['themes'] }],
+    [
+      'both files and paths on check_ui',
+      'check_ui',
+      { files: { 'A.tsx': '<div />' }, paths: ['src'] },
+    ],
+    ['empty files on check_ui', 'check_ui', { files: {} }],
+    ['empty paths on check_ui', 'check_ui', { paths: [] }],
   ])('%s is rejected as a tool error before calling inspect', async (_label, tool, args) => {
-    const { call, inspect } = await connect()
+    const { call, inspect, checkUi } = await connect({ includeCheckUi: true })
     expect((await call(tool, args)).isError).toBe(true)
     expect(inspect).not.toHaveBeenCalled()
+    expect(checkUi).not.toHaveBeenCalled()
   })
 })

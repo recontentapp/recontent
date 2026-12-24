@@ -1,16 +1,17 @@
 import { GuideInfo, isValidGuideId } from '../guides/model.js'
 import { ComponentInfo, isComponentDocumented, TypeInfo } from '../introspection/model.js'
-import { isValidPatternSpec, PatternConfig, PatternSpec } from '../patterns/model.js'
+import { PatternConfig, PatternSpec } from '../patterns/model.js'
+import { isValidPatternSpec } from '../patterns/validate.js'
 import { ResolvedAnnotations, ThemeUsage } from '../plugins/types.js'
 import { pathKey } from '../token-model/guards.js'
 import { ThemeAxis, TokenRegistry } from '../token-model/registry.js'
 import { buildToken, DocToken, SnapshotThemeAxis } from './doc-token.js'
 
 /** Shared by the snapshot and every `recontent inspect --format json` output. */
-export const SCHEMA_VERSION = '6'
+export const SCHEMA_VERSION = '7'
 
-/** Snapshot versions readable by `validateSnapshot` (v4/v5 omit optional v6 annotation fields). */
-const SUPPORTED_SNAPSHOT_VERSIONS = new Set(['4', '5', SCHEMA_VERSION])
+/** Snapshot versions readable by `validateSnapshot` (v4/v5/v6 omit optional newer fields). */
+const SUPPORTED_SNAPSHOT_VERSIONS = new Set(['4', '5', '6', SCHEMA_VERSION])
 
 export type Introspected = { components: ComponentInfo[]; types: TypeInfo[] }
 

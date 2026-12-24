@@ -8,7 +8,6 @@ import {
   ComponentInfo,
   PropInfo,
   TypeInfo,
-  closestMatches,
   collectPatternPropRequirements,
   definePattern,
   validatePatternsAgainstComponents,
@@ -973,12 +972,10 @@ describe('F. JSDoc', () => {
       const fullDiags = validatePatternsAgainstComponents({
         patterns,
         components,
-        closestMatchesFn: closestMatches,
       })
       const checkDiags = validatePatternsAgainstComponents({
         patterns,
         components: checkResult.components,
-        closestMatchesFn: closestMatches,
       })
       expect(checkDiags).toEqual(fullDiags)
       expect(checkDiags.some((d) => d.message.includes('Value "bogus" is not in "A6.tone"'))).toBe(
@@ -1047,8 +1044,10 @@ describe('F. JSDoc', () => {
         })
         expect(updatedCheck.program).toBeDefined()
         expect(updatedCheck.introspection.components[0].props).toEqual([
-          { name: 'label', type: '', required: false },
           { name: 'tone', type: '', required: false, values: ['info', 'warn'] },
+        ])
+        expect(updatedCheck.introspection.components[0].inherits).toEqual([
+          { name: 'inherited', props: ['label'] },
         ])
 
         // 4. Full loadIntrospection misses check cache and writes full cache with complete prop types

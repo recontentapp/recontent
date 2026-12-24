@@ -1,0 +1,182 @@
+import { PatternSpec, closestMatches } from '@recontentapp/core'
+
+import type { CheckOptions } from './index.js'
+
+export function validateCheckFlags(options: CheckOptions): string | undefined {
+  if (options.maxWarnings !== undefined) {
+    if (!Number.isInteger(options.maxWarnings) || options.maxWarnings < 0) {
+      return '--max-warnings must be a non-negative integer.'
+    }
+  }
+
+  if (options.affected !== undefined && (options.affectedFiles?.length ?? 0) > 0) {
+    return '--affected cannot be used with --affected-files.'
+  }
+
+  const hasAffected = options.affected !== undefined || (options.affectedFiles?.length ?? 0) > 0
+
+  if (options.writeBaseline !== undefined) {
+    if (options.baseline !== undefined) {
+      return '--write-baseline cannot be used with --baseline.'
+    }
+
+    if (options.pruneBaseline !== undefined) {
+      return '--write-baseline cannot be used with --prune-baseline.'
+    }
+
+    if (options.failOnStaleBaseline) {
+      return '--write-baseline cannot be used with --fail-on-stale-baseline.'
+    }
+
+    if (hasAffected) {
+      return '--write-baseline cannot be used with --affected or --affected-files.'
+    }
+
+    if (options.quiet) {
+      return '--write-baseline cannot be used with --quiet.'
+    }
+
+    if (options.format !== 'text' && options.format !== 'json') {
+      return `--write-baseline only supports --format text or json (got "${options.format}").`
+    }
+  }
+
+  if (options.pruneBaseline !== undefined) {
+    if (options.baseline !== undefined) {
+      return '--prune-baseline cannot be used with --baseline.'
+    }
+
+    if (options.failOnStaleBaseline) {
+      return '--prune-baseline cannot be used with --fail-on-stale-baseline.'
+    }
+
+    if (hasAffected) {
+      return '--prune-baseline cannot be used with --affected or --affected-files.'
+    }
+
+    if (options.quiet) {
+      return '--prune-baseline cannot be used with --quiet.'
+    }
+
+    if (options.format !== 'text' && options.format !== 'json') {
+      return `--prune-baseline only supports --format text or json (got "${options.format}").`
+    }
+  }
+
+  if (options.failOnStaleBaseline && options.baseline === undefined) {
+    return '--fail-on-stale-baseline requires --baseline <file>.'
+  }
+
+  return undefined
+}
+
+/**
+ * Shared pattern & rule selector used by both `recontent check` and MCP `check_ui`.
+ */
+export function filterPatternsBySelection(
+  allPatterns: readonly PatternSpec[],
+  selectedPatternIds?: readonly string[],
+  selectedRuleIds?: readonly string[],
+  labelPrefix = { pattern: '--pattern', rule: '--rule' },
+): { patterns: PatternSpec[]; error?: string } {
+  let result = [...allPatterns]
+
+  if (selectedPatternIds && selectedPatternIds.length > 0) {
+    const knownPatternIds = new Set(allPatterns.map((p) => p.id))
+
+    for (const id of selectedPatternIds) {
+      if (!knownPatternIds.has(id)) {
+        const suggestions = closestMatches(id, knownPatternIds)
+        const hint =
+          suggestions.length > 0
+            ? ` Did you mean ${suggestions.map((s) => `"${s}"`).join(', ')}?`
+            : ''
+
+        return { patterns: [], error: `${labelPrefix.pattern}: unknown pattern "${id}".${hint}` }
+      }
+    }
+
+    const wanted = new Set(selectedPatternIds)
+    result = result.filter((p) => wanted.has(p.id))
+  }
+
+  if (selectedRuleIds && selectedRuleIds.length > 0) {
+    const knownRuleIds = new Set<string>()
+    const knownBareRuleIds = new Set<string>()
+
+    for (const p of result) {
+      if (p.anatomy) {
+        knownRuleIds.add(`${p.id}/anatomy`)
+        knownBareRuleIds.add('anatomy')
+      }
+
+      for (const r of p.rules) {
+        knownRuleIds.add(`${p.id}/${r.id}`)
+        knownBareRuleIds.add(r.id)
+      }
+    }
+
+    const allKnown = new Set([...knownRuleIds, ...knownBareRuleIds])
+
+    for (const id of selectedRuleIds) {
+      if (!allKnown.has(id)) {
+        const suggestions = closestMatches(id, allKnown)
+        const hint =
+          suggestions.length > 0
+            ? ` Did you mean ${suggestions.map((s) => `"${s}"`).join(', ')}?`
+            : ''
+
+        return { patterns: [], error: `${labelPrefix.rule}: unknown rule "${id}".${hint}` }
+      }
+    }
+
+    const wantedRules = new Set(selectedRuleIds)
+    result = result
+      .map((p): PatternSpec | undefined => {
+        const keepAnatomy =
+          p.anatomy !== undefined &&
+          (wantedRules.has('anatomy') || wantedRules.has(`${p.id}/anatomy`))
+        const filteredRules = p.rules.filter(
+          (r) => wantedRules.has(r.id) || wantedRules.has(`${p.id}/${r.id}`),
+        )
+
+        if (!keepAnatomy && filteredRules.length === 0) {
+          return undefined
+        }
+
+        const { anatomy, ...rest } = p
+
+        return {
+          ...rest,
+          ...(keepAnatomy && anatomy ? { anatomy } : {}),
+          rules: filteredRules,
+        }
+      })
+      .filter((p): p is PatternSpec => p !== undefined)
+  }
+
+  return { patterns: result }
+}
+
+/**
+ * Builds a rule-label scope predicate for `applyBaseline` / `pruneBaseline` when
+ * `--pattern` or `--rule` narrows the active set of rules.
+ */
+export function buildRuleScopePredicate(
+  selectedPatterns: readonly PatternSpec[],
+): (ruleLabel: string) => boolean {
+  const activeLabels = new Set<string>()
+
+  for (const pattern of selectedPatterns) {
+    if (pattern.anatomy) {
+      activeLabels.add(`${pattern.id}/anatomy`)
+      activeLabels.add(`${pattern.id}/anatomy-owned`)
+    }
+
+    for (const rule of pattern.rules) {
+      activeLabels.add(`${pattern.id}/${rule.id}`)
+    }
+  }
+
+  return (ruleLabel: string): boolean => activeLabels.has(ruleLabel)
+}

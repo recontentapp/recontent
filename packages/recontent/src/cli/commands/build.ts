@@ -2,7 +2,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import {
-  closestMatches,
   ComponentInfo,
   GuideInfo,
   PatternConfig,
@@ -559,7 +558,6 @@ async function executeBuild(
         components,
         transparentComponents: patternConfig?.transparentComponents,
         boundaryComponents: patternConfig?.boundaryComponents,
-        closestMatchesFn: closestMatches,
       })
 
       const validationErrors: string[] = []
