@@ -28,7 +28,7 @@ export function encodeBaselineOffenderFile(file: string): string {
     : file
 }
 
-export function decodeBaselineOffenderFile(encoded: string): string {
+function decodeBaselineOffenderFile(encoded: string): string {
   return encoded.includes('%')
     ? encoded
         .replaceAll('%5D', ']')
