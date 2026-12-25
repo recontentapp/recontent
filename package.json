@@ -13,12 +13,12 @@
     "prepare": "lefthook install"
   },
   "devDependencies": {
-    "lefthook": "2.2.4",
+    "lefthook": "2.3.3",
     "oxcruise": "0.9.0",
-    "oxfmt": "0.80.0",
-    "oxlint": "1.95.0",
-    "oxlint-tsgolint": "7.0.2009",
-    "turbo": "2.11.13",
+    "oxfmt": "0.83.0",
+    "oxlint": "1.98.0",
+    "oxlint-tsgolint": "7.1.2000",
+    "turbo": "2.11.17",
     "typescript": "npm:@typescript/typescript6@6.0.2"
   },
   "packageManager": "pnpm@12.14.0"
