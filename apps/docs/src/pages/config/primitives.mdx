@@ -100,9 +100,10 @@ Pass a number followed by `px`, `rem`, or `em`. Because DTCG defines only `px` a
 import { tokens } from 'recontent'
 
 tokens.fontFamily('Inter, "Segoe UI", system-ui, sans-serif')
+tokens.fontFamily(['Inter', 'system-ui', 'sans-serif'])
 ```
 
-Pass a comma-separated list of font families. Recontent strips surrounding quotes and restricts each family name to letters, digits, spaces, `-`, `_`, and `.`. Because CSS writes families unquoted, this check prevents CSS injection.
+Pass a comma-separated string or a `readonly string[]` of font families. Recontent strips surrounding quotes and restricts each family name to letters, digits, spaces, `-`, `_`, and `.`. Because CSS writes families unquoted, this check prevents CSS injection.
 
 ## fontWeight
 
@@ -138,7 +139,7 @@ tokens.duration('150ms')
 tokens.duration('0.3s')
 ```
 
-Pass a number followed by `ms` or `s`.
+Pass a non-negative number followed by `ms` or `s` (negative durations throw).
 
 ## cubicBezier
 
@@ -148,7 +149,7 @@ import { tokens } from 'recontent'
 tokens.cubicBezier([0.4, 0, 0.2, 1])
 ```
 
-Pass four finite numbers representing the control points `x1, y1, x2, y2`.
+Pass four finite numbers representing the control points `x1, y1, x2, y2`. Both `x1` and `x2` must lie between `0` and `1`.
 
 ## number
 

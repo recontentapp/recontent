@@ -165,8 +165,19 @@ export function formatCheckErrorJson(message: string): string {
   )
 }
 
-export function emitCheckError(format: CheckFormat, message: string, exitCode = 2): void {
-  process.stderr.write(`error: ${message}\n`)
+export function emitCheckError(
+  format: CheckFormat,
+  error: unknown,
+  exitCode = 2,
+  reportFatalError?: (error: unknown) => void,
+): void {
+  const message = error instanceof Error ? error.message : String(error)
+
+  if (format !== 'json' && reportFatalError && error instanceof Error) {
+    reportFatalError(error)
+  } else {
+    process.stderr.write(`error: ${message}\n`)
+  }
 
   if (format === 'json') {
     process.stdout.write(`${formatCheckErrorJson(message)}\n`)

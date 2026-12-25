@@ -4,7 +4,7 @@ import { emptyAnnotations, PluginContext, RecontentPlugin } from '@recontentapp/
 import { themedConfig } from '../test-helpers/fixtures.js'
 import {
   css,
-  designMD,
+  designMd,
   docs,
   dtcg,
   stylex,
@@ -40,7 +40,7 @@ test.each<[string, (outDir: string) => RecontentPlugin, string[]]>([
     ['tokens.tokens.json', 'tokens.resolver.json', 'themes/dark.tokens.json'],
   ],
   ['docs', (outDir) => docs({ outDir }), ['design.html']],
-  ['designMD', (outDir) => designMD({ outDir }), ['DESIGN.md']],
+  ['designMd', (outDir) => designMd({ outDir }), ['DESIGN.md']],
   ['tailwind', (outDir) => tailwind({ outDir }), ['tailwind.css']],
 ])('%s() emits exactly these files under outDir', async (_name, plugin, filenames) => {
   const files = await plugin('src/generated').generate!(ctx())

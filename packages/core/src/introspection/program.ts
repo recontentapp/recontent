@@ -55,7 +55,7 @@ export function resolveInputs(
     return {
       entry,
       importPath: item.importPath,
-      ...(item.exclude !== undefined ? { exclude: item.exclude } : {}),
+      ...(item.exclude !== undefined ? { exclude: [...item.exclude] } : {}),
     }
   })
 

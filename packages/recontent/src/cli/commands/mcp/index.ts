@@ -9,6 +9,7 @@ import {
   TypeInfo,
   createSnapshot,
   mergeExtendedSnapshot,
+  sortGuides,
 } from '@recontentapp/core'
 import {
   Components,
@@ -21,7 +22,7 @@ import ts from 'typescript'
 
 import { collectLocalImports } from '../../config-graph.js'
 import { displayPath } from '../../utils/fs.js'
-import { findGitRoot } from '../../utils/paths.js'
+import { findGitRoot, isRelativeWithinRoot, safeRealpath, toPosix } from '../../utils/paths.js'
 import {
   addIntrospectionDsIdentity,
   addSnapshotDsIdentity,
@@ -44,7 +45,7 @@ import {
   LoadedSnapshot,
 } from '../inspect/index.js'
 import { FinalizedDsIdentity, runCheckUiOnSnapshot } from './check-ui.js'
-import { CheckUiExecution, CheckUiInput, createMcpServer } from './server.js'
+import { CheckUiExecution, CheckUiInput, createMcpServer, McpCapabilities } from './server.js'
 
 export type McpOptions = {
   cwd: string
@@ -68,6 +69,36 @@ function stampOf(files: Iterable<string>): string {
       return `${file}:${stats?.mtimeMs}:${stats?.size}`
     })
     .join('\n')
+}
+
+function findNearestPackageJson(file: string): string | undefined {
+  let dir = path.dirname(path.resolve(file))
+
+  while (true) {
+    const candidate = path.join(dir, 'package.json')
+
+    if (fs.existsSync(candidate)) {
+      return candidate
+    }
+
+    const parent = path.dirname(dir)
+
+    if (parent === dir) {
+      return undefined
+    }
+
+    dir = parent
+  }
+}
+
+function appendWarningsFooter(output: string, warnings: readonly { message: string }[]): string {
+  if (warnings.length === 0) {
+    return output
+  }
+
+  const lines = ['', 'Warnings:', ...warnings.map((w) => `- ${w.message}`)]
+
+  return `${output}${lines.join('\n')}`
 }
 
 function mergeSnapshotComponentsAndTypes(
@@ -124,7 +155,11 @@ type LocalState = {
   components?: { found?: Components; error?: string; stamp?: string }
   guides?: { found?: LoadedGuides; error?: string; stamp?: string }
   program?: ts.Program
-  dsIdentityCache?: { componentsStamp: string | undefined; value: FinalizedDsIdentity }
+  dsIdentityCache?: {
+    componentsStamp: string | undefined
+    value: FinalizedDsIdentity
+    generatedOutDirs: Set<string>
+  }
 }
 
 /**
@@ -133,7 +168,10 @@ type LocalState = {
  * component or guide does not reload the config. A project that is broken while
  * being edited answers with an error, and recovers once it is fixed.
  */
-function createLocalInspector(options: Extract<McpOptions, { configPath: string }>): {
+function createLocalInspector(
+  options: Extract<McpOptions, { configPath: string }>,
+  onCapabilities?: (caps: McpCapabilities) => void,
+): {
   load: (target: InspectTarget) => Promise<InspectExecution>
   checkUi: (input: CheckUiInput) => Promise<CheckUiExecution>
 } {
@@ -145,11 +183,16 @@ function createLocalInspector(options: Extract<McpOptions, { configPath: string 
     const extended = resolveExtendedProject(project)
     const annotations = collectCheckedAnnotations(project)
     const { patterns, error: patternsError } = project.config.patterns ? tryPatterns(project) : {}
+    const extendedPackageJson =
+      extended && project.config.extends && !isSnapshotFilePath(project.config.extends)
+        ? findNearestPackageJson(extended.file)
+        : undefined
     const configFiles = [
       ...new Set([
         ...collectLocalImports(configPath),
         configPath,
         ...(extended ? [extended.file] : []),
+        ...(extendedPackageJson ? [extendedPackageJson] : []),
       ]),
     ]
     const localSnapshot = createSnapshot(
@@ -162,6 +205,18 @@ function createLocalInspector(options: Extract<McpOptions, { configPath: string 
     const baseSnapshot = extended
       ? mergeExtendedSnapshot(localSnapshot, extended.snapshot, patterns)
       : localSnapshot
+
+    onCapabilities?.({
+      hasComponents: Boolean(
+        project.config.introspection ||
+        (extended?.snapshot.components !== undefined && extended.snapshot.components.length > 0),
+      ),
+      hasGuides: Boolean(
+        project.config.guides ||
+        (extended?.snapshot.guides !== undefined && extended.snapshot.guides.length > 0),
+      ),
+      hasPatterns: Boolean(baseSnapshot.patterns && baseSnapshot.patterns.length > 0),
+    })
 
     return {
       project,
@@ -178,11 +233,15 @@ function createLocalInspector(options: Extract<McpOptions, { configPath: string 
     }
   }
 
-  function introspectionStamp(found: Components) {
+  function introspectionStamp(found: Components, projectRoot: string) {
     const dirs = new Set<string>()
 
     for (const file of found.watch) {
-      dirs.add(path.dirname(file))
+      const dir = path.dirname(file)
+
+      if (dir !== projectRoot) {
+        dirs.add(dir)
+      }
     }
 
     return stampOf([...found.watch, ...dirs])
@@ -195,7 +254,7 @@ function createLocalInspector(options: Extract<McpOptions, { configPath: string 
   async function ensureComponents(current: LocalState): Promise<void> {
     const known = current.components
 
-    if (known?.found && known.stamp === introspectionStamp(known.found)) {
+    if (known?.found && known.stamp === introspectionStamp(known.found, current.project.root)) {
       return
     }
 
@@ -212,7 +271,7 @@ function createLocalInspector(options: Extract<McpOptions, { configPath: string 
     current.components = {
       found: components,
       error,
-      stamp: components && introspectionStamp(components),
+      stamp: components && introspectionStamp(components, current.project.root),
     }
     current.dsIdentityCache = undefined
   }
@@ -240,14 +299,43 @@ function createLocalInspector(options: Extract<McpOptions, { configPath: string 
     return state
   }
 
-  function getDsIdentity(current: LocalState, anchorRoot: string): FinalizedDsIdentity {
+  function getDsIdentity(
+    current: LocalState,
+    anchorRoot: string,
+  ): { value: FinalizedDsIdentity; generatedOutDirs: Set<string> } {
     const componentsStamp = current.components?.stamp
 
     if (current.dsIdentityCache && current.dsIdentityCache.componentsStamp === componentsStamp) {
-      return current.dsIdentityCache.value
+      return {
+        value: current.dsIdentityCache.value,
+        generatedOutDirs: current.dsIdentityCache.generatedOutDirs,
+      }
     }
 
     const dsState = createEmptyDsIdentity()
+    const generatedOutDirs = new Set<string>()
+    const realAnchor = safeRealpath(anchorRoot)
+    const realProjectRoot = safeRealpath(current.project.root)
+
+    for (const plugin of current.project.config.plugins) {
+      if (!plugin.outDir) {
+        continue
+      }
+
+      const relOutDir = toPosix(
+        path.relative(realAnchor, safeRealpath(path.resolve(realProjectRoot, plugin.outDir))),
+      )
+
+      if (
+        relOutDir &&
+        relOutDir !== '.' &&
+        relOutDir !== 'src' &&
+        isRelativeWithinRoot(relOutDir)
+      ) {
+        dsState.defaultExcludedDirs.add(relOutDir)
+        generatedOutDirs.add(relOutDir)
+      }
+    }
 
     if (current.extendedSnapshot) {
       const isLocalExtSnapshot =
@@ -279,9 +367,9 @@ function createLocalInspector(options: Extract<McpOptions, { configPath: string 
       current.baseSnapshot.patterns ?? [],
       current.baseSnapshot.patternConfig,
     )
-    current.dsIdentityCache = { componentsStamp, value: finalized }
+    current.dsIdentityCache = { componentsStamp, value: finalized, generatedOutDirs }
 
-    return finalized
+    return { value: finalized, generatedOutDirs }
   }
 
   return {
@@ -327,7 +415,7 @@ function createLocalInspector(options: Extract<McpOptions, { configPath: string 
                 map.set(g.id, g)
               }
 
-              return [...map.values()]
+              return sortGuides([...map.values()])
             })()
           : guides
       const loaded: LoadedSnapshot = {
@@ -347,9 +435,14 @@ function createLocalInspector(options: Extract<McpOptions, { configPath: string 
 
       const result = executeInspect(loaded, target, 'markdown', false)
 
-      if (result.ok) {
+      if (result.ok && result.warnings.length > 0) {
         for (const warning of result.warnings) {
           current.project.logger.warn(warning.message)
+        }
+
+        return {
+          ...result,
+          output: appendWarningsFooter(result.output, result.warnings),
         }
       }
 
@@ -393,6 +486,7 @@ function createLocalInspector(options: Extract<McpOptions, { configPath: string 
         ...current.baseSnapshot,
         ...mergedComponents,
       }
+      const { value: dsIdentity, generatedOutDirs } = getDsIdentity(current, anchorRoot)
 
       return runCheckUiOnSnapshot({
         snapshot: effectiveSnapshot,
@@ -400,15 +494,27 @@ function createLocalInspector(options: Extract<McpOptions, { configPath: string 
         anchorRoot,
         gitRoot: current.anchorGitRoot,
         input,
-        dsIdentity: getDsIdentity(current, anchorRoot),
+        dsIdentity,
+        generatedOutDirs,
         warnings,
       })
     },
   }
 }
 
+function snapshotCapabilities(snapshot: Snapshot): McpCapabilities {
+  return {
+    hasComponents: snapshot.components !== undefined && snapshot.components.length > 0,
+    hasGuides: snapshot.guides !== undefined && snapshot.guides.length > 0,
+    hasPatterns: snapshot.patterns !== undefined && snapshot.patterns.length > 0,
+  }
+}
+
 /** Reads the published snapshot again when its file changes. */
-function createHeadlessInspector(options: Extract<McpOptions, { from: string }>): {
+function createHeadlessInspector(
+  options: Extract<McpOptions, { from: string }>,
+  onCapabilities?: (caps: McpCapabilities) => void,
+): {
   load: (target: InspectTarget) => Promise<InspectExecution>
   checkUi: (input: CheckUiInput) => Promise<CheckUiExecution>
   hasComponents: boolean
@@ -420,10 +526,16 @@ function createHeadlessInspector(options: Extract<McpOptions, { from: string }>)
   const anchorGitRoot = findGitRoot(anchorRoot)
   // Eagerly, so that a missing package or a bad snapshot stops the server before it serves.
   let { loaded, file } = loadHeadlessSnapshot(from, cwd)
-  const hasComponents = loaded.snapshot.components !== undefined
-  const hasGuides = loaded.snapshot.guides !== undefined
-  const hasPatterns = loaded.snapshot.patterns !== undefined && loaded.snapshot.patterns.length > 0
-  let stamp = stampOf([file])
+  const { hasComponents, hasGuides, hasPatterns } = snapshotCapabilities(loaded.snapshot)
+  const isPackageSource = !isSnapshotFilePath(from)
+
+  function stampTargets(): string[] {
+    const pkgJson = isPackageSource ? findNearestPackageJson(file) : undefined
+
+    return pkgJson ? [file, pkgJson] : [file]
+  }
+
+  let stamp = stampOf(stampTargets())
   let broken: unknown
   let cachedDsIdentity: FinalizedDsIdentity | undefined
 
@@ -449,14 +561,15 @@ function createHeadlessInspector(options: Extract<McpOptions, { from: string }>)
   }
 
   function refreshIfNeeded(): unknown {
-    const current = stampOf([file])
+    const current = stampOf(stampTargets())
 
     if (current !== stamp || broken) {
       try {
         ;({ loaded, file } = loadHeadlessSnapshot(from, cwd))
-        stamp = stampOf([file])
+        stamp = stampOf(stampTargets())
         broken = undefined
         cachedDsIdentity = undefined
+        onCapabilities?.(snapshotCapabilities(loaded.snapshot))
       } catch (error) {
         broken = error
 
@@ -505,9 +618,14 @@ export async function runMcp(options: McpOptions): Promise<void> {
   let hasComponents = true
   let hasGuides = true
   let hasPatterns = true
+  let syncCapabilities: ((caps: McpCapabilities) => void) | undefined
+
+  function handleCapabilities(caps: McpCapabilities): void {
+    syncCapabilities?.(caps)
+  }
 
   if ('from' in options) {
-    const headless = createHeadlessInspector(options)
+    const headless = createHeadlessInspector(options, handleCapabilities)
     load = headless.load
     checkUiFn = headless.checkUi
     hasComponents = headless.hasComponents
@@ -519,7 +637,7 @@ export async function runMcp(options: McpOptions): Promise<void> {
     }
 
     // Loaded with the first request, so that the handshake never waits for it.
-    const local = createLocalInspector(options)
+    const local = createLocalInspector(options, handleCapabilities)
     load = local.load
     checkUiFn = local.checkUi
   }
@@ -547,11 +665,14 @@ export async function runMcp(options: McpOptions): Promise<void> {
     hasComponents,
     hasGuides,
     hasPatterns,
+    onCapabilitiesSync: (sync) => {
+      syncCapabilities = sync
+    },
   })
 
   // stdout belongs to the protocol: a config that logs must not corrupt it.
-  const { log, info } = console
-  console.log = console.info = console.error
+  const { log, info, debug, dir, table } = console
+  console.log = console.info = console.debug = console.dir = console.table = console.error
   let onClose: (() => void) | undefined
 
   try {
@@ -571,6 +692,9 @@ export async function runMcp(options: McpOptions): Promise<void> {
 
     console.log = log
     console.info = info
+    console.debug = debug
+    console.dir = dir
+    console.table = table
     await server.close()
   }
 }

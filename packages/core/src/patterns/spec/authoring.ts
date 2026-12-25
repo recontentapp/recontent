@@ -596,9 +596,12 @@ export type UntypedPatternNodeInput = UntypedPatternNodeSelectorFields & {
   order?: 'strict' | 'any'
   strictSlots?: boolean
   condition?: UntypedRuleConditionInput
-  ownedByParent?: boolean
-  inProp?: string | readonly string[]
-  depth?: AnatomyMatchDepth
+  /** Child-only: disallowed on the root anatomy node. */
+  ownedByParent?: never
+  /** Child-only: disallowed on the root anatomy node. */
+  inProp?: never
+  /** Child-only: disallowed on the root anatomy node. */
+  depth?: never
   stopAt?: UntypedNodeSelectorInput
   message?: string
   suggestion?: string

@@ -216,12 +216,12 @@ export function annotateThemeTarget(
 }
 
 export function typescript(options: TypeScriptPluginOptions): RecontentPlugin {
-  return outputPlugin(
-    'recontent:typescript',
-    ['tokens'],
-    options,
-    generateTypeScriptFiles,
-    themeNameDiagnostics('typescript'),
-    (ctx) => annotateThemeTarget(ctx, 'ts'),
-  )
+  return outputPlugin({
+    name: 'recontent:typescript',
+    outDir: options.outDir,
+    dependsOn: ['tokens'],
+    validate: themeNameDiagnostics('typescript'),
+    annotate: (ctx) => annotateThemeTarget(ctx, 'ts'),
+    generate: (ctx) => generateTypeScriptFiles(ctx, options),
+  })
 }

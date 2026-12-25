@@ -238,7 +238,9 @@ function mergeThemeAxes(
         name: axis.name,
         default: axis.default,
         ...(description !== undefined ? { description } : {}),
-        contexts: unionStringArrays(prev.contexts, axis.contexts) ?? [],
+        contexts: (unionStringArrays(prev.contexts, axis.contexts) ?? []).filter(
+          (context) => context !== axis.default,
+        ),
       })
     } else {
       byName.set(axis.name, { ...axis, contexts: [...axis.contexts] })

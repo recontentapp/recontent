@@ -5,7 +5,7 @@ import {
   defineSystemTokens,
   tokens,
 } from "recontent";
-import { css, designMD, docs, dtcg } from "recontent/plugins";
+import { css, designMd, docs, dtcg } from "recontent/plugins";
 
 const ref = defineReferenceTokens({
   color: {
@@ -35,6 +35,6 @@ export default defineConfig({
     css({ outDir: "dist" }),
     dtcg({ outDir: "dist" }),
     docs({ outDir: "dist" }),
-    designMD({ outDir: "dist" }),
+    designMd({ outDir: "dist" }),
   ],
 });

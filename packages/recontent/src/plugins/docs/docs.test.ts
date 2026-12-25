@@ -564,7 +564,7 @@ describe('components', () => {
       components: [button],
       logger: { ...withComponents.logger, warn: (message: string) => warnings.push(message) },
     }
-    const storybook = { outDir: 'storybook-static', url: 'http://localhost:6006/', root: 'ui' }
+    const storybook = { buildDir: 'storybook-static', url: 'http://localhost:6006/', root: 'ui' }
 
     test('embeds the stories of the @stories files, one tab each, in index order', () => {
       const html = renderCtx(ctx, { storybook })
@@ -592,7 +592,7 @@ describe('components', () => {
       ])
 
       warnings.length = 0
-      expect(renderCtx(ctx, { storybook: { ...storybook, outDir: 'missing' } })).not.toContain(
+      expect(renderCtx(ctx, { storybook: { ...storybook, buildDir: 'missing' } })).not.toContain(
         '<h4>Stories</h4>',
       )
       expect(warnings).toEqual([expect.stringContaining('missing/index.json')])

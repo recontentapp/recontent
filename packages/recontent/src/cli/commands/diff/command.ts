@@ -1,4 +1,4 @@
-import { Command, Option } from 'commander'
+import { Command, CommanderError, Option } from 'commander'
 
 import { CliContext, NO_CACHE_HELP } from '../../context.js'
 import { DIFF_FORMATS, DiffFormat, formatDiffError } from './format.js'
@@ -33,12 +33,18 @@ export function registerDiffCommand(program: Command, cli: CliContext): void {
         try {
           globals = cli.resolveGlobalOptions()
         } catch (error) {
+          if (error instanceof CommanderError) {
+            throw error
+          }
+
           if (options.format !== 'json') {
             throw error
           }
 
           cli.reportFatalError(error)
-          console.log(formatDiffError(error instanceof Error ? error.message : String(error)))
+          process.stdout.write(
+            `${formatDiffError(error instanceof Error ? error.message : String(error))}\n`,
+          )
           process.exitCode = 1
 
           return

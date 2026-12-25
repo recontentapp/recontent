@@ -8,7 +8,7 @@ Recontent types your design tokens, introspects your React components and serves
 
 - **Tokens:** Typed layers and themes, with aliases that survive the build. Dark mode, density or a rebrand override values, never component code
 - **Components:** Introspected from your own TypeScript and documented with JSDoc where they live
-- **Patterns:** Typed component anatomies and static conformance rules checked across TSX, JSX, CSS, and Vanilla Extract with `recontent check`
+- **Patterns:** Typed component anatomies and static conformance rules checked across TSX, JSX, CSS, and vanilla-extract with `recontent check`
 - **Agents:** `recontent inspect` gives exact props, tokens, patterns, and usage notes so agents stop guessing, `DESIGN.md` loads up front, and `--from` / `extends` work for apps that install your design system from npm
 - **Guardrails:** `recontent check` catches raw HTML, hardcoded styles, and broken component compositions, `recontent diff` catches breaking token, prop, and pattern changes, and `build --check` keeps generated files honest
 
@@ -37,7 +37,7 @@ import {
   defineTheme,
   tokens,
 } from 'recontent'
-import { contrast, css, designMD } from 'recontent/plugins'
+import { contrast, css, designMd } from 'recontent/plugins'
 
 // Raw values: the vocabulary
 const ref = defineReferenceTokens({
@@ -70,7 +70,7 @@ export default defineConfig({
   introspection: { entry: 'src/components/index.ts', importPath: '@acme/ds' },
   plugins: [
     css({ outDir: 'src/generated' }),
-    designMD({ outDir: '.' }),
+    designMd({ outDir: '.' }),
     contrast({
       rules: [{ foreground: 'system.color.text', background: 'system.color.background' }],
     }),

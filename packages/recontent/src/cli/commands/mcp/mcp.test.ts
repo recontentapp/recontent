@@ -332,7 +332,7 @@ export default defineConfig({
             }
           `,
         },
-        pattern: ['no-nested-dialog'],
+        patterns: ['no-nested-dialog'],
       }),
     )
     expect(filteredCheck).toContain('no-nested-dialog')

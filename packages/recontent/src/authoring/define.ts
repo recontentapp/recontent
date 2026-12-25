@@ -142,9 +142,14 @@ function walkAndStamp(input: unknown, path: string[], layer: TokenLayer, depth =
     return result
   }
 
-  Object.defineProperty(result, '_kind', { value: 'group', enumerable: false })
+  Object.defineProperties(result, {
+    _kind: { value: 'group', enumerable: false },
+    _path: { value: path, enumerable: false },
+  })
 
-  return withScaleMethods(result, input)
+  const isAlias = (input as { _path?: string[] })._path !== undefined
+
+  return withScaleMethods(result, isAlias ? getAliasMetadata(input) : input)
 }
 
 const INVALID_NAME_CHARS = /[.{}:\t\r\n;]/
@@ -228,7 +233,9 @@ function collectEntries(
   }
 
   if (isTokenGroup(node)) {
-    const metadata = metadataFields(node)
+    const groupPath = (node as { _path?: string[] })._path
+    const isUnstampedAlias = groupPath !== undefined && pathKey(groupPath) !== pathKey(path)
+    const metadata = metadataFields(isUnstampedAlias ? getAliasMetadata(node) : node)
 
     if (Object.keys(metadata).length > 0) {
       groups.set(pathKey(path), { path, layer, ...metadata })
@@ -269,7 +276,7 @@ export type DefineConfigInput = {
     components?: TokenTree
   }
   themes?: DefineThemesInput
-  plugins?: RecontentPlugin | RecontentPlugin[]
+  plugins?: RecontentPlugin | readonly RecontentPlugin[]
   logLevel?: LogLevel
   introspection?: IntrospectionConfigInput
   guides?: GuidesConfigInput
@@ -277,13 +284,13 @@ export type DefineConfigInput = {
 }
 
 function normalizePlugins(
-  plugins: RecontentPlugin | RecontentPlugin[] | undefined,
+  plugins: RecontentPlugin | readonly RecontentPlugin[] | undefined,
 ): RecontentPlugin[] {
   if (!plugins) {
     return []
   }
 
-  const list = Array.isArray(plugins) ? plugins : [plugins]
+  const list = Array.isArray(plugins) ? Array.from(plugins) : [plugins]
 
   for (const plugin of list) {
     if (
@@ -334,7 +341,7 @@ function normalizePlugins(
 function validateImportPath(importPath: unknown, label: string): ImportPathConfig {
   const valid =
     typeof importPath === 'string'
-      ? importPath !== ''
+      ? importPath.trim() !== ''
       : typeof importPath === 'object' &&
         importPath !== null &&
         typeof (importPath as { root?: unknown }).root === 'string' &&
@@ -356,11 +363,17 @@ function validateExclude(exclude: unknown, label: string): string[] | undefined 
     return undefined
   }
 
-  if (!Array.isArray(exclude) || exclude.some((n) => typeof n !== 'string')) {
-    throw new Error(`defineConfig's \`${label}\` must be an array of export names.`)
+  if (!Array.isArray(exclude)) {
+    throw new TypeError(`defineConfig's \`${label}\` must be an array of non-empty export names.`)
   }
 
-  return exclude
+  const dense = Array.from(exclude)
+
+  if (dense.some((n) => typeof n !== 'string' || n.trim() === '')) {
+    throw new Error(`defineConfig's \`${label}\` must be an array of non-empty export names.`)
+  }
+
+  return dense
 }
 
 function normalizeIntrospection(
@@ -376,7 +389,7 @@ function normalizeIntrospection(
 
   const { tsconfig, exclude } = introspection
 
-  if (tsconfig !== undefined && (typeof tsconfig !== 'string' || tsconfig === '')) {
+  if (tsconfig !== undefined && (typeof tsconfig !== 'string' || tsconfig.trim() === '')) {
     throw new Error("defineConfig's `introspection.tsconfig` must be a non-empty string.")
   }
 
@@ -392,14 +405,14 @@ function normalizeIntrospection(
         throw new Error("defineConfig's `introspection.entries` must contain at least one entry.")
       }
 
-      entries = rawEntries.map((item, index) => {
+      entries = Array.from(rawEntries).map((item, index) => {
         if (typeof item !== 'object' || item === null) {
           throw new Error(
             `defineConfig's \`introspection.entries[${index}]\` must be an object with \`entry\` and \`importPath\`.`,
           )
         }
 
-        if (typeof item.entry !== 'string' || item.entry === '') {
+        if (typeof item.entry !== 'string' || item.entry.trim() === '') {
           throw new Error(
             `defineConfig's \`introspection.entries[${index}].entry\` must be a non-empty string.`,
           )
@@ -431,7 +444,7 @@ function normalizeIntrospection(
           )
         }
 
-        if (typeof entry !== 'string' || entry === '') {
+        if (typeof entry !== 'string' || entry.trim() === '') {
           throw new Error(
             `defineConfig's \`introspection.entries[${JSON.stringify(importPath)}]\` must be a non-empty entry path.`,
           )
@@ -447,7 +460,7 @@ function normalizeIntrospection(
   } else {
     const single = introspection as { entry?: unknown; importPath?: unknown }
 
-    if (typeof single.entry !== 'string' || single.entry === '') {
+    if (typeof single.entry !== 'string' || single.entry.trim() === '') {
       throw new Error("defineConfig's `introspection.entry` must be a non-empty string.")
     }
 
@@ -503,18 +516,33 @@ function normalizeGuides(
     )
   }
 
-  const include = normalizeList(guides.include, 'guides.include')
-  const { exclude } = guides
+  const guidesObj = guides as { include?: unknown; exclude?: unknown }
+  const include = normalizeList(guidesObj.include, 'guides.include')
+  const { exclude } = guidesObj
 
   if (exclude !== undefined) {
+    if (typeof exclude === 'string') {
+      if (exclude.trim() === '') {
+        throw new Error(
+          "defineConfig's `guides.exclude` must be a non-empty string or array of non-empty strings.",
+        )
+      }
+
+      return { include, exclude: [exclude] }
+    }
+
     if (!Array.isArray(exclude)) {
-      throw new TypeError("defineConfig's `guides.exclude` must be an array of non-empty strings.")
+      throw new TypeError(
+        "defineConfig's `guides.exclude` must be a non-empty string or array of non-empty strings.",
+      )
     }
 
     const denseExclude = Array.from(exclude)
 
     if (denseExclude.some((entry) => typeof entry !== 'string' || entry.trim() === '')) {
-      throw new Error("defineConfig's `guides.exclude` must be an array of non-empty strings.")
+      throw new Error(
+        "defineConfig's `guides.exclude` must be a non-empty string or array of non-empty strings.",
+      )
     }
 
     return {
@@ -768,7 +796,10 @@ function normalizeThemes(input?: DefineThemesInput): ThemeAxis[] {
 
     if (
       !isThemeAxisDefinition(rawAxis) &&
-      (typeof rawAxis !== 'object' || rawAxis === null || Array.isArray(rawAxis))
+      (typeof rawAxis !== 'object' ||
+        rawAxis === null ||
+        Array.isArray(rawAxis) ||
+        rawAxis instanceof Map)
     ) {
       throw new Error(
         `Invalid theme "${axisName}": expected a ThemeOverride from defineTheme() or a theme axis.`,
@@ -820,7 +851,79 @@ function normalizeThemes(input?: DefineThemesInput): ThemeAxis[] {
   return axes
 }
 
+const VALID_CONFIG_KEYS = new Set([
+  'extends',
+  'tokens',
+  'themes',
+  'plugins',
+  'logLevel',
+  'introspection',
+  'guides',
+  'patterns',
+])
+
+const CONFIG_KEY_SUGGESTIONS: Record<string, string> = {
+  components: 'introspection',
+  theme: 'themes',
+  plugin: 'plugins',
+  guide: 'guides',
+  pattern: 'patterns',
+  token: 'tokens',
+}
+
+const VALID_TOKEN_LAYER_KEYS = new Set(['ref', 'system', 'components'])
+
+const TOKEN_LAYER_SUGGESTIONS: Record<string, string> = {
+  component: 'components',
+  semantic: 'system',
+  reference: 'ref',
+  primitive: 'ref',
+  primitives: 'ref',
+}
+
+function validateConfigShape(input: unknown): asserts input is DefineConfigInput {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    throw new Error('defineConfig expects a configuration object.')
+  }
+
+  for (const key of Object.keys(input)) {
+    if (!VALID_CONFIG_KEYS.has(key)) {
+      const suggestion = CONFIG_KEY_SUGGESTIONS[key]
+      const hint = suggestion ? ` Did you mean "${suggestion}"?` : ''
+      throw new Error(`Unknown option "${key}" in defineConfig().${hint}`)
+    }
+  }
+
+  const tokens = (input as { tokens?: unknown }).tokens
+
+  if (tokens !== undefined) {
+    if (
+      typeof tokens !== 'object' ||
+      tokens === null ||
+      Array.isArray(tokens) ||
+      isTokenLeaf(tokens) ||
+      isTokenScale(tokens) ||
+      isTokenGroup(tokens)
+    ) {
+      throw new Error(
+        "defineConfig's `tokens` must be an object with optional `ref`, `system`, and/or `components` layers.",
+      )
+    }
+
+    for (const key of Object.keys(tokens)) {
+      if (!VALID_TOKEN_LAYER_KEYS.has(key)) {
+        const suggestion = TOKEN_LAYER_SUGGESTIONS[key]
+        const hint = suggestion
+          ? ` Did you mean "${suggestion}"?`
+          : ' Expected layer keys: "ref", "system", and/or "components" (e.g. `tokens: { ref, system }`).'
+        throw new Error(`Unknown key "${key}" in defineConfig's \`tokens\`.${hint}`)
+      }
+    }
+  }
+}
+
 export function defineConfig(input: DefineConfigInput): Config {
+  validateConfigShape(input)
   const themes = normalizeThemes(input.themes)
 
   const registry: TokenRegistry = new Map()

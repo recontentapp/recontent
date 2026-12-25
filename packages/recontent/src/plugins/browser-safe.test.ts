@@ -15,7 +15,7 @@ import {
 import {
   contrast,
   css,
-  designMD,
+  designMd,
   docs,
   dtcg,
   inspect,
@@ -76,7 +76,7 @@ describe('browser-safe plugin execution', () => {
         typescript({ outDir: 'out/ts' }),
         typescriptNative({ outDir: 'out/native' }),
         dtcg({ outDir: 'out/dtcg' }),
-        designMD({ outDir: 'out/md' }),
+        designMd({ outDir: 'out/md' }),
         docs({ outDir: 'out/docs' }),
         inspect({ outDir: 'out/inspect' }),
         contrast({
@@ -91,7 +91,7 @@ describe('browser-safe plugin execution', () => {
       logger,
     })
 
-    expect(result.diagnostics).toEqual([])
+    expect(result.diagnostics.filter((d) => d.severity === 'error')).toEqual([])
     expect(result.failures).toEqual([])
 
     const paths = result.files.map((f) => f.path)

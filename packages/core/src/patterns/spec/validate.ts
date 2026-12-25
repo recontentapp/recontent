@@ -780,14 +780,28 @@ function validatePatternNode(value: unknown, fieldPath: string, isRoot = true): 
     return `${fieldPath}.allowConditional: expected boolean, got ${formatValueForDiagnostic(value.allowConditional)}.`
   }
 
-  if (value.ownedByParent !== undefined && typeof value.ownedByParent !== 'boolean') {
-    return `${fieldPath}.ownedByParent: expected boolean, got ${formatValueForDiagnostic(value.ownedByParent)}.`
+  if (value.ownedByParent !== undefined) {
+    if (isRoot) {
+      return `${fieldPath}.ownedByParent: "ownedByParent" is only supported on child anatomy nodes.`
+    }
+
+    if (typeof value.ownedByParent !== 'boolean') {
+      return `${fieldPath}.ownedByParent: expected boolean, got ${formatValueForDiagnostic(value.ownedByParent)}.`
+    }
+  }
+
+  if (value.inProp !== undefined && isRoot) {
+    return `${fieldPath}.inProp: "inProp" is only supported on child anatomy nodes.`
   }
 
   const inPropErr = validateInProp(value.inProp, `${fieldPath}.inProp`)
 
   if (inPropErr) {
     return inPropErr
+  }
+
+  if (value.depth !== undefined && isRoot) {
+    return `${fieldPath}.depth: "depth" is only supported on child anatomy nodes.`
   }
 
   const depthErr = validateAnatomyMatchDepth(value.depth, `${fieldPath}.depth`)
@@ -1183,36 +1197,43 @@ export function resolvePatterns(config: NormalizedPatternsConfig): ResolvedPatte
   }
 
   const hasOverrides = config.overrides && Object.keys(config.overrides).length > 0
+  const hasIgnorePatterns = Boolean(config.ignorePatterns && config.ignorePatterns.length > 0)
+  const hasTransparentComponents = Boolean(
+    config.transparentComponents && config.transparentComponents.length > 0,
+  )
+  const hasUnwrapComponents = Boolean(config.unwrapComponents && config.unwrapComponents.length > 0)
+  const hasBoundaryComponents = Boolean(
+    config.boundaryComponents && config.boundaryComponents.length > 0,
+  )
+  const hasNonVisualComponents = Boolean(
+    config.nonVisualComponents && config.nonVisualComponents.length > 0,
+  )
   const patternConfig: PatternConfig | undefined =
-    (config.ignorePatterns && config.ignorePatterns.length > 0) ||
-    config.transparentComponents ||
-    config.unwrapComponents ||
-    config.boundaryComponents ||
+    hasIgnorePatterns ||
+    hasTransparentComponents ||
+    hasUnwrapComponents ||
+    hasBoundaryComponents ||
     config.transparentHtmlTags ||
     config.interactiveHtmlTags ||
-    config.nonVisualComponents ||
+    hasNonVisualComponents ||
     hasOverrides ||
     config.maxInlineDepth !== undefined ||
     config.maxInlinedNodes !== undefined
       ? {
-          ...(config.ignorePatterns && config.ignorePatterns.length > 0
-            ? { ignorePatterns: [...config.ignorePatterns] }
+          ...(hasIgnorePatterns ? { ignorePatterns: [...config.ignorePatterns!] } : {}),
+          ...(hasTransparentComponents
+            ? { transparentComponents: [...config.transparentComponents!] }
             : {}),
-          ...(config.transparentComponents
-            ? { transparentComponents: [...config.transparentComponents] }
-            : {}),
-          ...(config.unwrapComponents ? { unwrapComponents: [...config.unwrapComponents] } : {}),
-          ...(config.boundaryComponents
-            ? { boundaryComponents: [...config.boundaryComponents] }
-            : {}),
+          ...(hasUnwrapComponents ? { unwrapComponents: [...config.unwrapComponents!] } : {}),
+          ...(hasBoundaryComponents ? { boundaryComponents: [...config.boundaryComponents!] } : {}),
           ...(config.transparentHtmlTags
             ? { transparentHtmlTags: [...config.transparentHtmlTags] }
             : {}),
           ...(config.interactiveHtmlTags
             ? { interactiveHtmlTags: [...config.interactiveHtmlTags] }
             : {}),
-          ...(config.nonVisualComponents
-            ? { nonVisualComponents: [...config.nonVisualComponents] }
+          ...(hasNonVisualComponents
+            ? { nonVisualComponents: [...config.nonVisualComponents!] }
             : {}),
           ...(hasOverrides ? { overrides: { ...config.overrides } } : {}),
           ...(config.maxInlineDepth !== undefined ? { maxInlineDepth: config.maxInlineDepth } : {}),

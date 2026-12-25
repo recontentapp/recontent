@@ -6,7 +6,7 @@ import {
   defineSystemTokens,
   tokens,
 } from 'recontent'
-import { designMD, inspect } from 'recontent/plugins'
+import { designMd, inspect } from 'recontent/plugins'
 
 const ref = defineReferenceTokens({
   color: {
@@ -63,5 +63,5 @@ export default defineConfig({
   patterns: definePatterns({
     patterns: [buttonGuardrails],
   }),
-  plugins: [designMD({ outDir: 'docs' }), inspect({ outDir: 'dist' })],
+  plugins: [designMd({ outDir: 'docs' }), inspect({ outDir: 'dist' })],
 })

@@ -369,20 +369,57 @@ function cssThemeContexts(
   return contexts
 }
 
+export function cssCollisionDiagnostics(
+  registry: TokenRegistry | undefined,
+  prefix?: string,
+): PluginDiagnostic[] {
+  if (!registry) {
+    return []
+  }
+
+  const diagnostics: PluginDiagnostic[] = []
+  const owners = new Map<string, string>()
+  const resolveGradient = makeGradientResolver(registry)
+
+  for (const entry of registry.values()) {
+    const decls = entryDeclarations(entry, prefix, resolveGradient)
+    const entryPathKey = entry.path.join('.')
+
+    for (const varName of Object.keys(decls)) {
+      const existingOwner = owners.get(varName)
+
+      if (existingOwner && existingOwner !== entryPathKey) {
+        diagnostics.push({
+          severity: 'error',
+          path: entry.path,
+          message: `CSS custom property collision at "${varName}": both "${existingOwner}" and "${entryPathKey}" map to it.`,
+        })
+      } else {
+        owners.set(varName, entryPathKey)
+      }
+    }
+  }
+
+  return diagnostics
+}
+
 export function css(options: CssPluginOptions): RecontentPlugin {
-  return outputPlugin(
-    'recontent:css',
-    ['tokens'],
-    options,
-    generateCssFiles,
-    (ctx) => cssOptionDiagnostics(options, ctx?.themes ?? []),
-    (ctx: PluginAnnotationContext): PluginAnnotation => {
+  return outputPlugin({
+    name: 'recontent:css',
+    outDir: options.outDir,
+    dependsOn: ['tokens'],
+    validate: (ctx) => [
+      ...cssOptionDiagnostics(options, ctx?.themes ?? []),
+      ...cssCollisionDiagnostics(ctx.registry, options.prefix),
+    ],
+    annotate: (ctx: PluginAnnotationContext): PluginAnnotation => {
       const contexts = cssThemeContexts(ctx.themes, options)
 
       return {
-        ...(options.prefix ? { cssPrefix: options.prefix } : {}),
+        cssPrefix: options.prefix ?? '',
         ...(Object.keys(contexts).length > 0 ? { themes: { target: 'css', contexts } } : {}),
       }
     },
-  )
+    generate: (ctx) => generateCssFiles(ctx, options),
+  })
 }

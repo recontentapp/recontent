@@ -7,7 +7,7 @@ import {
   defineThemeAxis,
   tokens,
 } from 'recontent'
-import { contrast, designMD, docs, inspect, tailwind } from 'recontent/plugins'
+import { contrast, designMd, docs, inspect, tailwind } from 'recontent/plugins'
 
 import { formComposition } from './patterns/forms.pattern'
 import { definePatterns } from './patterns/helpers'
@@ -292,10 +292,10 @@ export default defineConfig({
       outDir: 'docs',
       title: 'Design system',
       color: '#4f46e5',
-      storybook: { outDir: 'storybook-static', url: 'https://example-storybook.recontent.app/' },
+      storybook: { buildDir: 'storybook-static', url: 'https://example-storybook.recontent.app/' },
       gitBaseUrl: 'https://github.com/recontentapp/recontent/blob/master/apps/tailwind-playground',
     }),
-    designMD({
+    designMd({
       outDir: 'docs',
       title: 'Design system',
       description:

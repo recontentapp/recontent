@@ -306,7 +306,10 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
       if (diag.severity === 'error') {
         patternValidationErrors += 1
         validationErrors.push(diag.message)
-        process.stderr.write(`error: ${diag.message}\n`)
+
+        if (emitWarningsToStderr) {
+          process.stderr.write(`error: ${diag.message}\n`)
+        }
       } else {
         patternValidationWarnings += 1
         validationWarnings.push(diag.message)
@@ -439,7 +442,12 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
   }
 
   for (const parseErr of extraction.diagnostics.parseErrors) {
-    process.stderr.write(`warning: could not parse ${parseErr.file}: ${parseErr.message}\n`)
+    const msg = `could not parse ${parseErr.file}: ${parseErr.message}`
+    validationWarnings.push(msg)
+
+    if (emitWarningsToStderr) {
+      process.stderr.write(`warning: ${msg}\n`)
+    }
   }
 
   if (extraction.diagnostics.inlineBudgetExceeded) {

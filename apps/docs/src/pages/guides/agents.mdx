@@ -31,7 +31,7 @@ recontent init --mcp cursor --skill
 recontent init --from @acme/ds --skill
 ```
 
-If you also want an up-front design system summary, configure [`introspection`](/guides/introspecting-components) and add `designMD()`:
+If you also want an up-front design system summary, configure [`introspection`](/guides/introspecting-components) and add `designMd()`:
 
 ```ts twoslash
 // [!include ~/snippets/design-md.config.ts]
@@ -47,14 +47,17 @@ For reference, here is the managed block `recontent init --agents-md` writes for
 Use Recontent as the source of truth for this project's design system. Do not guess component props, token names, or raw CSS values. Read `docs/DESIGN.md` first.
 
 ```bash
-recontent inspect                    # overview: themes, token layers, component names, patterns
-recontent inspect components <Name>  # exact import, props, defaults, usage notes, and related patterns
-recontent inspect patterns [id]      # composition patterns, anatomy, and enforceable rules
+recontent inspect                    # overview: themes, token layers, components, guides, patterns
+recontent inspect components <Name>  # exact import, props, defaults, usage notes, and patterns
+recontent inspect patterns [id]      # composition patterns, anatomy, and rules
 recontent inspect tokens <group>     # token values, CSS variables, and theme overrides
 recontent inspect types <Name>       # project TypeScript types referenced by props
+recontent inspect guides [id]        # non-component APIs, hooks, patterns, and conventions
 recontent inspect search <query>     # search by keyword, CSS variable, or raw value
 recontent check --affected           # verify modified UI files against patterns and tokens
 ```
+
+Avoid items in `Deprecated (do not use)` sections and follow their replacement guidance.
 
 Do not edit generated files directly; run `recontent build` instead.
 ````
@@ -84,7 +87,7 @@ recontent mcp                     # serve the local config
 recontent mcp --from @acme/ds     # serve an installed package's snapshot
 ```
 
-The server reloads when the config, a component, or the snapshot changes. Prefer the CLI when the agent can run commands: it needs no client configuration.
+The server reloads when the config, a component, a guide, or the snapshot changes. Prefer the CLI when the agent can run commands: it needs no client configuration.
 
 ## Recovering from mistakes
 

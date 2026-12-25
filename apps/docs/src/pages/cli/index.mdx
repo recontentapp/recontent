@@ -15,7 +15,7 @@ recontent [options] <command>
 | ------------------------- | ---------------------------------------------------------------------------------------------- |
 | [`init`](/cli/init)       | Scaffold a `recontent.config.ts` and configure coding agents.                                  |
 | [`build`](/cli/build)     | Run the configured plugins and write their output.                                             |
-| [`check`](/cli/check)     | Check TSX, JSX, CSS, and Vanilla Extract files against composition patterns and design tokens. |
+| [`check`](/cli/check)     | Check TSX, JSX, CSS, and vanilla-extract files against composition patterns and design tokens. |
 | [`diff`](/cli/diff)       | Compare the config's tokens, components, types, and patterns against a previous git revision.  |
 | [`inspect`](/cli/inspect) | Browse the tokens, components, types, guides, and patterns the project defines.                |
 | [`mcp`](/cli/mcp)         | Serve the design system and UI conformance checks to coding agents over MCP.                   |
@@ -63,10 +63,10 @@ Any other value causes an error.
 
 ## Exit codes
 
-| Code | Meaning                                                                                                                                                                                                     |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`  | Success, or help and version output.                                                                                                                                                                        |
-| `1`  | Failure: `check` violations (or stale baseline with `--fail-on-stale-baseline`), build or `build --check` errors, broken project in `inspect`, existing file in `init` without `--force`, or `diff` errors. |
-| `2`  | `inspect` found no match for the requested path, name, type, theme, or pattern; or `check` encountered a usage, config, snapshot, baseline, or git error.                                                   |
+| Code | Meaning                                                                                                                                                                         |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | Success, or help and version output.                                                                                                                                            |
+| `1`  | Failure: `check` violations or pattern errors, `build` or `diff` errors, broken project or `--fail-on-undocumented` in `inspect`, existing file in `init`, or bad `mcp` config. |
+| `2`  | `inspect` found no match for the requested path, name, id, category, type, theme, or pattern; or `check` encountered a usage, config, snapshot, baseline, or git error.         |
 
 Warnings never change the exit code.

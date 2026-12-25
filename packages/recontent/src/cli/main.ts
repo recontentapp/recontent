@@ -42,7 +42,7 @@ const program = new Command()
 program
   .name('recontent')
   .description(
-    'Define design tokens once in recontent.config.ts, then generate the outputs your project consumes (CSS, DTCG, docs, ...) with plugins.',
+    'Design system toolchain: define tokens, introspect components, author guides and composition patterns, generate outputs with plugins, and run inspect, diff, check, or mcp.',
   )
   .version(packageJson.version)
   .option(
@@ -82,10 +82,11 @@ function handleFatalCliError(error: unknown): void {
     process.exit(0)
   }
 
-  if (isCheckSubcommand(argv)) {
-    const message = error instanceof Error ? error.message : String(error)
-    cli.reportFatalError(error)
+  const subcommand = getSubcommandName(argv)
+  const message = error instanceof Error ? error.message : String(error)
+  cli.reportFatalError(error)
 
+  if (subcommand === 'check') {
     if (isJsonFormat(argv)) {
       process.stdout.write(`${formatCheckErrorJson(message)}\n`)
     }
@@ -95,7 +96,14 @@ function handleFatalCliError(error: unknown): void {
     return
   }
 
-  cli.reportFatalError(error)
+  if (isJsonFormat(argv)) {
+    if (subcommand === 'diff') {
+      process.stdout.write(`${formatDiffError(message)}\n`)
+    } else if (subcommand === 'inspect') {
+      process.stdout.write(`${formatInspectErrorJson([{ message }])}\n`)
+    }
+  }
+
   process.exitCode = 1
 }
 
@@ -124,10 +132,6 @@ function getSubcommandName(args: readonly string[]): string | undefined {
   }
 
   return undefined
-}
-
-function isCheckSubcommand(args: readonly string[]): boolean {
-  return getSubcommandName(args) === 'check'
 }
 
 function isJsonFormat(args: readonly string[]): boolean {

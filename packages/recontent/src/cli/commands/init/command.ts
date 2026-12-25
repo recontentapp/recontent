@@ -26,6 +26,8 @@ type InitCliOptions = {
 }
 
 export function registerInitCommand(program: Command, cli: CliContext): void {
+  const collectedSkillTargets: string[] = []
+
   program
     .command('init')
     .description(
@@ -47,12 +49,15 @@ export function registerInitCommand(program: Command, cli: CliContext): void {
     .option(
       '--skill [target]',
       'Write a project-local Agent Skill (agents, claude, or all; repeatable or comma-separated; default: agents)',
-      (target: string, previous?: boolean | (boolean | string)[]) =>
-        Array.isArray(previous)
+      (target: string, previous?: boolean | (boolean | string)[]) => {
+        collectedSkillTargets.push(target)
+
+        return Array.isArray(previous)
           ? [...previous, target]
           : previous !== undefined
             ? [previous, target]
-            : [target],
+            : [target]
+      },
     )
     .option(
       '--mcp <client>',
@@ -100,8 +105,14 @@ export function registerInitCommand(program: Command, cli: CliContext): void {
       let skillTargets: SkillTarget[] | undefined
 
       if (options.skill !== undefined) {
+        const rawSkill =
+          options.skill === true && collectedSkillTargets.length > 0
+            ? [...collectedSkillTargets, true]
+            : options.skill
+        collectedSkillTargets.length = 0
+
         try {
-          skillTargets = parseSkillTargets(options.skill)
+          skillTargets = parseSkillTargets(rawSkill)
         } catch (error) {
           return program.error(`error: ${error instanceof Error ? error.message : String(error)}`)
         }

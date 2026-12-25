@@ -23,12 +23,12 @@ Supports the [global options](/cli#global-options) `-c`, `--cwd`, and `--log-lev
 
 ## What it does
 
-1. Load the config file (merging any [`extends`](/config#extends) snapshot) and print warnings for any token tree issues.
+1. Load the config file and print warnings for any token tree issues. With [`extends`](/config#extends), `build` merges extended components, types, guides, and patterns (local entries win). Local config supplies tokens and themes.
 2. Validate aliases and cross-check any configured [`patterns`](/config#patterns) against introspected components. Broken aliases fail the build; pattern errors block pattern-dependent plugins.
 3. Run each plugin's `validate` hook. Any error stops the build before writing files.
 4. Run each plugin's `generate` hook and write files, creating directories as needed.
 
-Recontent runs [introspection](/guides/introspecting-components#when-it-runs) only when the config defines `introspection` and a plugin depends on components. When `patterns` and `introspection` are configured, `build` also records design system source exclusions (`dsExcludedDirs`, `dsExcludedFiles`) into snapshots emitted by `inspect()`. If introspection fails, only component-dependent plugins fail with that error; token plugins still run and emit files. Requiring introspection without configuring it causes a config error; `docs()`, `designMD()`, and `inspect()` use components, guides, and patterns only when present.
+Recontent runs [introspection](/guides/introspecting-components#when-it-runs) only when the config defines `introspection` and a plugin depends on components. When `patterns` and `introspection` are configured, `build` also records design system source exclusions (`dsExcludedDirs`, `dsExcludedFiles`) into snapshots emitted by `inspect()`. If introspection fails, only component-dependent plugins fail with that error; token plugins still run and emit files. Requiring introspection without configuring it causes a config error; `docs()`, `designMd()`, and `inspect()` use components, guides, and patterns only when present.
 
 Recontent skips files whose content has not changed (`Skipped … (unchanged)`) and never overwrites existing write-once files (`Skipped … (already exists)`). No plugin can write outside the config file's directory.
 
@@ -45,7 +45,7 @@ With no plugins configured, `build` prints a warning and writes nothing. `--chec
 `build` prints each error once followed by a summary and exits with code `1`:
 
 ```text
-error: [recontent:stylex] generate failed: StyleX key collision: token paths "ref.a.bC" and "ref.aB.c" both flatten to "refABC". Rename one of these tokens to avoid an ambiguous generated key.
+error: [recontent:stylex] StyleX key collision: token paths "ref.a.bC" and "ref.aB.c" both flatten to "refABC". Rename one of these tokens to avoid an ambiguous generated key. (ref.aB.c)
 ```
 
 Warnings never fail the build.

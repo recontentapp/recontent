@@ -112,11 +112,11 @@ const system = defineSystemTokens({
 })
 ```
 
-| Method                     | Effect                                                                         |
-| -------------------------- | ------------------------------------------------------------------------------ |
-| `.describe(text)`          | Sets `$description`. Appears as a CSS comment and in Docs and DTCG outputs.    |
-| `.deprecate(reason?)`      | Sets `$deprecated` (`true`, or your reason). Appears in DTCG and Docs outputs. |
-| `.extend(namespace, data)` | Adds `$extensions[namespace]` and exports it to DTCG.                          |
+| Method                     | Effect                                                                                                          |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `.describe(text)`          | Sets `$description`. Appears as a CSS comment and in Docs, `DESIGN.md`, DTCG, `inspect`, and `mcp`.             |
+| `.deprecate(reason?)`      | Sets `$deprecated` (`true`, or your reason). Appears in Docs, `DESIGN.md`, DTCG, `inspect`, `mcp`, and `check`. |
+| `.extend(namespace, data)` | Adds `$extensions[namespace]` and exports it to DTCG.                                                           |
 
 Each method returns a new token, so you can chain calls.
 

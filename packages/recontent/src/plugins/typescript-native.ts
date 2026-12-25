@@ -15,7 +15,9 @@ import {
   TypographyValue,
   GeneratorContext,
   OutputFile,
+  PluginDiagnostic,
   RecontentPlugin,
+  TokenRegistry,
 } from '@recontentapp/core'
 
 import { escapeString, SourceTree, SourceValue } from '../ts-source.js'
@@ -370,14 +372,18 @@ function createNativeSpec(rootFontSize: number): ThemeTargetSpec {
   }
 }
 
-function generateTypeScriptNativeSource(config: GeneratorContext, rootFontSize: number): string {
+function generateTypeScriptNativeSource(
+  config: GeneratorContext,
+  rootFontSize: number,
+  onWarning?: (path: string[], message: string) => void,
+): string {
   const logger = config.logger ?? createLogger()
   const spec = createNativeSpec(rootFontSize)
   const scaleExports = scaleExportsForConfig(config)
 
   return generateThemeModule(
     config,
-    generateThemeSource(config, spec, logger, 'typescript-native', scaleExports),
+    generateThemeSource(config, spec, logger, 'typescript-native', scaleExports, onWarning),
     scaleExports,
   )
 }
@@ -423,20 +429,41 @@ export function generateTypeScriptNativeFiles(
 
 export function typescriptNative(options: TypeScriptNativePluginOptions): RecontentPlugin {
   const checkNames = themeNameDiagnostics('typescript-native')
+  const cache = new WeakMap<TokenRegistry, string>()
 
-  return outputPlugin(
-    'recontent:typescript-native',
-    ['tokens'],
-    options,
-    generateTypeScriptNativeFiles,
-    (ctx) => {
+  return outputPlugin({
+    name: 'recontent:typescript-native',
+    outDir: options.outDir,
+    dependsOn: ['tokens'],
+    validate: (ctx) => {
       const rootFontSizeError = validateRootFontSize(options.rootFontSize)
-
-      return [
+      const errors: PluginDiagnostic[] = [
         ...(rootFontSizeError ? [{ severity: 'error' as const, message: rootFontSizeError }] : []),
         ...checkNames(ctx),
       ]
+
+      if (errors.length > 0) {
+        return errors
+      }
+
+      const warnings: PluginDiagnostic[] = []
+      const rootFontSize = options.rootFontSize ?? DEFAULT_ROOT_FONT_SIZE
+      const content = generateTypeScriptNativeSource(ctx, rootFontSize, (path, message) => {
+        warnings.push({ severity: 'warning', path, message })
+      })
+      cache.set(ctx.registry, content)
+
+      return warnings
     },
-    (ctx) => annotateThemeTarget(ctx, 'ts-native'),
-  )
+    annotate: (ctx) => annotateThemeTarget(ctx, 'ts-native'),
+    generate: (ctx) => {
+      const cached = cache.get(ctx.registry)
+
+      if (cached !== undefined) {
+        return [{ filename: options.filename ?? 'tokens.ts', content: cached }]
+      }
+
+      return generateTypeScriptNativeFiles(ctx, options)
+    },
+  })
 }

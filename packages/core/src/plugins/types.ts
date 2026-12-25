@@ -124,11 +124,11 @@ export type RecontentPlugin = {
     | 'patterns?'
   )[]
 
-  /** Pure, fast metadata contribution read by `inspect`, `mcp`, `docs()`, `designMD()`, and `recontent.json`. */
+  /** Pure, fast metadata contribution read by `inspect`, `mcp`, `docs()`, `designMd()`, and `recontent.json`. */
   annotate?(ctx: PluginAnnotationContext): PluginAnnotation
   buildStart?(ctx: PluginContext): void | Promise<void>
   /** Errors abort the build before anything is written. */
   validate?(ctx: PluginContext): PluginDiagnostic[] | Promise<PluginDiagnostic[]>
   generate?(ctx: PluginContext): EmittedFile[] | Promise<EmittedFile[]>
-  buildEnd?(ctx: PluginContext & { files: EmittedFile[] }): void | Promise<void>
+  buildEnd?(ctx: PluginContext & { files: readonly Readonly<EmittedFile>[] }): void | Promise<void>
 }

@@ -8,7 +8,7 @@ import {
   defineThemeAxis,
   tokens,
 } from 'recontent'
-import { contrast, designMD, docs, inspect, vanillaExtract } from 'recontent/plugins'
+import { contrast, designMd, docs, inspect, vanillaExtract } from 'recontent/plugins'
 
 import cardLayout from './patterns/card-layout.pattern'
 import destructiveConfirmDialog from './patterns/destructive-confirm-dialog.pattern'
@@ -674,11 +674,11 @@ export default defineConfig({
     docs({
       outDir: 'docs',
       color: '#2563eb',
-      storybook: { outDir: 'storybook-static', url: 'http://localhost:6006' },
+      storybook: { buildDir: 'storybook-static', url: 'http://localhost:6006' },
       gitBaseUrl:
         'https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground',
     }),
-    designMD({
+    designMd({
       outDir: 'docs',
       description: 'Calm, dense UI components and tokens for the vanilla-extract playground.',
     }),

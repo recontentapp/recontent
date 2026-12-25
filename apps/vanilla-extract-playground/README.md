@@ -25,7 +25,7 @@ uses the workspace build of `recontent`).
 - **Themes**: three axes, `mode` (`dark`), `brand` (`cobalt`, `emerald`) and `density`
   (`compact`), switchable from the Storybook toolbar.
 - **Plugins**: `vanillaExtract()` writes `src/generated/tokens.css.ts`; `contrast()`, `docs()`,
-  `designMD()`, and `inspect()` validate and document the system.
+  `designMd()`, and `inspect()` validate and document the system.
 - **Components**: `Button`, `Card`, `Dialog`, `Layout`, `Popover`, and `Sticker`, introspected
   from `src/components.ts`, with usage notes, examples, and stories.
 - **Patterns**: typed composition patterns in `patterns/` (`card-layout`, `destructive-confirm-dialog`,

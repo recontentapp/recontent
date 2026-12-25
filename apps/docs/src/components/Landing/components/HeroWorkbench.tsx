@@ -14,7 +14,7 @@ const INPUT_BAYS = [
     language: 'ts' as const,
     file: 'recontent.config.ts',
     code: lines(`import { defineConfig, defineReferenceTokens, defineSystemTokens, tokens } from "recontent";
-import { contrast, css, designMD, docs, inspect, tailwind } from "recontent/plugins";
+import { contrast, css, designMd, docs, inspect, tailwind } from "recontent/plugins";
 
 const ref = defineReferenceTokens({
   color: { blue: tokens.generateColorScale({ base: "#2563eb" }) },
@@ -36,7 +36,7 @@ export default defineConfig({
     css({ outDir: "src/styles" }),
     tailwind({ outDir: "src/styles", theme: { color: system.color } }),
     docs({ outDir: "public/design" }),
-    designMD({ outDir: "." }),
+    designMd({ outDir: "." }),
     inspect({ outDir: "dist" }),
     contrast({ rules: [{ foreground: system.color.text, background: system.color.surface }] }),
   ],

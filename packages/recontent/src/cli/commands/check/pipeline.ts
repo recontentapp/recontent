@@ -1,4 +1,5 @@
 import {
+  ComponentInfo,
   CompositionNode,
   ConformanceFinding,
   ConformanceReport,
@@ -44,6 +45,8 @@ export function evaluateExtractedConformance(options: {
   patterns: readonly PatternSpec[]
   patternConfig?: PatternConfig
   tokens?: readonly DocToken[]
+  components?: readonly ComponentInfo[]
+  notes?: readonly string[]
   partialScope: boolean
   reportUnused?: UnusedDirectiveLevel
   rebase?: { anchorRoot: string; cwd: string }
@@ -54,6 +57,8 @@ export function evaluateExtractedConformance(options: {
     patterns,
     patternConfig,
     tokens,
+    components,
+    notes,
     partialScope,
     reportUnused = 'off',
     rebase,
@@ -64,6 +69,8 @@ export function evaluateExtractedConformance(options: {
     patterns,
     patternConfig,
     ...(tokens && tokens.length > 0 ? { tokens } : {}),
+    ...(components && components.length > 0 ? { components } : {}),
+    ...(notes && notes.length > 0 ? { notes } : {}),
     partialScope,
   })
 

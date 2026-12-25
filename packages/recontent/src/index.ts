@@ -1,3 +1,4 @@
+export type { ChainableMethods } from './authoring/metadata.js'
 export { tokens } from './authoring/tokens.js'
 export {
   defineReferenceTokens,
@@ -39,8 +40,9 @@ export {
   type PropConstraintInput,
   type RuleCondition,
   type TypedPatternConfigInput,
+  type UntypedPatternInput,
 } from '@recontentapp/core'
-export type { Config } from '@recontentapp/core'
+export type { Config, RecontentPlugin } from '@recontentapp/core'
 export type { GuidesConfigInput } from '@recontentapp/core'
 export type {
   ImportPathConfig,
@@ -49,13 +51,21 @@ export type {
 } from '@recontentapp/core'
 export type { LogLevel } from '@recontentapp/core'
 export type {
+  FontWeightName,
   RawToken,
   StampedToken,
+  StrokeStyleName,
+  TokenDiagnostic,
+  TokenEntry,
   TokenGroup,
+  TokenGroups,
   TokenLayer,
+  TokenMetadata,
   TokenNode,
+  TokenRegistry,
   TokenScale,
   TokenTree,
+  TokenType,
 } from '@recontentapp/core'
 export type { ThemeAxis, ThemeSelection } from '@recontentapp/core'
 export {

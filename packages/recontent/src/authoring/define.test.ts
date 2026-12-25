@@ -381,22 +381,45 @@ test.each([
 test.each(['x" { } .evil {', 'a/b', '../up', '1st', '-dark', 'dark mode', ''])(
   'defineConfig rejects the theme name %j',
   (name) => {
+    const emptyTheme = defineTheme({}, {})
     expect(() =>
       defineConfig({
         introspection: { entry: 'a.ts', importPath: '@acme/ds' },
-        themes: { [name]: new Map() },
+        themes: { [name]: emptyTheme },
       }),
     ).toThrow(/Invalid theme name/)
   },
 )
 
 test('defineConfig accepts hyphenated and underscored theme names', () => {
+  const emptyTheme = defineTheme({}, {})
   expect(() =>
     defineConfig({
       introspection: { entry: 'a.ts', importPath: '@acme/ds' },
-      themes: { 'dark-mode': new Map(), high_contrast: new Map() },
+      themes: { 'dark-mode': emptyTheme, high_contrast: emptyTheme },
     }),
   ).not.toThrow()
+})
+
+test('defineConfig rejects raw Maps as themes, unknown top-level keys, and unknown token layer keys', () => {
+  expect(() =>
+    defineConfig({
+      introspection: { entry: 'a.ts', importPath: '@acme/ds' },
+      themes: { dark: new Map() as never },
+    }),
+  ).toThrow(/expected a ThemeOverride/)
+
+  expect(() =>
+    defineConfig({
+      components: { entry: 'a.ts', importPath: '@acme/ds' },
+    } as never),
+  ).toThrow(/Unknown option "components".*Did you mean "introspection"\?/)
+
+  expect(() =>
+    defineConfig({
+      tokens: { component: {} },
+    } as never),
+  ).toThrow(/Unknown key "component".*Did you mean "components"\?/)
 })
 
 test.each(['ref', 'system'])('a top-level %s group in the components layer throws', (name) => {

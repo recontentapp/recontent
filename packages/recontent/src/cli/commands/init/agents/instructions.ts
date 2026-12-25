@@ -63,6 +63,11 @@ export function renderInstructionsBlock(options: {
     )
   }
 
+  lines.push(
+    '',
+    'Avoid items in `Deprecated (do not use)` sections and follow their replacement guidance.',
+  )
+
   if (!isConsumer) {
     lines.push('', `Do not edit generated files directly; run \`${buildCmd}\` instead.`)
   }

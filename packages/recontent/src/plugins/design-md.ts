@@ -8,11 +8,11 @@ import { outputPlugin } from './factory.js'
 
 export { generateDesignMdFiles, type DesignMdPluginOptions }
 
-export function designMD(options: DesignMdPluginOptions): RecontentPlugin {
-  return outputPlugin(
-    'recontent:design-md',
-    ['tokens', 'introspection?', 'guides?', 'patterns?'],
-    options,
-    generateDesignMdFiles,
-  )
+export function designMd(options: DesignMdPluginOptions = {}): RecontentPlugin {
+  return outputPlugin({
+    name: 'recontent:design-md',
+    outDir: options.outDir ?? '.',
+    dependsOn: ['tokens', 'introspection?', 'guides?', 'patterns?'],
+    generate: (ctx) => generateDesignMdFiles(ctx, options),
+  })
 }

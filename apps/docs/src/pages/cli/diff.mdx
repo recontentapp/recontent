@@ -49,7 +49,7 @@ Limitations:
 `diff` writes results to **stdout**. In `markdown` mode, it prints `Comparing <config> against <rev>` to stderr so redirecting stdout captures clean markdown only.
 
 - `markdown`: Emits `# Tokens`, `# Components`, `# Types`, and `# Patterns` sections with **Breaking**, **Added**, **Removed**, and **Changed** subsections (tokens also include a `diff` block, **Metadata**, and **Themes**). Empty sections omit themselves. When nothing differs, it prints `No changes between the working tree and <rev>.`
-- `json`: Emits one JSON object containing `schemaVersion`, `kind: "diff"`, `config`, `rev`, `breaking` (boolean), `counts`, and nested diffs:
+- `json`: Emits one JSON object containing `schemaVersion` (`"2"`), `kind: "diff"`, `config`, `rev`, `breaking` (boolean), `counts`, and nested diffs:
 
   | Field        | Contents                                                                                                                                                                                                                                    |
   | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

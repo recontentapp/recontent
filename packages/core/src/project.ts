@@ -2,7 +2,7 @@ import path from 'node:path'
 
 import ts from 'typescript'
 
-import { loadConfig } from './config/load.js'
+import { loadConfig, resolveConfigPath } from './config/load.js'
 import { Config } from './config/types.js'
 import { LoadedGuides, loadGuides } from './guides/load.js'
 import { IntrospectionWarning } from './introspection/analysis.js'
@@ -28,10 +28,11 @@ export async function loadProject(options: {
   configPath: string
   logLevel?: LogLevel
 }): Promise<Project> {
-  const config = await loadConfig(options.configPath)
+  const configPath = resolveConfigPath(options.configPath)
+  const config = await loadConfig(configPath)
   const logger = createLogger(options.logLevel ?? config.logLevel)
 
-  return { config, logger, configPath: options.configPath, root: path.dirname(options.configPath) }
+  return { config, logger, configPath, root: path.dirname(configPath) }
 }
 
 export type Components = {
@@ -70,7 +71,12 @@ export async function loadIntrospection(
   },
 ): Promise<Components> {
   const { config, logger, configPath, root } = project
-  const introspection = config.introspection!
+
+  if (!config.introspection) {
+    throw new Error('Project has no `introspection` configured.')
+  }
+
+  const introspection = config.introspection
   const resolved = resolveInputs(introspection, root)
   const { entries, tsconfigPath } = resolved
   const entryPaths = entries.map((item) => item.entry)

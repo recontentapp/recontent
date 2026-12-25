@@ -257,19 +257,24 @@ test('tokens.transition defaults delay to 0ms', () => {
   expect(token.$value.delay.$value).toEqual({ value: 0, unit: 'ms' })
 })
 
-test('tokens.gradient clamps out-of-range stop positions', () => {
-  const token = tokens.gradient({
-    stops: [
-      { color: '#000000', position: -0.1 },
-      { color: '#ffffff', position: 1.5 },
-    ],
-  })
-  const [first, second] = token.$value.stops as unknown as [
-    { position: { $value: { value: number } } },
-    { position: { $value: { value: number } } },
-  ]
-  expect(first.position.$value.value).toBe(0)
-  expect(second.position.$value.value).toBe(1)
+test('tokens.gradient rejects out-of-range stop positions', () => {
+  expect(() =>
+    tokens.gradient({
+      stops: [
+        { color: '#000000', position: -0.1 },
+        { color: '#ffffff', position: 1 },
+      ],
+    }),
+  ).toThrow(/between 0 and 1/)
+
+  expect(() =>
+    tokens.gradient({
+      stops: [
+        { color: '#000000', position: 0 },
+        { color: '#ffffff', position: 1.5 },
+      ],
+    }),
+  ).toThrow(/between 0 and 1/)
 })
 
 test('tokens.gradient defaults kind and angle', () => {

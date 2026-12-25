@@ -12,7 +12,7 @@ export type IntrospectionEntry = {
    */
   importPath: ImportPathConfig
   /** Export names to skip for this entry. */
-  exclude?: string[]
+  exclude?: readonly string[]
 }
 
 export type IntrospectionConfigInput = (
@@ -28,13 +28,13 @@ export type IntrospectionConfigInput = (
        * Pass either an array of `{ entry, importPath, exclude? }` objects or a map
        * of `{ [importPath]: entryFile }` (e.g. `{ "@acme/ds/button": "src/button/index.ts" }`).
        */
-      entries: IntrospectionEntry[] | Record<string, string>
+      entries: readonly IntrospectionEntry[] | Readonly<Record<string, string>>
     }
 ) & {
   /** Defaults to the nearest tsconfig.json upward from the first entry. */
   tsconfig?: string
   /** Export names to skip across all entries. */
-  exclude?: string[]
+  exclude?: readonly string[]
 }
 
 export type NormalizedIntrospectionConfig = {

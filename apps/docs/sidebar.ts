@@ -70,7 +70,7 @@ export const sidebar: NonNullable<Config['sidebar']> = [
         text: 'Docs & agents',
         items: [
           { text: 'Docs', link: '/plugins/docs' },
-          { text: 'Design.md', link: '/plugins/design-md' },
+          { text: 'DESIGN.md', link: '/plugins/design-md' },
           { text: 'Inspect', link: '/plugins/inspect' },
         ],
       },

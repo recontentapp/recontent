@@ -228,8 +228,14 @@ function duration(input: string): RawToken<'duration'> & ChainableMethods<RawTok
     throw new Error(`Invalid duration: ${input}. Expected format like "200ms" or "1s".`)
   }
 
+  const value = Number(match[1])
+
+  if (value < 0) {
+    throw new Error(`Invalid duration: ${input}. Duration cannot be negative.`)
+  }
+
   return createRawToken('duration', {
-    value: Number(match[1]),
+    value,
     unit: match[2] as 'ms' | 's',
   })
 }
@@ -320,7 +326,12 @@ function strokeStyle(
     return createRawToken('strokeStyle', { style: input })
   }
 
-  if (!input.dashArray || input.dashArray.length === 0) {
+  if (
+    input == null ||
+    typeof input !== 'object' ||
+    !input.dashArray ||
+    input.dashArray.length === 0
+  ) {
     throw new Error('tokens.strokeStyle(...) with a custom dash requires a non-empty dashArray.')
   }
 
@@ -395,7 +406,7 @@ type BorderInput = {
 }
 
 function border(input: BorderInput): RawToken<'border'> & ChainableMethods<RawToken<'border'>> {
-  if (!input.color || !input.width) {
+  if (input == null || typeof input !== 'object' || !input.color || !input.width) {
     throw new Error('tokens.border(...) requires color and width.')
   }
 
@@ -422,7 +433,7 @@ type TransitionInput = {
 function transition(
   input: TransitionInput,
 ): RawToken<'transition'> & ChainableMethods<RawToken<'transition'>> {
-  if (!input.duration || !input.timingFunction) {
+  if (input == null || typeof input !== 'object' || !input.duration || !input.timingFunction) {
     throw new Error('tokens.transition(...) requires duration and timingFunction.')
   }
 
@@ -450,12 +461,14 @@ type GradientInput = {
 const ANGLE_RE = /^-?(?:\d+\.?\d*|\.\d+)(?:deg|grad|rad|turn)$/
 const GRADIENT_KINDS = new Set(['linear', 'radial', 'conic'])
 
-function clampPosition(position: number): number {
-  if (!Number.isFinite(position)) {
-    throw new TypeError(`Invalid gradient stop position: ${position}. Expected a finite number.`)
+function validateGradientPosition(position: number): number {
+  if (!Number.isFinite(position) || position < 0 || position > 1) {
+    throw new Error(
+      `Invalid gradient stop position: ${position}. Expected a number between 0 and 1.`,
+    )
   }
 
-  return Math.min(1, Math.max(0, position))
+  return position
 }
 
 function toGradientStop(
@@ -469,20 +482,30 @@ function toGradientStop(
     return memberFromToken(input)
   }
 
-  if (input?.color === undefined || input.position === undefined) {
+  if (
+    input == null ||
+    typeof input !== 'object' ||
+    input.color === undefined ||
+    input.position === undefined
+  ) {
     throw new Error('tokens.gradient(...) requires color and position for every stop.')
   }
 
+  const position = toMember('number', input.position, (raw) =>
+    number(validateGradientPosition(raw as number)),
+  )
+  validateGradientPosition(position.$value.value)
+
   return {
     color: toMember('color', input.color, (raw) => color(raw as ColorInput)),
-    position: toMember('number', input.position, (raw) => number(clampPosition(raw as number))),
+    position,
   }
 }
 
 function gradient(
   input: GradientInput,
 ): RawToken<'gradient'> & ChainableMethods<RawToken<'gradient'>> {
-  if (!input.stops || input.stops.length < 2) {
+  if (input == null || typeof input !== 'object' || !input.stops || input.stops.length < 2) {
     throw new Error('tokens.gradient(...) requires at least 2 stops.')
   }
 
@@ -517,7 +540,13 @@ type TypographyInput = {
   fontWeight: number | FontWeightName | RawToken<'fontWeight'> | StampedToken<'fontWeight'>
   letterSpacing?: string | RawToken<'dimension'> | StampedToken<'dimension'>
   /** A unitless ratio, or a dimension ("58px", "1.5rem", "1.2em") that is converted to one against `fontSize`. */
-  lineHeight?: number | string | RawToken<'number'> | StampedToken<'number'>
+  lineHeight?:
+    | number
+    | string
+    | RawToken<'number'>
+    | StampedToken<'number'>
+    | RawToken<'dimension'>
+    | StampedToken<'dimension'>
 }
 
 const REM_PX = 16
@@ -555,18 +584,40 @@ function lineHeightRatio(
 function typography(
   input: TypographyInput,
 ): RawToken<'typography'> & ChainableMethods<RawToken<'typography'>> {
-  if (!input.fontFamily || !input.fontSize || input.fontWeight === undefined) {
+  if (
+    input == null ||
+    typeof input !== 'object' ||
+    !input.fontFamily ||
+    !input.fontSize ||
+    input.fontWeight === undefined
+  ) {
     throw new Error('tokens.typography(...) requires fontFamily, fontSize, and fontWeight.')
   }
 
   const fontSize = toMember('dimension', input.fontSize, (raw) => dimension(raw as string))
-  const lineHeight = toMember('number', input.lineHeight ?? 1.4, (raw) =>
-    number(
-      typeof raw === 'string'
-        ? roundTo(lineHeightRatio(dimension(raw).$value, fontSize.$value, raw), 4)
-        : (raw as number),
-    ),
-  )
+  const rawLineHeight = input.lineHeight ?? 1.4
+  const lineHeight: TokenMember<'number'> =
+    (isStampedToken(rawLineHeight) || isRawToken(rawLineHeight)) &&
+    rawLineHeight.$type === 'dimension'
+      ? {
+          $value: {
+            value: roundTo(
+              lineHeightRatio(
+                rawLineHeight.$value,
+                fontSize.$value,
+                `${rawLineHeight.$value.value}${rawLineHeight.$value.unit}`,
+              ),
+              4,
+            ),
+          },
+        }
+      : toMember('number', rawLineHeight, (raw) =>
+          number(
+            typeof raw === 'string'
+              ? roundTo(lineHeightRatio(dimension(raw).$value, fontSize.$value, raw), 4)
+              : (raw as number),
+          ),
+        )
 
   const value: TypographyValue = {
     fontFamily: toMember('fontFamily', input.fontFamily, (raw) =>
@@ -704,6 +755,10 @@ function generateColorScale<Key extends string | number>(
 function generateColorScale<Key extends string | number = ScaleStep>(
   input: GenerateColorScaleInput<Key>,
 ): ChainableScale<Key, 'color'> {
+  if (input == null || typeof input !== 'object') {
+    throw new Error('tokens.generateColorScale(...) requires an options object with `base`.')
+  }
+
   const steps = (input.steps ?? DEFAULT_SCALE_STEPS) as readonly Key[]
 
   if (steps.length !== SCALE_STEPS) {

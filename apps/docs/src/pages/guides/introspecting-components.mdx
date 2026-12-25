@@ -5,7 +5,7 @@ description: 'Let Recontent read your React components, their props and the type
 
 # Introspecting components
 
-Point Recontent at your components and it reads them with the TypeScript compiler: props, defaults, subcomponents, and referenced types. You add no annotations and maintain no duplicate metadata. [`recontent inspect`](/cli/inspect), [`docs()`](/plugins/docs), [`designMD()`](/plugins/design-md), [`recontent diff`](/cli/diff), and any [plugin](/plugin-api) depending on `introspection` all consume the result.
+Point Recontent at your components and it reads them with the TypeScript compiler: props, defaults, subcomponents, and referenced types. You add no annotations and maintain no duplicate metadata. [`recontent inspect`](/cli/inspect), [`docs()`](/plugins/docs), [`designMd()`](/plugins/design-md), [`recontent diff`](/cli/diff), and any [plugin](/plugin-api) depending on `introspection` all consume the result.
 
 ## Configure introspection
 
@@ -72,7 +72,7 @@ Recontent accepts two weak-evidence exports with a warning naming them: an untyp
 
 ## When it runs
 
-Recontent builds the TypeScript program only when a configured plugin depends on components (such as [`docs()`](/plugins/docs) or [`designMD()`](/plugins/design-md)), or when you run `recontent inspect`, `recontent inspect components`, or `recontent check`. `recontent check` uses lightweight introspection (cached separately in `.recontent/cache-<hash>-check.json`) and reuses a warm full cache when present.
+Recontent builds the TypeScript program only when a configured plugin depends on components (such as [`docs()`](/plugins/docs) or [`designMd()`](/plugins/design-md)), or when you run `recontent inspect`, `recontent inspect components`, or `recontent check`. `recontent check` uses lightweight introspection (cached separately in `.recontent/cache-<hash>-check.json`) and reuses a warm full cache when present.
 
 Recontent scopes `tsconfig` matching to configured entries so large monorepos skip unrelated source files, while automatically reading ambient `.d.ts` declarations (`declare global`, `declare module`, `export as namespace`, `/// <reference>`). Token-only builds skip introspection completely, so a broken `introspection` block never blocks them. `recontent build --watch` rebuilds when component files inside the entry's package change, and [caching](/config#cache) keeps repeated runs near instant.
 

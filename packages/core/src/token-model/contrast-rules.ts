@@ -1,15 +1,10 @@
 import { colorLuminance, relativeLuminance, toSrgb } from '../color/convert.js'
+import { PluginDiagnostic } from '../plugins/types.js'
 import { resolveEntryValue, themeCombinations, themedEntry } from './alias.js'
 import { pathKey } from './guards.js'
 import { ThemeAxis, ThemeOverride, TokenEntry, TokenRegistry } from './registry.js'
 import { ColorTarget, resolveTokenTarget } from './token-target.js'
 import { ColorValue } from './values.js'
-
-type ContrastDiagnostic = {
-  severity: 'error' | 'warning'
-  message: string
-  path?: string[]
-}
 
 export type ContrastRule = {
   /** A color token, scale, nested group object, or dotted path string, e.g. `system.color.text` or `"system.color.text"`. */
@@ -48,7 +43,7 @@ export type ContrastPairResult = {
 
 export type ContrastEvaluationResult = {
   pairs: ContrastPairResult[]
-  diagnostics: ContrastDiagnostic[]
+  diagnostics: PluginDiagnostic[]
 }
 
 const DEFAULT_MIN = 4.5
@@ -141,7 +136,7 @@ export function evaluateContrastRules(
   rules: readonly ContrastRule[],
 ): ContrastEvaluationResult {
   const pairs: ContrastPairResult[] = []
-  const diagnostics: ContrastDiagnostic[] = []
+  const diagnostics: PluginDiagnostic[] = []
   const multiAxis = themes.length > 1
 
   const tokenAxesCache = new Map<string, Set<ThemeAxis>>()
@@ -211,6 +206,14 @@ export function evaluateContrastRules(
     const fgResolved = resolveTokenTarget(registry, rule.foreground, 'color')
     const bgResolved = resolveTokenTarget(registry, rule.background, 'color')
     const label = `contrast rule "${fgResolved.label}" on "${bgResolved.label}"`
+
+    if (rule.severity !== undefined && rule.severity !== 'error' && rule.severity !== 'warning') {
+      diagnostics.push({
+        severity: 'error',
+        message: `The ${label} has an invalid severity (${String(rule.severity)}): expected "error" or "warning".`,
+      })
+      continue
+    }
 
     if (!Number.isFinite(min) || min <= 1 || min > 21) {
       diagnostics.push({

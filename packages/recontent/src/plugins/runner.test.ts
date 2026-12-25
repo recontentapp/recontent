@@ -18,7 +18,15 @@ import {
   tokens,
 } from '../index.js'
 import { themedConfig } from '../test-helpers/fixtures.js'
-import { css, stylex, typescript, typescriptNative, vanillaExtract } from './index.js'
+import {
+  css,
+  outputPlugin,
+  stylex,
+  tailwind,
+  typescript,
+  typescriptNative,
+  vanillaExtract,
+} from './index.js'
 import { needsGuides, needsIntrospection, runPlugins } from './runner.js'
 import { generateStylexFiles } from './stylex.js'
 import { generateTypeScriptNativeFiles } from './typescript-native.js'
@@ -326,9 +334,10 @@ test.each([
   ['stylex', (outDir: string) => stylex({ outDir })],
   ['vanilla-extract', (outDir: string) => vanillaExtract({ outDir })],
 ])('a hyphenated theme name is a %s validate error, not a generate failure', async (_, plugin) => {
+  const ref = defineReferenceTokens({ black: tokens.color('#000000') })
   const config = defineConfig({
-    tokens: { ref: defineReferenceTokens({ black: tokens.color('#000000') }) },
-    themes: { 'dark-hc': new Map() },
+    tokens: { ref },
+    themes: { 'dark-hc': defineTheme(ref, {}) },
     plugins: plugin('out'),
   })
   const result = await runPlugins(config, runOptions)
@@ -474,5 +483,31 @@ describe('annotations, watchFiles, and cross-output cohesion', () => {
       }),
     ).rejects.toThrow('broken input')
     expect(watchedOnError).toEqual([path.resolve(runOptions.root, 'external/broken.json')])
+  })
+
+  test('outputPlugin allows ..foo filenames, rejects escaping paths, and detects prefixed vs unprefixed CSS conflict', async () => {
+    const ref = defineReferenceTokens({ primary: tokens.color('#2563eb') })
+    const dotDotNamed = outputPlugin({
+      name: 'acme:dotdot',
+      outDir: 'out',
+      generate: async () => [{ filename: '..metadata.json', content: '{}' }],
+    })
+    const okResult = await runPlugins(
+      defineConfig({ tokens: { ref }, plugins: [dotDotNamed] }),
+      runOptions,
+    )
+    expect(okResult.files.map((f) => f.path)).toEqual(['out/..metadata.json'])
+
+    const conflictConfig = defineConfig({
+      tokens: { ref },
+      plugins: [css({ outDir: 'out/css', prefix: 'ds' }), tailwind({ outDir: 'out/tw' })],
+    })
+    const conflictResult = await runPlugins(conflictConfig, runOptions)
+    expect(conflictResult.diagnostics).toEqual([
+      expect.objectContaining({
+        severity: 'error',
+        message: expect.stringContaining('(none)'),
+      }),
+    ])
   })
 })

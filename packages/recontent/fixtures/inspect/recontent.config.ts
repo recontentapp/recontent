@@ -6,7 +6,7 @@ import {
   defineTheme,
   tokens,
 } from "recontent";
-import { designMD, docs, inspect } from "recontent/plugins";
+import { designMd, docs, inspect } from "recontent/plugins";
 
 const ref = defineReferenceTokens({
   color: {
@@ -31,5 +31,5 @@ export default defineConfig({
   tokens: { ref, system, components: defineComponentTokens({}) },
   themes: { dark },
   introspection: { entry: "src/index.ts", importPath: "@acme/ui" },
-  plugins: [docs({ outDir: "docs" }), designMD({ outDir: "docs" }), inspect({ outDir: "dist" })],
+  plugins: [docs({ outDir: "docs" }), designMd({ outDir: "docs" }), inspect({ outDir: "dist" })],
 });

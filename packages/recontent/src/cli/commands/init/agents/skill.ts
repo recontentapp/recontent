@@ -103,7 +103,7 @@ export function renderProjectSkill(options: {
   const lines: string[] = [
     '---',
     'name: recontent',
-    "description: Query the project's design system for exact tokens, component props, types, and usage notes via Recontent. Use whenever writing or modifying UI, styling elements, or choosing components.",
+    "description: Query the project's design system for exact tokens, component props, types, guides, and composition patterns via Recontent, and verify UI conformance. Use whenever writing or modifying UI, styling elements, or choosing components.",
     '---',
     '',
     '# Recontent Design System',
@@ -142,6 +142,7 @@ export function renderProjectSkill(options: {
       `- Check \`recontent inspect patterns${targetSuffix}\` before composing multi-component UI (dialogs, forms, layouts).`,
       `- Use design tokens from \`recontent inspect tokens${targetSuffix}\` instead of raw colors, sizes, or font stacks.`,
       `- Search before hardcoding a value: \`recontent inspect search "<value>"${targetSuffix}\` finds existing tokens or components.`,
+      '- Avoid items in `Deprecated (do not use)` sections and follow their replacement guidance.',
       `- After editing UI files, run \`recontent check --affected${targetSuffix}\` to verify conformance.`,
     )
 
@@ -155,7 +156,7 @@ export function renderProjectSkill(options: {
       '',
       '- **`recontent inspect` exit code 2** (unknown name or path): stderr includes `"Did you mean"` suggestions — retry with the suggested name.',
       '- **`recontent inspect` exit code 1** (broken config, snapshot, or introspection): report the error to the user; do not retry blindly.',
-      '- **`recontent check` exit code 1** (conformance violations found): inspect the reported diagnostics, fix the UI code, and re-run `recontent check --affected`.',
+      `- **\`recontent check\` exit code 1** (conformance violations found): inspect the reported diagnostics, fix the UI code, and re-run \`recontent check --affected${targetSuffix}\`.`,
       '- **`recontent check` exit code 2** (usage, config, snapshot, or git error): report the error to the user; do not retry blindly.',
     )
   } else {
@@ -180,6 +181,7 @@ export function renderProjectSkill(options: {
       '- Call `list_patterns` / `get_patterns` when composing multi-component UI.',
       '- Use design tokens from `get_tokens` instead of raw colors, sizes, or font stacks.',
       '- Call `search_design_system` before hardcoding a color, spacing, or size value.',
+      '- Avoid items in `Deprecated (do not use)` sections and follow their replacement guidance.',
       '- Call `check_ui` after drafting or editing UI to verify conformance before finishing.',
     )
 

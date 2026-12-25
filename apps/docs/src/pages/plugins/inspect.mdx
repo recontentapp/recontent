@@ -16,21 +16,21 @@ Point the `recontent` field in `package.json` at the snapshot and publish it, as
 ## Options
 
 ```ts
-inspect(options: InspectPluginOptions): RecontentPlugin
+inspect(options?: InspectPluginOptions): RecontentPlugin
 ```
 
 | Option     | Type     | Default            | Description                                   |
 | ---------- | -------- | ------------------ | --------------------------------------------- |
-| `outDir`   | `string` | required           | Output directory relative to the config file. |
+| `outDir`   | `string` | `"."`              | Output directory relative to the config file. |
 | `filename` | `string` | `"recontent.json"` | Name of the snapshot file.                    |
 
 Plugin name: `recontent:inspect`. It includes components whenever you configure `introspection`, guides whenever you configure `guides`, and composition patterns whenever you configure `patterns` or `extends`, working without any of them.
 
 ## Emitted files
 
-| File             | Content                                                                                                        |
-| ---------------- | -------------------------------------------------------------------------------------------------------------- |
-| `recontent.json` | `{ schemaVersion, kind: "snapshot", themes, tokens, components?, types?, guides?, patterns?, patternConfig? }` |
+| File             | Content                                                                                                                             |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `recontent.json` | `{ schemaVersion, kind: "snapshot", themes, themeUsage?, notes?, tokens, components?, types?, guides?, patterns?, patternConfig? }` |
 
 The snapshot stores the same schema as [`recontent inspect --format json`](/cli/inspect#for-scripts) (`schemaVersion: "7"`) with no machine-specific paths. When you configure both `introspection` and `patterns`, `patternConfig` also records design system source exclusions (`dsExcludedDirs`, `dsExcludedFiles`) for local snapshot checks.
 

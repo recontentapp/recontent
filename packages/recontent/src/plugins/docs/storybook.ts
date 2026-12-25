@@ -7,7 +7,7 @@ export type StorybookOptions = {
    * Storybook's build output (`storybook build`), relative to the config file. Its `index.json` is read to
    * find the stories of each component's `@stories` files, so Storybook must be built before the docs.
    */
-  outDir: string
+  buildDir: string
   /** Where that build is served, e.g. `https://ds.acme.com/storybook`. Stories are embedded from there. */
   url: string
   /** The directory Storybook runs from, relative to the config file, which its `importPath`s are relative to. Defaults to the config's. */
@@ -78,7 +78,7 @@ export function loadStories(
     return stories
   }
 
-  const indexPath = posixResolve(ctx.root, storybook.outDir, 'index.json')
+  const indexPath = posixResolve(ctx.root, storybook.buildDir, 'index.json')
   ctx.addWatchFile(indexPath)
   const entries = readIndex(ctx, indexPath, readFile)
 

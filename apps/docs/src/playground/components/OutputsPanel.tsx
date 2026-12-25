@@ -13,7 +13,7 @@ export function OutputsPanel({ file, htmlViewMode }: OutputsPanelProps) {
     return (
       <div className="pg-viewer">
         <div className="pg-viewer-empty">
-          No files emitted. Add plugins like css(), tailwind(), typescript(), designMD(), or docs().
+          No files emitted. Add plugins like css(), tailwind(), typescript(), designMd(), or docs().
         </div>
       </div>
     )

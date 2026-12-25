@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+import { getTsconfigAliases } from '@recontentapp/core/node'
 import ts from 'typescript'
 
 function isRelativeSpecifier(specifier: string): boolean {
@@ -37,6 +38,15 @@ function collectFromNode(node: ts.Node, specifiers: Set<string>): void {
 
   if (ts.isExportDeclaration(node)) {
     if (node.isTypeOnly) {
+      return
+    }
+
+    if (
+      node.exportClause &&
+      ts.isNamedExports(node.exportClause) &&
+      node.exportClause.elements.length > 0 &&
+      node.exportClause.elements.every((element) => element.isTypeOnly)
+    ) {
       return
     }
 
@@ -100,8 +110,7 @@ const JS_TO_TS_EXTENSION: Record<string, string[]> = {
   '.cjs': ['.cts'],
 }
 
-function resolveRelativeFile(fromFile: string, specifier: string): string | undefined {
-  const base = path.resolve(path.dirname(fromFile), specifier)
+function resolveFileFromBase(base: string): string | undefined {
   const ext = path.extname(base)
   const remapped =
     JS_TO_TS_EXTENSION[ext]?.map((tsExt) => `${base.slice(0, -ext.length)}${tsExt}`) ?? []
@@ -124,17 +133,44 @@ function resolveRelativeFile(fromFile: string, specifier: string): string | unde
   return undefined
 }
 
+function resolveRelativeFile(fromFile: string, specifier: string): string | undefined {
+  return resolveFileFromBase(path.resolve(path.dirname(fromFile), specifier))
+}
+
+function resolveAliasedFile(
+  specifier: string,
+  aliasEntries: readonly [string, string][],
+): string | undefined {
+  for (const [prefix, target] of aliasEntries) {
+    if (specifier === prefix) {
+      return resolveFileFromBase(target)
+    }
+
+    if (specifier.startsWith(`${prefix}/`)) {
+      const rest = specifier.slice(prefix.length + 1)
+
+      return resolveFileFromBase(path.join(target, rest))
+    }
+  }
+
+  return undefined
+}
+
 /**
- * Recursively resolves relative import/require/export specifiers starting
- * from `entry`, returning the full set of local files reachable from it
+ * Recursively resolves relative and tsconfig-aliased import/require/export specifiers
+ * starting from `entry`, returning the full set of local files reachable from it
  * (including `entry` itself). Used to watch every file a config depends on,
  * not just the config file — a config that splits tokens across files
  * (`./tokens/colors.ts`, a shared preset, ...) is the normal shape of a real
  * design system.
  */
 export function collectLocalImports(entry: string): Set<string> {
+  const resolvedEntry = path.resolve(entry)
+  const aliasEntries = Object.entries(getTsconfigAliases(path.dirname(resolvedEntry))).toSorted(
+    ([a], [b]) => b.length - a.length,
+  )
   const visited = new Set<string>()
-  const queue = [path.resolve(entry)]
+  const queue = [resolvedEntry]
 
   while (queue.length > 0) {
     const current = queue.pop()!
@@ -164,11 +200,11 @@ export function collectLocalImports(entry: string): Set<string> {
     const specifiers = collectAllSpecifiers(source, current)
 
     for (const specifier of specifiers) {
-      if (!isRelativeSpecifier(specifier)) {
-        continue
-      }
-
-      const resolved = resolveRelativeFile(current, specifier)
+      const resolved = isRelativeSpecifier(specifier)
+        ? resolveRelativeFile(current, specifier)
+        : aliasEntries.length > 0
+          ? resolveAliasedFile(specifier, aliasEntries)
+          : undefined
 
       if (resolved && !visited.has(resolved)) {
         queue.push(resolved)

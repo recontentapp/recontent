@@ -7,7 +7,7 @@ import {
 } from 'recontent'
 import {
   aliasChain,
-  designMD,
+  designMd,
   outputPlugin,
   pathKey,
   roundTo,
@@ -35,11 +35,11 @@ function swiftColorLiteral(value: ColorValue): string {
 // Generates SwiftUI color tokens, preserves aliases, emits themed overrides,
 // and annotates tokens so `inspect`, `mcp`, `docs()`, and `DESIGN.md` show `DSColor.*`.
 function swiftColors(options: { outDir: string }): RecontentPlugin {
-  return outputPlugin(
-    'acme:swift-colors',
-    ['tokens'],
-    options,
-    (ctx) => {
+  return outputPlugin({
+    name: 'acme:swift-colors',
+    outDir: options.outDir,
+    dependsOn: ['tokens'],
+    generate: (ctx) => {
       const lines = ['import SwiftUI', '', 'public enum DSColor {']
 
       for (const entry of ctx.registry.values()) {
@@ -84,8 +84,7 @@ function swiftColors(options: { outDir: string }): RecontentPlugin {
 
       return [{ filename: 'DSColor.swift', content: lines.join('\n') }]
     },
-    undefined,
-    (ctx) => {
+    annotate: (ctx) => {
       const tokenUsages: Record<string, TokenUsage[]> = {}
 
       for (const entry of ctx.registry.values()) {
@@ -111,7 +110,7 @@ function swiftColors(options: { outDir: string }): RecontentPlugin {
         notes: ['Use `DSColor.*` constants in SwiftUI views instead of hardcoded RGB values.'],
       }
     },
-  )
+  })
 }
 
 const ref = defineReferenceTokens({
@@ -132,5 +131,5 @@ const dark = defineTheme(system, {
 export default defineConfig({
   tokens: { ref, system },
   themes: { dark },
-  plugins: [swiftColors({ outDir: 'src/generated' }), designMD({ outDir: 'docs' })],
+  plugins: [swiftColors({ outDir: 'src/generated' }), designMd({ outDir: 'docs' })],
 })

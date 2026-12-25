@@ -346,8 +346,11 @@ function themeFileDiagnostics(ctx: Pick<GeneratorContext, 'themes'>): PluginDiag
 }
 
 export function dtcg(options: DtcgPluginOptions): RecontentPlugin {
-  return outputPlugin('recontent:dtcg', ['tokens'], options, generateDtcgFiles, (ctx) => [
-    ...themeFileDiagnostics(ctx),
-    ...emDimensionWarnings(ctx),
-  ])
+  return outputPlugin({
+    name: 'recontent:dtcg',
+    outDir: options.outDir,
+    dependsOn: ['tokens'],
+    validate: (ctx) => [...themeFileDiagnostics(ctx), ...emDimensionWarnings(ctx)],
+    generate: (ctx) => generateDtcgFiles(ctx, options),
+  })
 }

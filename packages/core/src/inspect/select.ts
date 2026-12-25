@@ -166,7 +166,7 @@ export function parseThemeSpec(
 
     if (Object.hasOwn(selection, axisName)) {
       errors.push({
-        message: `Duplicate theme axis "${axisName}" in --theme.`,
+        message: `Duplicate theme axis "${axisName}" in theme selection.`,
         input: part,
         suggestions: [],
       })
@@ -245,8 +245,10 @@ export function selectTokens(
     selected = selected.filter((token) => token.type === query.type)
   }
 
-  if (query.deprecated) {
-    selected = selected.filter((token) => token.deprecated)
+  if (query.deprecated === true) {
+    selected = selected.filter((token) => Boolean(token.deprecated))
+  } else if (query.deprecated === false) {
+    selected = selected.filter((token) => !token.deprecated)
   }
 
   return { selected, errors }
@@ -305,12 +307,16 @@ export function selectComponents(
     }
   }
 
-  if (query.deprecated) {
-    selected = selected.filter((component) => component.deprecated)
+  if (query.deprecated === true) {
+    selected = selected.filter((component) => Boolean(component.deprecated))
+  } else if (query.deprecated === false) {
+    selected = selected.filter((component) => !component.deprecated)
   }
 
-  if (query.undocumented) {
+  if (query.undocumented === true) {
     selected = selected.filter((component) => !component.documented)
+  } else if (query.undocumented === false) {
+    selected = selected.filter((component) => component.documented)
   }
 
   if (query.props?.length) {
@@ -361,8 +367,10 @@ export function selectTypes(
     )
   }
 
-  if (query.deprecated) {
-    selected = selected.filter((type) => type.deprecated)
+  if (query.deprecated === true) {
+    selected = selected.filter((type) => Boolean(type.deprecated))
+  } else if (query.deprecated === false) {
+    selected = selected.filter((type) => !type.deprecated)
   }
 
   return { selected, errors }
@@ -413,8 +421,10 @@ export function selectGuides(
     }
   }
 
-  if (query.deprecated) {
-    selected = selected.filter((guide) => guide.deprecated)
+  if (query.deprecated === true) {
+    selected = selected.filter((guide) => Boolean(guide.deprecated))
+  } else if (query.deprecated === false) {
+    selected = selected.filter((guide) => !guide.deprecated)
   }
 
   return { selected, errors }

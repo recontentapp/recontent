@@ -7,7 +7,7 @@ import {
   defineThemeAxis,
   tokens,
 } from 'recontent'
-import { contrast, designMD, docs, inspect, stylex } from 'recontent/plugins'
+import { contrast, designMd, docs, inspect, stylex } from 'recontent/plugins'
 
 import { cardAndToolbar } from './patterns/card-and-toolbar.pattern'
 import { definePatterns } from './patterns/helpers'
@@ -236,7 +236,7 @@ export default defineConfig({
       color: '#0369a1',
       gitBaseUrl: 'https://github.com/recontentapp/recontent/blob/master/apps/stylex-playground',
     }),
-    designMD({
+    designMd({
       outDir: 'docs',
       title: 'StyleX Design System',
       description:

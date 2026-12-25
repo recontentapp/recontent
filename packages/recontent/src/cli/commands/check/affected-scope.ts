@@ -11,6 +11,8 @@ import {
   collectPatternPropRequirements,
   collectPluginAnnotations,
   createSnapshot,
+  diagnoseRegistry,
+  formatCssPrefixConflict,
   mergeExtendedPatterns,
 } from '@recontentapp/core'
 import {
@@ -64,6 +66,7 @@ export type CheckOptions = {
   explain?: boolean
   cache?: { version: string }
   importEdgeCache?: boolean
+  reportFatalError?: (error: unknown) => void
 } & ({ configPath: string; explicitConfig?: boolean } | { from: string })
 
 function findChangedTriggerFiles(options: {
@@ -163,7 +166,7 @@ function tryResolveAffectedSeeds(options: {
   }
 }
 
-function findColocatedExamplePatterns(
+export function findColocatedExamplePatterns(
   anchorRoot: string,
   dsExcludedDirs: ReadonlySet<string>,
   generatedOutDirs: ReadonlySet<string>,
@@ -341,9 +344,13 @@ export async function loadCheckSource(params: {
       })
 
       if (changedSnapshots.length > 0) {
-        process.stderr.write(
-          `note: snapshot changed (${formatTriggerList(changedSnapshots)}); running full check instead of --affected.\n`,
-        )
+        const note = `snapshot changed (${formatTriggerList(changedSnapshots)}); running full check instead of --affected.`
+        validationWarnings.push(note)
+
+        if (options.format === 'text' || options.format === 'summary') {
+          process.stderr.write(`note: ${note}\n`)
+        }
+
         affectedSeeds = undefined
       }
 
@@ -365,7 +372,26 @@ export async function loadCheckSource(params: {
         logLevel: options.logLevel,
       })
     } catch (error) {
-      emitCheckError(options.format, error instanceof Error ? error.message : String(error), 2)
+      emitCheckError(options.format, error, 2, options.reportFatalError)
+
+      return undefined
+    }
+
+    const emitWarningsToStderr = options.format === 'text' || options.format === 'summary'
+
+    for (const diagnostic of project.config.diagnostics) {
+      validationWarnings.push(diagnostic.message)
+
+      if (emitWarningsToStderr && !options.quiet) {
+        process.stderr.write(`warning: ${diagnostic.message}\n`)
+      }
+    }
+
+    const registryDiagnostics = diagnoseRegistry(project.config.registry, project.config.themes)
+
+    if (registryDiagnostics.length > 0) {
+      const detail = registryDiagnostics.map((d) => d.message).join('\n')
+      emitCheckError(options.format, detail, 2, options.reportFatalError)
 
       return undefined
     }
@@ -379,7 +405,7 @@ export async function loadCheckSource(params: {
       try {
         extended = resolveExtendedProject(project)
       } catch (error) {
-        emitCheckError(options.format, error instanceof Error ? error.message : String(error), 2)
+        emitCheckError(options.format, error, 2, options.reportFatalError)
 
         return undefined
       }
@@ -401,7 +427,7 @@ export async function loadCheckSource(params: {
       try {
         localResolved = resolveProjectPatterns(project)
       } catch (error) {
-        emitCheckError(options.format, error instanceof Error ? error.message : String(error), 2)
+        emitCheckError(options.format, error, 2, options.reportFatalError)
 
         return undefined
       }
@@ -425,11 +451,29 @@ export async function loadCheckSource(params: {
     let localNotes: string[] | undefined
 
     if (project.config.registry.size > 0) {
+      let annotations
+
       try {
-        const annotations = collectPluginAnnotations(project.config, project.root)
+        annotations = collectPluginAnnotations(project.config, project.root)
+      } catch {
+        // Fall back to unannotated snapshot when a plugin's annotate() fails.
+      }
+
+      if (annotations?.cssPrefixConflict && annotations.cssPrefixConflict.length > 1) {
+        emitCheckError(
+          options.format,
+          formatCssPrefixConflict(annotations.cssPrefixConflict),
+          2,
+          options.reportFatalError,
+        )
+
+        return undefined
+      }
+
+      if (annotations) {
         localTokens = createSnapshot(project.config, undefined, undefined, annotations).tokens
         localNotes = annotations.notes.length > 0 ? annotations.notes : undefined
-      } catch {
+      } else {
         localTokens = createSnapshot(project.config).tokens
       }
     }
@@ -487,7 +531,7 @@ export async function loadCheckSource(params: {
       const affectedStart = Date.now()
       triggerAbsPaths = [...collectLocalImports(options.configPath)]
 
-      if (extended && project.config.extends && isSnapshotFilePath(project.config.extends)) {
+      if (extended) {
         triggerAbsPaths.push(extended.file)
       }
 
@@ -523,9 +567,13 @@ export async function loadCheckSource(params: {
       })
 
       if (changedConfigOrPatterns.length > 0) {
-        process.stderr.write(
-          `note: pattern or config changed (${formatTriggerList(changedConfigOrPatterns)}); running full check instead of --affected.\n`,
-        )
+        const note = `pattern or config changed (${formatTriggerList(changedConfigOrPatterns)}); running full check instead of --affected.`
+        validationWarnings.push(note)
+
+        if (options.format === 'text' || options.format === 'summary') {
+          process.stderr.write(`note: ${note}\n`)
+        }
+
         affectedSeeds = undefined
       }
 

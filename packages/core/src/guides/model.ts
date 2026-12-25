@@ -1,11 +1,11 @@
 export type GuidesConfigInput =
   | string
-  | string[]
+  | readonly string[]
   | {
       /** Directories, markdown file paths, or glob patterns relative to recontent.config.ts. */
-      include: string | string[]
+      include: string | readonly string[]
       /** Optional glob patterns or paths to exclude. */
-      exclude?: string[]
+      exclude?: string | readonly string[]
     }
 
 export type NormalizedGuidesConfig = {

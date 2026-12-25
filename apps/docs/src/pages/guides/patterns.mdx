@@ -5,7 +5,7 @@ description: 'Author typed composition patterns, component anatomies, and static
 
 # Defining patterns
 
-Composition patterns codify how your components, props, and tokens fit together. Author them in `recontent.config.ts` (or separate pattern files) so [`recontent check`](/cli/check), [`recontent inspect patterns`](/cli/inspect), [`recontent mcp`](/cli/mcp), [`docs()`](/plugins/docs), and [`designMD()`](/plugins/design-md) all share one source of truth.
+Composition patterns codify how your components, props, and tokens fit together. Author them in `recontent.config.ts` (or separate pattern files) so [`recontent check`](/cli/check), [`recontent inspect patterns`](/cli/inspect), [`recontent mcp`](/cli/mcp), [`docs()`](/plugins/docs), and [`designMd()`](/plugins/design-md) all share one source of truth.
 
 ```ts twoslash
 // [!include ~/snippets/patterns.config.ts]
@@ -120,17 +120,17 @@ Selectors match components or HTML tags in `when`, `match`, `stopAt`, and `anato
 
 In `props`, a bare literal (`variant: "primary"`) expands to `{ eq: "primary" }`, and an array (`variant: ["secondary", "ghost"]`) expands to `{ oneOf: ["secondary", "ghost"] }`. All nine operators:
 
-| Operator   | Matches when                                                       |
-| ---------- | ------------------------------------------------------------------ |
-| `eq`       | The prop equals the given string, number, or boolean literal.      |
-| `oneOf`    | The prop equals one of the listed literals.                        |
-| `not`      | The prop is present with a literal outside the disallowed values.  |
-| `required` | The prop is present and not `undefined`.                           |
-| `present`  | The prop attribute appears on the element.                         |
-| `absent`   | The prop attribute does not appear on the element.                 |
-| `object`   | A static object literal satisfies nested `PropConstraint` entries. |
-| `every`    | Every element in a static array literal satisfies a constraint.    |
-| `some`     | At least one element in a static array literal matches.            |
+| Operator   | Matches when                                                                   |
+| ---------- | ------------------------------------------------------------------------------ |
+| `eq`       | The prop equals the given string, number, or boolean literal.                  |
+| `oneOf`    | The prop equals one of the listed literals.                                    |
+| `not`      | The prop is absent, or its literal value is not in the disallowed value(s).    |
+| `required` | The prop is present with a non-`undefined` value (not omitted or `undefined`). |
+| `present`  | The prop attribute appears on the element.                                     |
+| `absent`   | The prop attribute does not appear on the element.                             |
+| `object`   | A static object literal satisfies nested `PropConstraint` entries.             |
+| `every`    | Every element in a static array literal satisfies a constraint.                |
+| `some`     | At least one element in a static array literal matches.                        |
 
 ## Anatomy options
 
@@ -149,6 +149,9 @@ An anatomy tree describes expected component slots. Omitting `severity` (or sett
 | `inProp`           | Child | Match JSX passed via named prop(s) (`inProp: "header"`) instead of default `children`.                        |
 | `allowConditional` | Child | Allow `min >= 1` slots to pass when present on at least one conditional branch.                               |
 | `stopAt`           | Child | Selector stopping recursive descendant searches for `depth: "descendant"`.                                    |
+| `description`      | Any   | Human-readable slot description rendered in `docs()`, `DESIGN.md`, and `inspect patterns`.                    |
+| `message`          | Any   | Custom diagnostic message when this slot fails anatomy validation.                                            |
+| `suggestion`       | Any   | Custom fix suggestion shown alongside diagnostics for this slot.                                              |
 
 ## Conditions and rule assertions
 
@@ -156,16 +159,16 @@ Attach an optional `condition` to gate any rule (or root anatomy) using `ancesto
 
 Recontent supports 19 rule assertion kinds:
 
-| Category        | Assertion kinds                                                                                      |
-| --------------- | ---------------------------------------------------------------------------------------------------- |
-| Descendants     | `maxDescendants`, `minDescendants`, `requiresDescendant`, `forbidsDescendant` (`inProp?`, `stopAt?`) |
-| Direct children | `requiresChild`, `forbidsChild` (`depth?: "semantic" \| "immediate"`, `inProp?`)                     |
-| Ancestors       | `requiresAncestor`, `forbidsAncestor`, `requiresParent`, `forbidsParent`                             |
-| Siblings        | `requiresSibling`, `forbidsSibling` (`adjacent?`), `siblingOrder`                                    |
-| Uniqueness      | `uniqueProp` (`match`, `prop`)                                                                       |
-| Elements/props  | `forbidsComponent` (`useInstead?`), `propConstraints` (`props`)                                      |
-| Raw HTML        | `noRawHtml` (`tags: string[] \| Record<string, string>`, `useInstead?`)                              |
-| Styles/tokens   | `tokenOnlyStyles` (`properties`), `validTokens` (`prefixes?`, `checkDeprecated?`)                    |
+| Category        | Assertion kinds                                                                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Descendants     | `maxDescendants`, `minDescendants`, `requiresDescendant`, `forbidsDescendant` (`match`, `inProp?`, `stopAt?`, `includeNestedScopes?`) |
+| Direct children | `requiresChild`, `forbidsChild` (`match`, `depth?: "semantic" \| "immediate"`, `inProp?`)                                             |
+| Ancestors       | `requiresAncestor`, `forbidsAncestor` (`match`, `stopAt?`), `requiresParent`, `forbidsParent` (`match`, `depth?`)                     |
+| Siblings        | `requiresSibling`, `forbidsSibling` (`match`, `adjacent?`), `siblingOrder` (`order`)                                                  |
+| Uniqueness      | `uniqueProp` (`match`, `prop`, `stopAt?`)                                                                                             |
+| Elements/props  | `forbidsComponent` (`useInstead?`), `propConstraints` (`props`)                                                                       |
+| Raw HTML        | `noRawHtml` (`tags: string[] \| Record<string, string>`, `useInstead?`)                                                               |
+| Styles/tokens   | `tokenOnlyStyles` (`properties`), `validTokens` (`prefixes?`, `checkDeprecated?`)                                                     |
 
 `tokenOnlyStyles` accepts any combination of `"color"`, `"background"`, `"spacing"`, `"radius"`, `"typography"`, `"shadow"`, and `"border"`.
 
@@ -210,11 +213,11 @@ Local tokens, components, guides, and patterns merge on top of the extended snap
 
 ## Static extraction capabilities and limits
 
-`recontent check` parses `.tsx`, `.jsx`, `.css` (including `.module.css`), and Vanilla Extract `.css.ts` files, plus lazy `.ts`/`.js` barrels:
+`recontent check` parses `.tsx`, `.jsx`, `.css` (including `.module.css`), and vanilla-extract `.css.ts` files, plus lazy `.ts`/`.js` barrels:
 
 - **Cross-file helper inlining:** Follows relative imports, `tsconfig.json`/`jsconfig.json` `paths`/`baseUrl`, and barrels (`export ... from`, `export *`, `memo`, `forwardRef`, `Object.assign`) to evaluate composed trees across files.
 - **Guard analysis:** Merges contiguous mutually exclusive `&&` JSX guards (`a && <A />` with `!a && <B />`, or `x === 'a'` with `x === 'b'`) into branches to prevent false positives.
-- **Style extraction:** Checks JSX inline `style`, Tailwind arbitrary classes (`bg-[#fff]`, `p-[12px]`), `.css`, and Vanilla Extract `.css.ts` (`style`, `styleVariants`, `globalStyle`, `recipe`).
+- **Style extraction:** Checks JSX inline `style`, Tailwind arbitrary classes (`bg-[#fff]`, `p-[12px]`), `.css`, and vanilla-extract `.css.ts` (`style`, `styleVariants`, `globalStyle`, `recipe`).
 - **Conservative skips:** When an opaque custom component, dynamic children, or spread props block static proof, Recontent skips absence and ancestor checks rather than emitting false positives.
 
 Current limitations:

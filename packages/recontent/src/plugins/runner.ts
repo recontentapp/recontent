@@ -12,6 +12,7 @@ import {
   PluginContext,
   PluginDiagnostic,
   RecontentPlugin,
+  sortPlugins,
 } from '@recontentapp/core'
 
 import {
@@ -20,24 +21,6 @@ import {
   posixRelative,
   posixResolve,
 } from './shared/posix-path.js'
-
-function sortPlugins(plugins: RecontentPlugin[]): RecontentPlugin[] {
-  const pre: RecontentPlugin[] = []
-  const normal: RecontentPlugin[] = []
-  const post: RecontentPlugin[] = []
-
-  for (const plugin of plugins) {
-    if (plugin.enforce === 'pre') {
-      pre.push(plugin)
-    } else if (plugin.enforce === 'post') {
-      post.push(plugin)
-    } else {
-      normal.push(plugin)
-    }
-  }
-
-  return [...pre, ...normal, ...post]
-}
 
 function consumesIntrospection(plugin: RecontentPlugin): boolean {
   return (
@@ -128,7 +111,7 @@ export type RunPluginsOptions = {
   onWatchFile?: (resolvedPath: string) => void
 }
 
-type RunDiagnostic = PluginDiagnostic & { plugin: string }
+export type RunDiagnostic = PluginDiagnostic & { plugin: string }
 
 export type RunPluginsResult = {
   files: EmittedFile[]
@@ -194,7 +177,7 @@ export async function runPlugins(
     failures.push(`[${blockedByPatternsNames.join(', ')}] ${options.patternsError}`)
   }
 
-  const annotations = collectPluginAnnotations(config, options.root)
+  const annotations = collectPluginAnnotations({ ...config, plugins }, options.root)
   const watchFiles = new Set<string>()
   const base: PluginContext = {
     registry: config.registry,
@@ -273,10 +256,17 @@ export async function runPlugins(
 
     for (const file of pluginFiles) {
       const normalized = posixNormalize(file.path)
+
+      if (file.path.trim() === '' || normalized === '' || normalized === '.') {
+        throw new Error(
+          `Plugin "${plugin.name}" emitted an invalid empty file path: "${file.path}".`,
+        )
+      }
+
       const resolved = posixResolve(options.root, normalized)
       const relToRoot = posixRelative(options.root, resolved)
 
-      if (relToRoot.startsWith('..') || posixIsAbsolute(relToRoot)) {
+      if (relToRoot === '..' || relToRoot.startsWith('../') || posixIsAbsolute(relToRoot)) {
         throw new Error(
           `Plugin "${plugin.name}" attempted to emit a file outside project root: "${file.path}".`,
         )

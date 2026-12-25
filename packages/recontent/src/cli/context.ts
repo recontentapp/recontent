@@ -1,9 +1,13 @@
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 
 import { LogLevel } from '@recontentapp/core'
-import { ConfigLoadError, discoverConfigPath, resolveConfigPath } from '@recontentapp/core/node'
+import {
+  ConfigLoadError,
+  discoverConfigPath,
+  expandHome,
+  resolveConfigPath,
+} from '@recontentapp/core/node'
 import { Command } from 'commander'
 
 import { reportError } from './utils/exit.js'
@@ -37,18 +41,6 @@ export type CliContext = {
   resolveSource: (from: string | undefined) => Source
   cacheOption: (options: { cache: boolean }) => { version: string } | undefined
   reportFatalError: (error: unknown) => void
-}
-
-function expandHome(input: string): string {
-  if (input === '~') {
-    return os.homedir()
-  }
-
-  if (input.startsWith('~/')) {
-    return path.join(os.homedir(), input.slice(2))
-  }
-
-  return input
 }
 
 export function createCliContext(

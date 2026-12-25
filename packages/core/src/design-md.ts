@@ -10,16 +10,18 @@ import {
 import { PatternRule, PatternSeverityOverride, PatternSpec } from './patterns/spec/model.js'
 import { formatAnatomySummary } from './patterns/spec/render.js'
 import { OutputFile, PluginContext, ThemeUsage } from './plugins/types.js'
-import { serializeValueCss } from './serialize/values.js'
+import { GradientResolver, serializeValueCss } from './serialize/values.js'
 import { buildToken, deprecation, DocToken } from './snapshot/doc-token.js'
 import { numericCompare, Snapshot } from './snapshot/types.js'
-import { resolveEntryValue } from './token-model/alias.js'
+import { getEntry, resolveEntryValue } from './token-model/alias.js'
 import { expandedMembers } from './token-model/composite.js'
 import { pathKey } from './token-model/guards.js'
 import { ThemeAxis, TokenEntry } from './token-model/registry.js'
+import { GradientValue } from './token-model/values.js'
 
 export type DesignMdPluginOptions = {
-  outDir: string
+  /** Directory to write `DESIGN.md` into. Defaults to `"."`. */
+  outDir?: string
   /** Defaults to `DESIGN.md`. */
   filename?: string
   /** Document name, used in the front matter and as the heading. Defaults to "Design system". */
@@ -181,7 +183,17 @@ function cssValue(ctx: PluginContext, { entry, token }: Item): string {
     return token.values.default ?? ''
   }
 
-  return serializeValueCss(entry.$type, resolveEntryValue(ctx.registry, entry) as never)
+  const resolveGradient: GradientResolver = (member) =>
+    member.alias
+      ? (resolveEntryValue(ctx.registry, getEntry(ctx.registry, member.alias)) as GradientValue)
+      : member.$value
+
+  return serializeValueCss(
+    entry.$type,
+    resolveEntryValue(ctx.registry, entry) as never,
+    ctx.annotations?.cssPrefix,
+    resolveGradient,
+  )
 }
 
 function frontMatter(ctx: PluginContext, items: Item[], options: DesignMdPluginOptions): string {

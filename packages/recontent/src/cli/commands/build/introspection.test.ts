@@ -18,7 +18,7 @@ useCliScratch()
 describe('recontent build with introspection', () => {
   function configWith(introspection: string, plugins: string) {
     return `import { defineConfig, defineReferenceTokens, defineSystemTokens, defineComponentTokens, tokens } from "recontent";
-import { css, designMD, docs } from "recontent/plugins";
+import { css, designMd, docs } from "recontent/plugins";
 
 const ref = defineReferenceTokens({ color: { white: tokens.color("#ffffff") } });
 const system = defineSystemTokens({ color: { surface: ref.color.white } });
@@ -70,11 +70,11 @@ export default defineConfig({
     const dir = buildProject(
       'build-introspection-only',
       `import { defineConfig } from "recontent";
-import { designMD } from "recontent/plugins";
+import { designMd } from "recontent/plugins";
 
 export default defineConfig({
   introspection: { entry: "src/index.ts", importPath: "@acme/ui" },
-  plugins: [designMD({ outDir: "docs" })],
+  plugins: [designMd({ outDir: "docs" })],
 });
 `,
     )
@@ -112,8 +112,8 @@ export default defineConfig({
       expect(existsSync(path.join(dir, 'docs/design.html'))).toBe(false)
     })
 
-    test('designMD() works without introspection, just without components', () => {
-      const dir = buildProject('build-no-block', configWith('', 'designMD({ outDir: "docs" })'))
+    test('designMd() works without introspection, just without components', () => {
+      const dir = buildProject('build-no-block', configWith('', 'designMd({ outDir: "docs" })'))
       const result = runCli(['--cwd', dir, 'build'])
 
       expect(result.status).toBe(0)

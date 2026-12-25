@@ -256,6 +256,7 @@ Exit codes: 0 clean, 1 violations or pattern validation errors, 2 usage/config/p
           cache: 'from' in source ? undefined : cli.cacheOption(options),
           importEdgeCache: options.cache,
           version: cli.version,
+          reportFatalError: cli.reportFatalError,
         })
       },
     )

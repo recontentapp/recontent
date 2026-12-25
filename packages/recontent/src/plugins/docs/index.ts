@@ -5,6 +5,8 @@ import { renderHtml } from './html.js'
 import { buildDocsModel } from './model.js'
 import { loadStories, StorybookOptions } from './storybook.js'
 
+export type { StorybookOptions }
+
 export type DocsPluginOptions = {
   outDir: string
   /** Defaults to `design.html`. */
@@ -44,10 +46,10 @@ export function generateDocsFiles(ctx: PluginContext, options: DocsPluginOptions
 }
 
 export function docs(options: DocsPluginOptions): RecontentPlugin {
-  return outputPlugin(
-    'recontent:docs',
-    ['tokens', 'introspection?', 'guides?', 'patterns?'],
-    options,
-    generateDocsFiles,
-  )
+  return outputPlugin({
+    name: 'recontent:docs',
+    outDir: options.outDir,
+    dependsOn: ['tokens', 'introspection?', 'guides?', 'patterns?'],
+    generate: (ctx) => generateDocsFiles(ctx, options),
+  })
 }

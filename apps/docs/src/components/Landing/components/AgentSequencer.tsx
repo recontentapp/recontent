@@ -112,7 +112,7 @@ Source: \`src/components/Select.tsx\`
   {
     id: 'mcp',
     title: 'MCP Stdio',
-    summary: 'Serve 8 read-only tools over stdio for Claude Code, Cursor, and VS Code.',
+    summary: 'Serve 11 read-only tools over stdio for Claude Code, Cursor, and VS Code.',
     command: 'recontent mcp',
     tone: 'blue',
     code: lines(`$ recontent mcp
@@ -123,9 +123,12 @@ Source: \`src/components/Select.tsx\`
 → get_tokens({ layer: "system", theme: "dark" })
 → list_components({ category: "Actions" })
 → get_components({ names: ["Button"] })
-→ get_component_types({ names: ["ButtonProps"] })
+→ get_component_types({ names: ["SelectOption"] })
 → list_guides({ category: "Patterns" })
 → get_guides({ ids: ["toast"] })
+→ list_patterns({ components: ["Dialog"] })
+→ get_patterns({ ids: ["destructive-confirm-dialog"] })
+→ check_ui({ paths: ["src/App.tsx"] })
 → search_design_system({ queries: ["danger", "#ef4444"] })`),
   },
   {

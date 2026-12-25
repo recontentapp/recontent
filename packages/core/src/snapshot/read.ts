@@ -1,7 +1,7 @@
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 
+import { expandHome } from '../config/load.js'
 import { Snapshot, validateSnapshot } from './types.js'
 
 /** A path rather than a package name: relative, absolute, tilde-home, or `.json`. */
@@ -57,13 +57,7 @@ export function readSnapshot(
   let source: string
 
   if (isSnapshotFilePath(from)) {
-    const expanded =
-      from === '~'
-        ? os.homedir()
-        : from.startsWith('~/')
-          ? path.join(os.homedir(), from.slice(2))
-          : from
-    file = path.resolve(cwd, expanded)
+    file = path.resolve(cwd, expandHome(from))
     source = from
   } else {
     const directory = findPackageDirectory(from, cwd)

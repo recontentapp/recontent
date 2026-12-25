@@ -22,6 +22,12 @@ async function connect(
   const checkUiResult = options.checkUiResult ?? {
     ok: true,
     output: 'No conformance issues found.',
+    structuredContent: {
+      fileCount: 1,
+      counts: { error: 0, warning: 0, info: 0 },
+      findings: [],
+      warnings: [],
+    },
   }
   const checkUi = options.includeCheckUi
     ? jest.fn(async (_input: CheckUiInput) => checkUiResult)
@@ -210,12 +216,13 @@ describe('MCP server', () => {
     [
       'list patterns with filters',
       'list_patterns',
-      { category: 'overlay', component: 'Dialog', status: 'recommended' },
+      { category: 'overlay', components: ['Dialog'], tags: ['a11y'], status: 'recommended' },
       {
         kind: 'patterns',
         ids: [],
         category: 'overlay',
         components: ['Dialog'],
+        tags: ['a11y'],
         status: 'recommended',
       },
     ],
@@ -239,18 +246,24 @@ describe('MCP server', () => {
     expect(inspect).toHaveBeenCalledWith(target)
   })
 
-  test('check_ui delegates to checkUi handler with files, paths, pattern, and rule filters', async () => {
+  test('check_ui delegates to checkUi handler with files, paths, patterns, and rules filters', async () => {
     const { call, checkUi } = await connect({ includeCheckUi: true })
     const res = await call('check_ui', {
       files: { 'App.tsx': '<Dialog><Dialog /></Dialog>' },
-      pattern: ['no-nested-dialog'],
+      patterns: ['no-nested-dialog'],
     })
     expect(res).toMatchObject({
       content: [{ type: 'text', text: 'No conformance issues found.' }],
+      structuredContent: {
+        fileCount: 1,
+        counts: { error: 0, warning: 0, info: 0 },
+        findings: [],
+        warnings: [],
+      },
     })
     expect(checkUi).toHaveBeenCalledWith({
       files: { 'App.tsx': '<Dialog><Dialog /></Dialog>' },
-      pattern: ['no-nested-dialog'],
+      patterns: ['no-nested-dialog'],
     })
   })
 

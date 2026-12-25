@@ -26,7 +26,7 @@ Recontent loads config files with [jiti](https://github.com/unjs/jiti), so TypeS
 
 ## defineConfig(input)
 
-`defineConfig` validates the input object and returns the configuration that the CLI consumes.
+`defineConfig` validates the input object and returns the configuration that the CLI consumes. Unknown top-level keys (such as `components` instead of `introspection`) and unknown keys inside `tokens` (anything other than `ref`, `system`, and `components`) throw an error immediately rather than being silently ignored.
 
 ### `tokens`
 
@@ -83,7 +83,7 @@ Recontent caches introspection results in `.recontent/cache-<hash>.json` (full i
 - `.recontent/` writes its own `.gitignore` unless one already exists, so you need no entry in your root `.gitignore`.
 - Recontent reuses the cache while the Recontent version, TypeScript version, `introspection` config, tsconfig, and all read source or declaration files remain unchanged.
 - Recontent detects new files inside directories of project source files (such as adding `button.ts` next to `button/index.ts`), not in the config directory or dependencies.
-- Pass `--no-cache` to `build`, `check`, `inspect`, or `diff` to bypass reading and writing caches in CI or during debugging.
+- Pass `--no-cache` to `build`, `check`, `inspect`, `diff`, or `mcp` to bypass reading and writing caches in CI or during debugging.
 
 #### Import statements
 
@@ -130,7 +130,7 @@ Defines composition patterns, component anatomies, severity `overrides`, `ignore
 | Type     | `string` |
 | Required | No       |
 
-Package name (`"@acme/ds"`) or relative path (`"./vendor/recontent.json"`) pointing to a published snapshot. Recontent merges extended tokens, themes, components, types, guides, and patterns underneath your local config so consuming apps can add rules or severity overrides without copying the design system config.
+Package name (`"@acme/ds"`) or relative path (`"./vendor/recontent.json"`) pointing to a published snapshot. For `inspect`, `mcp`, `diff`, and `check`, Recontent merges extended tokens, themes, components, types, guides, and patterns underneath your local config. Consuming apps can add rules or severity overrides without copying the design system config. For `recontent build`, `extends` merges extended components, types, guides, and patterns while building tokens and themes from local config only.
 
 ### `themes`
 
@@ -281,4 +281,4 @@ import type { DefineConfigInput } from 'recontent'
 const input: DefineConfigInput = { logLevel: 'debug', plugins: [] }
 ```
 
-Recontent exports config and token types (`DefineConfigInput`, `DefineThemesInput`, `Config`, `IntrospectionConfigInput`, `GuidesConfigInput`, `LogLevel`, `ThemeOverride`, `ThemeAxis`, `ThemeAxisInput`, `ThemeAxisDefinition`, `ThemeSelection`, `RawToken`, `StampedToken`, `TokenScale`, `TokenGroup`, `TokenLayer`). It also exports pattern types (`PatternsConfigInput`, `PatternSpec`, `PatternNode`, `PatternRule`, `PatternRuleAssertion`, `PatternConfig`, `PatternCategory`, `PatternStatus`, `PatternSeverityOverride`, `NodeSelector`, `PropConstraint`, `RuleCondition`, `AncestorCondition`, `AnatomyMatchDepth`, `ChildMatchDepth`, `InlineStyleProperty`).
+Recontent exports config and plugin types (`DefineConfigInput`, `DefineThemesInput`, `Config`, `RecontentPlugin`, `IntrospectionConfigInput`, `IntrospectionEntry`, `ImportPathConfig`, `GuidesConfigInput`, `LogLevel`). It exports theme and token types (`ThemeOverride`, `ThemeAxis`, `ThemeAxisInput`, `ThemeAxisDefinition`, `ThemeSelection`, `ChainableMethods`, `RawToken`, `StampedToken`, `TokenScale`, `TokenGroup`, `TokenLayer`, `TokenType`, `TokenMetadata`, `TokenRegistry`, `TokenGroups`, `TokenEntry`, `TokenDiagnostic`, `FontWeightName`, `StrokeStyleName`). It also exports pattern types (`PatternsConfigInput`, `UntypedPatternInput`, `PatternSpec`, `PatternNode`, `PatternRule`, `PatternRuleAssertion`, `PatternConfig`, `PatternCategory`, `PatternStatus`, `PatternSeverityOverride`, `NodeSelector`, `PropConstraint`, `RuleCondition`, `AncestorCondition`, `AnatomyMatchDepth`, `ChildMatchDepth`, `InlineStyleProperty`).

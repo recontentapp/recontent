@@ -4,7 +4,9 @@ export {
   ConfigLoadError,
   DISCOVERABLE_CONFIG_NAMES,
   discoverConfigPath,
+  expandHome,
   findConfigInDirectory,
+  getTsconfigAliases,
   loadConfig,
   resolveConfigPath,
 } from './config/load.js'

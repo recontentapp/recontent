@@ -535,6 +535,24 @@ describe('selectGuides', () => {
     expect(selectGuides(guides, { ids: [], deprecated: true }).selected.map((g) => g.id)).toEqual([
       'patterns/forms',
     ])
+    expect(selectGuides(guides, { ids: [], deprecated: false }).selected.map((g) => g.id)).toEqual([
+      'patterns/toast',
+      'hooks/use-grid',
+    ])
+  })
+
+  test('deprecated: false and undocumented: false filter active/documented items', () => {
+    const items = [
+      component('Button', { documented: true }),
+      component('OldButton', { deprecated: true, documented: true }),
+      component('DraftCard', { documented: false }),
+    ]
+    expect(
+      selectComponents(items, { names: [], deprecated: false }).selected.map((c) => c.name),
+    ).toEqual(['Button', 'DraftCard'])
+    expect(
+      selectComponents(items, { names: [], undocumented: false }).selected.map((c) => c.name),
+    ).toEqual(['Button', 'OldButton'])
   })
 
   test('suggests close matches for unknown guide ids and categories', () => {

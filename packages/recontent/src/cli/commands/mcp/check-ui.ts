@@ -7,12 +7,13 @@ import { ExtractionDiagnostics, extractCompositionFromFiles } from '@recontentap
 import { plural } from '../../utils/format.js'
 import { displayPath } from '../../utils/fs.js'
 import { isSameOrDescendant, safeRealpath } from '../../utils/paths.js'
+import { findColocatedExamplePatterns } from '../check/affected-scope.js'
 import { collectCheckFiles } from '../check/files.js'
-import { formatRuleCountLabel } from '../check/format.js'
+import { formatRuleCountLabel, parseSourceLoc } from '../check/format.js'
 import { evaluateExtractedConformance } from '../check/pipeline.js'
 import { filterPatternsBySelection } from '../check/select.js'
 import { finalizeDsIdentity } from '../check/source.js'
-import { CheckUiExecution, CheckUiInput } from './server.js'
+import { CheckUiExecution, CheckUiInput, CheckUiStructuredContent } from './server.js'
 
 export type FinalizedDsIdentity = ReturnType<typeof finalizeDsIdentity>
 
@@ -47,15 +48,11 @@ function canonicalizePath(targetPath: string): string {
   }
 }
 
-function formatCheckUiReport(
+function buildCheckUiNotes(
   report: ConformanceReport,
-  fileCount: number,
   diagnostics: ExtractionDiagnostics,
   extraWarnings: readonly string[] = [],
-  ignoredInfo?: { ignoredCount: number; ignoredDirCount: number },
-): string {
-  const { findings, counts, patternCount, ruleCount } = report
-  const total = counts.error + counts.warning + counts.info
+): string[] {
   const notes: string[] = [...extraWarnings]
 
   if (diagnostics.parseErrors.length > 0) {
@@ -76,6 +73,34 @@ function formatCheckUiReport(
     )
   }
 
+  if (report.skippedUnknownChecks) {
+    const totalSkipped =
+      report.skippedUnknownChecks.unknownSubtree + report.skippedUnknownChecks.unknownAncestor
+
+    if (totalSkipped > 0) {
+      notes.push(
+        `${plural(totalSkipped, 'check')} skipped due to dynamic or unknown values (${report.skippedUnknownChecks.unknownSubtree} subtree, ${report.skippedUnknownChecks.unknownAncestor} ancestor).`,
+      )
+    }
+  }
+
+  return notes
+}
+
+function formatCheckUiReport(
+  report: ConformanceReport,
+  fileCount: number,
+  diagnostics: ExtractionDiagnostics,
+  notes: readonly string[],
+  ignoredInfo?: { ignoredCount: number; ignoredDirCount: number },
+): string {
+  const { findings, counts, patternCount, ruleCount } = report
+  const total = counts.error + counts.warning + counts.info
+  const suppressedSuffix =
+    report.suppressedCount && report.suppressedCount > 0
+      ? ` (${plural(report.suppressedCount, 'finding')} suppressed via inline ignore)`
+      : ''
+
   const lines: string[] = []
 
   if (fileCount === 0 || diagnostics.filesParsed === 0) {
@@ -93,12 +118,12 @@ function formatCheckUiReport(
   } else if (total === 0) {
     lines.push(
       diagnostics.parseErrors.length > 0
-        ? `Checked ${plural(diagnostics.filesParsed, 'parsed file')} of ${plural(fileCount, 'file')} with 0 pattern findings (${plural(diagnostics.parseErrors.length, 'file')} failed to parse).`
-        : `No conformance issues found across ${plural(fileCount, 'file')} (${plural(patternCount, 'pattern')}, ${formatRuleCountLabel(ruleCount, report.anatomyRuleCount)}).`,
+        ? `Checked ${plural(diagnostics.filesParsed, 'parsed file')} of ${plural(fileCount, 'file')} with 0 pattern findings${suppressedSuffix} (${plural(diagnostics.parseErrors.length, 'file')} failed to parse).`
+        : `No conformance issues found across ${plural(fileCount, 'file')} (${plural(patternCount, 'pattern')}, ${formatRuleCountLabel(ruleCount, report.anatomyRuleCount)})${suppressedSuffix}.`,
     )
   } else {
     lines.push(
-      `Found ${plural(total, 'issue')} (${plural(counts.error, 'error')}, ${plural(counts.warning, 'warning')}${counts.info > 0 ? `, ${plural(counts.info, 'info', 'info')}` : ''}) across ${plural(fileCount, 'file')}:`,
+      `Found ${plural(total, 'issue')} (${plural(counts.error, 'error')}, ${plural(counts.warning, 'warning')}${counts.info > 0 ? `, ${plural(counts.info, 'info', 'info')}` : ''}) across ${plural(fileCount, 'file')}${suppressedSuffix}:`,
       '',
     )
 
@@ -106,6 +131,12 @@ function formatCheckUiReport(
       const ruleLabel = f.patternId ? `${f.patternId}/${f.ruleId}` : f.ruleId
       const loc = f.sourceLoc ?? f.file ?? '<unknown>'
       lines.push(`- **[${f.severity}]** \`${ruleLabel}\` at \`${loc}\`: ${f.message}`)
+
+      if (f.callSiteLocs && f.callSiteLocs.length > 0) {
+        lines.push(`  - Call sites: ${f.callSiteLocs.map((c) => `\`${c}\``).join(', ')}`)
+      } else if (f.callSiteLoc) {
+        lines.push(`  - Call site: \`${f.callSiteLoc}\``)
+      }
 
       if (f.relatedLocations && f.relatedLocations.length > 0) {
         for (const rel of f.relatedLocations) {
@@ -134,6 +165,44 @@ function formatCheckUiReport(
   return lines.join('\n')
 }
 
+function buildStructuredCheckUiReport(
+  report: ConformanceReport,
+  fileCount: number,
+  warnings: readonly string[],
+): CheckUiStructuredContent {
+  return {
+    fileCount,
+    counts: {
+      error: report.counts.error,
+      warning: report.counts.warning,
+      info: report.counts.info,
+    },
+    ...(report.suppressedCount ? { suppressedCount: report.suppressedCount } : {}),
+    ...(report.skippedUnknownChecks ? { skippedUnknownChecks: report.skippedUnknownChecks } : {}),
+    findings: report.findings.map((f) => {
+      const parsed = parseSourceLoc(f.sourceLoc)
+
+      return {
+        ...(f.patternId ? { patternId: f.patternId } : {}),
+        ruleId: f.ruleId,
+        severity: f.severity,
+        file: f.file ?? parsed.file ?? '<unknown>',
+        ...(parsed.line !== undefined ? { line: parsed.line } : {}),
+        ...(parsed.col !== undefined ? { column: parsed.col } : {}),
+        message: f.message,
+        ...(f.suggestion ? { suggestion: f.suggestion } : {}),
+        ...(f.fix ? { fix: f.fix } : {}),
+        ...(f.relatedLocations && f.relatedLocations.length > 0
+          ? { relatedLocations: f.relatedLocations }
+          : {}),
+        ...(f.callSiteLoc ? { callSiteLoc: f.callSiteLoc } : {}),
+        ...(f.callSiteLocs && f.callSiteLocs.length > 0 ? { callSiteLocs: f.callSiteLocs } : {}),
+      }
+    }),
+    warnings: [...warnings],
+  }
+}
+
 export function runCheckUiOnSnapshot(options: {
   snapshot: Snapshot
   cwd: string
@@ -141,9 +210,19 @@ export function runCheckUiOnSnapshot(options: {
   gitRoot?: string
   input: CheckUiInput
   dsIdentity: FinalizedDsIdentity
+  generatedOutDirs?: ReadonlySet<string>
   warnings?: readonly string[]
 }): CheckUiExecution {
-  const { snapshot, cwd, anchorRoot, gitRoot, input, dsIdentity, warnings = [] } = options
+  const {
+    snapshot,
+    cwd,
+    anchorRoot,
+    gitRoot,
+    input,
+    dsIdentity,
+    generatedOutDirs,
+    warnings = [],
+  } = options
   const allPatterns = snapshot.patterns ?? []
 
   if (allPatterns.length === 0) {
@@ -174,11 +253,11 @@ export function runCheckUiOnSnapshot(options: {
 
   const filtered = filterPatternsBySelection(
     allPatterns,
-    input.pattern,
-    input.rule,
+    input.patterns,
+    input.rules,
     {
-      pattern: 'pattern',
-      rule: 'rule',
+      pattern: 'patterns',
+      rule: 'rules',
     },
     snapshot.patternConfig?.overrides,
   )
@@ -216,11 +295,19 @@ export function runCheckUiOnSnapshot(options: {
     diagnostics = extracted.diagnostics
   } else {
     const canonicalAnchor = safeRealpath(anchorRoot)
+    const canonicalCwd = safeRealpath(cwd)
+
+    function isWithinWorkspace(candidate: string): boolean {
+      return (
+        isSameOrDescendant(candidate, canonicalAnchor) ||
+        isSameOrDescendant(candidate, canonicalCwd)
+      )
+    }
 
     for (const rawPath of input.paths!) {
       const candidate = canonicalizePath(path.resolve(cwd, rawPath))
 
-      if (!isSameOrDescendant(candidate, canonicalAnchor)) {
+      if (!isWithinWorkspace(candidate)) {
         return {
           ok: false,
           errors: [
@@ -233,25 +320,31 @@ export function runCheckUiOnSnapshot(options: {
     }
 
     try {
+      const colocatedExamples = findColocatedExamplePatterns(
+        anchorRoot,
+        dsIdentity.defaultExcludedDirs ?? new Set(),
+        generatedOutDirs ?? new Set(),
+      )
+      const configIgnorePatterns = [...colocatedExamples, ...(patternConfig?.ignorePatterns ?? [])]
       const collected = collectCheckFiles({
         targetPaths: input.paths!,
         cwd,
         anchorRoot,
         gitRoot,
         defaultToAnchorRoot: false,
-        configIgnorePatterns: patternConfig?.ignorePatterns ?? [],
+        configIgnorePatterns,
         defaultExcludedFiles: dsIdentity.defaultExcludedFiles,
         defaultExcludedDirs: dsIdentity.defaultExcludedDirs,
       })
 
-      // Guard against symlinks inside a directory that point outside `canonicalAnchor`.
+      // Guard against symlinks inside a directory that point outside `canonicalAnchor` / `canonicalCwd`.
       const safeFilePaths: string[] = []
       const validatedAbsPaths = new Map<string, string>()
 
       for (const relPosix of collected.filePaths) {
         const absPath = path.resolve(anchorRoot, relPosix)
 
-        if (!isSameOrDescendant(safeRealpath(absPath), canonicalAnchor)) {
+        if (!isWithinWorkspace(safeRealpath(absPath))) {
           return {
             ok: false,
             errors: [
@@ -284,7 +377,7 @@ export function runCheckUiOnSnapshot(options: {
 
           const absPath = path.resolve(anchorRoot, relPosix)
 
-          if (!isSameOrDescendant(safeRealpath(absPath), canonicalAnchor)) {
+          if (!isWithinWorkspace(safeRealpath(absPath))) {
             throw new Error(
               `Path "${relPosix}" escapes workspace root "${displayPath(cwd, anchorRoot)}".`,
             )
@@ -318,12 +411,17 @@ export function runCheckUiOnSnapshot(options: {
     patterns,
     patternConfig,
     tokens: snapshot.tokens,
+    components: snapshot.components,
+    notes: snapshot.notes,
     partialScope,
     ...(hasPaths ? { rebase: { anchorRoot, cwd } } : {}),
   })
 
+  const allNotes = buildCheckUiNotes(finalReport, diagnostics, warnings)
+
   return {
     ok: true,
-    output: formatCheckUiReport(finalReport, fileCount, diagnostics, warnings, ignoredInfo),
+    output: formatCheckUiReport(finalReport, fileCount, diagnostics, allNotes, ignoredInfo),
+    structuredContent: buildStructuredCheckUiReport(finalReport, fileCount, allNotes),
   }
 }

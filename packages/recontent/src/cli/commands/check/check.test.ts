@@ -1868,9 +1868,14 @@ export default definePattern({
       cwd: repoDir,
     })
     expect(patternChangedRes.status).toBe(1)
-    expect(patternChangedRes.stderr).toContain('patterns/html.pattern.ts')
-    expect(patternChangedRes.stderr).toContain('running full check instead of --affected')
+    expect(patternChangedRes.stderr).toBe('')
     const fullFallbackPayload = JSON.parse(patternChangedRes.stdout)
+    expect(fullFallbackPayload.warnings).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('patterns/html.pattern.ts'),
+        expect.stringContaining('running full check instead of --affected'),
+      ]),
+    )
     expect(fullFallbackPayload.findings).toHaveLength(1)
     expect(fullFallbackPayload.findings[0].file).toBe('src/App.tsx')
   })
@@ -3356,7 +3361,10 @@ export function Page() {
     fs.appendFileSync(path.join(sharedDir, 'rules.ts'), '\n// trigger pattern change\n')
     const patternDirtyRes = runCli(['check', '--affected', '--format', 'json'], { cwd: webDir })
     expect(patternDirtyRes.status).toBe(1)
-    expect(patternDirtyRes.stderr).toContain('pattern or config changed')
+    expect(patternDirtyRes.stderr).toBe('')
+    expect(JSON.parse(patternDirtyRes.stdout).warnings).toEqual(
+      expect.arrayContaining([expect.stringContaining('pattern or config changed')]),
+    )
 
     // 4. --affected-files on a wrapper introducing a forbidden ancestor reports the child violation,
     //    and --explain prefixes non-DS wrappers with `~` in `= path: ...`

@@ -76,6 +76,7 @@ export type InspectTarget =
       category?: string
       components?: string[]
       status?: string
+      tags?: string[]
     }
   | { kind: 'search'; queries: string[]; scope?: SearchScope[] }
 

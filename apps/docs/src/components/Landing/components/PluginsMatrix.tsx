@@ -7,7 +7,7 @@ const PLUGINS_CONFIG = lines(`import { defineConfig } from "recontent";
 import {
   contrast,
   css,
-  designMD,
+  designMd,
   docs,
   dtcg,
   inspect,
@@ -25,7 +25,7 @@ export default defineConfig({
     typescriptNative({ outDir: "native/tokens" }),
     dtcg({ outDir: "design" }),
     docs({ outDir: "public/design" }),
-    designMD({ outDir: "." }),
+    designMd({ outDir: "." }),
     inspect({ outDir: "dist" }),
     contrast({
       rules: [{ foreground: system.color.text, background: system.color.surface }],
@@ -79,7 +79,7 @@ const FEATURED_PLUGINS: PluginPatch[] = [
   },
   {
     label: 'DESIGN.md',
-    fn: 'designMD()',
+    fn: 'designMd()',
     to: '/plugins/design-md',
     text: 'Concise tokens, usage syntax, themes, components, and guides agents load up front.',
     tone: 'green',

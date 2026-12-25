@@ -211,6 +211,7 @@ export {
   collectPluginAnnotations,
   emptyAnnotations,
   formatCssPrefixConflict,
+  sortPlugins,
 } from './plugins/annotations.js'
 export type {
   EmittedFile,

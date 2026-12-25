@@ -8,6 +8,7 @@ import {
   EmittedFile,
   diagnoseRegistry,
   mergeExtendedPatterns,
+  sortGuides,
   validatePatternsAgainstComponents,
 } from '@recontentapp/core'
 import {
@@ -217,8 +218,18 @@ async function executeBuild(
     }
   } else {
     state = { ...state, guideWatch: undefined, guideWatchDirs: undefined }
+  }
 
-    if (extended?.snapshot.guides) {
+  if (extended?.snapshot.guides) {
+    if (guides) {
+      const guideMap = new Map(extended.snapshot.guides.map((g) => [g.id, g]))
+
+      for (const guide of guides) {
+        guideMap.set(guide.id, guide)
+      }
+
+      guides = sortGuides([...guideMap.values()])
+    } else if (!guidesError) {
       guides = extended.snapshot.guides
     }
   }
@@ -286,7 +297,7 @@ async function executeBuild(
     }
   }
 
-  const collectedWatchFiles = new Set<string>()
+  const collectedWatchFiles = new Set<string>(extended ? [extended.file] : [])
   let result
 
   try {
@@ -327,7 +338,8 @@ async function executeBuild(
   let errors = 0
 
   for (const diagnostic of result.diagnostics) {
-    const scope = diagnostic.path?.join('.') ?? diagnostic.component ?? diagnostic.guide
+    const scope =
+      diagnostic.path?.join('.') ?? diagnostic.component ?? diagnostic.guide ?? diagnostic.pattern
     const text = `[${diagnostic.plugin}] ${diagnostic.message}${scope ? ` (${scope})` : ''}`
 
     if (diagnostic.severity === 'error') {

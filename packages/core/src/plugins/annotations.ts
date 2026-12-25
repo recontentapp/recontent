@@ -1,5 +1,6 @@
 import { ThemeAxis, TokenGroups, TokenRegistry } from '../token-model/registry.js'
 import {
+  PluginAnnotation,
   PluginAnnotationContext,
   RecontentPlugin,
   ResolvedAnnotations,
@@ -7,7 +8,7 @@ import {
   TokenUsage,
 } from './types.js'
 
-function sortForAnnotations(plugins: readonly RecontentPlugin[]): RecontentPlugin[] {
+export function sortPlugins(plugins: readonly RecontentPlugin[]): RecontentPlugin[] {
   const pre: RecontentPlugin[] = []
   const normal: RecontentPlugin[] = []
   const post: RecontentPlugin[] = []
@@ -32,7 +33,9 @@ export function emptyAnnotations(): ResolvedAnnotations {
 export function formatCssPrefixConflict(
   conflict: readonly { plugin: string; prefix: string }[],
 ): string {
-  const detail = conflict.map(({ plugin, prefix }) => `${plugin} ("${prefix}")`).join(', ')
+  const detail = conflict
+    .map(({ plugin, prefix }) => `${plugin} (${prefix === '' ? '(none)' : `"${prefix}"`})`)
+    .join(', ')
 
   return `Conflicting CSS variable prefixes configured across plugins: ${detail}. Use the same prefix across plugins.`
 }
@@ -64,18 +67,25 @@ export function collectPluginAnnotations(
   const notes: string[] = []
   const noteSeen = new Set<string>()
 
-  for (const plugin of sortForAnnotations(config.plugins)) {
+  for (const plugin of sortPlugins(config.plugins)) {
     if (!plugin.annotate) {
       continue
     }
 
-    const annotation = plugin.annotate(ctx)
+    let annotation: PluginAnnotation | undefined
+
+    try {
+      annotation = plugin.annotate(ctx)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      throw new Error(`[${plugin.name}] annotate failed: ${message}`, { cause: error })
+    }
 
     if (!annotation) {
       continue
     }
 
-    if (annotation.cssPrefix !== undefined && annotation.cssPrefix !== '') {
+    if (annotation.cssPrefix !== undefined) {
       prefixes.push({ plugin: plugin.name, prefix: annotation.cssPrefix })
     }
 
@@ -120,7 +130,7 @@ export function collectPluginAnnotations(
   }
 
   const distinctPrefixes = new Set(prefixes.map((entry) => entry.prefix))
-  const cssPrefix = prefixes[0]?.prefix
+  const cssPrefix = prefixes.find((entry) => entry.prefix !== '')?.prefix
 
   return {
     ...(cssPrefix !== undefined ? { cssPrefix } : {}),

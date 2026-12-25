@@ -106,6 +106,7 @@ function collectTokenPaths(
   return paths
 }
 
+const themeOverrides = new WeakSet<ThemeOverride>()
 const themeEntryTypes = new WeakMap<ThemeOverride, Map<string, TokenType>>()
 
 function collectOverrides(
@@ -214,6 +215,7 @@ export function defineTheme<Tokens extends TokenTree, Overrides extends ThemeInp
   }
 
   collectOverrides(overrides, [], validPaths, themeOverride, entryTypes)
+  themeOverrides.add(themeOverride)
   themeEntryTypes.set(themeOverride, entryTypes)
 
   return themeOverride
@@ -236,7 +238,7 @@ export type ThemeAxisDefinition = {
 }
 
 export function isThemeOverride(value: unknown): value is ThemeOverride {
-  return value instanceof Map
+  return value instanceof Map && themeOverrides.has(value)
 }
 
 export function isThemeAxisDefinition(value: unknown): value is ThemeAxisDefinition {
