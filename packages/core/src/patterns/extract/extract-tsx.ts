@@ -62,8 +62,13 @@ export type ExtractCompositionTreeOptions = {
   patternConfig?: PatternConfig
   /** Maximum depth when inlining local helper components (default 8). */
   maxInlineDepth?: number
-  /** Maximum total inlined composition nodes before stopping further inlining (default 1_000_000). */
+  /** Maximum inlined composition nodes per root component before stopping further inlining for that root (default 50_000). */
   maxInlinedNodes?: number
+  /**
+   * Lazily resolve and compile transitive local `.tsx`/`.jsx` callees imported by the checked files
+   * (without evaluating them as standalone roots). Used for positional `[paths...]` checks.
+   */
+  resolveTransitiveImports?: boolean
   /**
    * Allow bare unimported PascalCase identifiers matching `knownDsComponents` to resolve as DS.
    * Defaults to `false` (import-source identity is required).
@@ -95,7 +100,7 @@ export type ExtractCompositionTreeOptions = {
 }
 
 const DEFAULT_MAX_INLINE_DEPTH = 8
-const DEFAULT_MAX_INLINED_NODES = 1_000_000
+const DEFAULT_MAX_INLINED_NODES = 50_000
 const MAX_RETAINED_PREPARSED = 64
 
 export type ExtractionResult = {
@@ -142,6 +147,7 @@ export function extractCompositionFromFiles(
     patternConfig,
     maxInlineDepth = patternConfig?.maxInlineDepth ?? DEFAULT_MAX_INLINE_DEPTH,
     maxInlinedNodes = patternConfig?.maxInlinedNodes ?? DEFAULT_MAX_INLINED_NODES,
+    resolveTransitiveImports = false,
     allowBareKnownComponents = false,
     affectedSeeds,
     getFileImportScan,
@@ -420,21 +426,36 @@ export function extractCompositionFromFiles(
     )
   }
 
-  // 1. Parse, index, and compile every selected file ONCE, lazily compiling referenced barrels.
+  // 1. Parse, index, and compile every selected file ONCE, lazily compiling referenced barrels (and callees when enabled).
   const compiledOrQueued = new Set<string>(pathsToCompile)
-  const lazyBarrelQueue: string[] = []
+  const lazyCalleeFiles = new Set<string>()
+  const lazyQueue: { file: string; kind: 'barrel' | 'callee' }[] = []
 
   function onNonJsxLocal(relPosix: string): boolean {
-    if (!checkIsLazyBarrel(relPosix)) {
-      return false
+    if (checkIsLazyBarrel(relPosix)) {
+      if (!compiledOrQueued.has(relPosix)) {
+        compiledOrQueued.add(relPosix)
+        lazyQueue.push({ file: relPosix, kind: 'barrel' })
+      }
+
+      return true
     }
 
-    if (!compiledOrQueued.has(relPosix)) {
-      compiledOrQueued.add(relPosix)
-      lazyBarrelQueue.push(relPosix)
+    if (
+      resolveTransitiveImports &&
+      /\.(?:tsx|jsx)$/i.test(relPosix) &&
+      !/(?:^|\/)node_modules(?:\/|$)/.test(relPosix)
+    ) {
+      if (!compiledOrQueued.has(relPosix)) {
+        compiledOrQueued.add(relPosix)
+        lazyCalleeFiles.add(relPosix)
+        lazyQueue.push({ file: relPosix, kind: 'callee' })
+      }
+
+      return true
     }
 
-    return true
+    return false
   }
 
   function shouldRecordNonJsxEdge(relPosix: string): boolean {
@@ -516,28 +537,28 @@ export function extractCompositionFromFiles(
     }
   }
 
-  for (let i = 0; i < lazyBarrelQueue.length; i++) {
-    const barrelPath = lazyBarrelQueue[i]
-    const preparsed = preparsedFiles.get(barrelPath)
+  for (let i = 0; i < lazyQueue.length; i++) {
+    const { file: lazyPath, kind } = lazyQueue[i]
+    const preparsed = preparsedFiles.get(lazyPath)
 
     if (preparsed) {
-      preparsedFiles.delete(barrelPath)
+      preparsedFiles.delete(lazyPath)
     }
 
-    const code = preparsed ? preparsed.code : readModuleSource(barrelPath)
+    const code = preparsed ? preparsed.code : readModuleSource(lazyPath)
 
     if (code === undefined) {
       continue
     }
 
-    const recordScanForBarrel =
+    const recordScanForLazy =
       onFileScan &&
-      !recordedScanFiles.has(barrelPath) &&
-      (!shouldRecordScan || shouldRecordScan(barrelPath))
+      !recordedScanFiles.has(lazyPath) &&
+      (!shouldRecordScan || shouldRecordScan(lazyPath))
         ? onFileScan
         : undefined
     const compiled = compileFile({
-      filePath: barrelPath,
+      filePath: lazyPath,
       code,
       resolver,
       onNonJsxLocal,
@@ -548,20 +569,21 @@ export function extractCompositionFromFiles(
       transparentHtmlTags,
       knownDsSet,
       allowBareKnownComponents,
-      isLazyBarrel: true,
+      isLazyBarrel: kind === 'barrel',
+      isLazyCallee: kind === 'callee',
       ...(preparsed ? { preparsed: preparsed.parsed } : {}),
-      ...(recordScanForBarrel ? { onFileScan: recordScanForBarrel } : {}),
+      ...(recordScanForLazy ? { onFileScan: recordScanForLazy } : {}),
     })
 
     if (compiled) {
-      fileIndices.set(barrelPath, compiled.fileIndex)
+      fileIndices.set(lazyPath, compiled.fileIndex)
       directives.push(...compiled.directives)
     }
   }
 
   preparsedFiles.clear()
 
-  const { evaluatedDefs, cutOffDefs, unconsumedRoots, instantiateIrList, evalDefAsRoot, getStats } =
+  const { evaluatedDefs, cutOffDefs, unconsumedRoots, evalDefAsRoot, evalLooseAsRoot, getStats } =
     createIrInstantiator({
       fileIndices,
       resolver,
@@ -636,6 +658,7 @@ export function extractCompositionFromFiles(
   const jsxFiles = [...fileIndices.values()].filter(
     (idx) =>
       /\.(?:tsx|jsx)$/i.test(idx.filePath) &&
+      !lazyCalleeFiles.has(idx.filePath) &&
       (exactAffectedFiles === undefined || exactAffectedFiles.has(idx.filePath)),
   )
 
@@ -677,7 +700,7 @@ export function extractCompositionFromFiles(
 
     if (fileIndex.looseJsx.length > 0) {
       evaluatedLooseJsx.add(fileIndex.filePath)
-      let nodes = instantiateIrList(fileIndex, fileIndex.looseJsx, 0, new Set(), undefined)
+      let nodes = evalLooseAsRoot(fileIndex, fileIndex.looseJsx)
 
       if (isTestOrStory && nodes.length > 0) {
         nodes = withUnknownAncestor(nodes)
@@ -722,7 +745,7 @@ export function extractCompositionFromFiles(
     }
 
     if (fileIndex.looseJsx.length > 0 && !evaluatedLooseJsx.has(fileIndex.filePath)) {
-      let nodes = instantiateIrList(fileIndex, fileIndex.looseJsx, 0, new Set(), undefined)
+      let nodes = evalLooseAsRoot(fileIndex, fileIndex.looseJsx)
 
       if (isTestOrStory && nodes.length > 0) {
         nodes = withUnknownAncestor(nodes)
@@ -736,11 +759,20 @@ export function extractCompositionFromFiles(
     roots.push(...unconsumedRoots)
   }
 
-  const { inlinedNodeCount, inlineBudgetExceeded } = getStats()
+  const { inlinedNodeCount, peakRootInlinedNodes, budgetExceededRoots, inlineBudgetExceeded } =
+    getStats()
 
   if (inlinedNodeCount > 0 || inlineBudgetExceeded) {
     diagnostics.inlinedNodes = inlinedNodeCount
     diagnostics.maxInlinedNodes = maxInlinedNodes
+  }
+
+  if (peakRootInlinedNodes > 0) {
+    diagnostics.peakRootInlinedNodes = peakRootInlinedNodes
+  }
+
+  if (budgetExceededRoots > 0) {
+    diagnostics.budgetExceededRoots = budgetExceededRoots
   }
 
   if (inlineBudgetExceeded) {

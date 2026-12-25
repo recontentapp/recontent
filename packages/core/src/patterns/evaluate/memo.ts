@@ -50,9 +50,9 @@ export function computeCtxKey(ctx: EvalContext): string {
     key += `|${bits}`
   }
 
-  const { parentSelectors, hasSiblingConditions } = ctx.ruleIndex
+  const { parentQueries, hasSiblingConditions } = ctx.ruleIndex
 
-  if (parentSelectors.length > 0 || hasSiblingConditions) {
+  if (parentQueries.length > 0 || hasSiblingConditions) {
     const immParent = findParentNode(ctx, 'immediate')
     const semParent = findParentNode(ctx, 'semantic')
     const hasUnknownImmBoundary = hasUnknownAncestorBeforeParent(ctx, 'immediate')
@@ -78,16 +78,41 @@ export function computeCtxKey(ctx: EvalContext): string {
       pBits += hasDynamicAnc ? '1' : '0'
     }
 
-    for (let i = 0; i < parentSelectors.length; i++) {
-      const sel = parentSelectors[i]
-      pBits += immParent && matchesCompiledSelector(immParent, sel) ? '1' : '0'
-      const effectiveSemParent = ctx.unwrapMatcher
-        ? findParentNode(ctx, 'semantic', sel)
-        : semParent
-      pBits += effectiveSemParent && matchesCompiledSelector(effectiveSemParent, sel) ? '1' : '0'
+    for (let i = 0; i < parentQueries.length; i++) {
+      const { match: sel, stopAt } = parentQueries[i]
 
-      if (ctx.unwrapMatcher) {
-        pBits += hasUnknownAncestorBeforeParent(ctx, 'semantic', sel) ? '1' : '0'
+      if (stopAt) {
+        const immHit = findParentNodeWithIndex(ctx, 'immediate', sel, stopAt)
+        const immBit =
+          immHit === undefined
+            ? '0'
+            : immHit.stopped
+              ? 's'
+              : matchesCompiledSelector(immHit.node, sel)
+                ? '1'
+                : 'n'
+        const immUnk = hasUnknownAncestorBeforeParent(ctx, 'immediate', sel, stopAt) ? '1' : '0'
+        const semHit = findParentNodeWithIndex(ctx, 'semantic', sel, stopAt)
+        const semBit =
+          semHit === undefined
+            ? '0'
+            : semHit.stopped
+              ? 's'
+              : matchesCompiledSelector(semHit.node, sel)
+                ? '1'
+                : 'n'
+        const semUnk = hasUnknownAncestorBeforeParent(ctx, 'semantic', sel, stopAt) ? '1' : '0'
+        pBits += `${immBit}${immUnk}${semBit}${semUnk}`
+      } else {
+        pBits += immParent && matchesCompiledSelector(immParent, sel) ? '1' : '0'
+        const effectiveSemParent = ctx.unwrapMatcher
+          ? findParentNode(ctx, 'semantic', sel)
+          : semParent
+        pBits += effectiveSemParent && matchesCompiledSelector(effectiveSemParent, sel) ? '1' : '0'
+
+        if (ctx.unwrapMatcher) {
+          pBits += hasUnknownAncestorBeforeParent(ctx, 'semantic', sel) ? '1' : '0'
+        }
       }
     }
 
@@ -612,9 +637,10 @@ export function replayMemoRefs(
           ctx,
           ref.offendingLookup.depth,
           ref.offendingLookup.match,
+          ref.offendingLookup.stopAt,
         )
 
-        if (matched) {
+        if (matched && !matched.stopped) {
           nextLookup = { ...ref.offendingLookup, ancestorIdx: matched.index }
 
           if (matched.node.sourceLoc) {

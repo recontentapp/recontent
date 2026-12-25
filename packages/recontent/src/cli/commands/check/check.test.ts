@@ -3198,7 +3198,7 @@ export function Page() {
     expect(coldSummary.stdout).toMatch(
       /Timings: config [0-9.]+(?:ms|s), introspection [0-9.]+(?:ms|s) \(cold\), collect [0-9.]+(?:ms|s), cache [0-9.]+(?:ms|s), extract [0-9.]+(?:ms|s), evaluate [0-9.]+(?:ms|s)/,
     )
-    expect(coldSummary.stdout).toMatch(/Inlined nodes: \d+ \/ 1,000,000/)
+    expect(coldSummary.stdout).toMatch(/Inlined nodes: \d+ total \(peak \d+ \/ 50,000 per root\)/)
     expect(coldSummary.stdout).toContain('DS coverage: 100%')
 
     const edgeCachePath = path.join(dir, '.recontent', 'import-edges.json')
@@ -3546,5 +3546,95 @@ export function Page() {
       kind: 'error',
       errors: [{ message: expect.stringContaining('cannot be used with') }],
     })
+  })
+
+  test('positional [paths...] resolves transitive callees, excludes unrelated callee violations, prints partial-scope note on 0 findings, and reports per-root budget warnings', () => {
+    const dir = makeScratchDir('check-positional-callees-and-budget')
+    fs.mkdirSync(path.join(dir, 'src'), { recursive: true })
+    fs.writeFileSync(
+      path.join(dir, 'recontent.config.ts'),
+      `import { defineConfig, definePattern, definePatterns } from 'recontent'
+export default defineConfig({
+  patterns: definePatterns({
+    maxInlinedNodes: 5,
+    patterns: [
+      definePattern({
+        id: 'popover-rules',
+        rules: [
+          {
+            id: 'no-tertiary-in-popover',
+            severity: 'error',
+            when: 'ButtonLink.Tertiary',
+            assert: { kind: 'forbidsAncestor', match: 'Popover' },
+            message: 'ButtonLink.Tertiary must not be inside Popover.',
+          },
+          {
+            id: 'no-raw-button',
+            severity: 'error',
+            assert: { kind: 'noRawHtml', tags: ['button'] },
+            message: 'Avoid raw button.',
+          },
+        ],
+      }),
+    ],
+  }),
+})
+`,
+    )
+    fs.writeFileSync(
+      path.join(dir, 'src/Actions.tsx'),
+      [
+        "import { ButtonLink } from 'design-system'",
+        'export const Actions = () => <ButtonLink.Tertiary>Open</ButtonLink.Tertiary>',
+        'export const UnrelatedInCallee = () => <button>Raw</button>',
+      ].join('\n'),
+    )
+    fs.writeFileSync(
+      path.join(dir, 'src/Page.tsx'),
+      [
+        "import { Popover } from 'design-system'",
+        "import { Actions } from './Actions'",
+        'export const Page = () => <Popover><Actions /></Popover>',
+      ].join('\n'),
+    )
+    fs.writeFileSync(
+      path.join(dir, 'src/Clean.tsx'),
+      [
+        "import { Button } from 'design-system'",
+        'export const Clean = () => <Button>Ok</Button>',
+      ].join('\n'),
+    )
+    fs.writeFileSync(
+      path.join(dir, 'src/Heavy.tsx'),
+      [
+        "import { Button } from 'design-system'",
+        'function Six() { return <div><Button /><Button /><Button /><Button /><Button /><Button /></div> }',
+        'export const Heavy = () => <section><Six /></section>',
+      ].join('\n'),
+    )
+
+    // 1. Positional path catches cross-file callee descendant violation and excludes unrelated callee-only violation
+    const posRes = runCli(['check', 'src/Page.tsx', '--format', 'json', '--stats'], { cwd: dir })
+    expect(posRes.status).toBe(1)
+    const posJson = JSON.parse(posRes.stdout)
+    expect(posJson.findings).toHaveLength(1)
+    expect(posJson.findings[0].ruleId).toBe('no-tertiary-in-popover')
+    expect(posJson.findings[0].file).toBe('src/Actions.tsx')
+    expect(posJson.stats.filesParsed).toBe(1)
+    expect(posJson.stats.calleesParsed).toBe(1)
+
+    // 2. Positional path with 0 findings still prints partial-scope note
+    const cleanPosRes = runCli(['check', 'src/Clean.tsx'], { cwd: dir })
+    expect(cleanPosRes.status).toBe(0)
+    expect(cleanPosRes.stdout).toContain('No problems found in 1 file')
+    expect(cleanPosRes.stdout).toContain(
+      'Checked selected paths without cross-file caller context (imported callees were resolved)',
+    )
+
+    // 3. Per-root maxInlinedNodes warning reports affected root count and per-root limit
+    const budgetRes = runCli(['check', 'src/Heavy.tsx'], { cwd: dir })
+    expect(budgetRes.status).toBe(0)
+    expect(budgetRes.stderr).toContain('component inlining budget reached on 1 root')
+    expect(budgetRes.stderr).toContain('/ 5 nodes per root')
   })
 })

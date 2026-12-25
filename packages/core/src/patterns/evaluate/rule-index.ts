@@ -68,7 +68,7 @@ export type RuleIndex = {
   ancestorWildcardByRoot: Map<string, number[]>
   ancestorByHtmlTag: Map<string, number[]>
   ancestorFallbackIndices: number[]
-  parentSelectors: CompiledSelector[]
+  parentQueries: { match: CompiledSelector; stopAt?: CompiledSelector }[]
   hasSiblingConditions: boolean
 }
 
@@ -366,8 +366,8 @@ export function compileRulesIndex(
   const ancestorWildcardByRoot = new Map<string, number[]>()
   const ancestorByHtmlTag = new Map<string, number[]>()
   const ancestorFallbackIndices: number[] = []
-  const parentSelectors: CompiledSelector[] = []
-  const parentSelectorKeys = new Set<string>()
+  const parentQueries: { match: CompiledSelector; stopAt?: CompiledSelector }[] = []
+  const parentQueryKeys = new Set<string>()
   let hasSiblingConditions = false
 
   function addIndexToBucket(map: Map<string, number[]>, key: string, idx: number): void {
@@ -431,9 +431,15 @@ export function compileRulesIndex(
     return idx
   }
 
-  function registerAncestorQuery(match: CompiledSelector, stopAt?: CompiledSelector): number {
+  function registerAncestorQuery(
+    match: CompiledSelector,
+    stopAt?: CompiledSelector,
+    inProp?: ReadonlySet<string>,
+  ): number {
     const matchIdx = registerAncestorSelector(match)
-    const queryKey = stopAt ? `${matchIdx}|${compiledSelectorKey(stopAt)}` : `${matchIdx}|`
+    const stopKey = stopAt ? compiledSelectorKey(stopAt) : ''
+    const propKey = inProp ? [...inProp].toSorted().join(',') : ''
+    const queryKey = `${matchIdx}|${stopKey}|${propKey}`
     const existing = ancestorQueryIndexByKey.get(queryKey)
 
     if (existing !== undefined) {
@@ -441,18 +447,25 @@ export function compileRulesIndex(
     }
 
     const idx = ancestorQueries.length
-    ancestorQueries.push({ match, matchIdx, ...(stopAt ? { stopAt } : {}) })
+    ancestorQueries.push({
+      match,
+      matchIdx,
+      ...(stopAt ? { stopAt } : {}),
+      ...(inProp ? { inProp } : {}),
+    })
     ancestorQueryIndexByKey.set(queryKey, idx)
 
     return idx
   }
 
-  function registerParentSelector(sel: CompiledSelector): void {
-    const key = compiledSelectorKey(sel)
+  function registerParentQuery(match: CompiledSelector, stopAt?: CompiledSelector): void {
+    const key = stopAt
+      ? `${compiledSelectorKey(match)}|${compiledSelectorKey(stopAt)}`
+      : `${compiledSelectorKey(match)}|`
 
-    if (!parentSelectorKeys.has(key)) {
-      parentSelectorKeys.add(key)
-      parentSelectors.push(sel)
+    if (!parentQueryKeys.has(key)) {
+      parentQueryKeys.add(key)
+      parentQueries.push({ match, ...(stopAt ? { stopAt } : {}) })
     }
   }
 
@@ -620,20 +633,24 @@ export function compileRulesIndex(
                 if (useParentCheck) {
                   const parentDepth: ChildMatchDepth =
                     childNode.depth === 'immediate' ? 'immediate' : 'semantic'
-                  registerParentSelector(parentMatch)
+                  registerParentQuery(parentMatch, childStopAt)
+                  const defaultOwnedMessage =
+                    parentDepth === 'immediate'
+                      ? `${childLabel} must be a direct child of ${parentLabel}.`
+                      : `${childLabel} must be a direct/semantic child of ${parentLabel}.`
                   const syntheticRule: PatternRule = {
                     id: 'anatomy-owned',
                     severity: effectiveOwnedSeverity,
-                    message:
-                      childNode.message ?? `${childLabel} must be rendered inside ${parentLabel}.`,
-                    ...(childNode.suggestion !== undefined
-                      ? { suggestion: childNode.suggestion }
+                    message: childNode.ownedMessage ?? defaultOwnedMessage,
+                    ...(childNode.ownedSuggestion !== undefined
+                      ? { suggestion: childNode.ownedSuggestion }
                       : {}),
                     when: childSel,
                     assert: {
                       kind: 'requiresParent',
                       match: parentSel,
                       depth: parentDepth,
+                      ...(childNode.stopAt ? { stopAt: childNode.stopAt } : {}),
                     },
                   }
                   indexBySelector(childWhen, {
@@ -642,22 +659,43 @@ export function compileRulesIndex(
                     severity: effectiveOwnedSeverity,
                     when: childWhen,
                     match: parentMatch,
+                    ...(childStopAt ? { stopAt: childStopAt } : {}),
                   })
                 } else {
-                  const matchAncestorQueryIdx = registerAncestorQuery(parentMatch, childStopAt)
+                  const childInProp = toInPropSet(childNode.inProp)
+                  const matchAncestorQueryIdx = registerAncestorQuery(
+                    parentMatch,
+                    childStopAt,
+                    childInProp,
+                  )
+                  let defaultOwnedMessage: string
+
+                  if (childNode.inProp !== undefined) {
+                    const inProps = Array.isArray(childNode.inProp)
+                      ? childNode.inProp
+                      : [childNode.inProp]
+                    const inPropLabel =
+                      inProps.length === 1
+                        ? `prop "${inProps[0]}"`
+                        : `props ${inProps.map((p) => `"${p}"`).join(' or ')}`
+                    defaultOwnedMessage = `${childLabel} must be rendered in ${inPropLabel} of ${parentLabel}.`
+                  } else {
+                    defaultOwnedMessage = `${childLabel} must be rendered inside ${parentLabel}.`
+                  }
+
                   const syntheticRule: PatternRule = {
                     id: 'anatomy-owned',
                     severity: effectiveOwnedSeverity,
-                    message:
-                      childNode.message ?? `${childLabel} must be rendered inside ${parentLabel}.`,
-                    ...(childNode.suggestion !== undefined
-                      ? { suggestion: childNode.suggestion }
+                    message: childNode.ownedMessage ?? defaultOwnedMessage,
+                    ...(childNode.ownedSuggestion !== undefined
+                      ? { suggestion: childNode.ownedSuggestion }
                       : {}),
                     when: childSel,
                     assert: {
                       kind: 'requiresAncestor',
                       match: parentSel,
                       ...(childNode.stopAt ? { stopAt: childNode.stopAt } : {}),
+                      ...(childNode.inProp !== undefined ? { inProp: childNode.inProp } : {}),
                     },
                   }
                   indexBySelector(childWhen, {
@@ -668,6 +706,7 @@ export function compileRulesIndex(
                     match: parentMatch,
                     matchAncestorQueryIdx,
                     ...(childStopAt ? { stopAt: childStopAt } : {}),
+                    ...(childInProp ? { inProp: childInProp } : {}),
                   })
                 }
               }
@@ -737,13 +776,15 @@ export function compileRulesIndex(
         case 'forbidsAncestor': {
           match = compileSelector(assertion.match)
           stopAt = assertion.stopAt ? compileSelector(assertion.stopAt) : undefined
-          matchAncestorQueryIdx = registerAncestorQuery(match, stopAt)
+          inProp = toInPropSet(assertion.inProp)
+          matchAncestorQueryIdx = registerAncestorQuery(match, stopAt, inProp)
           break
         }
         case 'requiresParent':
         case 'forbidsParent': {
           match = compileSelector(assertion.match)
-          registerParentSelector(match)
+          stopAt = assertion.stopAt ? compileSelector(assertion.stopAt) : undefined
+          registerParentQuery(match, stopAt)
           break
         }
         case 'requiresSibling':
@@ -759,6 +800,7 @@ export function compileRulesIndex(
         case 'uniqueProp': {
           match = compileSelector(assertion.match)
           stopAt = assertion.stopAt ? compileSelector(assertion.stopAt) : undefined
+          inProp = toInPropSet(assertion.inProp)
           break
         }
         case 'forbidsComponent': {
@@ -871,7 +913,7 @@ export function compileRulesIndex(
     ancestorWildcardByRoot,
     ancestorByHtmlTag,
     ancestorFallbackIndices,
-    parentSelectors,
+    parentQueries,
     hasSiblingConditions,
   }
 }

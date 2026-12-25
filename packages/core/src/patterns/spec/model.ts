@@ -289,7 +289,7 @@ export type PatternConfig = {
   overrides?: Record<string, PatternSeverityOverride>
   /** Maximum depth when inlining local helper components (default 8). */
   maxInlineDepth?: number
-  /** Maximum total inlined composition nodes before stopping further inlining (default 1_000_000). Use `recontent check --stats` to inspect utilization. */
+  /** Maximum inlined composition nodes per root component before stopping further inlining for that root (default 50_000). Use `recontent check --stats` to inspect utilization. */
   maxInlinedNodes?: number
 }
 
@@ -326,17 +326,17 @@ export type PropConstraint =
     }
   | {
       /**
-       * Matches when the prop's literal value is not equal to (or not in) the given value(s).
+       * Matches when the prop's effective literal value is not equal to (or not in) the given value(s).
        *
-       * In `when` selectors (and nested `some`/`every`/`object` matchers):
-       * - Returns `true` when the prop is **omitted** (`undefined`) and no `{...spread}` is present
-       *   (useful for default-prop rules, e.g. `Popover` defaulting to `triggerMode="hover"` matched
-       *   by `{ triggerMode: { not: 'click' } }`).
-       * - Returns `false` when the prop is a dynamic expression or when the prop is omitted on an
-       *   element with `{...spread}` props.
-       *
-       * In `assert: { kind: 'propConstraints' }`, only flags explicit literal values matching the
-       * excluded value(s) (omitted, dynamic, and spread props pass).
+       * Uses conservative 3-valued semantics (taking introspected `defaultProps` into account when the
+       * prop is omitted and no `{...spread}` is present):
+       * - **In `when` selectors** (and nested `some`/`every`/`object` matchers):
+       *   - Evaluates against the explicit literal value, or against the introspected default value if omitted without `{...spread}`.
+       *   - Returns `true` when omitted with no known default and no `{...spread}` (e.g. `{ triggerMode: { not: 'click' } }`).
+       *   - Returns `false` when the prop is a dynamic expression or omitted on an element with `{...spread}`.
+       * - **In `assert: { kind: 'propConstraints' }`**:
+       *   - Evaluates against the explicit literal value, or against the introspected default value if omitted without `{...spread}`, and flags if it matches the excluded value(s).
+       *   - Passes when omitted with no known default, when dynamic, or when `{...spread}` is present.
        */
       not: string | number | boolean | (string | number | boolean)[]
     }
@@ -384,7 +384,14 @@ export function isAncestorConditionObject<TSelector>(
 
 export type RuleCondition = {
   siblings?: { match: NodeSelector; min?: number; max?: number }
-  descendants?: { match: NodeSelector; min?: number; max?: number; stopAt?: NodeSelector }
+  descendants?: {
+    match: NodeSelector
+    min?: number
+    max?: number
+    stopAt?: NodeSelector
+    includeNestedScopes?: boolean
+    inProp?: string | string[]
+  }
   ancestor?: AncestorCondition
   notAncestor?: AncestorCondition
 }
@@ -420,10 +427,16 @@ export type PatternNode = NodeSelector & {
   depth?: AnatomyMatchDepth
   /** Scope boundary selector for `depth: 'descendant'` and `ownedByParent`. */
   stopAt?: NodeSelector
+  /** When true on a `depth: 'descendant'` child slot, traverses into nested instances of the parent component instead of stopping at nested scope boundaries. */
+  includeNestedScopes?: boolean
   /** Custom diagnostic message when this anatomy slot is violated. */
   message?: string
   /** Custom remediation suggestion when this anatomy slot is violated. */
   suggestion?: string
+  /** Custom diagnostic message when this child node violates `ownedByParent` (`anatomy-owned`). */
+  ownedMessage?: string
+  /** Custom remediation suggestion when this child node violates `ownedByParent` (`anatomy-owned`). */
+  ownedSuggestion?: string
   /**
    * Root-only anatomy enforcement severity (`'off' | 'info' | 'warning' | 'error'`).
    * When omitted or `'off'`, anatomy is descriptive only (DESIGN.md, inspect, matchedPatterns).
@@ -534,9 +547,9 @@ export type PatternRuleAssertionBase<
       includeNestedScopes?: boolean
       inProp?: TInProp
     }
-  | { kind: 'requiresAncestor'; match: TSelector; stopAt?: TSelector }
-  | { kind: 'requiresParent'; match: TSelector; depth?: ChildMatchDepth }
-  | { kind: 'forbidsAncestor'; match: TSelector; stopAt?: TSelector }
+  | { kind: 'requiresAncestor'; match: TSelector; stopAt?: TSelector; inProp?: TInProp }
+  | { kind: 'requiresParent'; match: TSelector; depth?: ChildMatchDepth; stopAt?: TSelector }
+  | { kind: 'forbidsAncestor'; match: TSelector; stopAt?: TSelector; inProp?: TInProp }
   | {
       /**
        * Forbids the `when` node from having a matching parent.
@@ -548,6 +561,7 @@ export type PatternRuleAssertionBase<
       kind: 'forbidsParent'
       match: TSelector
       depth?: ChildMatchDepth
+      stopAt?: TSelector
     }
   | { kind: 'requiresSibling'; match: TSelector; adjacent?: boolean }
   | { kind: 'forbidsSibling'; match: TSelector; adjacent?: boolean }
@@ -558,6 +572,7 @@ export type PatternRuleAssertionBase<
       prop: string
       stopAt?: TSelector
       includeNestedScopes?: boolean
+      inProp?: TInProp
     }
   | {
       kind: 'forbidsComponent'
@@ -745,7 +760,9 @@ export type PatternsConfigInput =
       nonVisualComponents?: readonly string[]
       /** Per-pattern or per-rule severity overrides keyed by `patternId` or `patternId/ruleId`. */
       overrides?: Readonly<Record<string, PatternSeverityOverride>>
+      /** Maximum depth when inlining local helper components (default 8). */
       maxInlineDepth?: number
+      /** Maximum inlined composition nodes per root component before stopping further inlining for that root (default 50_000). */
       maxInlinedNodes?: number
     }
 
@@ -815,7 +832,11 @@ export function visitPatternRuleAssertions(
       break
     }
     case 'requiresParent':
-    case 'forbidsParent':
+    case 'forbidsParent': {
+      visitor.onSelector?.(rule.assert.match, 'target')
+      visitor.onSelector?.(rule.assert.stopAt, 'stopAt')
+      break
+    }
     case 'requiresSibling':
     case 'forbidsSibling': {
       visitor.onSelector?.(rule.assert.match, 'target')

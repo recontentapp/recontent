@@ -424,6 +424,7 @@ export type CompiledAncestorQuery = {
   match: CompiledSelector
   matchIdx: number
   stopAt?: CompiledSelector
+  inProp?: ReadonlySet<string>
 }
 
 export type CompiledCondition = {
@@ -433,6 +434,8 @@ export type CompiledCondition = {
     min?: number
     max?: number
     stopAt?: CompiledSelector
+    includeNestedScopes?: boolean
+    inProp?: ReadonlySet<string>
     descendantCountCache: WeakMap<CompositionNode, number>
   }
   ancestor?: CompiledSelector
@@ -500,6 +503,18 @@ export function compileCondition(
             stopAt: condition.descendants.stopAt
               ? compileSelector(condition.descendants.stopAt)
               : undefined,
+            ...(condition.descendants.includeNestedScopes !== undefined
+              ? { includeNestedScopes: condition.descendants.includeNestedScopes }
+              : {}),
+            ...(condition.descendants.inProp !== undefined
+              ? {
+                  inProp: new Set(
+                    Array.isArray(condition.descendants.inProp)
+                      ? condition.descendants.inProp
+                      : [condition.descendants.inProp],
+                  ),
+                }
+              : {}),
             descendantCountCache: new WeakMap(),
           },
         }

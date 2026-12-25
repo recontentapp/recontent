@@ -412,10 +412,12 @@ export function formatTextReport(
     )
   }
 
-  if (partialScopeNote && (report.skippedUnknownChecks?.unknownAncestor ?? 0) > 0) {
+  if (partialScopeNote) {
     lines.push(
       p.dim(
-        'Note: Some ancestor/caller checks were skipped because only selected paths were checked; use --affected-files <file> to include caller context.',
+        (report.skippedUnknownChecks?.unknownAncestor ?? 0) > 0
+          ? 'Note: Some ancestor/caller checks were skipped because only selected paths were checked; use --affected-files <file> to include caller context.'
+          : 'Note: Checked selected paths without cross-file caller context (imported callees were resolved); use --affected-files <file> to include caller/ancestor context.',
       ),
     )
   }
@@ -451,12 +453,19 @@ export function formatStatsLines(options: {
     affectedCount !== undefined
       ? `${affectedCount} affected of ${fileCount} collected`
       : `${fileCount} collected`
-  const barrelsSuffix =
-    diagnostics.barrelsParsed && diagnostics.barrelsParsed > 0
-      ? ` (+${plural(diagnostics.barrelsParsed, 'barrel')})`
-      : ''
+  const extraParsed: string[] = []
+
+  if (diagnostics.barrelsParsed && diagnostics.barrelsParsed > 0) {
+    extraParsed.push(`+${plural(diagnostics.barrelsParsed, 'barrel')}`)
+  }
+
+  if (diagnostics.calleesParsed && diagnostics.calleesParsed > 0) {
+    extraParsed.push(`+${plural(diagnostics.calleesParsed, 'callee')}`)
+  }
+
+  const extraParsedSuffix = extraParsed.length > 0 ? ` (${extraParsed.join(', ')})` : ''
   const lines = [
-    `Files: ${diagnostics.filesParsed} parsed${barrelsSuffix}, ${diagnostics.filesSkipped} skipped, ${ignoredCount} ignored (${scopeSummary})`,
+    `Files: ${diagnostics.filesParsed} parsed${extraParsedSuffix}, ${diagnostics.filesSkipped} skipped, ${ignoredCount} ignored (${scopeSummary})`,
   ]
 
   if (ignoredDirCount > 0) {
@@ -478,13 +487,26 @@ export function formatStatsLines(options: {
   }
 
   if ((diagnostics.inlinedNodes ?? 0) > 0 || diagnostics.inlineBudgetExceeded) {
-    const used = (diagnostics.inlinedNodes ?? 0).toLocaleString('en-US')
-    const budget =
-      diagnostics.maxInlinedNodes !== undefined
-        ? ` / ${diagnostics.maxInlinedNodes.toLocaleString('en-US')}`
+    const total = (diagnostics.inlinedNodes ?? 0).toLocaleString('en-US')
+
+    if (diagnostics.peakRootInlinedNodes !== undefined) {
+      const peak = diagnostics.peakRootInlinedNodes.toLocaleString('en-US')
+      const budget =
+        diagnostics.maxInlinedNodes !== undefined
+          ? ` / ${diagnostics.maxInlinedNodes.toLocaleString('en-US')}`
+          : ''
+      const exceededSuffix = diagnostics.inlineBudgetExceeded
+        ? ` (budget reached on ${plural(diagnostics.budgetExceededRoots ?? 1, 'root')})`
         : ''
-    const suffix = diagnostics.inlineBudgetExceeded ? ' (budget reached)' : ''
-    lines.push(`Inlined nodes: ${used}${budget}${suffix}`)
+      lines.push(`Inlined nodes: ${total} total (peak ${peak}${budget} per root)${exceededSuffix}`)
+    } else {
+      const budget =
+        diagnostics.maxInlinedNodes !== undefined
+          ? ` / ${diagnostics.maxInlinedNodes.toLocaleString('en-US')}`
+          : ''
+      const suffix = diagnostics.inlineBudgetExceeded ? ' (budget reached)' : ''
+      lines.push(`Inlined nodes: ${total}${budget}${suffix}`)
+    }
   }
 
   if (report.skippedUnknownChecks) {
@@ -703,10 +725,12 @@ export function formatSummaryReport(options: {
     )
   }
 
-  if (partialScopeNote && (report.skippedUnknownChecks?.unknownAncestor ?? 0) > 0) {
+  if (partialScopeNote) {
     lines.push(
       p.dim(
-        'Note: Some ancestor/caller checks were skipped because only selected paths were checked; use --affected-files <file> to include caller context.',
+        (report.skippedUnknownChecks?.unknownAncestor ?? 0) > 0
+          ? 'Note: Some ancestor/caller checks were skipped because only selected paths were checked; use --affected-files <file> to include caller context.'
+          : 'Note: Checked selected paths without cross-file caller context (imported callees were resolved); use --affected-files <file> to include caller/ancestor context.',
       ),
     )
   }

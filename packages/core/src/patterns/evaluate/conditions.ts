@@ -107,9 +107,15 @@ export function findParentNodeWithIndex(
   ctx: EvalContext,
   depth: ChildMatchDepth,
   match?: CompiledSelector,
-): { node: CompositionNode; index: number } | undefined {
+  stopAt?: CompiledSelector,
+): { node: CompositionNode; index: number; stopped?: boolean } | undefined {
   for (let i = ctx.ancestors.length - 1; i >= 0; i--) {
     const anc = ctx.ancestors[i]
+
+    if (stopAt && matchesCompiledSelector(anc, stopAt)) {
+      return { node: anc, index: i, stopped: true }
+    }
+
     const transparent =
       depth === 'semantic'
         ? isTransparentNode(anc, ctx.transparentComponents, ctx.transparentHtmlTags) ||
@@ -129,14 +135,18 @@ export function findParentNode(
   ctx: EvalContext,
   depth: ChildMatchDepth,
   match?: CompiledSelector,
+  stopAt?: CompiledSelector,
 ): CompositionNode | undefined {
-  return findParentNodeWithIndex(ctx, depth, match)?.node
+  const hit = findParentNodeWithIndex(ctx, depth, match, stopAt)
+
+  return hit && !hit.stopped ? hit.node : undefined
 }
 
 export function hasUnknownAncestorBeforeParent(
   ctx: EvalContext,
   depth: ChildMatchDepth,
   match?: CompiledSelector,
+  stopAt?: CompiledSelector,
 ): boolean {
   if (ctx.unknownAncestorDepth === 0) {
     return false
@@ -144,6 +154,11 @@ export function hasUnknownAncestorBeforeParent(
 
   for (let i = ctx.ancestors.length - 1; i >= 0; i--) {
     const anc = ctx.ancestors[i]
+
+    if (stopAt && matchesCompiledSelector(anc, stopAt)) {
+      break
+    }
+
     const transparent =
       depth === 'semantic'
         ? isTransparentNode(anc, ctx.transparentComponents, ctx.transparentHtmlTags) ||
@@ -168,12 +183,13 @@ export function hasUnknownParentBoundary(
   node: CompositionNode,
   depth: ChildMatchDepth,
   match?: CompiledSelector,
+  stopAt?: CompiledSelector,
 ): boolean {
   if (node.unknownAncestor === true) {
     return true
   }
 
-  return hasUnknownAncestorBeforeParent(ctx, depth, match)
+  return hasUnknownAncestorBeforeParent(ctx, depth, match, stopAt)
 }
 
 export const MUTUALLY_EXCLUSIVE_BRANCH_HINT =
@@ -305,7 +321,7 @@ export function evalScopedAncestor(
     return { found: false, stopped: false }
   }
 
-  if (matchCount > 0 && !query.stopAt && ctx.boundaryCount === 0) {
+  if (matchCount > 0 && !query.stopAt && !query.inProp && ctx.boundaryCount === 0) {
     return { found: true, stopped: false }
   }
 
@@ -323,7 +339,12 @@ export function evalScopedAncestor(
     }
 
     if (matchesCompiledSelector(anc, query.match)) {
-      return { found: true, stopped: false }
+      if (
+        !query.inProp ||
+        (ctx.ancestorPropSlots[i] !== undefined && query.inProp.has(ctx.ancestorPropSlots[i]!))
+      ) {
+        return { found: true, stopped: false }
+      }
     }
 
     if (matchesComponentNameMatcher(anc, ctx.boundaryMatcher)) {
@@ -350,7 +371,12 @@ export function findMatchingScopedAncestor(
     }
 
     if (matchesCompiledSelector(anc, query.match)) {
-      return { node: anc, index: i }
+      if (
+        !query.inProp ||
+        (ctx.ancestorPropSlots[i] !== undefined && query.inProp.has(ctx.ancestorPropSlots[i]!))
+      ) {
+        return { node: anc, index: i }
+      }
     }
 
     if (matchesComponentNameMatcher(anc, ctx.boundaryMatcher)) {
@@ -386,7 +412,8 @@ export function matchesCondition(
   }
 
   if (condition.descendants) {
-    const { match, min, max, stopAt, descendantCountCache } = condition.descendants
+    const { match, min, max, stopAt, includeNestedScopes, inProp, descendantCountCache } =
+      condition.descendants
     const limit = max !== undefined ? max + 1 : Math.max(min ?? 1, 1)
     const count = countScopedDescendantsUpTo({
       root: node,
@@ -395,7 +422,9 @@ export function matchesCondition(
       whenSelector,
       stopAt,
       boundaryMatcher: ctx.boundaryMatcher,
+      includeNestedScopes,
       includeRoot: whenSelector === undefined && node.kind === 'branch',
+      inProp,
       memoCache: descendantCountCache,
     })
 
@@ -511,6 +540,7 @@ export function isPropConstraintViolated(
   hasSpread: boolean,
   structuredVal: ExtractedObjectProp | ExtractedArrayProp | undefined,
   constraint: PropConstraint,
+  defaultValue?: string | boolean | number,
 ): boolean {
   if ('object' in constraint) {
     if (structuredVal?.kind === 'object') {
@@ -659,19 +689,28 @@ export function isPropConstraintViolated(
   }
 
   if ('eq' in constraint || 'oneOf' in constraint) {
-    if (val !== undefined) {
-      return !matchesPropConstraint(val, false, constraint)
-    }
-
     if (structuredVal !== undefined) {
       return true
+    }
+
+    const effective = val !== undefined ? val : !isDynamic && !hasSpread ? defaultValue : undefined
+
+    if (effective !== undefined) {
+      return !matchesPropConstraint(effective, false, constraint)
     }
 
     return !isDynamic && !hasSpread
   }
 
-  if (val !== undefined) {
-    return !matchesPropConstraint(val, false, constraint)
+  const effective =
+    val !== undefined
+      ? val
+      : !isDynamic && !hasSpread && structuredVal === undefined
+        ? defaultValue
+        : undefined
+
+  if (effective !== undefined) {
+    return !matchesPropConstraint(effective, false, constraint)
   }
 
   return false

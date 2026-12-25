@@ -48,6 +48,7 @@ import {
   SlotCallerScope,
   collectMatchingScopedDescendants,
   countScopedDescendantsUpTo,
+  filterChildrenByInProp,
   findFirstMatchingChild,
   findSemanticSiblingsContext,
   hasUnknownSubtree,
@@ -635,7 +636,11 @@ export function checkUniquePropInList(
     }
   }
 
-  walk(startNodes, new Map(), [])
+  const initialNodes = compiled.inProp
+    ? filterChildrenByInProp(startNodes, compiled.inProp)
+    : startNodes
+
+  walk(initialNodes, new Map(), [])
 
   return emitted
 }
@@ -1065,19 +1070,25 @@ export function evaluateRuleOnNode(
       }
 
       const parentDepth = assertion.depth ?? 'semantic'
-      const parentHit = findParentNodeWithIndex(ctx, parentDepth, compiled.match)
-      const parentNode = parentHit?.node
+      const parentHit = findParentNodeWithIndex(ctx, parentDepth, compiled.match, compiled.stopAt)
+      const parentNode = parentHit && !parentHit.stopped ? parentHit.node : undefined
       const matches =
         parentNode !== undefined && matchesCompiledSelector(parentNode, compiled.match!)
 
       if (assertion.kind === 'requiresParent' && !matches) {
-        const unknownBoundary = hasUnknownParentBoundary(ctx, node, parentDepth, compiled.match)
+        const unknownBoundary = hasUnknownParentBoundary(
+          ctx,
+          node,
+          parentDepth,
+          compiled.match,
+          compiled.stopAt,
+        )
 
-        // Skip when no closed parent exists in the known tree, or when the node (or a transparent
-        // ancestor below its parent) carries an unknownAncestor boundary (e.g. JSX in an object literal).
+        // Skip when no closed parent (or stopAt boundary) exists in the known tree, or when the
+        // node (or a transparent ancestor below its parent) carries an unknownAncestor boundary.
         if (
           unknownBoundary ||
-          (parentNode === undefined &&
+          (parentHit === undefined &&
             (ctx.unknownAncestorDepth > 0 || isPartialRootTopLevel(ctx, node)))
         ) {
           skipped = true
@@ -1102,6 +1113,7 @@ export function evaluateRuleOnNode(
           depth: parentDepth,
           ancestorIdx: parentHit.index,
           match: compiled.match,
+          ...(compiled.stopAt ? { stopAt: compiled.stopAt } : {}),
         }
         emit({
           ...(relatedLocations ? { relatedLocations } : {}),
@@ -1339,6 +1351,7 @@ export function evaluateRuleOnNode(
       }
 
       const nodeProps = node.props
+      const nodeDefaults = node.kind === 'ds' ? node.defaultProps : undefined
       const present = node.presentProps
       const multiProp = compiled.allowedPropEntries.length > 1
 
@@ -1346,6 +1359,8 @@ export function evaluateRuleOnNode(
         const [propName, constraint] = compiled.allowedPropEntries[i]
         const val =
           nodeProps && Object.hasOwn(nodeProps, propName) ? nodeProps[propName] : undefined
+        const defaultVal =
+          nodeDefaults && Object.hasOwn(nodeDefaults, propName) ? nodeDefaults[propName] : undefined
         const isDynamic = present?.includes(propName) ?? false
         const structuredVal = node.structuredProps?.[propName]
 
@@ -1356,6 +1371,7 @@ export function evaluateRuleOnNode(
             Boolean(node.hasSpreadProps),
             structuredVal,
             constraint,
+            defaultVal,
           )
         ) {
           emit({

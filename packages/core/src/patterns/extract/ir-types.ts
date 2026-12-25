@@ -19,9 +19,12 @@ export type ExtractionDiagnostics = {
   unresolvedImports: { file: string; specifier: string }[]
   filesParsed: number
   barrelsParsed?: number
+  calleesParsed?: number
   filesSkipped: number
   inlinedNodes?: number
   maxInlinedNodes?: number
+  peakRootInlinedNodes?: number
+  budgetExceededRoots?: number
   inlineBudgetExceeded?: boolean
 }
 

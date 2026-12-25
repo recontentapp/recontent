@@ -4043,7 +4043,7 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
     ])
     expect(dedupIndex.ancestorSelectors).toHaveLength(1)
     expect(dedupIndex.ancestorQueries).toHaveLength(1)
-    expect(dedupIndex.parentSelectors).toHaveLength(1)
+    expect(dedupIndex.parentQueries).toHaveLength(1)
   })
 
   test('render-prop children, component default props, non-contiguous guards, and .map() in maxDescendants', () => {
@@ -4130,5 +4130,193 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
     expect(report.findings.filter((f) => f.ruleId === 'single-primary').map((f) => f.line)).toEqual(
       [9, 18],
     )
+  })
+
+  test('inProp on uniqueProp/descendants/ancestor, stopAt on parent, includeNestedScopes on condition.descendants, and propConstraints defaultProps', () => {
+    const { tree } = extractCompositionFromFiles({
+      files: {
+        'App.tsx': `
+          import { Card, Button, Dialog, Popover, Portal, Menu } from 'design-system'
+
+          function SharedBtn() {
+            return <Button variant="primary">Shared</Button>
+          }
+
+          export function App({ show, spreadProps }: any) {
+            return (
+              <div>
+                {/* uniqueProp with inProp */}
+                <Card actions={<><Button id="dup" /><Button id="dup" /></>}>
+                  <Button id="ok" />
+                  <Button id="ok" />
+                </Card>
+
+                {/* requiresAncestor / forbidsAncestor with inProp (including branch + shared helper) */}
+                <Dialog footer={show ? <SharedBtn /> : null}>
+                  <SharedBtn />
+                </Dialog>
+
+                {/* requiresParent / forbidsParent with stopAt */}
+                <Menu>
+                  <Portal>
+                    <Menu.Item />
+                  </Portal>
+                </Menu>
+                <Menu>
+                  <Menu.Item />
+                </Menu>
+
+                {/* condition.descendants with inProp and includeNestedScopes */}
+                <Card header={<Button variant="danger">H</Button>}>
+                  <Card><Button variant="danger">Nested</Button></Card>
+                </Card>
+
+                {/* propConstraints honoring defaultProps */}
+                <Popover />
+                <Popover triggerMode="click" />
+                <Popover {...spreadProps} />
+              </div>
+            )
+          }
+        `,
+      },
+      dsSpecifiers: ['design-system'],
+    })
+
+    const components = [
+      {
+        name: 'Popover',
+        sourceFilePath: 'src/Popover.tsx',
+        documented: true,
+        props: [
+          {
+            name: 'triggerMode',
+            type: "'hover' | 'click'",
+            required: false,
+            defaultValue: "'hover'",
+          },
+          {
+            name: 'placement',
+            type: "'top' | 'bottom'",
+            required: false,
+            defaultValue: "'top'",
+          },
+        ],
+        inherits: [],
+        references: [],
+      },
+    ]
+
+    const report = evaluatePatterns({
+      tree,
+      components,
+      partialScope: true,
+      patterns: [
+        definePattern({
+          id: 'asymmetries-and-defaults',
+          rules: [
+            {
+              id: 'unique-action-id',
+              severity: 'error',
+              when: 'Card',
+              assert: { kind: 'uniqueProp', match: 'Button', prop: 'id', inProp: 'actions' },
+            },
+            {
+              id: 'forbid-primary-in-footer',
+              severity: 'error',
+              when: { component: 'Button', props: { variant: 'primary' } },
+              assert: { kind: 'forbidsAncestor', match: 'Dialog', inProp: 'footer' },
+            },
+            {
+              id: 'require-menu-parent-stop-portal',
+              severity: 'error',
+              when: 'Menu.Item',
+              assert: { kind: 'requiresParent', match: 'Menu', stopAt: 'Portal' },
+            },
+            {
+              id: 'forbid-menu-parent-stop-portal',
+              severity: 'error',
+              when: 'Menu.Item',
+              assert: { kind: 'forbidsParent', match: 'Menu', stopAt: 'Portal' },
+            },
+            {
+              id: 'cond-desc-inprop',
+              severity: 'warning',
+              when: 'Card',
+              condition: {
+                descendants: {
+                  match: { component: 'Button', props: { variant: 'danger' } },
+                  min: 1,
+                  inProp: 'header',
+                },
+              },
+              assert: { kind: 'forbidsComponent' },
+              message: 'Header has danger button.',
+            },
+            {
+              id: 'cond-desc-nested',
+              severity: 'warning',
+              when: 'Card',
+              condition: {
+                descendants: {
+                  match: { component: 'Button', props: { variant: 'danger' } },
+                  min: 1,
+                  includeNestedScopes: true,
+                },
+              },
+              assert: { kind: 'forbidsComponent' },
+              message: 'Nested scope has danger button.',
+            },
+            {
+              id: 'popover-not-hover',
+              severity: 'error',
+              when: 'Popover',
+              assert: {
+                kind: 'propConstraints',
+                props: { triggerMode: { not: 'hover' }, placement: { eq: 'top' } },
+              },
+              message: 'Popover must not use hover triggerMode.',
+            },
+          ],
+        }),
+      ],
+    })
+
+    // uniqueProp with inProp catches only duplicate inside `actions`, not default children
+    const uniqueFindings = report.findings.filter((f) => f.ruleId === 'unique-action-id')
+    expect(uniqueFindings).toHaveLength(1)
+    expect(uniqueFindings[0].line).toBe(12)
+
+    // forbidsAncestor with inProp catches only the SharedBtn rendered in `footer` prop (via branch)
+    const footerFindings = report.findings.filter((f) => f.ruleId === 'forbid-primary-in-footer')
+    expect(footerFindings).toHaveLength(1)
+    expect(footerFindings[0].message).toBe(
+      'Button[variant="primary"] must not be rendered in prop "footer" of Dialog.',
+    )
+
+    // requiresParent with stopAt emits on <Menu><Portal><Menu.Item /></Portal></Menu> even in partialScope;
+    // forbidsParent with stopAt emits only on direct <Menu><Menu.Item /></Menu>
+    const reqParent = report.findings.filter((f) => f.ruleId === 'require-menu-parent-stop-portal')
+    expect(reqParent).toHaveLength(1)
+    expect(reqParent[0].line).toBe(25)
+
+    const forbParent = report.findings.filter((f) => f.ruleId === 'forbid-menu-parent-stop-portal')
+    expect(forbParent).toHaveLength(1)
+    expect(forbParent[0].line).toBe(29)
+
+    // condition.descendants with inProp matches only the outer Card (line 33)
+    expect(
+      report.findings.filter((f) => f.ruleId === 'cond-desc-inprop').map((f) => f.line),
+    ).toEqual([33])
+    // condition.descendants with includeNestedScopes matches both outer (33) and inner (34) Card
+    expect(
+      report.findings.filter((f) => f.ruleId === 'cond-desc-nested').map((f) => f.line),
+    ).toEqual([33, 34])
+
+    // propConstraints honors defaultProps: <Popover /> violates triggerMode: { not: 'hover' } (default 'hover'),
+    // passes placement: { eq: 'top' } (default 'top'); <Popover triggerMode="click" /> and <Popover {...spreadProps} /> pass
+    const popoverFindings = report.findings.filter((f) => f.ruleId === 'popover-not-hover')
+    expect(popoverFindings).toHaveLength(1)
+    expect(popoverFindings[0].line).toBe(38)
   })
 })

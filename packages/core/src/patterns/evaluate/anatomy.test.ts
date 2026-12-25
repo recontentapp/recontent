@@ -941,7 +941,9 @@ describe('Pattern anatomy enforcement & ownership', () => {
       invalidFindings.some(
         (f) =>
           f.ruleId === 'anatomy-owned' &&
-          f.message.includes('<hr>[without children] must be rendered inside Toolbar or <nav>.'),
+          f.message.includes(
+            '<hr>[without children] must be a direct/semantic child of Toolbar or <nav>.',
+          ),
       ),
     ).toBe(true)
   })
@@ -1156,5 +1158,157 @@ describe('Pattern anatomy enforcement & ownership', () => {
     // Line 10 `<Modal.Header.Badge>` inside `<Card.Footer>` caught even in partialScope!
     const ownedFindings = report.findings.filter((f) => f.ruleId === 'anatomy-owned')
     expect(ownedFindings.map((f) => f.line)).toEqual([10])
+  })
+
+  test('anatomy-owned differentiates default messages, separates ownedMessage/ownedSuggestion from message/suggestion, and supports inProp, stopAt, and includeNestedScopes', () => {
+    const pattern = definePattern({
+      id: 'owned-and-nested',
+      anatomy: {
+        component: 'Dialog',
+        severity: 'error',
+        children: [
+          {
+            component: 'Dialog.DirectItem',
+            depth: 'immediate',
+            cardinality: '0..1',
+            ownedByParent: true,
+            message: 'Downward missing DirectItem.',
+            suggestion: 'Downward suggestion.',
+          },
+          {
+            component: 'Dialog.SemanticItem',
+            cardinality: '0..1',
+            ownedByParent: true,
+            message: 'Downward missing SemanticItem.',
+            ownedMessage: 'Custom upward SemanticItem error.',
+            ownedSuggestion: 'Custom upward SemanticItem fix.',
+          },
+          {
+            component: 'Dialog.DescendantItem',
+            depth: 'descendant',
+            cardinality: '0..1',
+            ownedByParent: true,
+          },
+          {
+            component: 'Dialog.PropItem',
+            inProp: 'footer',
+            cardinality: '0..1',
+            ownedByParent: true,
+          },
+          {
+            component: 'Dialog.MultiPropItem',
+            inProp: ['header', 'footer'],
+            cardinality: '0..1',
+            ownedByParent: true,
+          },
+          {
+            component: 'Dialog.StoppedItem',
+            cardinality: '0..1',
+            ownedByParent: true,
+            stopAt: 'Portal',
+          },
+        ],
+      },
+    })
+
+    const nestedScopeOff = definePattern({
+      id: 'nested-off',
+      anatomy: {
+        component: 'Panel',
+        severity: 'error',
+        children: [{ component: 'Panel.Leaf', depth: 'descendant', cardinality: '1' }],
+      },
+    })
+
+    const nestedScopeOn = definePattern({
+      id: 'nested-on',
+      anatomy: {
+        component: 'Panel',
+        severity: 'error',
+        children: [
+          {
+            component: 'Panel.Leaf',
+            depth: 'descendant',
+            includeNestedScopes: true,
+            cardinality: '1',
+          },
+        ],
+      },
+    })
+
+    const tree = extractCompositionTreeFromTsx({
+      files: {
+        'App.tsx': `
+          import { Dialog, Card, Portal, Panel } from 'design-system'
+          export function App() {
+            return (
+              <div>
+                <Dialog>
+                  <div><Dialog.DirectItem /></div>
+                  <Dialog.PropItem />
+                  <Dialog.MultiPropItem />
+                </Dialog>
+                <Dialog footer={<Dialog.PropItem />} header={<Dialog.MultiPropItem />} />
+                <Card>
+                  <Dialog.SemanticItem />
+                  <Dialog.DescendantItem />
+                </Card>
+                <Dialog>
+                  <Portal>
+                    <Dialog.StoppedItem />
+                  </Portal>
+                </Dialog>
+                <Panel>
+                  <Panel>
+                    <Panel.Leaf />
+                  </Panel>
+                </Panel>
+              </div>
+            )
+          }
+        `,
+      },
+      dsSpecifiers: ['design-system'],
+    })
+
+    const report = evaluatePatterns({ tree, patterns: [pattern, nestedScopeOff, nestedScopeOn] })
+    const owned = report.findings.filter((f) => f.ruleId === 'anatomy-owned')
+
+    // Direct child default message does NOT leak childNode.message/suggestion
+    const directFinding = owned.find((f) => f.componentName === 'Dialog.DirectItem')
+    expect(directFinding?.message).toBe('Dialog.DirectItem must be a direct child of Dialog.')
+    expect(directFinding?.suggestion).toBeUndefined()
+
+    // Custom ownedMessage / ownedSuggestion override default for anatomy-owned
+    const semanticFinding = owned.find((f) => f.componentName === 'Dialog.SemanticItem')
+    expect(semanticFinding?.message).toBe('Custom upward SemanticItem error.')
+    expect(semanticFinding?.suggestion).toBe('Custom upward SemanticItem fix.')
+
+    // Descendant default message
+    const descFinding = owned.find((f) => f.componentName === 'Dialog.DescendantItem')
+    expect(descFinding?.message).toBe('Dialog.DescendantItem must be rendered inside Dialog.')
+
+    // Single and multi inProp default messages (while Dialog footer/header usages pass!)
+    const propFindings = owned.filter((f) => f.componentName === 'Dialog.PropItem')
+    expect(propFindings).toHaveLength(1)
+    expect(propFindings[0].message).toBe(
+      'Dialog.PropItem must be rendered in prop "footer" of Dialog.',
+    )
+
+    const multiPropFindings = owned.filter((f) => f.componentName === 'Dialog.MultiPropItem')
+    expect(multiPropFindings).toHaveLength(1)
+    expect(multiPropFindings[0].message).toBe(
+      'Dialog.MultiPropItem must be rendered in props "header" or "footer" of Dialog.',
+    )
+
+    // stopAt on parent-scoped ownedByParent stops at Portal
+    const stoppedFinding = owned.find((f) => f.componentName === 'Dialog.StoppedItem')
+    expect(stoppedFinding?.message).toBe(
+      'Dialog.StoppedItem must be a direct/semantic child of Dialog.',
+    )
+
+    // includeNestedScopes: false flags outer <Panel>, true sees <Panel.Leaf /> inside inner <Panel>
+    expect(report.findings.filter((f) => f.patternId === 'nested-off')).toHaveLength(1)
+    expect(report.findings.filter((f) => f.patternId === 'nested-on')).toHaveLength(0)
   })
 })

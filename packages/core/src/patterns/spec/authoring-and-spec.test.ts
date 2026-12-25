@@ -1428,6 +1428,44 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
     })
 
     defineTyped({
+      id: 'valid-use-instead',
+      assert: {
+        kind: 'noRawHtml',
+        tags: ['button'],
+        useInstead: 'Button',
+      },
+    })
+
+    defineTyped({
+      id: 'valid-forbids-use-instead',
+      when: 'Button.Secondary',
+      assert: {
+        kind: 'forbidsComponent',
+        useInstead: 'Button',
+      },
+    })
+
+    defineTyped({
+      id: 'bad-raw-html-use-instead',
+      assert: {
+        kind: 'noRawHtml',
+        tags: ['button'],
+        // @ts-expect-error useInstead must be an exact DS component name (not prose or unknown)
+        useInstead: 'the Design System button component',
+      },
+    })
+
+    defineTyped({
+      id: 'bad-forbids-use-instead',
+      when: 'Button.Secondary',
+      assert: {
+        kind: 'forbidsComponent',
+        // @ts-expect-error useInstead must be an exact DS component name
+        useInstead: 'UnknownButton',
+      },
+    })
+
+    defineTyped({
       id: 'bad-child-root-only-fields',
       anatomy: {
         component: 'Dialog',
@@ -2158,5 +2196,163 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
     const _diag: PluginDiagnostic = { severity: 'warning', message: 'm', pattern: 'p/r' }
     expect(_val.kind).toBe('array')
     expect(_diag.pattern).toBe('p/r')
+  })
+
+  test('validates ownedMessage, ownedSuggestion, includeNestedScopes on anatomy, inProp on uniqueProp/descendants/ancestor, and stopAt on parent', () => {
+    const base = {
+      schemaVersion: '1' as const,
+      id: 'new-fields',
+      name: 'New Fields',
+      status: 'recommended' as const,
+      relatedComponents: [],
+      rules: [],
+    }
+
+    // ownedMessage / ownedSuggestion rejected on root, accepted on child, rejected if non-string
+    expect(
+      validatePatternSpec({ ...base, anatomy: { component: 'Dialog', ownedMessage: 'x' } }),
+    ).toContain('only supported on child anatomy nodes')
+    expect(
+      validatePatternSpec({ ...base, anatomy: { component: 'Dialog', ownedSuggestion: 'x' } }),
+    ).toContain('only supported on child anatomy nodes')
+    expect(
+      validatePatternSpec({
+        ...base,
+        anatomy: {
+          component: 'Dialog',
+          children: [{ component: 'Dialog.Body', ownedMessage: 123 }],
+        },
+      }),
+    ).toContain('expected string')
+    expect(
+      validatePatternSpec(
+        definePattern({
+          id: 'valid-owned-msg',
+          anatomy: {
+            component: 'Dialog',
+            children: [
+              {
+                component: 'Dialog.Body',
+                ownedByParent: true,
+                ownedMessage: 'Must be in Dialog.',
+                ownedSuggestion: 'Wrap in Dialog.',
+              },
+            ],
+          },
+        }),
+      ),
+    ).toBeUndefined()
+
+    // includeNestedScopes on anatomy: rejected on root, rejected without depth: 'descendant', accepted with depth: 'descendant'
+    expect(
+      validatePatternSpec({ ...base, anatomy: { component: 'Panel', includeNestedScopes: true } }),
+    ).toContain('only supported on child anatomy nodes')
+    expect(
+      validatePatternSpec({
+        ...base,
+        anatomy: {
+          component: 'Panel',
+          children: [{ component: 'Panel.Leaf', includeNestedScopes: true }],
+        },
+      }),
+    ).toContain('requires depth: "descendant"')
+    expect(
+      validatePatternSpec(
+        definePattern({
+          id: 'valid-anatomy-nested',
+          anatomy: {
+            component: 'Panel',
+            children: [{ component: 'Panel.Leaf', depth: 'descendant', includeNestedScopes: true }],
+          },
+        }),
+      ),
+    ).toBeUndefined()
+
+    // Valid & invalid inProp / stopAt / includeNestedScopes on rules and condition.descendants
+    expect(
+      validatePatternSpec(
+        definePattern({
+          id: 'valid-symmetry',
+          rules: [
+            {
+              id: 'r1',
+              when: 'Card',
+              condition: {
+                descendants: {
+                  match: 'Button',
+                  min: 1,
+                  inProp: 'header',
+                  includeNestedScopes: true,
+                },
+              },
+              assert: { kind: 'uniqueProp', match: 'Button', prop: 'id', inProp: ['a', 'b'] },
+            },
+            {
+              id: 'r2',
+              when: 'Button',
+              assert: { kind: 'requiresAncestor', match: 'Dialog', inProp: 'footer' },
+            },
+            {
+              id: 'r3',
+              when: 'Menu.Item',
+              assert: { kind: 'forbidsParent', match: 'Menu', stopAt: 'Portal' },
+            },
+          ],
+        }),
+      ),
+    ).toBeUndefined()
+
+    expect(
+      validatePatternSpec(
+        definePattern({
+          id: 'bad-unique-inprop',
+          when: 'Card',
+          assert: { kind: 'uniqueProp', match: 'Button', prop: 'id', inProp: '' },
+        }),
+      ),
+    ).toContain('expected non-empty string or string[]')
+
+    expect(
+      validatePatternSpec(
+        definePattern({
+          id: 'bad-anc-inprop',
+          when: 'Button',
+          assert: { kind: 'forbidsAncestor', match: 'Dialog', inProp: [] },
+        }),
+      ),
+    ).toContain('expected non-empty string or string[]')
+
+    expect(
+      validatePatternSpec({
+        ...base,
+        rules: [
+          {
+            id: 'r-parent-stop',
+            severity: 'error',
+            message: 'm',
+            when: { component: 'Menu.Item' },
+            assert: { kind: 'requiresParent', match: { component: 'Menu' }, stopAt: {} },
+          },
+        ],
+      }),
+    ).toContain('assert.stopAt')
+
+    expect(
+      validatePatternSpec({
+        ...base,
+        rules: [
+          {
+            id: 'r-cond-desc',
+            severity: 'error',
+            message: 'm',
+            when: { component: 'Card' },
+            condition: {
+              descendants: { match: { component: 'Button' }, min: 1, includeNestedScopes: 'yes' },
+            },
+            assert: { kind: 'forbidsComponent' },
+          },
+        ],
+      }),
+    ).toContain('descendants.includeNestedScopes: expected boolean')
   })
 })

@@ -3097,4 +3097,147 @@ describe('TSX/JSX composition extraction, wrappers, slots & imports', () => {
     expect(readCounts.get('src/App.tsx')).toBe(1)
     expect(readCounts.get('src/barrel.ts')).toBe(1)
   })
+
+  test('per-root maxInlinedNodes budget is order-independent, isolates blowups, and evaluates truncated callees standalone', () => {
+    // 1. Many independent roots each under budget do not trigger truncation even when total > maxInlinedNodes
+    const helper = `
+      import { Button } from 'design-system'
+      export function FiveButtons() {
+        return <div><Button /><Button /><Button /><Button /><Button /></div>
+      }
+    `
+    const manyFiles: Record<string, string> = { 'Helper.tsx': helper }
+
+    for (let i = 0; i < 10; i++) {
+      manyFiles[`Root${i}.tsx`] = `
+        import { FiveButtons } from './Helper'
+        export function Root${i}() { return <FiveButtons /> }
+      `
+    }
+
+    const manyRes = extractCompositionFromFiles({ files: manyFiles, maxInlinedNodes: 20 })
+    expect(manyRes.diagnostics.inlineBudgetExceeded).toBeUndefined()
+    expect(manyRes.diagnostics.inlinedNodes).toBeGreaterThan(20)
+    expect(manyRes.diagnostics.peakRootInlinedNodes).toBeLessThanOrEqual(20)
+
+    // 2. Order-independence with pureDefCache: a root calling a cached pure def charges the same cost regardless of order
+    const orderFilesA: Record<string, string> = {
+      'Pure.tsx': `
+        import { Button } from 'design-system'
+        export function Pure() {
+          return <div><Button /><Button /><Button /><Button /><Button /></div>
+        }
+      `,
+      'A.tsx': `import { Pure } from './Pure'\nexport const A = () => <section><Pure /><Pure /></section>`,
+      'B.tsx': `import { Pure } from './Pure'\nexport const B = () => <article><Pure /></article>`,
+    }
+    const orderFilesB: Record<string, string> = {
+      'B.tsx': orderFilesA['B.tsx'],
+      'A.tsx': orderFilesA['A.tsx'],
+      'Pure.tsx': orderFilesA['Pure.tsx'],
+    }
+    const resOrderA = extractCompositionFromFiles({ files: orderFilesA, maxInlinedNodes: 7 })
+    const resOrderB = extractCompositionFromFiles({ files: orderFilesB, maxInlinedNodes: 7 })
+    expect(resOrderA.diagnostics.budgetExceededRoots).toBe(
+      resOrderB.diagnostics.budgetExceededRoots,
+    )
+    expect(resOrderA.diagnostics.peakRootInlinedNodes).toBe(
+      resOrderB.diagnostics.peakRootInlinedNodes,
+    )
+    expect(resOrderA.diagnostics.peakRootInlinedNodes).toBe(7)
+
+    // 3. Single exponential root hits budget while subsequent healthy root still inlines cleanly,
+    //    and a budget-truncated callee is still evaluated standalone in Pass 2 with unknownAncestor.
+    const mixedRes = extractCompositionFromFiles({
+      maxInlineDepth: 20,
+      maxInlinedNodes: 30,
+      files: {
+        'Explode.tsx': `
+          import { Button } from 'design-system'
+          function Dup({ cond, children }: any) {
+            return cond ? <div>{children}</div> : <span>{children}</span>
+          }
+          function TruncatedCallee() {
+            return <Button variant="danger">MustBeChecked</Button>
+          }
+          export function BadRoot({ c }: any) {
+            return (
+              <div>
+                <Dup cond={c}><Dup cond={c}><Dup cond={c}><Dup cond={c}>
+                  <Dup cond={c}><Dup cond={c}><Button>Leaf</Button></Dup></Dup>
+                </Dup></Dup></Dup></Dup>
+                <TruncatedCallee />
+              </div>
+            )
+          }
+        `,
+        'Healthy.tsx': `
+          import { Badge } from 'design-system'
+          function SmallHelper() { return <Badge>Ok</Badge> }
+          export function GoodRoot() { return <section><SmallHelper /></section> }
+        `,
+      },
+    })
+    expect(mixedRes.diagnostics.inlineBudgetExceeded).toBe(true)
+    expect(mixedRes.diagnostics.budgetExceededRoots).toBe(1)
+    expect(mixedRes.diagnostics.peakRootInlinedNodes).toBeLessThanOrEqual(30)
+
+    const goodSection = mixedRes.tree.find((n) => n.kind === 'html' && n.tag === 'section')
+    expect(goodSection?.kind === 'html' && goodSection.children[0]?.kind === 'custom').toBe(true)
+    expect(
+      goodSection?.kind === 'html' &&
+        goodSection.children[0]?.kind === 'custom' &&
+        goodSection.children[0].inlined,
+    ).toBe(true)
+
+    const standaloneCallee = mixedRes.tree.find(
+      (n) => n.kind === 'ds' && n.component === 'Button' && n.textSample === 'MustBeChecked',
+    )
+    expect(standaloneCallee?.unknownAncestor).toBe(true)
+  })
+
+  test('resolveTransitiveImports lazily compiles local callees and barrels without evaluating them as standalone roots', () => {
+    const sourceMap: Record<string, string> = {
+      'src/Page.tsx': `
+        import { Popover } from 'design-system'
+        import { Actions } from './barrel'
+        export const Page = () => <Popover><Actions /></Popover>
+      `,
+      'src/barrel.ts': `export { Actions } from './Actions'\n`,
+      'src/Actions.tsx': `
+        import { Button } from 'design-system'
+        export const Actions = () => <Button variant="tertiary">Act</Button>
+        export const UnusedInActions = () => <button>RawUnused</button>
+      `,
+    }
+
+    const res = extractCompositionFromFiles({
+      filePaths: ['src/Page.tsx'],
+      existingLocalFiles: new Set(['src/barrel.ts', 'src/Actions.tsx']),
+      readFile: (p) => sourceMap[p],
+      resolveTransitiveImports: true,
+    })
+
+    expect(res.diagnostics.filesParsed).toBe(1)
+    expect(res.diagnostics.barrelsParsed).toBe(1)
+    expect(res.diagnostics.calleesParsed).toBe(1)
+
+    // Popover inlines Actions -> Button, while UnusedInActions is NOT evaluated as a root
+    expect(res.tree).toHaveLength(1)
+    expect(res.tree[0].kind === 'ds' && res.tree[0].component).toBe('Popover')
+    const flat: CompositionNode[] = []
+    function walk(nodes: readonly CompositionNode[]): void {
+      for (const n of nodes) {
+        flat.push(n)
+
+        if (n.kind !== 'branch') {
+          walk(n.children)
+        }
+      }
+    }
+
+    walk(res.tree)
+    expect(flat.some((n) => n.kind === 'ds' && n.component === 'Button')).toBe(true)
+    expect(flat.some((n) => n.kind === 'html' && n.tag === 'button')).toBe(false)
+  })
 })

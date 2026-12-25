@@ -17,7 +17,13 @@ import { TokenMatcher } from './token-matcher.js'
 
 export type OffendingLookup =
   | { kind: 'ancestor'; queryIdx: number; ancestorIdx: number }
-  | { kind: 'parent'; depth: ChildMatchDepth; ancestorIdx: number; match?: CompiledSelector }
+  | {
+      kind: 'parent'
+      depth: ChildMatchDepth
+      ancestorIdx: number
+      match?: CompiledSelector
+      stopAt?: CompiledSelector
+    }
 
 export type CrossFileReplaySeed = {
   baseGroupKey?: string
@@ -120,6 +126,7 @@ export type EvalContext = {
   ancestorMatchCounts: Int32Array
   boundaryCount: number
   ancestors: CompositionNode[]
+  ancestorPropSlots: (string | undefined)[]
   activeBranches: Map<CompositionNode, number>
   activeChildIndices: Map<readonly CompositionNode[], number>
   callSiteStack: string[]

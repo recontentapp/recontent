@@ -21,6 +21,7 @@ import {
   readBaseline,
 } from '@recontentapp/core/node'
 
+import { plural } from '../../utils/format.js'
 import { findGitRoot, isSameOrDescendant } from '../../utils/paths.js'
 import { CheckOptions, collectScopeFiles, loadCheckSource } from './affected-scope.js'
 import { expandAffectedFiles } from './affected.js'
@@ -389,6 +390,9 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
     cacheMs = Date.now() - cacheLoadStart
   }
 
+  const hasPositionalLazyCallees =
+    options.paths.length > 0 && !coversAllAnchorRoot && affectedSeeds === undefined
+
   const extractStartedAt = Date.now()
   const extraction = skipExtraction
     ? {
@@ -409,6 +413,7 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
         dsImportRoots: finalizedDs.dsImportRoots,
         knownDsComponents: finalizedDs.knownDsComponents,
         patternConfig,
+        ...(hasPositionalLazyCallees ? { resolveTransitiveImports: true } : {}),
         ...(affectedSeeds !== undefined ? { affectedSeeds } : {}),
         ...(importEdgeCache
           ? {
@@ -451,12 +456,17 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
   }
 
   if (extraction.diagnostics.inlineBudgetExceeded) {
-    const used = (extraction.diagnostics.inlinedNodes ?? 0).toLocaleString('en-US')
+    const rootsCount = extraction.diagnostics.budgetExceededRoots ?? 1
+    const peak = (
+      extraction.diagnostics.peakRootInlinedNodes ??
+      extraction.diagnostics.inlinedNodes ??
+      0
+    ).toLocaleString('en-US')
     const budget =
       extraction.diagnostics.maxInlinedNodes !== undefined
         ? ` / ${extraction.diagnostics.maxInlinedNodes.toLocaleString('en-US')}`
         : ''
-    const msg = `component inlining budget reached (${used}${budget} nodes); remaining local components were checked standalone without ancestor context. Increase \`patterns.maxInlinedNodes\` in your config to raise this limit.`
+    const msg = `component inlining budget reached on ${plural(rootsCount, 'root')} (peak ${peak}${budget} nodes per root); affected local components were checked standalone without ancestor context. Increase \`patterns.maxInlinedNodes\` in your config to raise this limit.`
     validationWarnings.push(msg)
 
     if (emitWarningsToStderr) {
@@ -488,7 +498,10 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
       : rawAffectedSet
 
   const callerContextFiles =
-    affectedSeeds !== undefined && !skipExtraction ? new Map<string, Set<string>>() : undefined
+    (affectedSeeds !== undefined || hasPositionalLazyCallees) && !skipExtraction
+      ? new Map<string, Set<string>>()
+      : undefined
+  const metricsScope = affectedSet ?? (hasPositionalLazyCallees ? filePathSet : undefined)
 
   const evaluateStartedAt = Date.now()
   const rawReport = evaluatePatterns({
@@ -499,7 +512,7 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
     ...(components && components.length > 0 ? { components } : {}),
     ...(notes && notes.length > 0 ? { notes } : {}),
     partialScope: !coversAllAnchorRoot,
-    ...(affectedSet !== undefined ? { metricsScope: affectedSet } : {}),
+    ...(metricsScope !== undefined ? { metricsScope } : {}),
     ...(callerContextFiles !== undefined ? { callerContextFilesOut: callerContextFiles } : {}),
   })
   const evaluateMs = Date.now() - evaluateStartedAt
@@ -548,9 +561,42 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
         }
       : undefined
 
+  const isFindingInPositionalScope =
+    hasPositionalLazyCallees && !skipExtraction
+      ? (f: ConformanceFinding): boolean => {
+          if (f.file && filePathSet.has(f.file)) {
+            return true
+          }
+
+          if (f.relatedLocations) {
+            for (const rel of f.relatedLocations) {
+              const relFile = parseSourceLoc(rel.sourceLoc).file
+
+              if (relFile && filePathSet.has(relFile)) {
+                return true
+              }
+            }
+          }
+
+          const ctxFiles = callerContextFiles?.get(f.id)
+
+          if (ctxFiles) {
+            for (const ctxFile of ctxFiles) {
+              if (filePathSet.has(ctxFile)) {
+                return true
+              }
+            }
+          }
+
+          return false
+        }
+      : undefined
+
   const scopedFindings = isFindingAffected
     ? rawReport.findings.filter(isFindingAffected)
-    : rawReport.findings
+    : isFindingInPositionalScope
+      ? rawReport.findings.filter(isFindingInPositionalScope)
+      : rawReport.findings
 
   const displayedAffectedSet =
     affectedSet !== undefined
@@ -571,7 +617,11 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
 
   const scopedUnusedDirectives = isFindingAffected
     ? ignoreResult.unusedDirectiveFindings.filter(isFindingAffected)
-    : ignoreResult.unusedDirectiveFindings
+    : hasPositionalLazyCallees
+      ? ignoreResult.unusedDirectiveFindings.filter((f) =>
+          Boolean(f.file && filePathSet.has(f.file)),
+        )
+      : ignoreResult.unusedDirectiveFindings
 
   let activeFindings: ConformanceFinding[] = sortFindings([
     ...ignoreResult.activeFindings,

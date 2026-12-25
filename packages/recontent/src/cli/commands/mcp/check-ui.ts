@@ -68,8 +68,16 @@ function buildCheckUiNotes(
   }
 
   if (diagnostics.inlineBudgetExceeded) {
+    const rootsCount = diagnostics.budgetExceededRoots ?? 1
+    const peak = (diagnostics.peakRootInlinedNodes ?? diagnostics.inlinedNodes ?? 0).toLocaleString(
+      'en-US',
+    )
+    const budget =
+      diagnostics.maxInlinedNodes !== undefined
+        ? ` / ${diagnostics.maxInlinedNodes.toLocaleString('en-US')}`
+        : ''
     notes.push(
-      `Component inlining budget reached (${diagnostics.inlinedNodes ?? 0} nodes); some nested wrappers were not expanded.`,
+      `Component inlining budget reached on ${plural(rootsCount, 'root')} (peak ${peak}${budget} nodes per root); affected local components were checked standalone without ancestor context.`,
     )
   }
 
@@ -277,6 +285,7 @@ export function runCheckUiOnSnapshot(options: {
   let fileCount = 0
   let ignoredInfo: { ignoredCount: number; ignoredDirCount: number } | undefined
   let partialScope = true
+  let scopeFiles: ReadonlySet<string> | undefined
 
   if (hasFiles) {
     fileCount = Object.keys(input.files!).length
@@ -365,6 +374,7 @@ export function runCheckUiOnSnapshot(options: {
         ignoredDirCount: collected.ignoredDirCount,
       }
       partialScope = !collected.coversAllAnchorRoot
+      scopeFiles = partialScope ? new Set(safeFilePaths) : undefined
 
       const extracted = extractCompositionFromFiles({
         filePaths: safeFilePaths,
@@ -395,6 +405,7 @@ export function runCheckUiOnSnapshot(options: {
         dsImportRoots: dsIdentity.dsImportRoots,
         knownDsComponents: dsIdentity.knownDsComponents,
         patternConfig,
+        ...(partialScope ? { resolveTransitiveImports: true } : {}),
       })
 
       tree = extracted.tree
@@ -414,6 +425,7 @@ export function runCheckUiOnSnapshot(options: {
     components: snapshot.components,
     notes: snapshot.notes,
     partialScope,
+    ...(scopeFiles ? { scopeFiles } : {}),
     ...(hasPaths ? { rebase: { anchorRoot, cwd } } : {}),
   })
 

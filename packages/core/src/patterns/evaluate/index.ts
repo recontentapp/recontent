@@ -92,6 +92,16 @@ function visitNode(
       ? ctx.callSiteStack.splice(ctx.callSiteStack.length - skipCount, skipCount)
       : undefined
 
+  const parentAncestorIdx = ctx.ancestors.length - 1
+  const hasParentAncestor = parentAncestorIdx >= 0
+  const prevParentPropSlot = hasParentAncestor
+    ? ctx.ancestorPropSlots[parentAncestorIdx]
+    : undefined
+
+  if (hasParentAncestor) {
+    ctx.ancestorPropSlots[parentAncestorIdx] = node.propSlot ?? prevParentPropSlot
+  }
+
   // Transparently traverse mutually exclusive branches without polluting coverage or ancestors
   if (node.kind === 'branch') {
     const isTopLevelBranch = ctx.ancestors.length === 0 && ctx.pathSegments.length === 0
@@ -116,6 +126,10 @@ function visitNode(
       ctx.activeBranches.set(node, prevActiveBranch)
     } else {
       ctx.activeBranches.delete(node)
+    }
+
+    if (hasParentAncestor) {
+      ctx.ancestorPropSlots[parentAncestorIdx] = prevParentPropSlot
     }
 
     if (skippedCallSites) {
@@ -147,6 +161,10 @@ function visitNode(
 
       if (cachedRefs !== undefined) {
         replayMemoRefs(ctx, cachedRefs)
+
+        if (hasParentAncestor) {
+          ctx.ancestorPropSlots[parentAncestorIdx] = prevParentPropSlot
+        }
 
         if (skippedCallSites) {
           ctx.callSiteStack.push(...skippedCallSites)
@@ -329,6 +347,7 @@ function visitNode(
     }
 
     ctx.ancestors.push(node)
+    ctx.ancestorPropSlots.push(undefined)
     const pushedBoundary = matchesComponentNameMatcher(node, ctx.boundaryMatcher)
 
     if (pushedBoundary) {
@@ -436,6 +455,7 @@ function visitNode(
       ctx.boundaryCount -= 1
     }
 
+    ctx.ancestorPropSlots.pop()
     ctx.ancestors.pop()
 
     if (pushedCallSite) {
@@ -453,6 +473,10 @@ function visitNode(
     if (parentFrame) {
       forwardRefsToParentFrame(ctx, parentFrame, sharedNodeFrame.refs)
     }
+  }
+
+  if (hasParentAncestor) {
+    ctx.ancestorPropSlots[parentAncestorIdx] = prevParentPropSlot
   }
 
   if (skippedCallSites) {
@@ -693,6 +717,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
     ancestorMatchCounts: new Int32Array(ruleIndex.ancestorSelectors.length),
     boundaryCount: 0,
     ancestors: [],
+    ancestorPropSlots: [],
     activeBranches: new Map(),
     activeChildIndices: new Map(),
     callSiteStack: [],

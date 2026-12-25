@@ -223,6 +223,44 @@ describe('check formatters & path helpers', () => {
     )
     expect(partialText).toContain('use --affected-files <file> to include caller context')
 
+    const partialZeroUnknownText = formatTextReport(
+      { ...sampleReport, findings: [], counts: { error: 0, warning: 0, info: 0, dismissed: 0 } },
+      { elapsedMs: 12, fileCount: 1, partialScopeNote: true },
+    )
+    expect(partialZeroUnknownText).toContain(
+      'Checked selected paths without cross-file caller context (imported callees were resolved)',
+    )
+
+    const perRootSummary = formatSummaryReport({
+      report: sampleReport,
+      elapsedMs: 12,
+      fileCount: 2,
+      ignoredCount: 0,
+      diagnostics: {
+        parseErrors: [],
+        unresolvedImports: [],
+        filesParsed: 2,
+        barrelsParsed: 1,
+        calleesParsed: 3,
+        filesSkipped: 0,
+        inlinedNodes: 980_412,
+        maxInlinedNodes: 50_000,
+        peakRootInlinedNodes: 50_000,
+        budgetExceededRoots: 2,
+        inlineBudgetExceeded: true,
+      },
+      baselinedCount: 0,
+      suppressedCount: 0,
+      partialScopeNote: true,
+    })
+    expect(perRootSummary).toContain('Files: 2 parsed (+1 barrel, +3 callees)')
+    expect(perRootSummary).toContain(
+      'Inlined nodes: 980,412 total (peak 50,000 / 50,000 per root) (budget reached on 2 roots)',
+    )
+    expect(perRootSummary).toContain(
+      'Checked selected paths without cross-file caller context (imported callees were resolved)',
+    )
+
     // Synthetic anatomy rule breakdown in text and summary reports
     const mixedRuleText = formatTextReport(
       { ...sampleReport, patternCount: 9, ruleCount: 47, anatomyRuleCount: 5 },

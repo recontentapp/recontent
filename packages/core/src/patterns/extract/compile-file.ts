@@ -69,6 +69,7 @@ export function compileFile(options: {
   knownDsSet: ReadonlySet<string>
   allowBareKnownComponents: boolean
   isLazyBarrel?: boolean
+  isLazyCallee?: boolean
   onFileScan?: (filePath: string, scan: FileImportScan) => void
   preparsed?: ParseResult
 }): { fileIndex: FileIndex; directives: IgnoreDirective[]; styleNodes: CompositionNode[] } | null {
@@ -85,6 +86,7 @@ export function compileFile(options: {
     knownDsSet,
     allowBareKnownComponents,
     isLazyBarrel = false,
+    isLazyCallee = false,
     onFileScan,
     preparsed,
   } = options
@@ -105,7 +107,7 @@ export function compileFile(options: {
   const program = parsed.program as unknown as AstNode
 
   if (!program || !Array.isArray(program.body)) {
-    if (!isLazyBarrel) {
+    if (!isLazyBarrel && !isLazyCallee) {
       diagnostics.filesSkipped += 1
     }
 
@@ -114,6 +116,8 @@ export function compileFile(options: {
 
   if (isLazyBarrel) {
     diagnostics.barrelsParsed = (diagnostics.barrelsParsed ?? 0) + 1
+  } else if (isLazyCallee) {
+    diagnostics.calleesParsed = (diagnostics.calleesParsed ?? 0) + 1
   } else {
     diagnostics.filesParsed += 1
   }
@@ -346,7 +350,7 @@ export function compileFile(options: {
   sweepUnvisitedJsx(program, new Set())
 
   const styleNodes =
-    !isLazyBarrel && code.includes('@stylexjs/stylex')
+    !isLazyBarrel && !isLazyCallee && code.includes('@stylexjs/stylex')
       ? extractStylexNodes(filePath, code, program)
       : []
 

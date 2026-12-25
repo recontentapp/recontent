@@ -40,6 +40,7 @@ export type CompiledAnatomyNode = {
   inProp?: ReadonlySet<string>
   depth: AnatomyMatchDepth
   stopAt?: CompiledSelector
+  includeNestedScopes: boolean
   message?: string
   suggestion?: string
   enforceSeverity?: 'info' | 'warning' | 'error'
@@ -111,6 +112,7 @@ export function compileAnatomyNode(
     ...(inProp ? { inProp } : {}),
     depth: node.depth ?? 'semantic',
     ...(node.stopAt !== undefined ? { stopAt: compileSelector(node.stopAt) } : {}),
+    includeNestedScopes: node.includeNestedScopes ?? false,
     ...(node.message !== undefined ? { message: node.message } : {}),
     ...(node.suggestion !== undefined ? { suggestion: node.suggestion } : {}),
     ...(enforceSeverity ? { enforceSeverity } : {}),
@@ -577,7 +579,7 @@ function expandDescendantMatchesByBranch(options: {
       // (matching `requiresDescendant`), recording a match only if the node itself matches `childSpec.selector`.
       if (
         matchesComponentNameMatcher(item, boundaryMatcher) ||
-        matchesCompiledSelector(item, rootSelector)
+        (!childSpec.includeNestedScopes && matchesCompiledSelector(item, rootSelector))
       ) {
         result = selfMatches ? [[item]] : [[]]
       } else if (item.children.length === 0) {
@@ -912,7 +914,7 @@ export function evaluateAnatomy(options: {
         whenSelector: anatomy.selector,
         stopAt: childSpec.stopAt,
         boundaryMatcher,
-        includeNestedScopes: false,
+        includeNestedScopes: childSpec.includeNestedScopes,
         ...(childSpec.depth === 'descendant' ? { descendIntoAllDs: true } : {}),
         ...(childSpec.inProp !== undefined
           ? { inProp: childSpec.inProp }
@@ -927,7 +929,7 @@ export function evaluateAnatomy(options: {
       return res
     }
 
-    const key = `${childSpec.depth}|${childSpec.inProp ? [...childSpec.inProp].join(',') : ''}`
+    const key = `${childSpec.depth}|${childSpec.includeNestedScopes ? 1 : 0}|${childSpec.inProp ? [...childSpec.inProp].join(',') : ''}`
     const cached = unknownCache.get(key)
 
     if (cached !== undefined) {
@@ -939,7 +941,7 @@ export function evaluateAnatomy(options: {
       depth: childSpec.depth,
       whenSelector: anatomy.selector,
       boundaryMatcher,
-      includeNestedScopes: false,
+      includeNestedScopes: childSpec.includeNestedScopes,
       ...(childSpec.depth === 'descendant' ? { descendIntoAllDs: true } : {}),
       ...(childSpec.inProp !== undefined
         ? { inProp: childSpec.inProp }
@@ -1115,6 +1117,7 @@ export function evaluateAnatomy(options: {
         ? { inProp: childSpec.inProp }
         : { excludePropSlots: true }),
       ...(childSpec.stopAt !== undefined ? { stopAt: childSpec.stopAt } : {}),
+      ...(childSpec.includeNestedScopes ? { includeNestedScopes: true } : {}),
       ...(boundaryMatcher ? { boundaryMatcher } : {}),
       whenSelector: anatomy.selector,
       transparentComponents,
@@ -1135,6 +1138,7 @@ export function evaluateAnatomy(options: {
         ? { inProp: childSpec.inProp }
         : { excludePropSlots: true }),
       ...(childSpec.stopAt !== undefined ? { stopAt: childSpec.stopAt } : {}),
+      ...(childSpec.includeNestedScopes ? { includeNestedScopes: true } : {}),
       ...(boundaryMatcher ? { boundaryMatcher } : {}),
       whenSelector: anatomy.selector,
       transparentComponents,

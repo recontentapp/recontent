@@ -25,7 +25,13 @@ export type IrInstantiator = {
     evalCtx: EvalSlotContext | undefined,
   ) => CompositionNode[]
   evalDefAsRoot: (fileIndex: FileIndex, def: CompiledComponentDef) => CompositionNode[]
-  getStats: () => { inlinedNodeCount: number; inlineBudgetExceeded: boolean }
+  evalLooseAsRoot: (fileIndex: FileIndex, nodes: readonly IrNode[]) => CompositionNode[]
+  getStats: () => {
+    inlinedNodeCount: number
+    peakRootInlinedNodes: number
+    budgetExceededRoots: number
+    inlineBudgetExceeded: boolean
+  }
 }
 
 type EvalSlotContext = {
@@ -61,10 +67,15 @@ export function createIrInstantiator(options: {
   let depthCutOffEvents = 0
   let cycleCutOffEvents = 0
   let budgetCutOffEvents = 0
-  let inlinedNodeCount = 0
-  let inlineBudgetExceeded = false
-  const pureDefCache = new Map<string, CompositionNode[]>()
-  const depthBoundedPureCache = new Map<string, CompositionNode[]>()
+  let rootInlinedNodes = 0
+  let rootBudgetExceeded = false
+  let rootPureCharged = new Set<string>()
+  let totalInlinedNodes = 0
+  let peakRootInlinedNodes = 0
+  let budgetExceededRoots = 0
+  type CachedPureDef = { nodes: CompositionNode[]; cost: number }
+  const pureDefCache = new Map<string, CachedPureDef>()
+  const depthBoundedPureCache = new Map<string, CachedPureDef>()
   const unconsumedRoots: CompositionNode[] = []
 
   const EMPTY_SLOTS: ReadonlyMap<string, CompositionNode[]> = new Map()
@@ -440,19 +451,57 @@ export function createIrInstantiator(options: {
     return weight
   }
 
+  function computeDagWeight(nodes: readonly CompositionNode[], cap: number): number {
+    const seen = new WeakSet<CompositionNode>()
+    let count = 0
+
+    function walk(list: readonly CompositionNode[]): void {
+      for (let i = 0; i < list.length; i++) {
+        if (count > cap) {
+          return
+        }
+
+        const n = list[i]
+
+        if (seen.has(n)) {
+          continue
+        }
+
+        seen.add(n)
+        count += 1
+
+        if (n.kind === 'branch') {
+          for (let j = 0; j < n.branches.length; j++) {
+            walk(n.branches[j])
+
+            if (count > cap) {
+              return
+            }
+          }
+        } else if (n.children.length > 0) {
+          walk(n.children)
+        }
+      }
+    }
+
+    walk(nodes)
+
+    return count
+  }
+
   function chargeInlinedNodes(depth: number, count = 1): boolean {
     if (depth <= 0) {
       return true
     }
 
-    if (inlinedNodeCount >= maxInlinedNodes || inlinedNodeCount + count > maxInlinedNodes) {
-      inlineBudgetExceeded = true
+    if (rootInlinedNodes >= maxInlinedNodes || rootInlinedNodes + count > maxInlinedNodes) {
+      rootBudgetExceeded = true
       budgetCutOffEvents += 1
 
       return false
     }
 
-    inlinedNodeCount += count
+    rootInlinedNodes += count
 
     return true
   }
@@ -750,8 +799,8 @@ export function createIrInstantiator(options: {
     activeStack: Set<string>,
     evalCtx: EvalSlotContext | undefined,
   ): CompositionNode[] {
-    if (depth > 0 && inlinedNodeCount >= maxInlinedNodes) {
-      inlineBudgetExceeded = true
+    if (depth > 0 && rootInlinedNodes >= maxInlinedNodes) {
+      rootBudgetExceeded = true
       budgetCutOffEvents += 1
 
       return []
@@ -759,7 +808,9 @@ export function createIrInstantiator(options: {
 
     switch (ir.kind) {
       case 'static': {
-        chargeInlinedNodes(depth, 1)
+        if (depth > 0 && !chargeInlinedNodes(depth, getNodeSubtreeWeight(ir.node))) {
+          return []
+        }
 
         return [ir.node]
       }
@@ -916,8 +967,8 @@ export function createIrInstantiator(options: {
           if (!isTestCallingProd) {
             const defKey = `${resolvedTarget.fileIndex.filePath}#${resolvedTarget.def.name}`
 
-            if (inlinedNodeCount >= maxInlinedNodes) {
-              inlineBudgetExceeded = true
+            if (rootInlinedNodes >= maxInlinedNodes) {
+              rootBudgetExceeded = true
               cutOffDefs.add(defKey)
               budgetCutOffEvents += 1
             } else if (depth < maxInlineDepth && !activeStack.has(defKey)) {
@@ -990,32 +1041,42 @@ export function createIrInstantiator(options: {
                 : undefined
 
               if (cachedPure !== undefined) {
-                if (cachedPure.length > 0) {
-                  for (const slotNodes of childSlots.values()) {
-                    if (slotNodes.length > 0) {
-                      unconsumedRoots.push(...withUnknownAncestor(slotNodes))
+                if (cachedPure.nodes.length > 0) {
+                  const firstInRoot = !rootPureCharged.has(defKey)
+                  const charge = firstInRoot ? cachedPure.cost + (depth > 0 ? 1 : 0) : 1
+
+                  if (chargeInlinedNodes(depth + 1, charge)) {
+                    if (firstInRoot) {
+                      rootPureCharged.add(defKey)
                     }
+
+                    for (const slotNodes of childSlots.values()) {
+                      if (slotNodes.length > 0) {
+                        unconsumedRoots.push(...withUnknownAncestor(slotNodes))
+                      }
+                    }
+
+                    return [
+                      {
+                        kind: 'custom',
+                        name: ir.tagName,
+                        structureHash: structureHashForCustom(ir.tagName, cachedPure.nodes),
+                        inlined: true,
+                        inlinedFile: resolvedTarget.fileIndex.filePath,
+                        shared: true,
+                        ...(hasDynamicChildren ? { hasDynamicChildren: true } : {}),
+                        ...(ir.hasTextChildren ? { hasTextChildren: true } : {}),
+                        ...(ir.unknownAncestor ? { unknownAncestor: true } : {}),
+                        sourceLoc: ir.sourceLoc,
+                        children: cachedPure.nodes,
+                      },
+                    ]
                   }
 
-                  chargeInlinedNodes(depth, 1)
-
-                  return [
-                    {
-                      kind: 'custom',
-                      name: ir.tagName,
-                      structureHash: structureHashForCustom(ir.tagName, cachedPure),
-                      inlined: true,
-                      inlinedFile: resolvedTarget.fileIndex.filePath,
-                      shared: true,
-                      ...(hasDynamicChildren ? { hasDynamicChildren: true } : {}),
-                      ...(ir.hasTextChildren ? { hasTextChildren: true } : {}),
-                      ...(ir.unknownAncestor ? { unknownAncestor: true } : {}),
-                      sourceLoc: ir.sourceLoc,
-                      children: cachedPure,
-                    },
-                  ]
+                  cutOffDefs.add(defKey)
                 }
               } else {
+                const wasAlreadyEvaluated = evaluatedDefs.has(defKey)
                 evaluatedDefs.add(defKey)
                 activeStack.add(defKey)
                 const consumedSlots = new Set<string>()
@@ -1038,6 +1099,14 @@ export function createIrInstantiator(options: {
                 )
                 activeStack.delete(defKey)
 
+                if (budgetCutOffEvents > prevBudgetCutOff) {
+                  cutOffDefs.add(defKey)
+
+                  if (!wasAlreadyEvaluated) {
+                    evaluatedDefs.delete(defKey)
+                  }
+                }
+
                 let isShared = false
 
                 if (!usesAnySlot) {
@@ -1046,13 +1115,21 @@ export function createIrInstantiator(options: {
                     cycleCutOffEvents === prevCycleCutOff &&
                     budgetCutOffEvents === prevBudgetCutOff
                   ) {
-                    pureDefCache.set(defKey, inlined)
+                    pureDefCache.set(defKey, {
+                      nodes: inlined,
+                      cost: computeDagWeight(inlined, maxInlinedNodes),
+                    })
+                    rootPureCharged.add(defKey)
                     isShared = true
                   } else if (
                     cycleCutOffEvents === prevCycleCutOff &&
                     budgetCutOffEvents === prevBudgetCutOff
                   ) {
-                    depthBoundedPureCache.set(depthCacheKey, inlined)
+                    depthBoundedPureCache.set(depthCacheKey, {
+                      nodes: inlined,
+                      cost: computeDagWeight(inlined, maxInlinedNodes),
+                    })
+                    rootPureCharged.add(defKey)
                     isShared = true
                   }
                 }
@@ -1116,17 +1193,43 @@ export function createIrInstantiator(options: {
     }
   }
 
-  function evalDefAsRoot(fileIndex: FileIndex, def: CompiledComponentDef): CompositionNode[] {
-    const defKey = `${fileIndex.filePath}#${def.name}`
-    const activeStack = new Set<string>([defKey])
-    const evalCtx: EvalSlotContext = {
-      slots: EMPTY_SLOTS,
-      consumed: new Set(),
-      propDefaults: def.propDefaults,
-      destructuredProps: def.destructuredProps,
+  function runRoot(fn: () => CompositionNode[]): CompositionNode[] {
+    rootInlinedNodes = 0
+    rootBudgetExceeded = false
+    rootPureCharged = new Set()
+
+    const result = fn()
+
+    totalInlinedNodes += rootInlinedNodes
+
+    if (rootInlinedNodes > peakRootInlinedNodes) {
+      peakRootInlinedNodes = rootInlinedNodes
     }
 
-    return instantiateIrList(fileIndex, def.body, 0, activeStack, evalCtx)
+    if (rootBudgetExceeded) {
+      budgetExceededRoots += 1
+    }
+
+    return result
+  }
+
+  function evalDefAsRoot(fileIndex: FileIndex, def: CompiledComponentDef): CompositionNode[] {
+    return runRoot(() => {
+      const defKey = `${fileIndex.filePath}#${def.name}`
+      const activeStack = new Set<string>([defKey])
+      const evalCtx: EvalSlotContext = {
+        slots: EMPTY_SLOTS,
+        consumed: new Set(),
+        propDefaults: def.propDefaults,
+        destructuredProps: def.destructuredProps,
+      }
+
+      return instantiateIrList(fileIndex, def.body, 0, activeStack, evalCtx)
+    })
+  }
+
+  function evalLooseAsRoot(fileIndex: FileIndex, nodes: readonly IrNode[]): CompositionNode[] {
+    return runRoot(() => instantiateIrList(fileIndex, nodes, 0, new Set(), undefined))
   }
 
   return {
@@ -1135,6 +1238,12 @@ export function createIrInstantiator(options: {
     unconsumedRoots,
     instantiateIrList,
     evalDefAsRoot,
-    getStats: () => ({ inlinedNodeCount, inlineBudgetExceeded }),
+    evalLooseAsRoot,
+    getStats: () => ({
+      inlinedNodeCount: totalInlinedNodes,
+      peakRootInlinedNodes,
+      budgetExceededRoots,
+      inlineBudgetExceeded: budgetExceededRoots > 0,
+    }),
   }
 }

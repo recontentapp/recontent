@@ -100,7 +100,7 @@ export function projectSemanticListFlatWithDynamic(
   return { nodes, hasDynamic }
 }
 
-function filterChildrenByInProp(
+export function filterChildrenByInProp(
   children: readonly CompositionNode[],
   inProp?: ReadonlySet<string>,
   excludePropSlots = false,

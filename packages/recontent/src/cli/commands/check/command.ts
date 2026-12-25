@@ -95,8 +95,9 @@ Examples:
   recontent check --affected                      Check only files changed since HEAD and dependents
   recontent check --from @acme/ds --format sarif  Check against a published snapshot and emit SARIF
 
-Positional [paths...] check only the given files in isolation without cross-file caller context;
-use --affected-files <file> to evaluate the full import graph so ancestor/caller rules stay accurate.
+Positional [paths...] check the given files and lazily resolve their imported local callees,
+but omit cross-file caller/ancestor context; use --affected-files <file> to evaluate the full
+import graph so ancestor/caller rules stay accurate.
 
 Introspected design system source directories are excluded automatically. On existing apps, add
 starter exclusions in \`recontent.config.ts\` so test fixtures and stories don't dominate findings:

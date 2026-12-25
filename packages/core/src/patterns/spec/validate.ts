@@ -400,6 +400,22 @@ function validateRuleCondition(value: unknown, fieldPath: string): string | unde
         return stopErr
       }
     }
+
+    if (
+      isRecord(value.descendants) &&
+      value.descendants.includeNestedScopes !== undefined &&
+      typeof value.descendants.includeNestedScopes !== 'boolean'
+    ) {
+      return `${fieldPath}.descendants.includeNestedScopes: expected boolean, got ${formatValueForDiagnostic(value.descendants.includeNestedScopes)}.`
+    }
+
+    if (isRecord(value.descendants)) {
+      const inPropErr = validateInProp(value.descendants.inProp, `${fieldPath}.descendants.inProp`)
+
+      if (inPropErr) {
+        return inPropErr
+      }
+    }
   }
 
   if (value.ancestor !== undefined) {
@@ -554,10 +570,14 @@ function validateRuleAssertion(
       }
 
       if (assert.stopAt !== undefined) {
-        return validateNodeSelector(assert.stopAt, `${ctx} (${prefix}.assert.stopAt)`)
+        const stopErr = validateNodeSelector(assert.stopAt, `${ctx} (${prefix}.assert.stopAt)`)
+
+        if (stopErr) {
+          return stopErr
+        }
       }
 
-      return undefined
+      return validateInProp(assert.inProp, `${ctx} (${prefix}.assert.inProp)`)
     }
     case 'requiresParent':
     case 'forbidsParent': {
@@ -571,7 +591,17 @@ function validateRuleAssertion(
         return matchErr
       }
 
-      return validateChildMatchDepth(assert.depth, `${ctx} (${prefix}.assert.depth)`)
+      const depthErr = validateChildMatchDepth(assert.depth, `${ctx} (${prefix}.assert.depth)`)
+
+      if (depthErr) {
+        return depthErr
+      }
+
+      if (assert.stopAt !== undefined) {
+        return validateNodeSelector(assert.stopAt, `${ctx} (${prefix}.assert.stopAt)`)
+      }
+
+      return undefined
     }
     case 'requiresSibling':
     case 'forbidsSibling': {
@@ -632,7 +662,7 @@ function validateRuleAssertion(
         return `${ctx} (${prefix}.assert.includeNestedScopes): expected boolean, got ${formatValueForDiagnostic(assert.includeNestedScopes)}.`
       }
 
-      return undefined
+      return validateInProp(assert.inProp, `${ctx} (${prefix}.assert.inProp)`)
     }
     case 'forbidsComponent': {
       if (assert.match === undefined && rule.when === undefined) {
@@ -818,12 +848,46 @@ function validatePatternNode(value: unknown, fieldPath: string, isRoot = true): 
     }
   }
 
+  if (value.includeNestedScopes !== undefined) {
+    if (isRoot) {
+      return `${fieldPath}.includeNestedScopes: "includeNestedScopes" is only supported on child anatomy nodes.`
+    }
+
+    if (typeof value.includeNestedScopes !== 'boolean') {
+      return `${fieldPath}.includeNestedScopes: expected boolean, got ${formatValueForDiagnostic(value.includeNestedScopes)}.`
+    }
+
+    if (value.depth !== 'descendant') {
+      return `${fieldPath}.includeNestedScopes: "includeNestedScopes" requires depth: "descendant".`
+    }
+  }
+
   if (value.message !== undefined && typeof value.message !== 'string') {
     return `${fieldPath}.message: expected string, got ${formatValueForDiagnostic(value.message)}.`
   }
 
   if (value.suggestion !== undefined && typeof value.suggestion !== 'string') {
     return `${fieldPath}.suggestion: expected string, got ${formatValueForDiagnostic(value.suggestion)}.`
+  }
+
+  if (value.ownedMessage !== undefined) {
+    if (isRoot) {
+      return `${fieldPath}.ownedMessage: "ownedMessage" is only supported on child anatomy nodes.`
+    }
+
+    if (typeof value.ownedMessage !== 'string') {
+      return `${fieldPath}.ownedMessage: expected string, got ${formatValueForDiagnostic(value.ownedMessage)}.`
+    }
+  }
+
+  if (value.ownedSuggestion !== undefined) {
+    if (isRoot) {
+      return `${fieldPath}.ownedSuggestion: "ownedSuggestion" is only supported on child anatomy nodes.`
+    }
+
+    if (typeof value.ownedSuggestion !== 'string') {
+      return `${fieldPath}.ownedSuggestion: expected string, got ${formatValueForDiagnostic(value.ownedSuggestion)}.`
+    }
   }
 
   if (value.condition !== undefined) {
