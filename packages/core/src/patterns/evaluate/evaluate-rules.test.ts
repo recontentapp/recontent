@@ -1359,7 +1359,7 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
     ])
   })
 
-  test('v0.7.0 feedback: omitted eq/oneOf propConstraints, dynamic not/forbidden, object-literal JSX, && hint, namespace diagnostics, nested object/array props, symbol-aware barrels, and static subtree memoization', () => {
+  test('omitted eq/oneOf propConstraints, dynamic not/forbidden, object-literal JSX, && hint, namespace diagnostics, nested object/array props, symbol-aware barrels, and static subtree memoization', () => {
     // 1. Bug #1: propConstraints eq / oneOf flag omitted props, but skip dynamic & spread props
     const nestedTextPattern = definePattern({
       id: 'nested-text',
