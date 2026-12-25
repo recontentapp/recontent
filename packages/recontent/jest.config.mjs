@@ -2,8 +2,8 @@
 export default {
   testEnvironment: 'node',
   extensionsToTreatAsEsm: ['.ts'],
-  globalSetup: '<rootDir>/test/helpers/isolate-git.ts',
-  testMatch: ['<rootDir>/test/**/*.test.ts'],
+  globalSetup: '<rootDir>/src/test-helpers/isolate-git.ts',
+  testMatch: ['<rootDir>/src/**/*.test.ts'],
   transform: {
     '^.+\\.ts$': [
       '@swc/jest',

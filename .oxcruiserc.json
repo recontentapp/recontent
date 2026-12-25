@@ -1,6 +1,11 @@
 {
   "$schema": "./node_modules/oxcruise/configuration_schema.json",
-  "ignorePatterns": ["**/.vocs/**", "**/*.gen.ts", "**/generated/**", "**/test/fixtures/**"],
+  "ignorePatterns": [
+    "**/.vocs/**",
+    "**/*.gen.ts",
+    "**/generated/**",
+    "packages/recontent/fixtures/**"
+  ],
   "doNotFollow": ["packages/*/dist/**"],
   "categories": {
     "correctness": "error",
@@ -26,7 +31,7 @@
       "apps/docs/src/playground/PlaygroundIsland.tsx",
       "apps/docs/src/playground/engine/playground.worker.ts",
       "apps/docs/src/snippets/*.config.ts",
-      "apps/docs/test/*.test.mjs",
+      "apps/docs/**/*.test.mjs",
       "tools/oxlint-plugin.mjs"
     ]
   },
@@ -35,7 +40,7 @@
       "level": "error",
       "ignore": [
         "apps/docs/src/pages/**/*.mdx",
-        "packages/recontent/test/helpers/isolate-git.ts",
+        "packages/recontent/src/test-helpers/isolate-git.ts",
         "tools/oxlint-plugin.mjs"
       ]
     },
@@ -69,7 +74,7 @@
   },
   "overrides": [
     {
-      "files": ["apps/**"],
+      "files": ["apps/**", "**/test-helpers/**"],
       "rules": {
         "dev-dependencies-in-production": "off"
       }

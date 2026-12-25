@@ -12,6 +12,6 @@
     "**/*.gen.css.ts",
     "**/generated/**",
     "apps/vanilla-extract-playground/docs/**",
-    "**/test/fixtures/**"
+    "packages/recontent/fixtures/**"
   ]
 }
