@@ -1,5 +1,3 @@
-import { type ParseResult, parseSync } from 'oxc-parser'
-
 import {
   parseIgnoreDirectivesFromComments,
   type IgnoreDirective,
@@ -23,6 +21,7 @@ import {
   IrNode,
   markIrUnknownAncestor,
 } from './ir-types.js'
+import { type OxcParseResult, type OxcParseSync } from './parser-types.js'
 import { type ImportResolver } from './resolve-imports.js'
 import { type FileImportScan, scanModuleRecord } from './scan-imports.js'
 
@@ -59,6 +58,7 @@ const SWEEP_SKIP_KEYS = new Set([
 export function compileFile(options: {
   filePath: string
   code: string
+  parseSync: OxcParseSync
   resolver: ImportResolver
   onNonJsxLocal?: (file: string) => boolean
   shouldRecordNonJsxEdge?: (file: string) => boolean
@@ -71,11 +71,12 @@ export function compileFile(options: {
   isLazyBarrel?: boolean
   isLazyCallee?: boolean
   onFileScan?: (filePath: string, scan: FileImportScan) => void
-  preparsed?: ParseResult
+  preparsed?: OxcParseResult
 }): { fileIndex: FileIndex; directives: IgnoreDirective[]; styleNodes: CompositionNode[] } | null {
   const {
     filePath,
     code,
+    parseSync,
     resolver,
     onNonJsxLocal,
     shouldRecordNonJsxEdge,
@@ -104,7 +105,7 @@ export function compileFile(options: {
     }
   }
 
-  const program = parsed.program as unknown as AstNode
+  const program = parsed.program as AstNode
 
   if (!program || !Array.isArray(program.body)) {
     if (!isLazyBarrel && !isLazyCallee) {

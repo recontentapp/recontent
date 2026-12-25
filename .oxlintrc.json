@@ -206,6 +206,20 @@
         "packages/core/src/introspection/markdown.ts",
         "packages/core/src/patterns/spec/**",
         "packages/core/src/patterns/evaluate/**",
+        "packages/core/src/patterns/extract/ast-helpers.ts",
+        "packages/core/src/patterns/extract/compile-expr.ts",
+        "packages/core/src/patterns/extract/compile-file.ts",
+        "packages/core/src/patterns/extract/compile-index.ts",
+        "packages/core/src/patterns/extract/ds-identity.ts",
+        "packages/core/src/patterns/extract/extract-styles.ts",
+        "packages/core/src/patterns/extract/extract-tsx.ts",
+        "packages/core/src/patterns/extract/guard-analysis.ts",
+        "packages/core/src/patterns/extract/import-graph.ts",
+        "packages/core/src/patterns/extract/instantiate-ir.ts",
+        "packages/core/src/patterns/extract/ir-types.ts",
+        "packages/core/src/patterns/extract/parser-types.ts",
+        "packages/core/src/patterns/extract/resolve-imports.ts",
+        "packages/core/src/patterns/extract/scan-imports.ts",
         "packages/core/src/closest-matches.ts",
         "packages/core/src/design-md.ts",
         "packages/core/src/index.ts",
@@ -213,6 +227,51 @@
         "packages/core/src/markdown.ts"
       ],
       "rules": {
+        "import/no-nodejs-modules": "error",
+        "eslint/no-new-func": "error",
+        "eslint/no-restricted-globals": [
+          "error",
+          {
+            "name": "process",
+            "message": "Edge/browser-safe @recontentapp/core modules must not use Node globals."
+          },
+          {
+            "name": "Buffer",
+            "message": "Edge/browser-safe @recontentapp/core modules must not use Node globals."
+          },
+          {
+            "name": "global",
+            "message": "Edge/browser-safe @recontentapp/core modules must not use Node globals."
+          },
+          {
+            "name": "__dirname",
+            "message": "Edge/browser-safe @recontentapp/core modules must not use Node globals."
+          },
+          {
+            "name": "__filename",
+            "message": "Edge/browser-safe @recontentapp/core modules must not use Node globals."
+          },
+          {
+            "name": "require",
+            "message": "Edge/browser-safe @recontentapp/core modules must not use Node globals."
+          },
+          {
+            "name": "module",
+            "message": "Edge/browser-safe @recontentapp/core modules must not use Node globals."
+          },
+          {
+            "name": "exports",
+            "message": "Edge/browser-safe @recontentapp/core modules must not use Node globals."
+          },
+          {
+            "name": "setImmediate",
+            "message": "Edge/browser-safe @recontentapp/core modules must not use Node globals."
+          },
+          {
+            "name": "clearImmediate",
+            "message": "Edge/browser-safe @recontentapp/core modules must not use Node globals."
+          }
+        ],
         "eslint/no-restricted-imports": [
           "error",
           {
@@ -233,6 +292,9 @@
     {
       "files": ["**/*.test.ts", "**/*.test.mjs", "**/test-helpers/**"],
       "rules": {
+        "import/no-nodejs-modules": "off",
+        "eslint/no-new-func": "off",
+        "eslint/no-restricted-globals": "off",
         "eslint/no-restricted-imports": "off"
       }
     }

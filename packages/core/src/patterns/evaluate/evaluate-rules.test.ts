@@ -10,7 +10,7 @@ import {
   type PatternSpec,
 } from '../../index.js'
 import { extractCompositionFromFiles } from '../../node.js'
-import { extractCompositionTreeFromTsx } from '../extract/extract-tsx.js'
+import { extractCompositionTreeFromTsx } from '../extract/extract-node.js'
 import { validatePatternSpec } from '../spec/validate.js'
 import { compileRulesIndex } from './rule-index.js'
 

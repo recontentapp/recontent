@@ -1,4 +1,4 @@
-// Edge- and browser-safe entrypoint (zero node:*, typescript, or jiti imports).
+// Edge- and browser-safe entrypoint (zero node:*, typescript, jiti, or oxc-parser imports).
 
 export {
   compositeSrgbOver,
@@ -109,6 +109,20 @@ export {
   sortFindings,
   type EvaluatePatternsOptions,
 } from './patterns/evaluate/index.js'
+export {
+  extractCompositionFromFiles,
+  type ExtractCompositionFromFilesOptions,
+  type ExtractionDiagnostics,
+  type ExtractionResult,
+} from './patterns/extract/extract-tsx.js'
+export type { DsComponentImport, DsImportRoot } from './patterns/extract/ds-identity.js'
+export type {
+  OxcEcmaScriptModule,
+  OxcParseOptions,
+  OxcParseResult,
+  OxcParseSync,
+} from './patterns/extract/parser-types.js'
+export type { FileImportScan } from './patterns/extract/scan-imports.js'
 export { compileGlob } from './patterns/spec/glob.js'
 export {
   applyInlineIgnores,

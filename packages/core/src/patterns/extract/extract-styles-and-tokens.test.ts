@@ -14,7 +14,7 @@ import { compileTsConfigGlob } from '../../introspection/tsconfig-match.js'
 import { baselineKeyFile, extractCompositionFromFiles, findingBaselineKey } from '../../node.js'
 import { TokenMatcher } from '../evaluate/token-matcher.js'
 import { isValidPatternSpec, validatePatternSpec } from '../spec/validate.js'
-import { extractCompositionTreeFromTsx } from './extract-tsx.js'
+import { extractCompositionTreeFromTsx } from './extract-node.js'
 
 const sampleTokens: DocToken[] = [
   {

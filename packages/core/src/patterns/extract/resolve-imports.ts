@@ -1,20 +1,11 @@
-import fs from 'node:fs'
-import { isBuiltin } from 'node:module'
-import path from 'node:path'
-
 import {
-  DsComponentImport,
-  DsImportRoot,
+  type DsComponentImport,
+  type DsImportRoot,
   createDsIdentityCatalog,
   stripModuleExt,
   stripQueryAndHash,
   toPosix,
 } from './ds-identity.js'
-import {
-  CachedTsconfig,
-  loadNearestTsconfig,
-  matchCompiledTsconfigPaths,
-} from './tsconfig-paths.js'
 
 export type { DsComponentImport, DsImportRoot } from './ds-identity.js'
 
@@ -24,6 +15,31 @@ export type ImportResolution =
   | { kind: 'local-non-jsx'; file?: string }
   | { kind: 'external' }
   | { kind: 'unresolved-local' }
+
+export type NonRelativeResolveHelpers = {
+  probeAllFiles: (basePosix: string) => string | undefined
+  probeExistingLocalFile: (basePosix: string) => string | undefined
+  isKnownDsPath: (cleanPath: string) => boolean
+}
+
+export type NonRelativeResolveResult = {
+  resolvedFile?: string
+  existingLocalFile?: string
+  candidatePosixList?: string[]
+  matchedAlias: boolean
+}
+
+export type ImportResolverPlatform = {
+  isBuiltin?: (specifier: string) => boolean
+  fileExistsOnDisk?: (relPosix: string) => boolean
+  existsInNodeModules?: (fromFile: string, cleanSpec: string) => boolean
+  resolveNonRelative?: (
+    fromFile: string,
+    cleanSpec: string,
+    helpers: NonRelativeResolveHelpers,
+  ) => NonRelativeResolveResult
+  getNonRelativeCacheBucket?: (normalizedFromFile: string) => string
+}
 
 const RESOLVE_EXTENSIONS = [
   '',
@@ -144,7 +160,6 @@ export type ImportResolver = {
 }
 
 export function createImportResolver(options: {
-  cwd?: string
   allFiles: ReadonlySet<string>
   /** Optional pre-scanned set of existing non-JSX local files (relative posix paths). */
   existingLocalFiles?: ReadonlySet<string>
@@ -153,192 +168,20 @@ export function createImportResolver(options: {
   dsComponentImports?: readonly DsComponentImport[]
   dsImportRoots?: readonly DsImportRoot[]
   knownDsComponents?: readonly string[]
+  platform?: ImportResolverPlatform
 }): ImportResolver {
-  const { cwd, allFiles, existingLocalFiles } = options
+  const { allFiles, existingLocalFiles, platform } = options
   const catalog = createDsIdentityCatalog(options)
 
-  const tsconfigDirCache = new Map<string, CachedTsconfig | null>()
-  const parsedTsconfigByPath = new Map<string, CachedTsconfig | null>()
-  const dirEntriesCache = new Map<string, { all: Set<string>; files: Set<string> } | null>()
-  const dirNamesCache = new Map<string, Set<string> | null>()
-  const nearestNodeModulesCache = new Map<string, string>()
-  const bucketKeyByRelDir = new Map<string, string>()
   const specifierCacheByDir = new Map<string, Map<string, ImportResolution>>()
   const nonRelativeSpecifierCache = new Map<string, Map<string, ImportResolution>>()
-
-  type TsconfigResolveResult = {
-    resolvedFile?: string
-    existingLocalFile?: string
-    candidatePosixList?: string[]
-    matchedAlias: boolean
-  }
-  const nonRelativeTsconfigCache = new Map<string, Map<string, TsconfigResolveResult>>()
-
-  function findNearestNodeModulesDir(absDir: string): string {
-    const visited: string[] = []
-    let current = absDir
-
-    while (true) {
-      const hit = nearestNodeModulesCache.get(current)
-
-      if (hit !== undefined) {
-        for (const v of visited) {
-          nearestNodeModulesCache.set(v, hit)
-        }
-
-        return hit
-      }
-
-      visited.push(current)
-      const nmDir = path.join(current, 'node_modules')
-
-      if (readDirNamesCached(nmDir) !== null) {
-        for (const v of visited) {
-          nearestNodeModulesCache.set(v, current)
-        }
-
-        return current
-      }
-
-      const parent = path.dirname(current)
-
-      if (parent === current) {
-        for (const v of visited) {
-          nearestNodeModulesCache.set(v, '')
-        }
-
-        return ''
-      }
-
-      current = parent
-    }
-  }
-
-  function readDirNamesCached(dirPath: string): Set<string> | null {
-    let cached = dirNamesCache.get(dirPath)
-
-    if (cached === undefined) {
-      const entriesHit = dirEntriesCache.get(dirPath)
-
-      if (entriesHit !== undefined) {
-        cached = entriesHit ? entriesHit.all : null
-      } else {
-        try {
-          cached = new Set(fs.readdirSync(dirPath))
-        } catch {
-          cached = null
-        }
-      }
-
-      dirNamesCache.set(dirPath, cached)
-    }
-
-    return cached
-  }
-
-  function readDirEntriesCached(dirPath: string): { all: Set<string>; files: Set<string> } | null {
-    let cached = dirEntriesCache.get(dirPath)
-
-    if (cached === undefined) {
-      try {
-        const dirents = fs.readdirSync(dirPath, { withFileTypes: true })
-        const all = new Set<string>()
-        const files = new Set<string>()
-
-        for (const d of dirents) {
-          all.add(d.name)
-
-          if (d.isFile()) {
-            files.add(d.name)
-          } else if (d.isSymbolicLink()) {
-            try {
-              if (fs.statSync(path.join(dirPath, d.name), { throwIfNoEntry: false })?.isFile()) {
-                files.add(d.name)
-              }
-            } catch {
-              // Broken or inaccessible symlink
-            }
-          }
-        }
-
-        cached = { all, files }
-      } catch {
-        cached = null
-      }
-
-      dirEntriesCache.set(dirPath, cached)
-    }
-
-    return cached
-  }
-
-  function fileExistsOnDiskCached(relPosix: string): boolean {
-    if (!cwd) {
-      return false
-    }
-
-    const absTarget = path.resolve(cwd, relPosix)
-    const parentDir = path.dirname(absTarget)
-    const baseName = path.basename(absTarget)
-
-    return readDirEntriesCached(parentDir)?.files.has(baseName) ?? false
-  }
-
-  function existsInNodeModules(fromFile: string, cleanSpec: string): boolean {
-    if (!cwd || cleanSpec.startsWith('.') || path.isAbsolute(cleanSpec)) {
-      return false
-    }
-
-    const parts = cleanSpec.split('/')
-    const isScoped = cleanSpec.startsWith('@')
-
-    if (isScoped && parts.length < 2) {
-      return false
-    }
-
-    const scopeDir = isScoped ? parts[0] : undefined
-    const pkgDir = isScoped ? parts[1] : parts[0]
-
-    if (!pkgDir) {
-      return false
-    }
-
-    let current = path.dirname(path.resolve(cwd, fromFile))
-
-    while (true) {
-      const nmDir = path.join(current, 'node_modules')
-      const nmEntries = readDirNamesCached(nmDir)
-
-      if (nmEntries) {
-        if (scopeDir) {
-          if (nmEntries.has(scopeDir)) {
-            const scopeEntries = readDirNamesCached(path.join(nmDir, scopeDir))
-
-            if (scopeEntries?.has(pkgDir)) {
-              return true
-            }
-          }
-        } else if (nmEntries.has(pkgDir)) {
-          return true
-        }
-      }
-
-      const parent = path.dirname(current)
-
-      if (parent === current) {
-        return false
-      }
-
-      current = parent
-    }
-  }
 
   function hasExistingLocalCandidate(candidate: string): boolean {
     if (existingLocalFiles?.has(candidate)) {
       return true
     }
 
-    return fileExistsOnDiskCached(candidate)
+    return platform?.fileExistsOnDisk?.(candidate) ?? false
   }
 
   function probeFileInAllFiles(basePosix: string): string | undefined {
@@ -359,126 +202,18 @@ export function createImportResolver(options: {
     )
   }
 
-  function resolveViaTsconfig(fromFile: string, cleanSpec: string): TsconfigResolveResult {
-    if (!cwd) {
-      return { matchedAlias: false }
-    }
-
-    const absDir = path.dirname(path.resolve(cwd, fromFile))
-    const tsconfig = loadNearestTsconfig(absDir, tsconfigDirCache, parsedTsconfigByPath)
-
-    if (!tsconfig) {
-      return { matchedAlias: false }
-    }
-
-    let tsCache = nonRelativeTsconfigCache.get(tsconfig.configDir)
-
-    if (!tsCache) {
-      tsCache = new Map()
-      nonRelativeTsconfigCache.set(tsconfig.configDir, tsCache)
-    }
-
-    const cached = tsCache.get(cleanSpec)
-
-    if (cached) {
-      return cached
-    }
-
-    const result = resolveViaTsconfigForConfig(tsconfig, cleanSpec)
-    tsCache.set(cleanSpec, result)
-
-    return result
-  }
-
-  function resolveViaTsconfigForConfig(
-    tsconfig: CachedTsconfig,
-    cleanSpec: string,
-  ): TsconfigResolveResult {
-    if (!cwd) {
-      return { matchedAlias: false }
-    }
-
-    const pathsBaseDir = tsconfig.pathsBaseDir ?? tsconfig.baseUrl ?? tsconfig.configDir
-    let unmatchedPathsResult: TsconfigResolveResult | undefined
-
-    // 1. `paths` — check both `allFiles` and `existingLocalFiles` in target priority order
-    if (tsconfig.compiledPaths) {
-      const targets = matchCompiledTsconfigPaths(cleanSpec, tsconfig.compiledPaths)
-
-      if (targets) {
-        const candidates: string[] = []
-
-        for (const target of targets) {
-          const absTarget = path.resolve(pathsBaseDir, target)
-          const relPosix = toPosix(path.relative(cwd, absTarget))
-          candidates.push(relPosix)
-
-          const found = probeFileInAllFiles(relPosix)
-
-          if (found) {
-            return {
-              resolvedFile: found,
-              candidatePosixList: candidates,
-              matchedAlias: true,
-            }
-          }
-
-          const existing = probeExistingLocalFile(relPosix)
-
-          if (existing) {
-            return {
-              existingLocalFile: existing,
-              candidatePosixList: candidates,
-              matchedAlias: true,
-            }
-          }
-        }
-
-        unmatchedPathsResult = {
-          candidatePosixList: candidates,
-          matchedAlias: true,
-        }
-      }
-    }
-
-    // 2. `baseUrl` (also fallback when a `paths` pattern matched with no existing target files)
-    if (tsconfig.baseUrl && !cleanSpec.startsWith('.')) {
-      const absTarget = path.resolve(tsconfig.baseUrl, cleanSpec)
-      const relPosix = toPosix(path.relative(cwd, absTarget))
-      const found = probeFileInAllFiles(relPosix)
-
-      if (found) {
-        return {
-          resolvedFile: found,
-          candidatePosixList: [relPosix],
-          matchedAlias: true,
-        }
-      }
-
-      const clean = stripModuleExt(relPosix)
-      const existing = probeExistingLocalFile(relPosix)
-
-      if (
-        catalog.dsEntryBasenames.has(clean) ||
-        catalog.dsComponentDirToDefault.has(clean) ||
-        existing !== undefined
-      ) {
-        return {
-          ...(existing ? { existingLocalFile: existing } : {}),
-          candidatePosixList: [relPosix],
-          matchedAlias: true,
-        }
-      }
-    }
-
-    return unmatchedPathsResult ?? { matchedAlias: false }
+  const nonRelativeHelpers: NonRelativeResolveHelpers = {
+    probeAllFiles: probeFileInAllFiles,
+    probeExistingLocalFile,
+    isKnownDsPath: (clean) =>
+      catalog.dsEntryBasenames.has(clean) || catalog.dsComponentDirToDefault.has(clean),
   }
 
   function resolveSpecifierUncached(fromFile: string, specifier: string): ImportResolution {
     const cleanSpec = stripQueryAndHash(specifier)
 
     // Node built-in modules are always external (prevents catch-all `"*"` path aliases from marking them unresolved-local).
-    if (cleanSpec.startsWith('node:') || isBuiltin(cleanSpec)) {
+    if (cleanSpec.startsWith('node:') || platform?.isBuiltin?.(cleanSpec)) {
       return { kind: 'external' }
     }
 
@@ -512,8 +247,8 @@ export function createImportResolver(options: {
       const candidatePosix = resolveRelativePosix(fromFile, cleanSpec)
       candidatePosixList = [candidatePosix]
       resolvedFile = probeFileInAllFiles(candidatePosix)
-    } else {
-      const tsRes = resolveViaTsconfig(fromFile, cleanSpec)
+    } else if (platform?.resolveNonRelative) {
+      const tsRes = platform.resolveNonRelative(fromFile, cleanSpec, nonRelativeHelpers)
       resolvedFile = tsRes.resolvedFile
       existingLocalFile = tsRes.existingLocalFile
       candidatePosixList = tsRes.candidatePosixList
@@ -582,7 +317,7 @@ export function createImportResolver(options: {
       }
 
       // TypeScript falls back to normal node_modules resolution when a tsconfig `paths` target doesn't exist
-      if (!isRelative && existsInNodeModules(fromFile, cleanSpec)) {
+      if (!isRelative && platform?.existsInNodeModules?.(fromFile, cleanSpec)) {
         return { kind: 'external' }
       }
 
@@ -617,23 +352,7 @@ export function createImportResolver(options: {
       return result
     }
 
-    let bucketKey = ''
-
-    if (cwd) {
-      const relDir = slashIdx === -1 ? '' : normalizedFrom.slice(0, slashIdx)
-      const cachedBucketKey = bucketKeyByRelDir.get(relDir)
-
-      if (cachedBucketKey !== undefined) {
-        bucketKey = cachedBucketKey
-      } else {
-        const absDir = relDir ? path.resolve(cwd, relDir) : path.resolve(cwd)
-        const tsconfig = loadNearestTsconfig(absDir, tsconfigDirCache, parsedTsconfigByPath)
-        const nmDir = findNearestNodeModulesDir(absDir)
-        bucketKey = `${tsconfig?.configDir ?? ''}\0${nmDir}`
-        bucketKeyByRelDir.set(relDir, bucketKey)
-      }
-    }
-
+    const bucketKey = platform?.getNonRelativeCacheBucket?.(normalizedFrom) ?? ''
     let bucket = nonRelativeSpecifierCache.get(bucketKey)
 
     if (!bucket) {
@@ -658,9 +377,9 @@ export function createImportResolver(options: {
       return [resolveRelativePosix(fromFile, cleanSpec)]
     }
 
-    const tsRes = resolveViaTsconfig(fromFile, cleanSpec)
+    const tsRes = platform?.resolveNonRelative?.(fromFile, cleanSpec, nonRelativeHelpers)
 
-    if (tsRes.candidatePosixList && tsRes.candidatePosixList.length > 0) {
+    if (tsRes?.candidatePosixList && tsRes.candidatePosixList.length > 0) {
       return tsRes.candidatePosixList
     }
 

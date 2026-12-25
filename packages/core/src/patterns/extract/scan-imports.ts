@@ -1,6 +1,5 @@
-import { type EcmaScriptModule, type ParseResult, parseSync } from 'oxc-parser'
-
 import { langForFile } from './ast-helpers.js'
+import { type OxcEcmaScriptModule, type OxcParseResult, type OxcParseSync } from './parser-types.js'
 
 const NON_JSX_MODULE_RE = /\.(?:ts|js|mts|mjs)$/i
 const DECLARATION_OR_CSS_TS_RE = /(?:\.d\.[cm]?ts|\.css\.ts)$/i
@@ -744,7 +743,7 @@ function addSymbol(map: Map<string, Set<string>>, key: string, sym: string): voi
 export function scanModuleRecord(
   filePath: string,
   code: string,
-  mod: EcmaScriptModule,
+  mod: OxcEcmaScriptModule,
 ): FileImportScan {
   const isNonJsx = isLazyNonJsxModule(filePath)
   const specifiers: string[] = []
@@ -1012,19 +1011,16 @@ export function scanModuleRecord(
   }
 }
 
-export function isBarrelModuleSource(code: string): boolean {
-  return scanFileImports('__barrel__.ts', code).isBarrel
-}
-
 /**
  * Scans a single source file for barrel status, static value import specifiers, and symbol
- * metadata, returning the `oxc-parser` `ParseResult` when parsed so callers can reuse it
- * without parsing the file a second time.
+ * metadata, returning the parsed result when parsed so callers can reuse it without parsing
+ * the file a second time.
  */
 export function scanFileImportsWithParse(
   filePath: string,
   code: string,
-): { scan: FileImportScan; parsed?: ParseResult } {
+  parseSync: OxcParseSync,
+): { scan: FileImportScan; parsed?: OxcParseResult } {
   const isNonJsx = isLazyNonJsxModule(filePath)
 
   if (isNonJsx) {
@@ -1048,6 +1044,10 @@ export function scanFileImportsWithParse(
  * metadata using `oxc-parser`'s native `.module` record (skipping AST deserialization).
  * For non-JSX `.ts`/`.js` files that are not barrels, `specifiers` is returned empty.
  */
-export function scanFileImports(filePath: string, code: string): FileImportScan {
-  return scanFileImportsWithParse(filePath, code).scan
+export function scanFileImports(
+  filePath: string,
+  code: string,
+  parseSync: OxcParseSync,
+): FileImportScan {
+  return scanFileImportsWithParse(filePath, code, parseSync).scan
 }

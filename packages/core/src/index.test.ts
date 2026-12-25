@@ -2,9 +2,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { describe, expect, test } from '@jest/globals'
+import { parseSync } from 'oxc-parser'
 
 import {
   deprecationNotice,
+  extractCompositionFromFiles as extractCompositionEdge,
   isComponentDocumented,
   renderComponentMarkdown,
   renderDesignMdFromSnapshot,
@@ -15,6 +17,7 @@ import {
   type Snapshot,
   type TypeInfo,
 } from './index.js'
+import { extractCompositionFromFiles as extractCompositionNode } from './node.js'
 
 describe('@recontentapp/core snapshot & edge boundary', () => {
   test('validates snapshots, rejects malformed components, and normalizes documented', () => {
@@ -305,7 +308,60 @@ describe('@recontentapp/core snapshot & edge boundary', () => {
     expect(md).toContain('--from @acme/ui')
   })
 
-  test('edge entrypoint dist/index.mjs has zero node:*, typescript, or jiti imports', () => {
+  test('edge extractCompositionFromFiles with injected parseSync matches node entrypoint', () => {
+    const files: Record<string, string> = {
+      'components/ActionBar.tsx': `
+        import { Button } from '@acme/ds'
+
+        export function ActionBar() {
+          return (
+            <div>
+              {/* recontent-ignore-next-line raw-html -- intentional native trigger */}
+              <button type="button">Native</button>
+              <Button variant="primary">Save</Button>
+            </div>
+          )
+        }
+      `,
+      'prototype.tsx': `
+        import { Dialog } from '@acme/ds'
+        import { ActionBar } from './components/ActionBar'
+
+        export function App() {
+          return (
+            <Dialog open>
+              <ActionBar />
+            </Dialog>
+          )
+        }
+      `,
+      'styles.css': `
+        /* recontent-ignore-next-line no-raw-color -- brand preview */
+        .card {
+          color: #ff0000;
+          padding: var(--space-md);
+        }
+      `,
+    }
+
+    const baseOptions = {
+      files,
+      dsSpecifiers: ['@acme/ds'],
+      knownDsComponents: ['Button', 'Dialog'],
+    }
+
+    const edgeResult = extractCompositionEdge({ ...baseOptions, parseSync })
+    const nodeResult = extractCompositionNode(baseOptions)
+
+    expect(edgeResult).toEqual(nodeResult)
+    expect(edgeResult.directives).toHaveLength(2)
+    expect(edgeResult.diagnostics.filesParsed).toBe(3)
+    expect(edgeResult.importEdges.get('prototype.tsx')).toEqual(
+      new Set(['components/ActionBar.tsx']),
+    )
+  })
+
+  test('edge entrypoint dist/index.mjs has zero node:*, typescript, jiti, or oxc-parser imports', () => {
     const distDir = path.resolve(process.cwd(), 'dist')
     const indexPath = path.join(distDir, 'index.mjs')
 
@@ -325,14 +381,16 @@ describe('@recontentapp/core snapshot & edge boundary', () => {
 
       visited.add(current)
       const content = fs.readFileSync(current, 'utf8')
-      const importRe = /from\s+['"]([^'"]+)['"]/g
+      const importRe = /(?:from|import)\s+['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)/g
       let match: RegExpExecArray | null
 
       while ((match = importRe.exec(content)) !== null) {
-        const spec = match[1]
+        const spec = match[1] ?? match[2]
         expect(spec.startsWith('node:')).toBe(false)
         expect(spec).not.toBe('typescript')
         expect(spec).not.toBe('jiti')
+        expect(spec).not.toBe('oxc-parser')
+        expect(spec.startsWith('oxc-parser/')).toBe(false)
 
         if (spec.startsWith('.')) {
           queue.push(path.resolve(path.dirname(current), spec))

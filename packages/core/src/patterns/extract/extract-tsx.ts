@@ -1,5 +1,3 @@
-import { type ParseResult, parseSync } from 'oxc-parser'
-
 import {
   extractCssComments,
   parseIgnoreDirectivesFromComments,
@@ -7,7 +5,7 @@ import {
 } from '../evaluate/ignore-directives.js'
 import { CompositionNode, DEFAULT_TRANSPARENT_HTML_TAGS, PatternConfig } from '../spec/model.js'
 import { EMPTY_NAME_MATCHER, compileNameMatcher } from '../spec/selector.js'
-import { isTestOrStoryFile } from './ast-helpers.js'
+import { type AstNode, isTestOrStoryFile } from './ast-helpers.js'
 import { compileFile } from './compile-file.js'
 import { extractCssNodes, extractVanillaExtractNodes } from './extract-styles.js'
 import {
@@ -18,10 +16,12 @@ import {
 } from './import-graph.js'
 import { createIrInstantiator } from './instantiate-ir.js'
 import { ExtractionDiagnostics, FileIndex } from './ir-types.js'
+import { type OxcParseResult, type OxcParseSync } from './parser-types.js'
 import {
   createImportResolver,
   type DsComponentImport,
   type DsImportRoot,
+  type ImportResolverPlatform,
 } from './resolve-imports.js'
 import {
   type FileImportScan,
@@ -31,7 +31,7 @@ import {
 
 export type { ExtractionDiagnostics } from './ir-types.js'
 
-export type ExtractCompositionTreeOptions = {
+export type ExtractCompositionBaseOptions = {
   /** Single file or multi-file map (e.g. `{ 'prototype.tsx': '...', 'components/Footer.tsx': '...' }`). */
   files?: Record<string, string>
   /**
@@ -41,8 +41,6 @@ export type ExtractCompositionTreeOptions = {
   filePaths?: readonly string[]
   /** Lazy source reader paired with `filePaths`. */
   readFile?: (filePath: string) => string
-  /** Optional project root directory for `tsconfig.json` `paths` / `baseUrl` resolution. */
-  cwd?: string
   /** Optional pre-scanned set of existing non-JSX local files (relative posix paths). */
   existingLocalFiles?: ReadonlySet<string>
   /** Module specifiers treated as Design System imports (defaults to `['design-system']`). */
@@ -99,6 +97,11 @@ export type ExtractCompositionTreeOptions = {
   onFileScan?: (filePath: string, scan: FileImportScan) => void
 }
 
+export type ExtractCompositionFromFilesOptions = ExtractCompositionBaseOptions & {
+  /** Synchronous Oxc-compatible parser (e.g. WASM/workerd wrapper or `oxc-parser`'s `parseSync`). */
+  parseSync: OxcParseSync
+}
+
 const DEFAULT_MAX_INLINE_DEPTH = 8
 const DEFAULT_MAX_INLINED_NODES = 50_000
 const MAX_RETAINED_PREPARSED = 64
@@ -130,14 +133,15 @@ function withUnknownAncestor(nodes: readonly CompositionNode[]): CompositionNode
   return nodes.map((node) => ({ ...node, unknownAncestor: true }))
 }
 
-export function extractCompositionFromFiles(
-  options: ExtractCompositionTreeOptions,
+export function extractCompositionFromFilesWithPlatform(
+  options: ExtractCompositionFromFilesOptions,
+  resolverPlatform?: ImportResolverPlatform,
 ): ExtractionResult {
   const {
     files,
     filePaths,
     readFile,
-    cwd,
+    parseSync,
     existingLocalFiles,
     dsSpecifiers = ['design-system'],
     dsEntryFiles = [],
@@ -186,7 +190,6 @@ export function extractCompositionFromFiles(
   const orderedPaths = filePaths ?? (files ? Object.keys(files) : [])
   const allFiles = new Set(orderedPaths)
   const resolver = createImportResolver({
-    cwd,
     allFiles,
     existingLocalFiles,
     dsSpecifiers,
@@ -194,13 +197,14 @@ export function extractCompositionFromFiles(
     dsComponentImports,
     dsImportRoots,
     knownDsComponents,
+    ...(resolverPlatform ? { platform: resolverPlatform } : {}),
   })
 
   const directives: IgnoreDirective[] = []
   const roots: CompositionNode[] = []
   const fileIndices = new Map<string, FileIndex>()
   const scanCache = new Map<string, FileImportScan | null>()
-  const preparsedFiles = new Map<string, { code: string; parsed: ParseResult }>()
+  const preparsedFiles = new Map<string, { code: string; parsed: OxcParseResult }>()
   const recordedScanFiles = new Set<string>()
 
   function readModuleSource(relPosix: string): string | undefined {
@@ -233,7 +237,7 @@ export function extractCompositionFromFiles(
       const code = readModuleSource(filePath)
 
       if (code !== undefined) {
-        const res = scanFileImportsWithParse(filePath, code)
+        const res = scanFileImportsWithParse(filePath, code, parseSync)
         scan = res.scan
 
         if (onFileScan && (!shouldRecordScan || shouldRecordScan(filePath))) {
@@ -499,7 +503,7 @@ export function extractCompositionFromFiles(
 
       diagnostics.filesParsed += 1
       directives.push(...parseIgnoreDirectivesFromComments(filePath, code, parsed.comments))
-      roots.push(...extractVanillaExtractNodes(filePath, code, parsed.program))
+      roots.push(...extractVanillaExtractNodes(filePath, code, parsed.program as AstNode))
       continue
     }
 
@@ -513,6 +517,7 @@ export function extractCompositionFromFiles(
       const compiled = compileFile({
         filePath,
         code,
+        parseSync,
         resolver,
         onNonJsxLocal,
         shouldRecordNonJsxEdge,
@@ -560,6 +565,7 @@ export function extractCompositionFromFiles(
     const compiled = compileFile({
       filePath: lazyPath,
       code,
+      parseSync,
       resolver,
       onNonJsxLocal,
       shouldRecordNonJsxEdge,
@@ -789,10 +795,12 @@ export function extractCompositionFromFiles(
 }
 
 /**
- * Extracts a `CompositionNode[]` tree from TSX/JSX/CSS/CSS.TS source files using `oxc-parser`.
+ * Edge- and browser-safe composition tree extractor over in-memory files.
+ * Callers inject an Oxc-compatible synchronous `parseSync` function (for example
+ * `oxc-parser` WASM/workerd or native `parseSync`).
  */
-export function extractCompositionTreeFromTsx(
-  options: ExtractCompositionTreeOptions,
-): CompositionNode[] {
-  return extractCompositionFromFiles(options).tree
+export function extractCompositionFromFiles(
+  options: ExtractCompositionFromFilesOptions,
+): ExtractionResult {
+  return extractCompositionFromFilesWithPlatform(options)
 }
