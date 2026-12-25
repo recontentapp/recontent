@@ -13,7 +13,7 @@ import {
   ResolvedImplementation,
   symbolOfDeclaration,
 } from './defaults.js'
-import { groupInherited, pickedKeys } from './inheritance.js'
+import { deferredLibraryInherits, groupInherited, pickedKeys } from './inheritance.js'
 import { categoryOf, jsDoc } from './jsdoc.js'
 import { ComponentInfo, InheritedProps, isComponentDocumented, PropInfo } from './model.js'
 import {
@@ -284,7 +284,15 @@ export function describeMembers(
     )
 
     function unique(texts: string[]) {
-      return texts.length === 1 ? texts[0] : [...new Set(texts)].join(' | ')
+      const deduped = [...new Set(texts)]
+      const filtered = deduped.filter((entry) => entry !== 'never')
+      const list = filtered.length > 0 ? filtered : deduped
+
+      if (list.length === 2 && list.includes('true') && list.includes('false')) {
+        return 'boolean'
+      }
+
+      return list.length === 1 ? list[0] : list.join(' | ')
     }
 
     const text = unique(analyzed.map((entry) => entry.declared))
@@ -325,7 +333,21 @@ export function describeMembers(
 
   props.sort((a, b) => a.name.localeCompare(b.name))
 
-  return { props, inherits: groupInherited(analysis, inherited) }
+  const grouped = groupInherited(analysis, inherited)
+  const deferred = deferredLibraryInherits(analysis, propsTypes)
+
+  if (deferred.length > 0) {
+    const existingNames = new Set(grouped.map((g) => g.name))
+
+    for (const item of deferred) {
+      if (!existingNames.has(item.name)) {
+        grouped.push(item)
+        existingNames.add(item.name)
+      }
+    }
+  }
+
+  return { props, inherits: grouped }
 }
 
 function unwrapInlineImplementation(node: ts.Node | undefined): ImplementationNode | undefined {

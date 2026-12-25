@@ -1,0 +1,2928 @@
+{
+  "schemaVersion": "7",
+  "kind": "snapshot",
+  "themes": [
+    {
+      "name": "mode",
+      "default": "light",
+      "description": "Color scheme for page canvas, surfaces, text, and borders.",
+      "contexts": [
+        "dark"
+      ]
+    },
+    {
+      "name": "brand",
+      "default": "sky",
+      "description": "Brand accent color applied to primary actions and highlights.",
+      "contexts": [
+        "violet"
+      ]
+    },
+    {
+      "name": "density",
+      "default": "comfortable",
+      "description": "Spacing and container density across components.",
+      "contexts": [
+        "compact"
+      ]
+    }
+  ],
+  "tokens": [
+    {
+      "layer": "components",
+      "path": "button.radius",
+      "name": "radius",
+      "type": "dimension",
+      "alias": "ref.radius.md",
+      "cssVar": "--button-radius",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.componentsButtonRadius"
+        }
+      ],
+      "values": {
+        "default": "8px"
+      }
+    },
+    {
+      "layer": "components",
+      "path": "card.padding",
+      "name": "padding",
+      "type": "dimension",
+      "alias": "ref.spacing.lg",
+      "cssVar": "--card-padding",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.componentsCardPadding"
+        }
+      ],
+      "values": {
+        "default": "24px",
+        "density=compact": "16px"
+      }
+    },
+    {
+      "layer": "components",
+      "path": "modal.maxWidth",
+      "name": "maxWidth",
+      "type": "dimension",
+      "cssVar": "--modal-maxWidth",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.componentsModalMaxWidth"
+        }
+      ],
+      "values": {
+        "default": "32rem"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.color.danger.100",
+      "name": "100",
+      "type": "color",
+      "cssVar": "--ref-color-danger-100",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refColorDanger100"
+        }
+      ],
+      "values": {
+        "default": "#fee2e2"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.color.danger.600",
+      "name": "600",
+      "type": "color",
+      "cssVar": "--ref-color-danger-600",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refColorDanger600"
+        }
+      ],
+      "values": {
+        "default": "#dc2626"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.color.danger.700",
+      "name": "700",
+      "type": "color",
+      "cssVar": "--ref-color-danger-700",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refColorDanger700"
+        }
+      ],
+      "values": {
+        "default": "#b91c1c"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.color.neutral.0",
+      "name": "0",
+      "type": "color",
+      "cssVar": "--ref-color-neutral-0",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refColorNeutral0"
+        }
+      ],
+      "values": {
+        "default": "#ffffff"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.color.neutral.100",
+      "name": "100",
+      "type": "color",
+      "cssVar": "--ref-color-neutral-100",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refColorNeutral100"
+        }
+      ],
+      "values": {
+        "default": "#f4f4f5"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.color.neutral.200",
+      "name": "200",
+      "type": "color",
+      "cssVar": "--ref-color-neutral-200",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refColorNeutral200"
+        }
+      ],
+      "values": {
+        "default": "#e4e4e7"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.color.neutral.300",
+      "name": "300",
+      "type": "color",
+      "cssVar": "--ref-color-neutral-300",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refColorNeutral300"
+        }
+      ],
+      "values": {
+        "default": "#d4d4d8"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.color.neutral.400",
+      "name": "400",
+      "type": "color",
+      "cssVar": "--ref-color-neutral-400",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refColorNeutral400"
+        }
+      ],
+      "values": {
+        "default": "#a1a1aa"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.color.neutral.500",
+      "name": "500",
+      "type": "color",
+      "cssVar": "--ref-color-neutral-500",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refColorNeutral500"
+        }
+      ],
+      "values": {
+        "default": "#71717a"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.color.neutral.600",
+      "name": "600",
+      "type": "color",
+      "cssVar": "--ref-color-neutral-600",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refColorNeutral600"
+        }
+      ],
+      "values": {
+        "default": "#52525b"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.color.neutral.700",
+      "name": "700",
+      "type": "color",
+      "cssVar": "--ref-color-neutral-700",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refColorNeutral700"
+        }
+      ],
+      "values": {
+        "default": "#3f3f46"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.color.neutral.800",
+      "name": "800",
+      "type": "color",
+      "cssVar": "--ref-color-neutral-800",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refColorNeutral800"
+        }
+      ],
+      "values": {
+        "default": "#27272a"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.color.neutral.900",
+      "name": "900",
+      "type": "color",
+      "cssVar": "--ref-color-neutral-900",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refColorNeutral900"
+        }
+      ],
+      "values": {
+        "default": "#18181b"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.color.primary.100",
+      "name": "100",
+      "type": "color",
+      "cssVar": "--ref-color-primary-100",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refColorPrimary100"
+        }
+      ],
+      "values": {
+        "default": "#e0f2fe"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.color.primary.300",
+      "name": "300",
+      "type": "color",
+      "cssVar": "--ref-color-primary-300",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refColorPrimary300"
+        }
+      ],
+      "values": {
+        "default": "#7dd3fc"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.color.primary.500",
+      "name": "500",
+      "type": "color",
+      "cssVar": "--ref-color-primary-500",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refColorPrimary500"
+        }
+      ],
+      "values": {
+        "default": "#0ea5e9"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.color.primary.700",
+      "name": "700",
+      "type": "color",
+      "cssVar": "--ref-color-primary-700",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refColorPrimary700"
+        }
+      ],
+      "values": {
+        "default": "#0369a1"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.color.primary.900",
+      "name": "900",
+      "type": "color",
+      "cssVar": "--ref-color-primary-900",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refColorPrimary900"
+        }
+      ],
+      "values": {
+        "default": "#0c4a6e"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.color.success.100",
+      "name": "100",
+      "type": "color",
+      "cssVar": "--ref-color-success-100",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refColorSuccess100"
+        }
+      ],
+      "values": {
+        "default": "#dcfce7"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.color.success.700",
+      "name": "700",
+      "type": "color",
+      "cssVar": "--ref-color-success-700",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refColorSuccess700"
+        }
+      ],
+      "values": {
+        "default": "#15803d"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.color.violet.100",
+      "name": "100",
+      "type": "color",
+      "cssVar": "--ref-color-violet-100",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refColorViolet100"
+        }
+      ],
+      "values": {
+        "default": "#ede9fe"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.color.violet.300",
+      "name": "300",
+      "type": "color",
+      "cssVar": "--ref-color-violet-300",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refColorViolet300"
+        }
+      ],
+      "values": {
+        "default": "#c4b5fd"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.color.violet.600",
+      "name": "600",
+      "type": "color",
+      "cssVar": "--ref-color-violet-600",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refColorViolet600"
+        }
+      ],
+      "values": {
+        "default": "#7c3aed"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.color.violet.700",
+      "name": "700",
+      "type": "color",
+      "cssVar": "--ref-color-violet-700",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refColorViolet700"
+        }
+      ],
+      "values": {
+        "default": "#6d28d9"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.color.violet.900",
+      "name": "900",
+      "type": "color",
+      "cssVar": "--ref-color-violet-900",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refColorViolet900"
+        }
+      ],
+      "values": {
+        "default": "#4c1d95"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.color.warning.100",
+      "name": "100",
+      "type": "color",
+      "cssVar": "--ref-color-warning-100",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refColorWarning100"
+        }
+      ],
+      "values": {
+        "default": "#fef3c7"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.color.warning.700",
+      "name": "700",
+      "type": "color",
+      "cssVar": "--ref-color-warning-700",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refColorWarning700"
+        }
+      ],
+      "values": {
+        "default": "#b45309"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.fontFamily.mono",
+      "name": "mono",
+      "type": "fontFamily",
+      "cssVar": "--ref-fontFamily-mono",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refFontFamilyMono"
+        }
+      ],
+      "values": {
+        "default": "SF Mono, Monaco, Consolas, monospace"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.fontFamily.sans",
+      "name": "sans",
+      "type": "fontFamily",
+      "cssVar": "--ref-fontFamily-sans",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refFontFamilySans"
+        }
+      ],
+      "values": {
+        "default": "\"-apple-system\", BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, sans-serif"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.radius.full",
+      "name": "full",
+      "type": "dimension",
+      "cssVar": "--ref-radius-full",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refRadiusFull"
+        }
+      ],
+      "values": {
+        "default": "9999px"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.radius.lg",
+      "name": "lg",
+      "type": "dimension",
+      "cssVar": "--ref-radius-lg",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refRadiusLg"
+        }
+      ],
+      "values": {
+        "default": "12px"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.radius.md",
+      "name": "md",
+      "type": "dimension",
+      "cssVar": "--ref-radius-md",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refRadiusMd"
+        }
+      ],
+      "values": {
+        "default": "8px"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.radius.none",
+      "name": "none",
+      "type": "dimension",
+      "cssVar": "--ref-radius-none",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refRadiusNone"
+        }
+      ],
+      "values": {
+        "default": "0px"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.radius.sm",
+      "name": "sm",
+      "type": "dimension",
+      "cssVar": "--ref-radius-sm",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refRadiusSm"
+        }
+      ],
+      "values": {
+        "default": "4px"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.spacing.lg",
+      "name": "lg",
+      "type": "dimension",
+      "cssVar": "--ref-spacing-lg",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refSpacingLg"
+        }
+      ],
+      "values": {
+        "default": "24px"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.spacing.md",
+      "name": "md",
+      "type": "dimension",
+      "cssVar": "--ref-spacing-md",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refSpacingMd"
+        }
+      ],
+      "values": {
+        "default": "16px"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.spacing.sm",
+      "name": "sm",
+      "type": "dimension",
+      "cssVar": "--ref-spacing-sm",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refSpacingSm"
+        }
+      ],
+      "values": {
+        "default": "8px"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.spacing.xl",
+      "name": "xl",
+      "type": "dimension",
+      "cssVar": "--ref-spacing-xl",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refSpacingXl"
+        }
+      ],
+      "values": {
+        "default": "32px"
+      }
+    },
+    {
+      "layer": "ref",
+      "path": "ref.spacing.xs",
+      "name": "xs",
+      "type": "dimension",
+      "cssVar": "--ref-spacing-xs",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.refSpacingXs"
+        }
+      ],
+      "values": {
+        "default": "4px"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.borderWidth",
+      "name": "borderWidth",
+      "type": "dimension",
+      "cssVar": "--system-borderWidth",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemBorderWidth"
+        }
+      ],
+      "values": {
+        "default": "1px"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.colors.accent",
+      "name": "accent",
+      "type": "color",
+      "alias": "ref.color.primary.700",
+      "description": "Primary interactive brand color.",
+      "cssVar": "--system-colors-accent",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemColorsAccent"
+        }
+      ],
+      "values": {
+        "default": "#0369a1",
+        "brand=violet": "#6d28d9"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.colors.background",
+      "name": "background",
+      "type": "color",
+      "alias": "ref.color.neutral.0",
+      "description": "Page canvas background.",
+      "cssVar": "--system-colors-background",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemColorsBackground"
+        }
+      ],
+      "values": {
+        "default": "#ffffff",
+        "mode=dark": "#18181b"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.colors.border",
+      "name": "border",
+      "type": "color",
+      "alias": "ref.color.neutral.300",
+      "description": "Default divider and container border.",
+      "cssVar": "--system-colors-border",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemColorsBorder"
+        }
+      ],
+      "values": {
+        "default": "#d4d4d8",
+        "mode=dark": "#3f3f46"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.colors.danger",
+      "name": "danger",
+      "type": "color",
+      "alias": "ref.color.danger.600",
+      "description": "Destructive actions and error states.",
+      "cssVar": "--system-colors-danger",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemColorsDanger"
+        }
+      ],
+      "values": {
+        "default": "#dc2626"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.colors.legacyAccent",
+      "name": "legacyAccent",
+      "type": "color",
+      "alias": "ref.color.primary.500",
+      "deprecated": "Use system.colors.accent instead.",
+      "cssVar": "--system-colors-legacyAccent",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemColorsLegacyAccent"
+        }
+      ],
+      "values": {
+        "default": "#0ea5e9"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.colors.onAccent",
+      "name": "onAccent",
+      "type": "color",
+      "alias": "ref.color.neutral.0",
+      "description": "Foreground text/icons on accent surfaces.",
+      "cssVar": "--system-colors-onAccent",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemColorsOnAccent"
+        }
+      ],
+      "values": {
+        "default": "#ffffff"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.colors.onDanger",
+      "name": "onDanger",
+      "type": "color",
+      "alias": "ref.color.neutral.0",
+      "cssVar": "--system-colors-onDanger",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemColorsOnDanger"
+        }
+      ],
+      "values": {
+        "default": "#ffffff"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.colors.onSuccess",
+      "name": "onSuccess",
+      "type": "color",
+      "alias": "ref.color.neutral.0",
+      "cssVar": "--system-colors-onSuccess",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemColorsOnSuccess"
+        }
+      ],
+      "values": {
+        "default": "#ffffff"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.colors.onWarning",
+      "name": "onWarning",
+      "type": "color",
+      "alias": "ref.color.neutral.0",
+      "cssVar": "--system-colors-onWarning",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemColorsOnWarning"
+        }
+      ],
+      "values": {
+        "default": "#ffffff"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.colors.success",
+      "name": "success",
+      "type": "color",
+      "alias": "ref.color.success.700",
+      "description": "Positive confirmation states.",
+      "cssVar": "--system-colors-success",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemColorsSuccess"
+        }
+      ],
+      "values": {
+        "default": "#15803d"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.colors.surface",
+      "name": "surface",
+      "type": "color",
+      "alias": "ref.color.neutral.100",
+      "description": "Elevated card and modal surface.",
+      "cssVar": "--system-colors-surface",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemColorsSurface"
+        }
+      ],
+      "values": {
+        "default": "#f4f4f5",
+        "mode=dark": "#27272a"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.colors.surfaceSubtle",
+      "name": "surfaceSubtle",
+      "type": "color",
+      "alias": "ref.color.neutral.200",
+      "description": "Subdued surface for badges and toolbars.",
+      "cssVar": "--system-colors-surfaceSubtle",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemColorsSurfaceSubtle"
+        }
+      ],
+      "values": {
+        "default": "#e4e4e7",
+        "mode=dark": "#3f3f46"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.colors.text",
+      "name": "text",
+      "type": "color",
+      "alias": "ref.color.neutral.900",
+      "description": "Primary body and heading text.",
+      "cssVar": "--system-colors-text",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemColorsText"
+        }
+      ],
+      "values": {
+        "default": "#18181b",
+        "mode=dark": "#f4f4f5"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.colors.textMuted",
+      "name": "textMuted",
+      "type": "color",
+      "alias": "ref.color.neutral.600",
+      "description": "Secondary helper and caption text.",
+      "cssVar": "--system-colors-textMuted",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemColorsTextMuted"
+        }
+      ],
+      "values": {
+        "default": "#52525b",
+        "mode=dark": "#a1a1aa"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.colors.warning",
+      "name": "warning",
+      "type": "color",
+      "alias": "ref.color.warning.700",
+      "description": "Caution and warning accents.",
+      "cssVar": "--system-colors-warning",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemColorsWarning"
+        }
+      ],
+      "values": {
+        "default": "#b45309"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.fontFamily",
+      "name": "fontFamily",
+      "type": "fontFamily",
+      "alias": "ref.fontFamily.sans",
+      "cssVar": "--system-fontFamily",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemFontFamily"
+        }
+      ],
+      "values": {
+        "default": "\"-apple-system\", BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, sans-serif"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.fontFamilyMono",
+      "name": "fontFamilyMono",
+      "type": "fontFamily",
+      "alias": "ref.fontFamily.mono",
+      "cssVar": "--system-fontFamilyMono",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemFontFamilyMono"
+        }
+      ],
+      "values": {
+        "default": "SF Mono, Monaco, Consolas, monospace"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.radius.full",
+      "name": "full",
+      "type": "dimension",
+      "alias": "ref.radius.full",
+      "cssVar": "--system-radius-full",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemRadiusFull"
+        }
+      ],
+      "values": {
+        "default": "9999px"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.radius.lg",
+      "name": "lg",
+      "type": "dimension",
+      "alias": "ref.radius.lg",
+      "cssVar": "--system-radius-lg",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemRadiusLg"
+        }
+      ],
+      "values": {
+        "default": "12px"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.radius.md",
+      "name": "md",
+      "type": "dimension",
+      "alias": "ref.radius.md",
+      "cssVar": "--system-radius-md",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemRadiusMd"
+        }
+      ],
+      "values": {
+        "default": "8px"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.radius.none",
+      "name": "none",
+      "type": "dimension",
+      "alias": "ref.radius.none",
+      "cssVar": "--system-radius-none",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemRadiusNone"
+        }
+      ],
+      "values": {
+        "default": "0px"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.radius.sm",
+      "name": "sm",
+      "type": "dimension",
+      "alias": "ref.radius.sm",
+      "cssVar": "--system-radius-sm",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemRadiusSm"
+        }
+      ],
+      "values": {
+        "default": "4px"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.spacing.lg",
+      "name": "lg",
+      "type": "dimension",
+      "alias": "ref.spacing.lg",
+      "cssVar": "--system-spacing-lg",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemSpacingLg"
+        }
+      ],
+      "values": {
+        "default": "24px",
+        "density=compact": "16px"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.spacing.md",
+      "name": "md",
+      "type": "dimension",
+      "alias": "ref.spacing.md",
+      "cssVar": "--system-spacing-md",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemSpacingMd"
+        }
+      ],
+      "values": {
+        "default": "16px",
+        "density=compact": "12px"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.spacing.sm",
+      "name": "sm",
+      "type": "dimension",
+      "alias": "ref.spacing.sm",
+      "cssVar": "--system-spacing-sm",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemSpacingSm"
+        }
+      ],
+      "values": {
+        "default": "8px",
+        "density=compact": "6px"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.spacing.xl",
+      "name": "xl",
+      "type": "dimension",
+      "alias": "ref.spacing.xl",
+      "cssVar": "--system-spacing-xl",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemSpacingXl"
+        }
+      ],
+      "values": {
+        "default": "32px",
+        "density=compact": "24px"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.spacing.xs",
+      "name": "xs",
+      "type": "dimension",
+      "alias": "ref.spacing.xs",
+      "cssVar": "--system-spacing-xs",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemSpacingXs"
+        }
+      ],
+      "values": {
+        "default": "4px",
+        "density=compact": "2px"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.typography.body",
+      "name": "body",
+      "type": "typography",
+      "cssVar": "--system-typography-body",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemTypographyBodyFontFamily"
+        },
+        {
+          "target": "stylex",
+          "syntax": "vars.systemTypographyBodyFontSize"
+        },
+        {
+          "target": "stylex",
+          "syntax": "vars.systemTypographyBodyFontWeight"
+        },
+        {
+          "target": "stylex",
+          "syntax": "vars.systemTypographyBodyLetterSpacing"
+        },
+        {
+          "target": "stylex",
+          "syntax": "vars.systemTypographyBodyLineHeight"
+        }
+      ],
+      "values": {
+        "default": "fontFamily: ref.fontFamily.sans, fontSize: 14px, fontWeight: 400, letterSpacing: 0px, lineHeight: 1.5"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.typography.caption",
+      "name": "caption",
+      "type": "typography",
+      "cssVar": "--system-typography-caption",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemTypographyCaptionFontFamily"
+        },
+        {
+          "target": "stylex",
+          "syntax": "vars.systemTypographyCaptionFontSize"
+        },
+        {
+          "target": "stylex",
+          "syntax": "vars.systemTypographyCaptionFontWeight"
+        },
+        {
+          "target": "stylex",
+          "syntax": "vars.systemTypographyCaptionLetterSpacing"
+        },
+        {
+          "target": "stylex",
+          "syntax": "vars.systemTypographyCaptionLineHeight"
+        }
+      ],
+      "values": {
+        "default": "fontFamily: ref.fontFamily.sans, fontSize: 12px, fontWeight: 500, letterSpacing: 0px, lineHeight: 1.4"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.typography.code",
+      "name": "code",
+      "type": "typography",
+      "cssVar": "--system-typography-code",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemTypographyCodeFontFamily"
+        },
+        {
+          "target": "stylex",
+          "syntax": "vars.systemTypographyCodeFontSize"
+        },
+        {
+          "target": "stylex",
+          "syntax": "vars.systemTypographyCodeFontWeight"
+        },
+        {
+          "target": "stylex",
+          "syntax": "vars.systemTypographyCodeLetterSpacing"
+        },
+        {
+          "target": "stylex",
+          "syntax": "vars.systemTypographyCodeLineHeight"
+        }
+      ],
+      "values": {
+        "default": "fontFamily: ref.fontFamily.mono, fontSize: 13px, fontWeight: 400, letterSpacing: 0px, lineHeight: 1.5"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.typography.heading",
+      "name": "heading",
+      "type": "typography",
+      "cssVar": "--system-typography-heading",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemTypographyHeadingFontFamily"
+        },
+        {
+          "target": "stylex",
+          "syntax": "vars.systemTypographyHeadingFontSize"
+        },
+        {
+          "target": "stylex",
+          "syntax": "vars.systemTypographyHeadingFontWeight"
+        },
+        {
+          "target": "stylex",
+          "syntax": "vars.systemTypographyHeadingLetterSpacing"
+        },
+        {
+          "target": "stylex",
+          "syntax": "vars.systemTypographyHeadingLineHeight"
+        }
+      ],
+      "values": {
+        "default": "fontFamily: ref.fontFamily.sans, fontSize: 24px, fontWeight: 600, letterSpacing: 0px, lineHeight: 1.25"
+      }
+    },
+    {
+      "layer": "system",
+      "path": "system.typography.subheading",
+      "name": "subheading",
+      "type": "typography",
+      "cssVar": "--system-typography-subheading",
+      "usage": [
+        {
+          "target": "stylex",
+          "syntax": "vars.systemTypographySubheadingFontFamily"
+        },
+        {
+          "target": "stylex",
+          "syntax": "vars.systemTypographySubheadingFontSize"
+        },
+        {
+          "target": "stylex",
+          "syntax": "vars.systemTypographySubheadingFontWeight"
+        },
+        {
+          "target": "stylex",
+          "syntax": "vars.systemTypographySubheadingLetterSpacing"
+        },
+        {
+          "target": "stylex",
+          "syntax": "vars.systemTypographySubheadingLineHeight"
+        }
+      ],
+      "values": {
+        "default": "fontFamily: ref.fontFamily.sans, fontSize: 16px, fontWeight: 600, letterSpacing: 0px, lineHeight: 1.4"
+      }
+    }
+  ],
+  "themeUsage": [
+    {
+      "target": "stylex",
+      "contexts": {
+        "mode=dark": "getTheme({ mode: \"dark\" })",
+        "brand=violet": "getTheme({ brand: \"violet\" })",
+        "density=compact": "getTheme({ density: \"compact\" })"
+      }
+    }
+  ],
+  "components": [
+    {
+      "name": "Badge",
+      "sourceFilePath": "src/components/Badge.tsx",
+      "category": "Data display",
+      "description": "Compact status indicator pill.",
+      "examples": [
+        {
+          "title": "Tones",
+          "code": "<Badge tone=\"success\">Active</Badge>"
+        }
+      ],
+      "usage": "Use for short status labels (1–2 words) in headers and list rows.",
+      "documented": true,
+      "props": [
+        {
+          "name": "children",
+          "type": "ReactNode",
+          "declaredIn": "BadgeProps",
+          "required": true
+        },
+        {
+          "name": "tone",
+          "type": "BadgeTone",
+          "values": [
+            "neutral",
+            "accent",
+            "danger",
+            "success",
+            "warning"
+          ],
+          "references": [
+            "BadgeTone"
+          ],
+          "declaredIn": "BadgeProps",
+          "required": false,
+          "description": "Semantic color tone. Default is inferred from destructuring without `@default`.",
+          "defaultValue": "'neutral'"
+        }
+      ],
+      "inherits": [],
+      "references": [
+        "BadgeTone"
+      ],
+      "import": "import { Badge } from \"@stylex-playground/ui\""
+    },
+    {
+      "name": "Banner",
+      "sourceFilePath": "src/components/Banner.tsx",
+      "category": "Feedback",
+      "description": "Inline status callout with discriminated-union dismissal props.",
+      "experimental": "API may change as notification primitives stabilize.",
+      "examples": [
+        {
+          "title": "Dismissible warning",
+          "code": "<Banner tone=\"warning\" title=\"Draft mode\" dismissible onDismiss={() => {}}>\n  Changes are not published yet.\n</Banner>"
+        }
+      ],
+      "usage": "Use inside a page or card section to surface contextual feedback.",
+      "documented": true,
+      "props": [
+        {
+          "name": "children",
+          "type": "ReactNode",
+          "required": false
+        },
+        {
+          "name": "dismissible",
+          "type": "boolean",
+          "values": [
+            true,
+            false
+          ],
+          "required": false,
+          "description": "Enables the dismiss button; requires `onDismiss`."
+        },
+        {
+          "name": "onDismiss",
+          "type": "() => void",
+          "required": false,
+          "description": "Called when the user dismisses the banner."
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "required": true,
+          "description": "Short headline describing the notice."
+        },
+        {
+          "name": "tone",
+          "type": "BannerTone",
+          "values": [
+            "info",
+            "success",
+            "warning",
+            "danger"
+          ],
+          "references": [
+            "BannerTone"
+          ],
+          "required": false,
+          "description": "Semantic accent tone for the banner border.",
+          "defaultValue": "'info'"
+        }
+      ],
+      "inherits": [],
+      "references": [
+        "BannerTone"
+      ],
+      "import": "import { Banner } from \"@stylex-playground/ui\""
+    },
+    {
+      "name": "Box",
+      "typeParameters": [
+        {
+          "name": "T",
+          "constraint": "ElementType",
+          "default": "'div'"
+        }
+      ],
+      "sourceFilePath": "src/components/Layout.tsx",
+      "category": "Layout",
+      "description": "Polymorphic layout container transparent to Recontent semantic pattern checks.",
+      "examples": [
+        {
+          "title": "Section container",
+          "code": "<Box as=\"section\" padding=\"md\">Content</Box>"
+        }
+      ],
+      "usage": "Use `Box` for spacing and semantic landmark elements (`section`, `article`, `aside`).",
+      "documented": true,
+      "props": [
+        {
+          "name": "as",
+          "type": "T",
+          "required": false,
+          "description": "Underlying HTML tag or component to render.",
+          "defaultValue": "'div'"
+        },
+        {
+          "name": "children",
+          "type": "ReactNode",
+          "required": false
+        },
+        {
+          "name": "padding",
+          "type": "keyof typeof padMap",
+          "values": [
+            "sm",
+            "md",
+            "lg",
+            "none"
+          ],
+          "required": false,
+          "description": "Internal padding using system spacing tokens.",
+          "defaultValue": "'none'"
+        }
+      ],
+      "inherits": [
+        {
+          "name": "ComponentPropsWithoutRef<T>",
+          "package": "@types/react",
+          "props": []
+        }
+      ],
+      "references": [],
+      "import": "import { Box } from \"@stylex-playground/ui\""
+    },
+    {
+      "name": "Button",
+      "sourceFilePath": "src/components/Button.tsx",
+      "category": "Actions",
+      "description": "Interactive StyleX button built with `forwardRef` and `memo`.",
+      "examples": [
+        {
+          "title": "Variants",
+          "code": "import { Button } from '../Button'\nimport { Stack } from '../Layout'\n\nexport function ButtonVariantsExample() {\n  return (\n    <Stack direction=\"horizontal\" gap=\"sm\">\n      <Button variant=\"primary\">Primary</Button>\n      <Button variant=\"secondary\">Secondary</Button>\n      <Button variant=\"ghost\">Ghost</Button>\n      <Button variant=\"destructive\">Destructive</Button>\n    </Stack>\n  )\n}"
+        }
+      ],
+      "usage": "Use `variant=\"primary\"` for the main call to action, `destructive` for irreversible\nconfirmations, and `secondary` or `ghost` for supporting actions.",
+      "documented": true,
+      "props": [
+        {
+          "name": "aria-label",
+          "type": "string",
+          "required": false,
+          "description": "Defines a string value that labels the current element."
+        },
+        {
+          "name": "aria-pressed",
+          "type": "boolean | \"false\" | \"mixed\" | \"true\"",
+          "values": [
+            "false",
+            false,
+            "mixed",
+            "true",
+            true
+          ],
+          "required": false,
+          "description": "Indicates the current \"pressed\" state of toggle buttons."
+        },
+        {
+          "name": "children",
+          "type": "ReactNode",
+          "declaredIn": "ButtonProps",
+          "required": false
+        },
+        {
+          "name": "disabled",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "iconOnly",
+          "type": "boolean",
+          "declaredIn": "ButtonProps",
+          "required": false,
+          "description": "Marks the button as icon-only; requires `aria-label` when true.",
+          "defaultValue": "false"
+        },
+        {
+          "name": "onClick",
+          "type": "MouseEventHandler<HTMLButtonElement>",
+          "required": false
+        },
+        {
+          "name": "size",
+          "type": "ButtonSize",
+          "values": [
+            "sm",
+            "md",
+            "lg"
+          ],
+          "references": [
+            "ButtonSize"
+          ],
+          "declaredIn": "ButtonProps",
+          "required": false,
+          "description": "Control height and padding scale.",
+          "defaultValue": "'md'"
+        },
+        {
+          "name": "type",
+          "type": "\"submit\" | \"reset\" | \"button\"",
+          "values": [
+            "submit",
+            "reset",
+            "button"
+          ],
+          "required": false,
+          "defaultValue": "'button'"
+        },
+        {
+          "name": "variant",
+          "type": "ButtonVariant",
+          "values": [
+            "primary",
+            "secondary",
+            "ghost",
+            "destructive"
+          ],
+          "references": [
+            "ButtonVariant"
+          ],
+          "declaredIn": "ButtonProps",
+          "required": false,
+          "description": "Visual hierarchy of the action. Use one `primary` or `destructive` button per surface.",
+          "defaultValue": "'primary'"
+        }
+      ],
+      "inherits": [
+        {
+          "name": "RefAttributes",
+          "package": "@types/react",
+          "props": [
+            "key",
+            "ref"
+          ]
+        }
+      ],
+      "references": [
+        "ButtonSize",
+        "ButtonVariant"
+      ],
+      "import": "import { Button } from \"@stylex-playground/ui\""
+    },
+    {
+      "name": "Card",
+      "sourceFilePath": "src/components/Card.tsx",
+      "category": "Layout",
+      "description": "Compound surface container with explicit `Header`, `Body`, and `Footer` slots.",
+      "examples": [
+        {
+          "title": "Structured card",
+          "code": "<Card>\n  <Card.Header title=\"Tokens\" />\n  <Card.Body>System roles adapt across mode, brand, and density.</Card.Body>\n  <Card.Footer>\n    <Button variant=\"primary\">Apply</Button>\n  </Card.Footer>\n</Card>"
+        }
+      ],
+      "usage": "Compose with `Card.Header`, `Card.Body`, and optional `Card.Footer` in strict order.",
+      "documented": true,
+      "props": [
+        {
+          "name": "children",
+          "type": "ReactNode",
+          "required": true
+        }
+      ],
+      "inherits": [],
+      "references": [],
+      "import": "import { Card } from \"@stylex-playground/ui\""
+    },
+    {
+      "name": "Card.Body",
+      "sourceFilePath": "src/components/Card.tsx",
+      "description": "Primary content area of a `Card`.",
+      "documented": false,
+      "props": [
+        {
+          "name": "children",
+          "type": "ReactNode",
+          "required": true
+        }
+      ],
+      "inherits": [],
+      "references": [],
+      "import": "import { Card } from \"@stylex-playground/ui\"",
+      "category": "Layout",
+      "links": [
+        "Card"
+      ]
+    },
+    {
+      "name": "Card.Footer",
+      "sourceFilePath": "src/components/Card.tsx",
+      "description": "Action bar pinned to the bottom of a `Card`.",
+      "documented": false,
+      "props": [
+        {
+          "name": "children",
+          "type": "ReactNode",
+          "required": true
+        }
+      ],
+      "inherits": [],
+      "references": [],
+      "import": "import { Card } from \"@stylex-playground/ui\"",
+      "category": "Layout",
+      "links": [
+        "Card"
+      ]
+    },
+    {
+      "name": "Card.Header",
+      "sourceFilePath": "src/components/Card.tsx",
+      "description": "Heading bar of a `Card`.",
+      "documented": false,
+      "props": [
+        {
+          "name": "children",
+          "type": "ReactNode",
+          "required": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "required": true,
+          "description": "Accessible section title for the card."
+        }
+      ],
+      "inherits": [],
+      "references": [],
+      "import": "import { Card } from \"@stylex-playground/ui\"",
+      "category": "Layout",
+      "links": [
+        "Card"
+      ]
+    },
+    {
+      "name": "DataList",
+      "typeParameters": [
+        {
+          "name": "T",
+          "constraint": "{ id: string }"
+        },
+        {
+          "name": "K",
+          "constraint": "keyof T",
+          "default": "keyof T"
+        }
+      ],
+      "sourceFilePath": "src/components/DataList.tsx",
+      "category": "Data display",
+      "description": "Multi-parameter generic list component with constrained type parameters and optional render prop.",
+      "examples": [
+        {
+          "title": "Token list",
+          "code": "<DataList items={[{ id: '1', name: 'system.colors.accent' }]} labelKey=\"name\" />"
+        }
+      ],
+      "usage": "Pass a typed `items` array and `labelKey`, or customize rows with `renderItem`.",
+      "documented": true,
+      "props": [
+        {
+          "name": "emptyLabel",
+          "type": "string",
+          "required": false,
+          "description": "Message displayed when `items` is empty.",
+          "defaultValue": "'No items'"
+        },
+        {
+          "name": "items",
+          "type": "readonly T[]",
+          "required": true,
+          "description": "Array of records to display."
+        },
+        {
+          "name": "labelKey",
+          "type": "K",
+          "required": true,
+          "description": "Property key used as the primary label when `renderItem` is omitted."
+        },
+        {
+          "name": "renderItem",
+          "type": "(item: T) => ReactNode",
+          "required": false,
+          "description": "Optional custom row renderer receiving each typed record."
+        }
+      ],
+      "inherits": [],
+      "references": [],
+      "import": "import { DataList } from \"@stylex-playground/ui\""
+    },
+    {
+      "name": "Disclosure",
+      "sourceFilePath": "src/components/Disclosure.tsx",
+      "category": "Data display",
+      "description": "Expandable panel supporting both static children and render-prop children.",
+      "examples": [
+        {
+          "title": "Render prop",
+          "code": "<Disclosure summary=\"Details\">\n  {({ open }) => <span>{open ? 'Visible' : 'Hidden'}</span>}\n</Disclosure>"
+        }
+      ],
+      "usage": "Use for secondary details that can stay collapsed until requested.",
+      "documented": true,
+      "props": [
+        {
+          "name": "children",
+          "type": "ReactNode | ((state: DisclosureRenderState) => ReactNode)",
+          "references": [
+            "DisclosureRenderState"
+          ],
+          "required": true,
+          "description": "Static content or a render function receiving `{ open, toggle }`."
+        },
+        {
+          "name": "defaultOpen",
+          "type": "boolean",
+          "required": false,
+          "description": "Whether the panel starts expanded.",
+          "defaultValue": "false"
+        },
+        {
+          "name": "summary",
+          "type": "string",
+          "required": true,
+          "description": "Trigger button label."
+        }
+      ],
+      "inherits": [],
+      "references": [
+        "DisclosureRenderState"
+      ],
+      "import": "import { Disclosure } from \"@stylex-playground/ui\""
+    },
+    {
+      "name": "LegacyButton",
+      "sourceFilePath": "src/components/Button.tsx",
+      "category": "Actions",
+      "description": "Legacy button alias kept during migration.",
+      "deprecated": "Use `Button` instead.",
+      "documented": false,
+      "props": [
+        {
+          "name": "aria-label",
+          "type": "string",
+          "required": false,
+          "description": "Defines a string value that labels the current element."
+        },
+        {
+          "name": "aria-pressed",
+          "type": "boolean | \"false\" | \"mixed\" | \"true\"",
+          "values": [
+            "false",
+            false,
+            "mixed",
+            "true",
+            true
+          ],
+          "required": false,
+          "description": "Indicates the current \"pressed\" state of toggle buttons."
+        },
+        {
+          "name": "children",
+          "type": "ReactNode",
+          "declaredIn": "ButtonProps",
+          "required": false
+        },
+        {
+          "name": "disabled",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "iconOnly",
+          "type": "boolean",
+          "declaredIn": "ButtonProps",
+          "required": false,
+          "description": "Marks the button as icon-only; requires `aria-label` when true."
+        },
+        {
+          "name": "onClick",
+          "type": "MouseEventHandler<HTMLButtonElement>",
+          "required": false
+        },
+        {
+          "name": "size",
+          "type": "ButtonSize",
+          "values": [
+            "sm",
+            "md",
+            "lg"
+          ],
+          "references": [
+            "ButtonSize"
+          ],
+          "declaredIn": "ButtonProps",
+          "required": false,
+          "description": "Control height and padding scale.",
+          "defaultValue": "'md'"
+        },
+        {
+          "name": "type",
+          "type": "\"submit\" | \"reset\" | \"button\"",
+          "values": [
+            "submit",
+            "reset",
+            "button"
+          ],
+          "required": false
+        },
+        {
+          "name": "variant",
+          "type": "ButtonVariant",
+          "values": [
+            "primary",
+            "secondary",
+            "ghost",
+            "destructive"
+          ],
+          "references": [
+            "ButtonVariant"
+          ],
+          "declaredIn": "ButtonProps",
+          "required": false,
+          "description": "Visual hierarchy of the action. Use one `primary` or `destructive` button per surface.",
+          "defaultValue": "'primary'"
+        }
+      ],
+      "inherits": [],
+      "references": [
+        "ButtonSize",
+        "ButtonVariant"
+      ],
+      "import": "import { LegacyButton } from \"@stylex-playground/ui\"",
+      "links": [
+        "Button"
+      ],
+      "replacement": "Button"
+    },
+    {
+      "name": "Modal.Body",
+      "sourceFilePath": "src/components/Modal.tsx",
+      "description": "Body content slot of `Modal.Root`.",
+      "documented": false,
+      "props": [
+        {
+          "name": "children",
+          "type": "ReactNode",
+          "required": true
+        }
+      ],
+      "inherits": [],
+      "references": [],
+      "import": "import { Modal } from \"@stylex-playground/ui\"",
+      "category": "Overlays",
+      "links": [
+        "Modal.Root"
+      ]
+    },
+    {
+      "name": "Modal.Footer",
+      "sourceFilePath": "src/components/Modal.tsx",
+      "description": "Footer action slot of `Modal.Root`.",
+      "documented": false,
+      "props": [
+        {
+          "name": "children",
+          "type": "ReactNode",
+          "required": true
+        }
+      ],
+      "inherits": [],
+      "references": [],
+      "import": "import { Modal } from \"@stylex-playground/ui\"",
+      "category": "Overlays",
+      "links": [
+        "Modal.Root"
+      ]
+    },
+    {
+      "name": "Modal.Header",
+      "sourceFilePath": "src/components/Modal.tsx",
+      "description": "Header slot of `Modal.Root`.",
+      "documented": false,
+      "props": [
+        {
+          "name": "children",
+          "type": "ReactNode",
+          "required": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "required": true,
+          "description": "Accessible title for the modal."
+        }
+      ],
+      "inherits": [],
+      "references": [],
+      "import": "import { Modal } from \"@stylex-playground/ui\"",
+      "category": "Overlays",
+      "links": [
+        "Modal.Root"
+      ]
+    },
+    {
+      "name": "Modal.Header.Badge",
+      "sourceFilePath": "src/components/Modal.tsx",
+      "description": "Status badge nested 3 levels deep inside `Modal.Header` (`Modal.Header.Badge`).",
+      "documented": false,
+      "props": [
+        {
+          "name": "children",
+          "type": "ReactNode",
+          "declaredIn": "BadgeProps",
+          "required": true
+        },
+        {
+          "name": "tone",
+          "type": "BadgeTone",
+          "values": [
+            "neutral",
+            "accent",
+            "danger",
+            "success",
+            "warning"
+          ],
+          "references": [
+            "BadgeTone"
+          ],
+          "declaredIn": "BadgeProps",
+          "required": false,
+          "description": "Semantic color tone. Default is inferred from destructuring without `@default`."
+        }
+      ],
+      "inherits": [],
+      "references": [
+        "BadgeTone"
+      ],
+      "import": "import { Modal } from \"@stylex-playground/ui\"",
+      "category": "Overlays"
+    },
+    {
+      "name": "Modal.Root",
+      "sourceFilePath": "src/components/Modal.tsx",
+      "category": "Overlays",
+      "description": "Namespace-exported modal root (`export * as Modal from './Modal'`).",
+      "examples": [
+        {
+          "title": "Confirm dialog",
+          "code": "<Modal.Root open={open} onClose={close}>\n  <Modal.Header title=\"Delete workspace\">\n    <Modal.Header.Badge tone=\"danger\">Irreversible</Modal.Header.Badge>\n  </Modal.Header>\n  <Modal.Body>This removes all snapshots.</Modal.Body>\n  <Modal.Footer>\n    <Button variant=\"secondary\" onClick={close}>Cancel</Button>\n    <Button variant=\"destructive\" onClick={confirm}>Delete</Button>\n  </Modal.Footer>\n</Modal.Root>"
+        }
+      ],
+      "usage": "Compose `Modal.Root` with `Modal.Header`, `Modal.Body`, and `Modal.Footer`.",
+      "documented": true,
+      "props": [
+        {
+          "name": "children",
+          "type": "ReactNode",
+          "required": true
+        },
+        {
+          "name": "onClose",
+          "type": "() => void",
+          "required": false,
+          "description": "Called when the backdrop is clicked to dismiss the modal."
+        },
+        {
+          "name": "open",
+          "type": "boolean",
+          "required": true,
+          "description": "Controls visibility of the modal dialog."
+        }
+      ],
+      "inherits": [],
+      "references": [],
+      "import": "import { Modal } from \"@stylex-playground/ui\""
+    },
+    {
+      "name": "Stack",
+      "sourceFilePath": "src/components/Layout.tsx",
+      "category": "Layout",
+      "description": "Flex layout primitive arranging children along one axis with token spacing.",
+      "examples": [
+        {
+          "title": "Horizontal actions",
+          "code": "<Stack direction=\"horizontal\" gap=\"sm\">\n  <Button variant=\"secondary\">Cancel</Button>\n  <Button variant=\"primary\">Save</Button>\n</Stack>"
+        }
+      ],
+      "usage": "Listed in `transparentComponents`, so semantic child/parent pattern rules unwrap it.",
+      "documented": true,
+      "props": [
+        {
+          "name": "children",
+          "type": "ReactNode",
+          "required": false
+        },
+        {
+          "name": "direction",
+          "type": "'vertical' | 'horizontal'",
+          "values": [
+            "vertical",
+            "horizontal"
+          ],
+          "required": false,
+          "description": "Stack axis direction.",
+          "defaultValue": "'vertical'"
+        },
+        {
+          "name": "gap",
+          "type": "SpacingToken",
+          "values": [
+            "xs",
+            "sm",
+            "md",
+            "lg"
+          ],
+          "references": [
+            "SpacingToken"
+          ],
+          "required": false,
+          "description": "Gap between children using system spacing tokens.",
+          "defaultValue": "'md'"
+        }
+      ],
+      "inherits": [],
+      "references": [
+        "SpacingToken"
+      ],
+      "import": "import { Stack } from \"@stylex-playground/ui\""
+    },
+    {
+      "name": "Toolbar",
+      "sourceFilePath": "src/components/Toolbar.tsx",
+      "category": "Navigation",
+      "description": "Horizontal control strip grouping related commands with separators.",
+      "examples": [
+        {
+          "title": "Theme selector toolbar",
+          "code": "<Toolbar label=\"Theme\">\n  <Toolbar.Group label=\"Mode\">\n    <Toolbar.Button value=\"light\" active>Light</Toolbar.Button>\n    <Toolbar.Button value=\"dark\">Dark</Toolbar.Button>\n  </Toolbar.Group>\n</Toolbar>"
+        }
+      ],
+      "usage": "Wrap `Toolbar.Button` elements inside `Toolbar.Group` and avoid adjacent separators.",
+      "documented": true,
+      "props": [
+        {
+          "name": "children",
+          "type": "ReactNode",
+          "required": true
+        },
+        {
+          "name": "label",
+          "type": "string",
+          "required": true,
+          "description": "Accessible label for the toolbar landmark."
+        }
+      ],
+      "inherits": [],
+      "references": [],
+      "import": "import { Toolbar } from \"@stylex-playground/ui\""
+    },
+    {
+      "name": "Toolbar.Button",
+      "sourceFilePath": "src/components/Toolbar.tsx",
+      "description": "Individual action button inside a `Toolbar.Group`.",
+      "documented": false,
+      "props": [
+        {
+          "name": "active",
+          "type": "boolean",
+          "required": false,
+          "description": "Marks the command currently selected/active.",
+          "defaultValue": "false"
+        },
+        {
+          "name": "children",
+          "type": "ReactNode",
+          "required": true
+        },
+        {
+          "name": "onClick",
+          "type": "() => void",
+          "required": false
+        },
+        {
+          "name": "value",
+          "type": "string",
+          "required": true,
+          "description": "Unique identifier of the command within the toolbar."
+        }
+      ],
+      "inherits": [],
+      "references": [],
+      "import": "import { Toolbar } from \"@stylex-playground/ui\"",
+      "category": "Navigation",
+      "links": [
+        "Toolbar.Group"
+      ]
+    },
+    {
+      "name": "Toolbar.Group",
+      "sourceFilePath": "src/components/Toolbar.tsx",
+      "description": "Logical group of commands inside a `Toolbar`.",
+      "documented": false,
+      "props": [
+        {
+          "name": "children",
+          "type": "ReactNode",
+          "required": true
+        },
+        {
+          "name": "label",
+          "type": "string",
+          "required": true,
+          "description": "Accessible group name."
+        }
+      ],
+      "inherits": [],
+      "references": [],
+      "import": "import { Toolbar } from \"@stylex-playground/ui\"",
+      "category": "Navigation",
+      "links": [
+        "Toolbar"
+      ]
+    },
+    {
+      "name": "Toolbar.Separator",
+      "sourceFilePath": "src/components/Toolbar.tsx",
+      "description": "Visual divider placed between `Toolbar.Group` elements.",
+      "documented": false,
+      "props": [],
+      "inherits": [],
+      "references": [],
+      "import": "import { Toolbar } from \"@stylex-playground/ui\"",
+      "category": "Navigation",
+      "links": [
+        "Toolbar.Group"
+      ]
+    }
+  ],
+  "types": [
+    {
+      "id": "BadgeProps",
+      "name": "BadgeProps",
+      "kind": "type",
+      "sourceFilePath": "src/components/Badge.tsx",
+      "definition": "type BadgeProps = {\n    tone?: BadgeTone;\n    children: ReactNode;\n};",
+      "members": [
+        {
+          "name": "children",
+          "type": "ReactNode",
+          "declaredIn": "BadgeProps",
+          "required": true
+        },
+        {
+          "name": "tone",
+          "type": "BadgeTone",
+          "values": [
+            "neutral",
+            "accent",
+            "danger",
+            "success",
+            "warning"
+          ],
+          "references": [
+            "BadgeTone"
+          ],
+          "declaredIn": "BadgeProps",
+          "required": false,
+          "description": "Semantic color tone. Default is inferred from destructuring without `@default`."
+        }
+      ],
+      "references": [
+        "BadgeTone"
+      ]
+    },
+    {
+      "id": "BadgeTone",
+      "name": "BadgeTone",
+      "kind": "type",
+      "sourceFilePath": "src/components/Badge.tsx",
+      "definition": "type BadgeTone = 'neutral' | 'accent' | 'danger' | 'success' | 'warning';",
+      "values": [
+        "neutral",
+        "accent",
+        "danger",
+        "success",
+        "warning"
+      ],
+      "references": []
+    },
+    {
+      "id": "BannerTone",
+      "name": "BannerTone",
+      "kind": "type",
+      "sourceFilePath": "src/components/Banner.tsx",
+      "definition": "type BannerTone = 'info' | 'success' | 'warning' | 'danger';",
+      "values": [
+        "info",
+        "success",
+        "warning",
+        "danger"
+      ],
+      "references": []
+    },
+    {
+      "id": "ButtonProps",
+      "name": "ButtonProps",
+      "kind": "type",
+      "sourceFilePath": "src/components/Button.tsx",
+      "definition": "type ButtonProps = Pick<ComponentPropsWithoutRef<'button'>, 'type' | 'disabled' | 'onClick' | 'aria-label' | 'aria-pressed'> & {\n    variant?: ButtonVariant;\n    size?: ButtonSize;\n    iconOnly?: boolean;\n    children?: ReactNode;\n};",
+      "members": [
+        {
+          "name": "aria-label",
+          "type": "string",
+          "required": false,
+          "description": "Defines a string value that labels the current element."
+        },
+        {
+          "name": "aria-pressed",
+          "type": "boolean | \"false\" | \"mixed\" | \"true\"",
+          "values": [
+            "false",
+            false,
+            "mixed",
+            "true",
+            true
+          ],
+          "required": false,
+          "description": "Indicates the current \"pressed\" state of toggle buttons."
+        },
+        {
+          "name": "children",
+          "type": "ReactNode",
+          "declaredIn": "ButtonProps",
+          "required": false
+        },
+        {
+          "name": "disabled",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "iconOnly",
+          "type": "boolean",
+          "declaredIn": "ButtonProps",
+          "required": false,
+          "description": "Marks the button as icon-only; requires `aria-label` when true."
+        },
+        {
+          "name": "onClick",
+          "type": "MouseEventHandler<HTMLButtonElement>",
+          "required": false
+        },
+        {
+          "name": "size",
+          "type": "ButtonSize",
+          "values": [
+            "sm",
+            "md",
+            "lg"
+          ],
+          "references": [
+            "ButtonSize"
+          ],
+          "declaredIn": "ButtonProps",
+          "required": false,
+          "description": "Control height and padding scale.",
+          "defaultValue": "'md'"
+        },
+        {
+          "name": "type",
+          "type": "\"submit\" | \"reset\" | \"button\"",
+          "values": [
+            "submit",
+            "reset",
+            "button"
+          ],
+          "required": false
+        },
+        {
+          "name": "variant",
+          "type": "ButtonVariant",
+          "values": [
+            "primary",
+            "secondary",
+            "ghost",
+            "destructive"
+          ],
+          "references": [
+            "ButtonVariant"
+          ],
+          "declaredIn": "ButtonProps",
+          "required": false,
+          "description": "Visual hierarchy of the action. Use one `primary` or `destructive` button per surface.",
+          "defaultValue": "'primary'"
+        }
+      ],
+      "references": [
+        "ButtonSize",
+        "ButtonVariant"
+      ]
+    },
+    {
+      "id": "ButtonSize",
+      "name": "ButtonSize",
+      "kind": "type",
+      "sourceFilePath": "src/components/Button.tsx",
+      "definition": "type ButtonSize = 'sm' | 'md' | 'lg';",
+      "values": [
+        "sm",
+        "md",
+        "lg"
+      ],
+      "references": []
+    },
+    {
+      "id": "ButtonVariant",
+      "name": "ButtonVariant",
+      "kind": "type",
+      "sourceFilePath": "src/components/Button.tsx",
+      "definition": "type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'destructive';",
+      "values": [
+        "primary",
+        "secondary",
+        "ghost",
+        "destructive"
+      ],
+      "references": []
+    },
+    {
+      "id": "DisclosureRenderState",
+      "name": "DisclosureRenderState",
+      "kind": "type",
+      "sourceFilePath": "src/components/Disclosure.tsx",
+      "definition": "type DisclosureRenderState = {\n    open: boolean;\n    toggle: () => void;\n};",
+      "members": [
+        {
+          "name": "open",
+          "type": "boolean",
+          "declaredIn": "DisclosureRenderState",
+          "required": true
+        },
+        {
+          "name": "toggle",
+          "type": "() => void",
+          "declaredIn": "DisclosureRenderState",
+          "required": true
+        }
+      ],
+      "references": []
+    },
+    {
+      "id": "SpacingToken",
+      "name": "SpacingToken",
+      "kind": "type",
+      "sourceFilePath": "src/components/Layout.tsx",
+      "definition": "type SpacingToken = 'xs' | 'sm' | 'md' | 'lg';",
+      "values": [
+        "xs",
+        "sm",
+        "md",
+        "lg"
+      ],
+      "references": []
+    }
+  ],
+  "guides": [
+    {
+      "id": "getting-started",
+      "title": "Getting started",
+      "description": "Using StyleX tokens, multi-axis themes, and introspected components in the StyleX playground.",
+      "category": "Foundations",
+      "order": 1,
+      "tags": [
+        "stylex",
+        "tokens",
+        "setup"
+      ],
+      "sourceFilePath": "guides/getting-started.md",
+      "content": "Import UI primitives from `src/components` and design tokens from `src/generated/stylex/tokens.stylex.ts`.\n\nRun `pnpm dev:tokens` after editing `recontent.config.ts` to regenerate StyleX variables, multi-axis themes, `docs/design.html`, `docs/DESIGN.md`, and `docs/recontent.json`."
+    },
+    {
+      "id": "stylex-theming",
+      "title": "Multi-axis theming with StyleX",
+      "description": "How mode, brand, and density compose via StyleX `getTheme`.",
+      "category": "Foundations",
+      "order": 2,
+      "tags": [
+        "stylex",
+        "themes",
+        "multi-axis"
+      ],
+      "sourceFilePath": "guides/stylex-theming.md",
+      "content": "StyleX `createTheme` overrides on a single `VarGroup` are mutually exclusive, so Recontent materializes all non-base axis combinations into `src/generated/stylex/themes.ts` and exports `getTheme({ mode, brand, density })`.\n\nPass the returned theme directly into `stylex.props(getTheme({ mode, brand, density }), styles.page)`."
+    }
+  ],
+  "patterns": [
+    {
+      "schemaVersion": "1",
+      "id": "card-and-toolbar",
+      "name": "Card & Toolbar Composition",
+      "category": "layout",
+      "status": "recommended",
+      "description": "Enforces Card slot hierarchy across transparent Box/Stack wrappers, Toolbar group and separator structure, and deprecation of LegacyButton.",
+      "tags": [
+        "card",
+        "toolbar",
+        "layout",
+        "navigation"
+      ],
+      "relatedComponents": [
+        "Card",
+        "Card.Header",
+        "Card.Body",
+        "Card.Footer",
+        "Button",
+        "Toolbar.Button",
+        "Toolbar.Group",
+        "Toolbar.Separator",
+        "Toolbar",
+        "LegacyButton"
+      ],
+      "anatomy": {
+        "slot": "root",
+        "component": "Card",
+        "severity": "warning",
+        "children": [
+          {
+            "slot": "header",
+            "component": "Card.Header",
+            "cardinality": "0..1",
+            "ownedByParent": true
+          },
+          {
+            "slot": "body",
+            "component": "Card.Body",
+            "cardinality": "1",
+            "ownedByParent": true
+          },
+          {
+            "slot": "footer",
+            "component": "Card.Footer",
+            "cardinality": "0..1",
+            "ownedByParent": true
+          }
+        ]
+      },
+      "rules": [
+        {
+          "id": "card-slot-order",
+          "severity": "warning",
+          "message": "Card slots must appear in order: Card.Header, Card.Body, Card.Footer.",
+          "when": {
+            "component": "Card"
+          },
+          "assert": {
+            "kind": "siblingOrder",
+            "order": [
+              {
+                "component": "Card.Header"
+              },
+              {
+                "component": "Card.Body"
+              },
+              {
+                "component": "Card.Footer"
+              }
+            ]
+          }
+        },
+        {
+          "id": "card-single-primary-cta",
+          "severity": "warning",
+          "message": "Card should contain at most one primary Button.",
+          "when": {
+            "component": "Card"
+          },
+          "assert": {
+            "kind": "maxDescendants",
+            "match": {
+              "component": "Button",
+              "props": {
+                "variant": {
+                  "eq": "primary"
+                }
+              }
+            },
+            "max": 1,
+            "stopAt": {
+              "component": [
+                "Modal.Root"
+              ]
+            }
+          }
+        },
+        {
+          "id": "toolbar-button-requires-group",
+          "severity": "error",
+          "message": "Toolbar.Button must be placed inside a Toolbar.Group.",
+          "when": {
+            "component": "Toolbar.Button"
+          },
+          "assert": {
+            "kind": "requiresParent",
+            "match": {
+              "component": "Toolbar.Group"
+            },
+            "depth": "semantic"
+          }
+        },
+        {
+          "id": "toolbar-no-adjacent-separators",
+          "severity": "warning",
+          "message": "Do not place two Toolbar.Separator elements directly next to each other.",
+          "when": {
+            "component": "Toolbar.Separator"
+          },
+          "assert": {
+            "kind": "forbidsSibling",
+            "match": {
+              "component": "Toolbar.Separator"
+            },
+            "adjacent": true
+          }
+        },
+        {
+          "id": "toolbar-unique-button-values",
+          "severity": "error",
+          "message": "Each Toolbar.Button inside a Toolbar must have a unique `value`.",
+          "when": {
+            "component": "Toolbar"
+          },
+          "assert": {
+            "kind": "uniqueProp",
+            "match": {
+              "component": "Toolbar.Button"
+            },
+            "prop": "value"
+          }
+        },
+        {
+          "id": "icon-only-button-aria-label",
+          "severity": "error",
+          "message": "Icon-only Button must provide an `aria-label` prop.",
+          "when": {
+            "component": "Button",
+            "props": {
+              "iconOnly": {
+                "eq": true
+              }
+            }
+          },
+          "assert": {
+            "kind": "propConstraints",
+            "props": {
+              "aria-label": {
+                "required": true
+              }
+            }
+          }
+        },
+        {
+          "id": "no-legacy-button",
+          "severity": "warning",
+          "message": "LegacyButton is deprecated; use Button instead.",
+          "assert": {
+            "kind": "forbidsComponent",
+            "match": {
+              "component": "LegacyButton"
+            },
+            "useInstead": "Button"
+          }
+        }
+      ]
+    },
+    {
+      "schemaVersion": "1",
+      "id": "modal-composition",
+      "name": "Modal Composition",
+      "category": "overlay",
+      "status": "recommended",
+      "description": "Enforces strict Header → Body → Footer anatomy on namespace-exported Modal.Root, including destructive confirmation ordering and nested Modal.Header.Badge.",
+      "whenToUse": [
+        "Destructive confirmations or focused editing dialogs using Modal.*"
+      ],
+      "whenNotToUse": [
+        "Inline expandable content — use Disclosure instead."
+      ],
+      "tags": [
+        "modal",
+        "overlay",
+        "namespace",
+        "anatomy"
+      ],
+      "relatedComponents": [
+        "Modal.Root",
+        "Button",
+        "Modal.Header",
+        "Modal.Header.Badge",
+        "Modal.Body",
+        "Modal.Footer"
+      ],
+      "anatomy": {
+        "slot": "root",
+        "component": "Modal.Root",
+        "order": "strict",
+        "strictSlots": true,
+        "condition": {
+          "descendants": {
+            "match": {
+              "component": "Button",
+              "props": {
+                "variant": {
+                  "eq": "destructive"
+                }
+              }
+            },
+            "min": 1
+          }
+        },
+        "severity": "warning",
+        "children": [
+          {
+            "slot": "header",
+            "component": "Modal.Header",
+            "cardinality": "1",
+            "ownedByParent": true,
+            "children": [
+              {
+                "slot": "badge",
+                "component": "Modal.Header.Badge",
+                "cardinality": "0..1",
+                "ownedByParent": true
+              }
+            ]
+          },
+          {
+            "slot": "body",
+            "component": "Modal.Body",
+            "cardinality": "1",
+            "ownedByParent": true
+          },
+          {
+            "slot": "footer",
+            "component": "Modal.Footer",
+            "cardinality": "1",
+            "order": "strict",
+            "ownedByParent": true,
+            "children": [
+              {
+                "slot": "cancel",
+                "component": "Button",
+                "props": {
+                  "variant": {
+                    "oneOf": [
+                      "secondary",
+                      "ghost"
+                    ]
+                  }
+                },
+                "cardinality": "1"
+              },
+              {
+                "slot": "confirm",
+                "component": "Button",
+                "props": {
+                  "variant": {
+                    "eq": "destructive"
+                  }
+                },
+                "cardinality": "1"
+              }
+            ]
+          }
+        ]
+      },
+      "rules": [
+        {
+          "id": "no-nested-modal",
+          "severity": "error",
+          "message": "Do not nest a Modal.Root inside another Modal.Root.",
+          "when": {
+            "component": "Modal.Root"
+          },
+          "assert": {
+            "kind": "forbidsDescendant",
+            "match": {
+              "component": "Modal.Root"
+            }
+          }
+        },
+        {
+          "id": "modal-footer-single-primary",
+          "severity": "warning",
+          "message": "Modal.Footer must contain at most one primary or destructive Button.",
+          "when": {
+            "component": "Modal.Footer"
+          },
+          "assert": {
+            "kind": "maxDescendants",
+            "match": {
+              "component": "Button",
+              "props": {
+                "variant": {
+                  "oneOf": [
+                    "primary",
+                    "destructive"
+                  ]
+                }
+              }
+            },
+            "max": 1
+          }
+        },
+        {
+          "id": "modal-footer-min-action",
+          "severity": "warning",
+          "message": "Modal.Footer must include at least one Button action.",
+          "when": {
+            "component": "Modal.Footer"
+          },
+          "assert": {
+            "kind": "minDescendants",
+            "match": {
+              "component": "Button"
+            },
+            "min": 1
+          }
+        },
+        {
+          "id": "modal-header-requires-title",
+          "severity": "error",
+          "message": "Modal.Header requires a non-empty `title` prop.",
+          "when": {
+            "component": "Modal.Header"
+          },
+          "assert": {
+            "kind": "propConstraints",
+            "props": {
+              "title": {
+                "required": true
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "schemaVersion": "1",
+      "id": "stylex-guardrails",
+      "name": "StyleX Raw HTML & Token Guardrails",
+      "category": "action",
+      "status": "required",
+      "description": "Prevents raw interactive HTML controls, hardcoded inline styles, and invalid or deprecated CSS custom properties.",
+      "relatedComponents": [
+        "Button",
+        "Modal.Root"
+      ],
+      "rules": [
+        {
+          "id": "no-raw-html-controls",
+          "severity": "warning",
+          "message": "Use StyleX design system components instead of raw <{tag}> elements.",
+          "assert": {
+            "kind": "noRawHtml",
+            "tags": {
+              "button": "Button",
+              "dialog": "Modal.Root"
+            }
+          }
+        },
+        {
+          "id": "token-only-styles",
+          "severity": "warning",
+          "message": "Avoid hardcoded style values; use StyleX `vars` tokens from tokens.stylex.ts.",
+          "assert": {
+            "kind": "tokenOnlyStyles",
+            "properties": [
+              "color",
+              "background",
+              "spacing",
+              "radius",
+              "typography",
+              "border"
+            ]
+          }
+        },
+        {
+          "id": "valid-tokens",
+          "severity": "error",
+          "message": "Use valid, non-deprecated design system tokens.",
+          "assert": {
+            "kind": "validTokens",
+            "checkDeprecated": true
+          }
+        }
+      ]
+    }
+  ],
+  "patternConfig": {
+    "transparentComponents": [
+      "Box",
+      "Stack"
+    ],
+    "boundaryComponents": [
+      "Modal.Root"
+    ],
+    "dsExcludedDirs": [
+      "src/components"
+    ]
+  }
+}

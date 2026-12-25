@@ -202,7 +202,7 @@ export function collectPatternPropRequirements(
       walkCondition(rule.condition)
 
       visitPatternRuleAssertions(rule, {
-        onSelector: walkSelector,
+        onSelector: (sel) => walkSelector(sel),
         onUniqueProp(match, prop) {
           walkSelector(match)
           recordNames(collectSelectorComponentNames(match), [prop])

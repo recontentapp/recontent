@@ -126,6 +126,12 @@ function compactView(
     }
   }
 
+  // If collapsing shared declarations would leave zero visible props, keep them inline
+  // so the user/agent isn't forced into an extra round-trip just to see the component's only props.
+  if (props.length === 0 && collapsed.size > 0) {
+    return { props: component.props, collapsed: [], brevity: BREVITY }
+  }
+
   return {
     props,
     collapsed: [...collapsed]

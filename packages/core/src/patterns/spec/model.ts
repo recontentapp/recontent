@@ -60,13 +60,19 @@ export type InlineStyleOccurrence = {
   property: string
   /** Offending literal value when applicable (e.g. "#ff0000", "1rem"). */
   value?: string
+  /** Origin of the style occurrence (e.g. "tailwind" for arbitrary Tailwind classes). */
+  source?: 'tailwind'
   /** Exact source location of the offending property/attribute (e.g. "app.tsx:4:14"). */
   sourceLoc?: string
 }
 
 export type CssVarReference = {
-  /** Full CSS custom property name including leading `--` (e.g. "--system-colors-error"). */
+  /** Full CSS custom property name (`--...`), StyleX token ref (`vars.foo`), or Tailwind default utility (`bg-blue-500`). */
   name: string
+  /** Reference flavor (defaults to `'css-var'`). */
+  kind?: 'css-var' | 'stylex-var' | 'tailwind-default'
+  /** Tailwind reset namespace when `kind === 'tailwind-default'`. */
+  tailwindNamespace?: 'color' | 'text' | 'radius' | 'shadow' | 'font'
   /** CSS or JS style property where the variable is referenced (e.g. "color", "backgroundColor"). */
   property?: string
   /** Exact source location of the reference (e.g. "app.tsx:4:14"). */
@@ -99,6 +105,10 @@ export type CompositionNode =
       component: string
       transparent?: boolean
       props?: Record<string, string | boolean | number>
+      /** Literal default prop values populated from component introspection (used for `eq`/`oneOf`/`not` when omitted). */
+      defaultProps?: Record<string, string | boolean | number>
+      /** True when this element is rendered inside an iteration callback such as `.map()` / `.flatMap()`. */
+      inLoop?: boolean
       /** Prop names present on the element whose value is a dynamic (non-literal) expression. */
       presentProps?: string[]
       /** Structured object/array prop values extracted from literal expressions or local consts. */
@@ -137,6 +147,8 @@ export type CompositionNode =
       tag: string
       transparent?: boolean
       props?: Record<string, string | boolean | number>
+      /** True when this element is rendered inside an iteration callback such as `.map()` / `.flatMap()`. */
+      inLoop?: boolean
       /** Prop names present on the element whose value is a dynamic (non-literal) expression. */
       presentProps?: string[]
       /** Structured object/array prop values extracted from literal expressions or local consts. */
@@ -176,6 +188,8 @@ export type CompositionNode =
       kind: 'custom'
       name?: string
       structureHash: string
+      /** True when this element is rendered inside an iteration callback such as `.map()` / `.flatMap()`. */
+      inLoop?: boolean
       /** JSX prop attribute name when this subtree came from a JSX/render prop. */
       propSlot?: string
       /** True when this component could not be inlined (external, unresolved, or max depth). */
@@ -755,7 +769,7 @@ export type ResolvedPatterns = {
 }
 
 export type PatternAssertionVisitor = {
-  onSelector?: (selector: NodeSelector | undefined) => void
+  onSelector?: (selector: NodeSelector | undefined, role?: 'target' | 'stopAt') => void
   onComponentName?: (name: string) => void
   onUniqueProp?: (match: NodeSelector, prop: string) => void
   onPropConstraints?: (props: Record<string, PropConstraint>) => void
@@ -780,44 +794,44 @@ export function visitPatternRuleAssertions(
     case 'forbidsChild':
     case 'requiresDescendant':
     case 'forbidsDescendant': {
-      visitor.onSelector?.(rule.assert.match)
-      visitor.onSelector?.(rule.assert.stopAt)
+      visitor.onSelector?.(rule.assert.match, 'target')
+      visitor.onSelector?.(rule.assert.stopAt, 'stopAt')
       break
     }
     case 'uniqueProp': {
       if (visitor.onUniqueProp) {
         visitor.onUniqueProp(rule.assert.match, rule.assert.prop)
       } else {
-        visitor.onSelector?.(rule.assert.match)
+        visitor.onSelector?.(rule.assert.match, 'target')
       }
 
-      visitor.onSelector?.(rule.assert.stopAt)
+      visitor.onSelector?.(rule.assert.stopAt, 'stopAt')
       break
     }
     case 'requiresAncestor':
     case 'forbidsAncestor': {
-      visitor.onSelector?.(rule.assert.match)
-      visitor.onSelector?.(rule.assert.stopAt)
+      visitor.onSelector?.(rule.assert.match, 'target')
+      visitor.onSelector?.(rule.assert.stopAt, 'stopAt')
       break
     }
     case 'requiresParent':
     case 'forbidsParent':
     case 'requiresSibling':
     case 'forbidsSibling': {
-      visitor.onSelector?.(rule.assert.match)
+      visitor.onSelector?.(rule.assert.match, 'target')
       break
     }
     case 'siblingOrder': {
       if (Array.isArray(rule.assert.order)) {
         for (const sel of rule.assert.order) {
-          visitor.onSelector?.(sel)
+          visitor.onSelector?.(sel, 'target')
         }
       }
 
       break
     }
     case 'forbidsComponent': {
-      visitor.onSelector?.(rule.assert.match)
+      visitor.onSelector?.(rule.assert.match, 'target')
       break
     }
     case 'propConstraints': {
@@ -895,7 +909,6 @@ function collectFromAncestorCondition(
 
   if (isAncestorConditionObject(ancestor)) {
     collectFromSelector(target, ancestor.match)
-    collectFromSelector(target, ancestor.stopAt)
   } else {
     collectFromSelector(target, ancestor)
   }
@@ -908,7 +921,6 @@ function collectFromCondition(target: Set<string>, condition: RuleCondition | un
 
   collectFromSelector(target, condition.siblings?.match)
   collectFromSelector(target, condition.descendants?.match)
-  collectFromSelector(target, condition.descendants?.stopAt)
   collectFromAncestorCondition(target, condition.ancestor)
   collectFromAncestorCondition(target, condition.notAncestor)
 }
@@ -920,7 +932,6 @@ function collectFromAnatomy(target: Set<string>, node: PatternNode | undefined):
 
   collectFromSelector(target, patternNodeSelector(node))
   collectFromCondition(target, node.condition)
-  collectFromSelector(target, node.stopAt)
 
   if (node.children) {
     for (const child of node.children) {
@@ -942,8 +953,10 @@ export function deriveRelatedComponents(input: {
     collectFromSelector(names, rule.when)
     collectFromCondition(names, rule.condition)
     visitPatternRuleAssertions(rule, {
-      onSelector(sel) {
-        collectFromSelector(names, sel)
+      onSelector(sel, role) {
+        if (role !== 'stopAt') {
+          collectFromSelector(names, sel)
+        }
       },
       onComponentName(name) {
         addComponentNames(names, name)

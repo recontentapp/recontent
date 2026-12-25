@@ -4,5 +4,5 @@
     "rootDir": ".",
     "types": ["vite/client"]
   },
-  "include": ["src", "recontent.config.ts"]
+  "include": ["src", "patterns", "recontent.config.ts"]
 }

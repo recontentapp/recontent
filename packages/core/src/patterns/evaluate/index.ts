@@ -1,3 +1,4 @@
+import { ComponentInfo } from '../../introspection/model.js'
 import {
   CompositionNode,
   ConformanceReport,
@@ -463,18 +464,158 @@ function visitNode(
   }
 }
 
+function parseLiteralDefaultValue(raw: string): string | number | boolean | undefined {
+  const trimmed = raw.trim()
+
+  if (trimmed === 'true') {
+    return true
+  }
+
+  if (trimmed === 'false') {
+    return false
+  }
+
+  if (
+    (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2) ||
+    (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2)
+  ) {
+    return trimmed.slice(1, -1)
+  }
+
+  if (/^-?(?:\d+\.?\d*|\.\d+)$/.test(trimmed)) {
+    const num = Number(trimmed)
+
+    if (Number.isFinite(num)) {
+      return num
+    }
+  }
+
+  return undefined
+}
+
+function buildComponentDefaultsMap(
+  components: readonly ComponentInfo[] | undefined,
+): Map<string, Record<string, string | number | boolean>> | undefined {
+  if (!components || components.length === 0) {
+    return undefined
+  }
+
+  const byComponent = new Map<string, Record<string, string | number | boolean>>()
+
+  for (const comp of components) {
+    let defaults: Record<string, string | number | boolean> | undefined
+
+    for (const prop of comp.props) {
+      if (prop.defaultValue === undefined) {
+        continue
+      }
+
+      const parsed = parseLiteralDefaultValue(prop.defaultValue)
+
+      if (parsed !== undefined) {
+        defaults ??= {}
+        defaults[prop.name] = parsed
+      }
+    }
+
+    if (defaults) {
+      byComponent.set(comp.name, defaults)
+    }
+  }
+
+  return byComponent.size > 0 ? byComponent : undefined
+}
+
+function attachComponentDefaults(
+  nodes: readonly CompositionNode[],
+  defaultsByComponent: ReadonlyMap<string, Record<string, string | number | boolean>>,
+): CompositionNode[] {
+  const memo = new WeakMap<CompositionNode, CompositionNode>()
+
+  function transform(node: CompositionNode): CompositionNode {
+    const cached = memo.get(node)
+
+    if (cached) {
+      return cached
+    }
+
+    if (node.kind === 'branch') {
+      let changed = false
+      const nextBranches = node.branches.map((branch) => {
+        let branchChanged = false
+        const nextBranch = branch.map((child) => {
+          const t = transform(child)
+
+          if (t !== child) {
+            branchChanged = true
+          }
+
+          return t
+        })
+
+        if (branchChanged) {
+          changed = true
+
+          return nextBranch
+        }
+
+        return branch
+      })
+      const out = changed ? { ...node, branches: nextBranches } : node
+      memo.set(node, out)
+
+      return out
+    }
+
+    let childrenChanged = false
+    const nextChildren = node.children.map((child) => {
+      const t = transform(child)
+
+      if (t !== child) {
+        childrenChanged = true
+      }
+
+      return t
+    })
+
+    const defaults =
+      node.kind === 'ds' && !node.hasSpreadProps
+        ? defaultsByComponent.get(node.component)
+        : undefined
+    const out =
+      defaults || childrenChanged
+        ? ({
+            ...node,
+            ...(defaults ? { defaultProps: defaults } : {}),
+            ...(childrenChanged ? { children: nextChildren } : {}),
+          } as CompositionNode)
+        : node
+    memo.set(node, out)
+
+    return out
+  }
+
+  return nodes.map(transform)
+}
+
 export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceReport {
   const {
     tree,
     patterns,
     patternConfig,
     tokens,
+    components,
+    notes,
     suppressedFingerprints,
     partialScope = false,
     metricsScope,
     callerContextFilesOut,
   } = options
-  const roots = Array.isArray(tree) ? tree : [tree]
+  const rawRoots = Array.isArray(tree) ? tree : [tree]
+  const defaultsByComponent = buildComponentDefaultsMap(components)
+  const roots = defaultsByComponent
+    ? attachComponentDefaults(rawRoots, defaultsByComponent)
+    : rawRoots
   const rootsByFile = new Map<string, CompositionNode[]>()
 
   for (let i = 0; i < roots.length; i++) {
@@ -494,7 +635,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
   const ctx: EvalContext = {
     roots,
     rootsByFile,
-    tokenMatcher: tokens && tokens.length > 0 ? new TokenMatcher(tokens) : undefined,
+    tokenMatcher: tokens && tokens.length > 0 ? new TokenMatcher(tokens, notes) : undefined,
     suppressedFingerprints,
     partialScope,
     metricsScope,

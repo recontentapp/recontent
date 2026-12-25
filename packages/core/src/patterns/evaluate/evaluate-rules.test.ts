@@ -3590,9 +3590,15 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
       ],
     }
     const adjReport = evaluatePatterns({ tree: adjTree, patterns: adjPatterns })
+    // Symmetric adjacent forbidsSibling deduplicates to report once on the later sibling (line 5)
+    // referencing the earlier sibling (line 3).
     expect(
       adjReport.findings.filter((f) => f.patternId === 'forbid-adj-sep').map((f) => f.line),
-    ).toEqual([3, 5])
+    ).toEqual([5])
+    expect(
+      adjReport.findings.find((f) => f.patternId === 'forbid-adj-sep')?.relatedLocations?.[0]
+        ?.sourceLoc,
+    ).toBe('adj.tsx:3:1')
     expect(
       adjReport.findings.filter((f) => f.patternId === 'req-adj-label').map((f) => f.line),
     ).toEqual([12])
@@ -3805,8 +3811,11 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
         }),
       ],
     })
-    // Both the second sharedSep (at index 2) and Separator (at index 3) detect adjacency!
-    expect(sharedSibReport.findings).toHaveLength(2)
+    // Symmetric adjacent forbidsSibling deduplicates to one finding on Separator (index 3, line 4)
+    // referencing the adjacent sharedSep (index 2, line 1).
+    expect(sharedSibReport.findings).toHaveLength(1)
+    expect(sharedSibReport.findings[0].line).toBe(4)
+    expect(sharedSibReport.findings[0].relatedLocations?.[0]?.sourceLoc).toBe('s.tsx:1:1')
 
     // 4. JSX <style> (without styleSignature) keeps subKey; validTokens respects custom rule.message
     const jsxStyleAndTokenReport = evaluatePatterns({
@@ -4035,5 +4044,91 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
     expect(dedupIndex.ancestorSelectors).toHaveLength(1)
     expect(dedupIndex.ancestorQueries).toHaveLength(1)
     expect(dedupIndex.parentSelectors).toHaveLength(1)
+  })
+
+  test('render-prop children, component default props, non-contiguous guards, and .map() in maxDescendants', () => {
+    const { tree } = extractCompositionFromFiles({
+      files: {
+        'App.tsx': `
+          import { Card, Button, Disclosure } from 'design-system'
+          export function App({ mode, items }: { mode: 'a' | 'b'; items: string[] }) {
+            return (
+              <div>
+                <Disclosure>
+                  {({ open }) => <button type="button">{String(open)}</button>}
+                </Disclosure>
+                <Card>
+                  <Button>Save</Button>
+                  <Button>Publish</Button>
+                </Card>
+                <Card>
+                  {mode === 'a' && <Button variant="primary">A</Button>}
+                  <span>sep</span>
+                  {mode !== 'a' && <Button variant="primary">B</Button>}
+                </Card>
+                <Card>
+                  {items.map((item) => <Button key={item} variant="primary">{item}</Button>)}
+                </Card>
+              </div>
+            )
+          }
+        `,
+      },
+      dsSpecifiers: ['design-system'],
+    })
+
+    const components = [
+      {
+        name: 'Button',
+        sourceFilePath: 'src/Button.tsx',
+        documented: true,
+        props: [
+          {
+            name: 'variant',
+            type: '"primary" | "secondary"',
+            required: false,
+            defaultValue: "'primary'",
+          },
+        ],
+        inherits: [],
+        references: [],
+      },
+    ]
+
+    const report = evaluatePatterns({
+      tree,
+      components,
+      patterns: [
+        definePattern({
+          id: 'checks',
+          rules: [
+            {
+              id: 'no-raw-button',
+              severity: 'error',
+              assert: { kind: 'noRawHtml', tags: ['button'] },
+              message: 'No raw button',
+            },
+            {
+              id: 'single-primary',
+              severity: 'warning',
+              when: 'Card',
+              assert: {
+                kind: 'maxDescendants',
+                match: { component: 'Button', props: { variant: 'primary' } },
+                max: 1,
+              },
+              message: 'At most one primary button',
+            },
+          ],
+        }),
+      ],
+    })
+
+    // 1. Render-prop child raw <button> caught
+    expect(report.findings.filter((f) => f.ruleId === 'no-raw-button')).toHaveLength(1)
+    // 2. Default prop Card (line 9) + .map() Card (line 18) caught; non-contiguous guards Card (line 13) passes!
+    expect(report.findings.filter((f) => f.ruleId === 'single-primary').map((f) => f.line)).toEqual(
+      [9, 18],
+    )
   })
 })

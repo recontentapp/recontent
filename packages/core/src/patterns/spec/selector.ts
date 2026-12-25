@@ -98,6 +98,7 @@ export function matchesPropConstraint(
   constraint: PropConstraint,
   structuredValue?: ExtractedObjectProp | ExtractedArrayProp,
   hasSpread = false,
+  defaultValue?: string | boolean | number,
 ): boolean {
   if ('object' in constraint) {
     if (structuredValue?.kind !== 'object') {
@@ -220,25 +221,30 @@ export function matchesPropConstraint(
       return false
     }
 
-    if (value === undefined) {
+    const effective = value !== undefined ? value : !hasSpread ? defaultValue : undefined
+
+    if (effective === undefined) {
       return !hasSpread
     }
 
     return Array.isArray(constraint.not)
-      ? !constraint.not.includes(value)
-      : value !== constraint.not
+      ? !constraint.not.includes(effective)
+      : effective !== constraint.not
   }
 
-  if (value === undefined) {
+  const effective =
+    value !== undefined ? value : !hasSpread && !isPresentDynamic ? defaultValue : undefined
+
+  if (effective === undefined) {
     return false
   }
 
   if ('eq' in constraint) {
-    return value === constraint.eq
+    return effective === constraint.eq
   }
 
   if ('oneOf' in constraint) {
-    return constraint.oneOf.includes(value)
+    return constraint.oneOf.includes(effective)
   }
 
   return false
@@ -342,6 +348,12 @@ export function matchesCompiledSelector(
     const isDynamic =
       (node.presentProps?.includes(selector.singlePropKey) ?? false) || structuredVal !== undefined
 
+    const nodeDefaults = node.kind === 'ds' ? node.defaultProps : undefined
+    const defaultVal =
+      nodeDefaults && Object.hasOwn(nodeDefaults, selector.singlePropKey)
+        ? nodeDefaults[selector.singlePropKey]
+        : undefined
+
     if (
       !matchesPropConstraint(
         val,
@@ -349,6 +361,7 @@ export function matchesCompiledSelector(
         selector.singlePropConstraint!,
         structuredVal,
         Boolean(node.hasSpreadProps),
+        defaultVal,
       )
     ) {
       return false
@@ -359,6 +372,7 @@ export function matchesCompiledSelector(
     }
 
     const nodeProps = node.props
+    const nodeDefaults = node.kind === 'ds' ? node.defaultProps : undefined
     const present = node.presentProps
     const structured = node.structuredProps
     const hasSpread = Boolean(node.hasSpreadProps)
@@ -366,11 +380,15 @@ export function matchesCompiledSelector(
     for (let i = 0; i < selector.propEntries.length; i++) {
       const [propName, constraint] = selector.propEntries[i]
       const val = nodeProps && Object.hasOwn(nodeProps, propName) ? nodeProps[propName] : undefined
+      const defaultVal =
+        nodeDefaults && Object.hasOwn(nodeDefaults, propName) ? nodeDefaults[propName] : undefined
       const structuredVal =
         structured && Object.hasOwn(structured, propName) ? structured[propName] : undefined
       const isDynamic = (present?.includes(propName) ?? false) || structuredVal !== undefined
 
-      if (!matchesPropConstraint(val, isDynamic, constraint, structuredVal, hasSpread)) {
+      if (
+        !matchesPropConstraint(val, isDynamic, constraint, structuredVal, hasSpread, defaultVal)
+      ) {
         return false
       }
     }

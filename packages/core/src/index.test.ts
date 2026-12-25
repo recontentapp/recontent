@@ -244,7 +244,7 @@ describe('@recontentapp/core snapshot & edge boundary', () => {
       'Deprecated, use `Size (src/v2.ts)` instead.',
     )
     expect(deprecationNotice('Use `Button` for primary actions.', 'Button')).toBe(
-      'Deprecated, use `Button` instead. Use \\`Button\\` for primary actions.',
+      'Deprecated, use `Button` instead. Use `Button` for primary actions.',
     )
     expect(
       deprecationNotice('Use Button? It does not support keyboard shortcuts yet.', 'Button'),

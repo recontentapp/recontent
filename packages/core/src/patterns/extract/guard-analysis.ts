@@ -248,29 +248,44 @@ type ItemExprConstraint = {
   neqValues?: Set<string>
 }
 
-function isContiguousGroup(
+const MAX_INTERVENING_UNCONDITIONAL = 4
+
+function collectInterveningUnconditional(
   sortedIndices: readonly number[],
+  items: readonly ChildItem[],
   omitted: ReadonlySet<number>,
-): boolean {
+): number[] | null {
   if (sortedIndices.length < 2) {
-    return false
+    return null
   }
 
   const indexSet = new Set(sortedIndices)
   const first = sortedIndices[0]
   const last = sortedIndices.at(-1)!
+  const intervening: number[] = []
 
   for (let k = first + 1; k < last; k++) {
-    if (!indexSet.has(k) && !omitted.has(k)) {
-      return false
+    if (indexSet.has(k) || omitted.has(k)) {
+      continue
+    }
+
+    if (items[k].isAndGuard) {
+      return null
+    }
+
+    intervening.push(k)
+
+    if (intervening.length > MAX_INTERVENING_UNCONDITIONAL) {
+      return null
     }
   }
 
-  return true
+  return intervening
 }
 
-function splitContiguousEntries<T extends { idx: number }>(
+function splitMergeableEntries<T extends { idx: number }>(
   entries: readonly T[],
+  items: readonly ChildItem[],
   omitted: ReadonlySet<number>,
 ): T[][] {
   if (entries.length < 2) {
@@ -279,27 +294,37 @@ function splitContiguousEntries<T extends { idx: number }>(
 
   const groups: T[][] = []
   let current: T[] = [entries[0]]
+  let uncondInGroup = 0
 
   for (let i = 1; i < entries.length; i++) {
     const prevIdx = entries[i - 1].idx
     const nextIdx = entries[i].idx
-    let gapHasActive = false
+    let blockedByGuard = false
+    let gapUncond = 0
 
     for (let k = prevIdx + 1; k < nextIdx; k++) {
-      if (!omitted.has(k)) {
-        gapHasActive = true
+      if (omitted.has(k)) {
+        continue
+      }
+
+      if (items[k].isAndGuard) {
+        blockedByGuard = true
         break
       }
+
+      gapUncond++
     }
 
-    if (gapHasActive) {
+    if (blockedByGuard || uncondInGroup + gapUncond > MAX_INTERVENING_UNCONDITIONAL) {
       if (current.length >= 2) {
         groups.push(current)
       }
 
       current = [entries[i]]
+      uncondInGroup = 0
     } else {
       current.push(entries[i])
+      uncondInGroup += gapUncond
     }
   }
 
@@ -308,6 +333,31 @@ function splitContiguousEntries<T extends { idx: number }>(
   }
 
   return groups
+}
+
+function mergeGuardBucketWithIntervening(
+  indices: readonly number[],
+  intervening: readonly number[],
+  items: readonly ChildItem[],
+  isDischarged: (guard: GuardInfo) => boolean,
+): IrNode[] {
+  if (intervening.length === 0) {
+    return mergeGuardBucket(indices, items, isDischarged)
+  }
+
+  const ordered = [...indices, ...intervening].toSorted((a, b) => a - b)
+  const guardSet = new Set(indices)
+  const out: IrNode[] = []
+
+  for (const idx of ordered) {
+    if (guardSet.has(idx)) {
+      out.push(...mergeGuardBucket([idx], items, isDischarged))
+    } else {
+      out.push(...items[idx].nodes)
+    }
+  }
+
+  return out
 }
 
 function mergeGuardBucket(
@@ -440,7 +490,7 @@ function mergeMutuallyExclusiveGuardRun(items: readonly ChildItem[]): IrNode[] {
       continue
     }
 
-    const chunks = splitContiguousEntries(entries, omitted)
+    const chunks = splitMergeableEntries(entries, items, omitted)
 
     for (const chunk of chunks) {
       // Case A: bool(false) + bool(true)
@@ -459,20 +509,35 @@ function mergeMutuallyExclusiveGuardRun(items: readonly ChildItem[]): IrNode[] {
 
       if (posIndices.length > 0 && negIndices.length > 0) {
         const allBool = [...posIndices, ...negIndices].toSorted((a, b) => a - b)
+        const intervening = collectInterveningUnconditional(allBool, items, omitted)
 
-        if (isContiguousGroup(allBool, omitted)) {
+        if (intervening !== null) {
           const firstIdx = allBool[0]
 
           function isDischarged(g: GuardInfo): boolean {
             return g.exprKey === exprKey && g.kind === 'bool'
           }
 
-          const posNodes = mergeGuardBucket(posIndices, items, isDischarged)
-          const negNodes = mergeGuardBucket(negIndices, items, isDischarged)
+          const posNodes = mergeGuardBucketWithIntervening(
+            posIndices,
+            intervening,
+            items,
+            isDischarged,
+          )
+          const negNodes = mergeGuardBucketWithIntervening(
+            negIndices,
+            intervening,
+            items,
+            isDischarged,
+          )
           replaced.set(firstIdx, makeBranchIr([posNodes, negNodes], items[firstIdx].sourceLoc))
 
           for (let k = 1; k < allBool.length; k++) {
             omitted.add(allBool[k])
+          }
+
+          for (const k of intervening) {
+            omitted.add(k)
           }
 
           continue
@@ -505,16 +570,19 @@ function mergeMutuallyExclusiveGuardRun(items: readonly ChildItem[]): IrNode[] {
 
         if (neqIdxList.length > 0) {
           const all = [...eqIdxList, ...neqIdxList].toSorted((a, b) => a - b)
+          const intervening = collectInterveningUnconditional(all, items, omitted)
 
-          if (isContiguousGroup(all, omitted)) {
+          if (intervening !== null) {
             const firstIdx = all[0]
-            const eqNodes = mergeGuardBucket(
+            const eqNodes = mergeGuardBucketWithIntervening(
               eqIdxList,
+              intervening,
               items,
               (g) => g.exprKey === exprKey && (g.kind === 'eq' || g.kind === 'neq'),
             )
-            const neqNodes = mergeGuardBucket(
+            const neqNodes = mergeGuardBucketWithIntervening(
               neqIdxList,
+              intervening,
               items,
               (g) => g.exprKey === exprKey && g.kind === 'neq' && g.valueKey === valKey,
             )
@@ -522,6 +590,10 @@ function mergeMutuallyExclusiveGuardRun(items: readonly ChildItem[]): IrNode[] {
 
             for (let k = 1; k < all.length; k++) {
               omitted.add(all[k])
+            }
+
+            for (const k of intervening) {
+              omitted.add(k)
             }
 
             continue
@@ -535,8 +607,9 @@ function mergeMutuallyExclusiveGuardRun(items: readonly ChildItem[]): IrNode[] {
         const allIndices = [...[...eqByVal.values()].flat(), ...allNeqIndices].toSorted(
           (a, b) => a - b,
         )
+        const intervening = collectInterveningUnconditional(allIndices, items, omitted)
 
-        if (!isContiguousGroup(allIndices, omitted)) {
+        if (intervening === null) {
           continue
         }
 
@@ -551,8 +624,9 @@ function mergeMutuallyExclusiveGuardRun(items: readonly ChildItem[]): IrNode[] {
               ? [...idxList, ...matchingNeq].toSorted((a, b) => a - b)
               : idxList
           branches.push(
-            mergeGuardBucket(
+            mergeGuardBucketWithIntervening(
               combined,
+              intervening,
               items,
               (g) => g.exprKey === exprKey && (g.kind === 'eq' || g.kind === 'neq'),
             ),
@@ -561,20 +635,25 @@ function mergeMutuallyExclusiveGuardRun(items: readonly ChildItem[]): IrNode[] {
 
         if (allNeqIndices.length > 0) {
           branches.push(
-            mergeGuardBucket(
+            mergeGuardBucketWithIntervening(
               allNeqIndices.toSorted((a, b) => a - b),
+              intervening,
               items,
               (g) => g.exprKey === exprKey && g.kind === 'neq' && eqValSet.has(g.valueKey),
             ),
           )
         } else {
-          branches.push([])
+          branches.push(intervening.flatMap((k) => items[k].nodes))
         }
 
         replaced.set(firstIdx, makeBranchIr(branches, items[firstIdx].sourceLoc))
 
         for (let k = 1; k < allIndices.length; k++) {
           omitted.add(allIndices[k])
+        }
+
+        for (const k of intervening) {
+          omitted.add(k)
         }
       }
     }
@@ -607,8 +686,8 @@ function mergeMutuallyExclusiveGuardRun(items: readonly ChildItem[]): IrNode[] {
 }
 
 /**
- * Merges mutually exclusive contiguous `&&` guard runs into `branch` IR nodes without
- * reordering across intervening unconditional siblings.
+ * Merges mutually exclusive `&&` guard expressions into `branch` IR nodes while preserving
+ * exact relative sibling order across any intervening unconditional siblings.
  */
 export function mergeMutuallyExclusiveGuards(items: readonly ChildItem[]): IrNode[] {
   let guardCount = 0
@@ -636,31 +715,5 @@ export function mergeMutuallyExclusiveGuards(items: readonly ChildItem[]): IrNod
     return out
   }
 
-  // Partition into contiguous runs of `isAndGuard` items so non-adjacent guards never reorder siblings.
-  const out: IrNode[] = []
-  let i = 0
-
-  while (i < items.length) {
-    if (!items[i].isAndGuard) {
-      out.push(...items[i].nodes)
-      i++
-      continue
-    }
-
-    const runStart = i
-
-    while (i < items.length && items[i].isAndGuard) {
-      i++
-    }
-
-    const run = items.slice(runStart, i)
-
-    if (run.length === 1) {
-      out.push(makeBranchIr([run[0].nodes, []], run[0].sourceLoc))
-    } else {
-      out.push(...mergeMutuallyExclusiveGuardRun(run))
-    }
-  }
-
-  return out
+  return mergeMutuallyExclusiveGuardRun(items)
 }

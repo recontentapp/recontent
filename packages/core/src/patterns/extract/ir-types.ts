@@ -58,6 +58,7 @@ export type IrElementCommon = {
   inlineStyleOccurrences?: InlineStyleOccurrence[]
   cssVarReferences?: CssVarReference[]
   textSample?: string
+  inLoop?: boolean
   sourceLoc: string
 }
 
@@ -162,6 +163,44 @@ export function tagPropSlot(
   return nodes.map((n) => (n.propSlot === propName ? n : { ...n, propSlot: propName }))
 }
 
+export function markIrInLoop(nodes: IrNode[]): IrNode[] {
+  if (nodes.length === 0) {
+    return nodes
+  }
+
+  function markCompNode(node: CompositionNode): CompositionNode {
+    if (node.kind === 'branch') {
+      return { ...node, branches: node.branches.map((b) => b.map(markCompNode)) }
+    }
+
+    return {
+      ...node,
+      inLoop: true,
+      ...(node.children.length > 0 ? { children: node.children.map(markCompNode) } : {}),
+    }
+  }
+
+  return nodes.map((n): IrNode => {
+    if (n.kind === 'static') {
+      return { kind: 'static', node: markCompNode(n.node) }
+    }
+
+    if (n.kind === 'branch') {
+      return { ...n, branches: n.branches.map((b) => markIrInLoop(b)) }
+    }
+
+    if (n.kind === 'fragment') {
+      return { ...n, children: markIrInLoop(n.children) }
+    }
+
+    if (n.kind === 'element' || n.kind === 'local-call') {
+      return { ...n, inLoop: true, bodyChildren: markIrInLoop(n.bodyChildren) }
+    }
+
+    return n
+  })
+}
+
 export function markIrUnknownAncestor(nodes: IrNode[]): IrNode[] {
   if (nodes.length === 0) {
     return nodes
@@ -219,6 +258,7 @@ export function buildCompositionElement(options: {
         : {}),
       ...(meta.cssVarReferences ? { cssVarReferences: meta.cssVarReferences } : {}),
       ...(meta.textSample ? { textSample: meta.textSample } : {}),
+      ...(meta.inLoop ? { inLoop: true } : {}),
       sourceLoc: meta.sourceLoc,
       children,
     }
@@ -242,6 +282,7 @@ export function buildCompositionElement(options: {
         : {}),
       ...(meta.cssVarReferences ? { cssVarReferences: meta.cssVarReferences } : {}),
       ...(meta.textSample ? { textSample: meta.textSample } : {}),
+      ...(meta.inLoop ? { inLoop: true } : {}),
       sourceLoc: meta.sourceLoc,
       children,
     }
@@ -254,6 +295,7 @@ export function buildCompositionElement(options: {
     opaque: true,
     ...(hasDynamicChildren ? { hasDynamicChildren: true } : {}),
     ...(meta.hasTextChildren ? { hasTextChildren: true } : {}),
+    ...(meta.inLoop ? { inLoop: true } : {}),
     sourceLoc: meta.sourceLoc,
     children,
   }

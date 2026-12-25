@@ -27,6 +27,7 @@ import { displayPath } from '../../utils/fs.js'
 import {
   findGitRoot,
   isCheckableFile,
+  isRelativeWithinRoot,
   isSameOrDescendant,
   safeRealpath,
   toPosix,
@@ -162,6 +163,48 @@ function tryResolveAffectedSeeds(options: {
   }
 }
 
+function findColocatedExamplePatterns(
+  anchorRoot: string,
+  dsExcludedDirs: ReadonlySet<string>,
+  generatedOutDirs: ReadonlySet<string>,
+): string[] {
+  const patterns: string[] = []
+
+  for (const relDir of dsExcludedDirs) {
+    if (generatedOutDirs.has(relDir)) {
+      continue
+    }
+
+    const absDir = path.resolve(anchorRoot, relDir)
+    let entries: fs.Dirent[]
+
+    try {
+      entries = fs.readdirSync(absDir, { withFileTypes: true })
+    } catch {
+      continue
+    }
+
+    for (const entry of entries) {
+      if (!entry.isDirectory()) {
+        continue
+      }
+
+      if (entry.name === 'examples') {
+        patterns.push(`!${relDir}/examples/**`)
+        continue
+      }
+
+      const nestedExamples = path.join(absDir, entry.name, 'examples')
+
+      if (fs.statSync(nestedExamples, { throwIfNoEntry: false })?.isDirectory()) {
+        patterns.push(`!${relDir}/${entry.name}/examples/**`)
+      }
+    }
+  }
+
+  return patterns
+}
+
 type LoadedCheckSource = {
   anchorRoot: string
   anchorGitRoot: string | undefined
@@ -170,6 +213,7 @@ type LoadedCheckSource = {
   configIgnorePatterns: string[]
   components: ComponentInfo[] | undefined
   tokens: DocToken[] | undefined
+  notes: string[] | undefined
   dsIdentity: ReturnType<typeof createEmptyDsIdentity>
   affectedSeeds: Set<string> | undefined
   anySeedInBaseline: boolean
@@ -204,7 +248,9 @@ export async function loadCheckSource(params: {
   let configIgnorePatterns: string[] = []
   let components: ComponentInfo[] | undefined
   let tokens: DocToken[] | undefined
+  let notes: string[] | undefined
   const dsIdentity = createEmptyDsIdentity()
+  const generatedOutDirs = new Set<string>()
   let affectedSeeds: Set<string> | undefined
   let introspectionMs: number | undefined
   let introspectionCached: boolean | undefined
@@ -250,6 +296,7 @@ export async function loadCheckSource(params: {
     configIgnorePatterns = snapshot.patternConfig?.ignorePatterns ?? []
     components = snapshot.components
     tokens = snapshot.tokens
+    notes = snapshot.notes
 
     if (allLoadedPatterns.length === 0) {
       emitCheckError(options.format, `snapshot "${options.from}" defines no patterns to check.`, 2)
@@ -375,13 +422,39 @@ export async function loadCheckSource(params: {
     configIgnorePatterns = patternConfig?.ignorePatterns ?? []
 
     let localTokens: DocToken[] | undefined
+    let localNotes: string[] | undefined
 
     if (project.config.registry.size > 0) {
       try {
         const annotations = collectPluginAnnotations(project.config, project.root)
         localTokens = createSnapshot(project.config, undefined, undefined, annotations).tokens
+        localNotes = annotations.notes.length > 0 ? annotations.notes : undefined
       } catch {
         localTokens = createSnapshot(project.config).tokens
+      }
+    }
+
+    // Auto-exclude generated plugin `outDir` directories (except `.` or `src`) from consumer checks.
+    const realAnchor = safeRealpath(anchorRoot)
+    const realProjectRoot = safeRealpath(project.root)
+
+    for (const plugin of project.config.plugins) {
+      if (!plugin.outDir) {
+        continue
+      }
+
+      const relOutDir = toPosix(
+        path.relative(realAnchor, safeRealpath(path.resolve(realProjectRoot, plugin.outDir))),
+      )
+
+      if (
+        relOutDir &&
+        relOutDir !== '.' &&
+        relOutDir !== 'src' &&
+        isRelativeWithinRoot(relOutDir)
+      ) {
+        dsIdentity.defaultExcludedDirs.add(relOutDir)
+        generatedOutDirs.add(relOutDir)
       }
     }
 
@@ -395,6 +468,10 @@ export async function loadCheckSource(params: {
       tokens = [...mergedTokens.values()]
     } else {
       tokens = localTokens ?? extended?.snapshot.tokens
+    }
+
+    if (extended?.snapshot.notes?.length || localNotes?.length) {
+      notes = [...new Set([...(extended?.snapshot.notes ?? []), ...(localNotes ?? [])])]
     }
 
     if (allLoadedPatterns.length === 0) {
@@ -509,6 +586,17 @@ export async function loadCheckSource(params: {
     }
   }
 
+  const colocatedExamples = findColocatedExamplePatterns(
+    anchorRoot,
+    dsIdentity.defaultExcludedDirs,
+    generatedOutDirs,
+  )
+
+  if (colocatedExamples.length > 0) {
+    // Prepend before user configIgnorePatterns so explicit user ignores still take precedence.
+    configIgnorePatterns = [...colocatedExamples, ...configIgnorePatterns]
+  }
+
   const configMs = Math.max(0, Date.now() - loadStart - (introspectionMs ?? 0) - (affectedMs ?? 0))
 
   return {
@@ -519,6 +607,7 @@ export async function loadCheckSource(params: {
     configIgnorePatterns,
     components,
     tokens,
+    notes,
     dsIdentity,
     affectedSeeds,
     anySeedInBaseline: hasAnySeedInBaseline(affectedSeeds),

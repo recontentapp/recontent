@@ -33,6 +33,8 @@ import {
 import {
   detectStyleMetaFromStyleExpr,
   detectTailwindArbitraryOccurrences,
+  detectTailwindDefaultUtilityRefs,
+  extractTailwindCssVarRefs,
 } from './extract-styles.js'
 import {
   ChildItem,
@@ -53,6 +55,7 @@ import {
   buildCompositionElement,
   isThisPropsExpr,
   markIrDynamicIfEmpty,
+  markIrInLoop,
   markIrUnknownAncestor,
   resolveSlotKeyFromExpr,
   shadowLocalJsxVars,
@@ -700,7 +703,18 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
         out.push(...compileExpression(calleeExpr.object, localBindings, slotCtx, localJsxVars))
       }
 
-      out.push(...compileCallArgs(expr.arguments))
+      const isLoopCall =
+        calleeExpr?.type === 'MemberExpression' &&
+        !calleeExpr.computed &&
+        calleeExpr.property?.type === 'Identifier' &&
+        (calleeExpr.property.name === 'map' || calleeExpr.property.name === 'flatMap') &&
+        !(
+          unwrapExpression(calleeExpr.object)?.type === 'ArrayExpression' &&
+          (unwrapExpression(calleeExpr.object)?.elements?.length ?? 0) <= 1
+        )
+
+      const argNodes = compileCallArgs(expr.arguments)
+      out.push(...(isLoopCall ? markIrInLoop(argNodes) : argNodes))
 
       return out
     }
@@ -1101,6 +1115,21 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
           continue
         }
 
+        if (inner.type === 'ArrowFunctionExpression' || inner.type === 'FunctionExpression') {
+          const fnExtracted = compileFunction(
+            inner,
+            slotCtx,
+            false,
+            localJsxVars,
+            localBindings,
+          ).body
+
+          if (fnExtracted.length > 0) {
+            items.push({ nodes: markIrDynamicIfEmpty(fnExtracted) })
+            continue
+          }
+        }
+
         const extracted = compileExpression(inner, localBindings, slotCtx, localJsxVars)
 
         if (extracted.length > 0) {
@@ -1457,6 +1486,10 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
             recordStyleOccurrences(
               detectTailwindArbitraryOccurrences(attr.value.value, rawStart, filePath, lineStarts),
             )
+            cssVarReferences.push(
+              ...extractTailwindCssVarRefs(attr.value.value, rawStart, filePath, lineStarts),
+              ...detectTailwindDefaultUtilityRefs(attr.value.value, rawStart, filePath, lineStarts),
+            )
           }
         } else if (typeof attr.value.value === 'number' || typeof attr.value.value === 'boolean') {
           setStaticProp(propName, attr.value.value)
@@ -1499,6 +1532,10 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
             const rawStart = (inner.start ?? 0) + 1
             recordStyleOccurrences(
               detectTailwindArbitraryOccurrences(lit, rawStart, filePath, lineStarts),
+            )
+            cssVarReferences.push(
+              ...extractTailwindCssVarRefs(lit, rawStart, filePath, lineStarts),
+              ...detectTailwindDefaultUtilityRefs(lit, rawStart, filePath, lineStarts),
             )
           }
 
@@ -1555,6 +1592,10 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
           for (const chunk of literalChunks) {
             recordStyleOccurrences(
               detectTailwindArbitraryOccurrences(chunk.text, chunk.offset, filePath, lineStarts),
+            )
+            cssVarReferences.push(
+              ...extractTailwindCssVarRefs(chunk.text, chunk.offset, filePath, lineStarts),
+              ...detectTailwindDefaultUtilityRefs(chunk.text, chunk.offset, filePath, lineStarts),
             )
           }
         } else {

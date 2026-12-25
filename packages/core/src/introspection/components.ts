@@ -218,6 +218,16 @@ function isObjectLike(checker: ts.TypeChecker, type: ts.Type): boolean {
 
 const MAX_SUBCOMPONENT_DEPTH = 4
 
+function isReactContextType(type: ts.Type): boolean {
+  const symName = type.symbol?.name ?? type.aliasSymbol?.name
+
+  return (
+    symName === 'Context' &&
+    type.getProperty('Provider') !== undefined &&
+    type.getProperty('Consumer') !== undefined
+  )
+}
+
 export function findComponents(
   analysis: Analysis,
   entry: string,
@@ -259,6 +269,13 @@ export function findComponents(
     }
 
     const type = checker.getTypeOfSymbol(symbol)
+
+    if (isReactContextType(type)) {
+      logger.debug(`introspection: skipped React Context ${name}.`)
+
+      return
+    }
+
     const matches = componentSignatures(analysis, type)
 
     if (matches.length > 0) {

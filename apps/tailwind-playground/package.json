@@ -9,6 +9,7 @@
     "build": "pnpm dev:tokens && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "check": "recontent check",
     "inspect": "recontent inspect",
     "mcp": "recontent mcp",
     "storybook": "storybook dev -p 6006",

@@ -141,15 +141,9 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
 
     expect(spec.schemaVersion).toBe('1')
     expect(spec.relatedComponents).toEqual(
-      expect.arrayContaining([
-        'Dialog',
-        'Dialog.Header',
-        'Dialog.Body',
-        'Dialog.Footer',
-        'Button',
-        'Popover',
-      ]),
+      expect.arrayContaining(['Dialog', 'Dialog.Header', 'Dialog.Body', 'Dialog.Footer', 'Button']),
     )
+    expect(spec.relatedComponents).not.toContain('Popover')
     expect(spec.anatomy?.children?.[2].children?.[1].props?.variant).toEqual({ eq: 'destructive' })
     expect(spec.anatomy?.children?.[2].children?.[0].props?.variant).toEqual({
       oneOf: ['secondary', 'ghost'],

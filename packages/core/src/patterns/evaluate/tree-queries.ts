@@ -132,6 +132,8 @@ export function countScopedDescendantsUpTo(options: {
   includeNestedScopes?: boolean
   includeRoot?: boolean
   inProp?: ReadonlySet<string>
+  /** When true (for `maxDescendants`), a matching node rendered inside `.map()` / `.flatMap()` contributes `limit`. */
+  treatLoopAsUnbounded?: boolean
   memoCache?: WeakMap<CompositionNode, number>
 }): number {
   const {
@@ -144,6 +146,7 @@ export function countScopedDescendantsUpTo(options: {
     includeNestedScopes,
     includeRoot = false,
     inProp,
+    treatLoopAsUnbounded = false,
     memoCache,
   } = options
 
@@ -182,16 +185,24 @@ export function countScopedDescendantsUpTo(options: {
     } else if (stopAt && matchesCompiledSelector(child, stopAt)) {
       result = 0
     } else if (matchesComponentNameMatcher(child, boundaryMatcher)) {
-      result = matchesCompiledSelector(child, match) ? 1 : 0
+      result = matchesCompiledSelector(child, match)
+        ? treatLoopAsUnbounded && child.inLoop
+          ? limit
+          : 1
+        : 0
     } else if (
       !includeNestedScopes &&
       whenSelector &&
       matchesCompiledSelector(child, whenSelector)
     ) {
-      result = matchesCompiledSelector(child, match) ? 1 : 0
+      result = matchesCompiledSelector(child, match)
+        ? treatLoopAsUnbounded && child.inLoop
+          ? limit
+          : 1
+        : 0
     } else {
       if (matchesCompiledSelector(child, match)) {
-        result = 1
+        result = treatLoopAsUnbounded && child.inLoop ? limit : 1
       }
 
       if (result < limit && child.children.length > 0) {
@@ -219,7 +230,7 @@ export function countScopedDescendantsUpTo(options: {
           !(stopAt && matchesCompiledSelector(child, stopAt)) &&
           matchesCompiledSelector(child, match)
         ) {
-          count += 1
+          count += treatLoopAsUnbounded && child.inLoop ? remaining : 1
         }
       } else {
         count += evalChild(child)

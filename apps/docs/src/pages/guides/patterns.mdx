@@ -136,19 +136,19 @@ In `props`, a bare literal (`variant: "primary"`) expands to `{ eq: "primary" }`
 
 An anatomy tree describes expected component slots. Omitting `severity` (or setting `severity: "off"`) keeps the anatomy descriptive for docs and agents while skipping tree enforcement during `recontent check`.
 
-| Option             | Scope | Description                                                                                             |
-| ------------------ | ----- | ------------------------------------------------------------------------------------------------------- |
-| `severity`         | Root  | `"off"` (default), `"info"`, `"warning"`, or `"error"`. Generates synthetic rule `<id>/anatomy`.        |
-| `condition`        | Root  | `RuleCondition` gating when the anatomy activates (for example destructive dialogs only).               |
-| `slot`             | Any   | Human-readable slot name shown in diagnostics.                                                          |
-| `cardinality`      | Child | `"1"` (default), `"0..1"`, `"1..*"`, `"0..*"`, or `{ min?, max? }`.                                     |
-| `depth`            | Child | `"semantic"` (default, unwraps transparent wrappers), `"immediate"`, or `"descendant"`.                 |
-| `order`            | Any   | `"any"` (default) or `"strict"` (enforces declared child order across branches).                        |
-| `strictSlots`      | Any   | Forbid unmatched default child elements inside the container.                                           |
-| `ownedByParent`    | Child | Enforce synthetic rule `<id>/anatomy-owned`, requiring the child inside its parent even outside `root`. |
-| `inProp`           | Child | Match JSX passed via named prop(s) (`inProp: "header"`) instead of default `children`.                  |
-| `allowConditional` | Child | Allow `min >= 1` slots to pass when present on at least one conditional branch.                         |
-| `stopAt`           | Child | Selector stopping recursive descendant searches for `depth: "descendant"`.                              |
+| Option             | Scope | Description                                                                                                   |
+| ------------------ | ----- | ------------------------------------------------------------------------------------------------------------- |
+| `severity`         | Root  | `"off"` (default), `"info"`, `"warning"`, or `"error"`. Generates synthetic rule `<id>/anatomy`.              |
+| `condition`        | Root  | `RuleCondition` gating when the anatomy activates (for example destructive dialogs only).                     |
+| `slot`             | Any   | Human-readable slot name shown in diagnostics.                                                                |
+| `cardinality`      | Child | `"1"` (default), `"0..1"`, `"1..*"`, `"0..*"`, or `{ min?, max? }`.                                           |
+| `depth`            | Child | `"semantic"` (default, unwraps transparent wrappers), `"immediate"`, or `"descendant"`.                       |
+| `order`            | Any   | `"any"` (default) or `"strict"` (enforces declared child order across branches).                              |
+| `strictSlots`      | Any   | Forbid unmatched default child elements inside the container (or unmatched elements inside an `inProp` slot). |
+| `ownedByParent`    | Child | Enforce synthetic rule `<id>/anatomy-owned`, requiring the child inside its parent even outside `root`.       |
+| `inProp`           | Child | Match JSX passed via named prop(s) (`inProp: "header"`) instead of default `children`.                        |
+| `allowConditional` | Child | Allow `min >= 1` slots to pass when present on at least one conditional branch.                               |
+| `stopAt`           | Child | Selector stopping recursive descendant searches for `depth: "descendant"`.                                    |
 
 ## Conditions and rule assertions
 
@@ -156,16 +156,16 @@ Attach an optional `condition` to gate any rule (or root anatomy) using `ancesto
 
 Recontent supports 19 rule assertion kinds:
 
-| Category        | Assertion kinds                                                                   |
-| --------------- | --------------------------------------------------------------------------------- |
-| Descendants     | `maxDescendants`, `minDescendants`, `requiresDescendant`, `forbidsDescendant`     |
-| Direct children | `requiresChild`, `forbidsChild` (`depth?: "semantic" \| "immediate"`)             |
-| Ancestors       | `requiresAncestor`, `forbidsAncestor`, `requiresParent`, `forbidsParent`          |
-| Siblings        | `requiresSibling`, `forbidsSibling` (`adjacent?`), `siblingOrder`                 |
-| Uniqueness      | `uniqueProp` (`match`, `prop`)                                                    |
-| Elements/props  | `forbidsComponent` (`useInstead?`), `propConstraints` (`props`)                   |
-| Raw HTML        | `noRawHtml` (`tags: string[] \| Record<string, string>`, `useInstead?`)           |
-| Styles/tokens   | `tokenOnlyStyles` (`properties`), `validTokens` (`prefixes?`, `checkDeprecated?`) |
+| Category        | Assertion kinds                                                                                      |
+| --------------- | ---------------------------------------------------------------------------------------------------- |
+| Descendants     | `maxDescendants`, `minDescendants`, `requiresDescendant`, `forbidsDescendant` (`inProp?`, `stopAt?`) |
+| Direct children | `requiresChild`, `forbidsChild` (`depth?: "semantic" \| "immediate"`, `inProp?`)                     |
+| Ancestors       | `requiresAncestor`, `forbidsAncestor`, `requiresParent`, `forbidsParent`                             |
+| Siblings        | `requiresSibling`, `forbidsSibling` (`adjacent?`), `siblingOrder`                                    |
+| Uniqueness      | `uniqueProp` (`match`, `prop`)                                                                       |
+| Elements/props  | `forbidsComponent` (`useInstead?`), `propConstraints` (`props`)                                      |
+| Raw HTML        | `noRawHtml` (`tags: string[] \| Record<string, string>`, `useInstead?`)                              |
+| Styles/tokens   | `tokenOnlyStyles` (`properties`), `validTokens` (`prefixes?`, `checkDeprecated?`)                    |
 
 `tokenOnlyStyles` accepts any combination of `"color"`, `"background"`, `"spacing"`, `"radius"`, `"typography"`, `"shadow"`, and `"border"`.
 

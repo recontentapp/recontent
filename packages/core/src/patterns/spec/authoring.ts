@@ -454,36 +454,56 @@ type ValidateUniquePropName<DS, Comp, Prop> = [ExpandComponentSelector<DS, Comp>
   ? Prop
   : AllKeysOf<MatchedComponentsProps<DS, ExpandComponentSelector<DS, Comp>>> & string
 
+type AllowedAssertionKeys<A> = A extends { kind: infer K }
+  ? keyof Extract<UntypedPatternRuleAssertionInput, { kind: K }>
+  : keyof UntypedPatternRuleAssertionInput
+
 type ValidateAssertion<DS, A, WhenComp> = A extends undefined
   ? undefined
   : A extends { kind: 'propConstraints'; props: infer P }
-    ? { [K in keyof A]: K extends 'props' ? ValidatePropsFor<DS, WhenComp, P> : A[K] }
+    ? {
+        [K in keyof A]: K extends AllowedAssertionKeys<A>
+          ? K extends 'props'
+            ? ValidatePropsFor<DS, WhenComp, P>
+            : A[K]
+          : never
+      }
     : A extends { kind: 'siblingOrder' }
       ? {
-          [K in keyof A]: K extends 'order'
-            ? A[K] extends readonly unknown[]
-              ? MapSelectors<DS, A[K]>
+          [K in keyof A]: K extends AllowedAssertionKeys<A>
+            ? K extends 'order'
+              ? A[K] extends readonly unknown[]
+                ? MapSelectors<DS, A[K]>
+                : A[K]
               : A[K]
-            : A[K]
+            : never
         }
       : A extends { kind: 'noRawHtml'; tags: infer Tags }
         ? {
-            [K in keyof A]: K extends 'tags'
-              ? Tags extends readonly unknown[]
-                ? readonly string[]
-                : { readonly [Tag in keyof Tags]: ExactComponentName<DS> }
-              : A[K]
+            [K in keyof A]: K extends AllowedAssertionKeys<A>
+              ? K extends 'tags'
+                ? Tags extends readonly unknown[]
+                  ? readonly string[]
+                  : { readonly [Tag in keyof Tags]: ExactComponentName<DS> }
+                : A[K]
+              : never
           }
         : A extends { kind: 'uniqueProp'; match: infer M; prop: infer Prop }
           ? {
-              [K in keyof A]: K extends 'match' | 'stopAt'
-                ? ValidateSelector<DS, A[K]>
-                : K extends 'prop'
-                  ? ValidateUniquePropName<DS, ExtractWhenComponent<M>, Prop>
-                  : A[K]
+              [K in keyof A]: K extends AllowedAssertionKeys<A>
+                ? K extends 'match' | 'stopAt'
+                  ? ValidateSelector<DS, A[K]>
+                  : K extends 'prop'
+                    ? ValidateUniquePropName<DS, ExtractWhenComponent<M>, Prop>
+                    : A[K]
+                : never
             }
           : {
-              [K in keyof A]: K extends 'match' | 'stopAt' ? ValidateSelector<DS, A[K]> : A[K]
+              [K in keyof A]: K extends AllowedAssertionKeys<A>
+                ? K extends 'match' | 'stopAt'
+                  ? ValidateSelector<DS, A[K]>
+                  : A[K]
+                : never
             }
 
 type ValidateRule<DS, R> = {
@@ -1406,17 +1426,27 @@ export function definePatterns(input: PatternsConfigInput): PatternsConfigInput 
   return input
 }
 
+export type DefinePatternHelper<DS extends Record<string, unknown>> = <
+  const T extends UntypedPatternInput,
+>(
+  input: ValidatePatternInput<DS, T>,
+) => PatternSpec
+
+export type DefinePatternsHelper<DS extends Record<string, unknown>> = (
+  input: TypedPatternConfigInput<DS>,
+) => PatternsConfigInput
+
+export type PatternHelpers<DS extends Record<string, unknown>> = {
+  definePattern: DefinePatternHelper<DS>
+  definePatterns: DefinePatternsHelper<DS>
+}
+
 /**
  * Creates strongly-typed `definePattern` and `definePatterns` helpers bound to
  * your design system module exports (`typeof DS`).
  * Zero runtime imports and zero codegen.
  */
-export function createPatternHelpers<DS extends Record<string, unknown>>(): {
-  definePattern: <const T extends UntypedPatternInput>(
-    input: ValidatePatternInput<DS, T>,
-  ) => PatternSpec
-  definePatterns: (input: TypedPatternConfigInput<DS>) => PatternsConfigInput
-} {
+export function createPatternHelpers<DS extends Record<string, unknown>>(): PatternHelpers<DS> {
   return {
     definePattern(input: unknown) {
       return definePattern(input as UntypedPatternInput)

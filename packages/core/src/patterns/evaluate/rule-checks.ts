@@ -751,6 +751,7 @@ export function evaluateRuleOnNode(
         includeNestedScopes: assertion.includeNestedScopes,
         includeRoot,
         inProp: compiled.inProp,
+        treatLoopAsUnbounded: assertion.kind === 'maxDescendants',
         memoCache: compiled.descendantCountCache,
       })
 
@@ -1153,7 +1154,20 @@ export function evaluateRuleOnNode(
             !leftRes?.found && targetIndex + 1 < siblings.length
               ? findPossibleAdjacentMatch(ctx, siblings, targetIndex + 1, 1, compiled.match!)
               : undefined
-          matchedSibling = leftRes?.found ?? rightRes?.found
+
+          // Deduplicate symmetric sibling rules (where `when` and `match` both match both nodes):
+          // report once on the later sibling pointing back to the earlier sibling.
+          if (leftRes?.found) {
+            matchedSibling = leftRes.found
+          } else if (rightRes?.found) {
+            const isSymmetric =
+              matchesCompiledSelector(node, compiled.match!) &&
+              matchesCompiledSelector(rightRes.found, when)
+
+            if (!isSymmetric) {
+              matchedSibling = rightRes.found
+            }
+          }
         } else {
           function noFallback() {
             return { matched: false, hasUnknown: false }
@@ -1193,6 +1207,16 @@ export function evaluateRuleOnNode(
           const found = findMatchingSiblingEntry(ctx, siblings[i], compiled.match!)
 
           if (found) {
+            if (assertion.kind === 'forbidsSibling' && i > targetIndex) {
+              const isSymmetric =
+                matchesCompiledSelector(node, compiled.match!) &&
+                matchesCompiledSelector(found, when)
+
+              if (isSymmetric) {
+                continue
+              }
+            }
+
             matchedSibling = found
             requiresMatched = true
             break
@@ -1387,7 +1411,12 @@ export function evaluateRuleOnNode(
 
             if (assertion.properties.includes(occ.category)) {
               const occFile = extractFileFromSourceLoc(occ.sourceLoc ?? node.sourceLoc)
-              const styleContext = occFile && CSS_FILE_EXT_RE.test(occFile) ? 'css' : 'js'
+              const styleContext =
+                occ.source === 'tailwind'
+                  ? 'tailwind'
+                  : occFile && CSS_FILE_EXT_RE.test(occFile)
+                    ? 'css'
+                    : 'js'
               const rawValue = occ.value ?? occ.property
               const tokenMatch = ctx.tokenMatcher?.matchStyleValue(
                 occ.category,
@@ -1454,11 +1483,18 @@ export function evaluateRuleOnNode(
         const ref = node.cssVarReferences[i]
         const refFile = extractFileFromSourceLoc(ref.sourceLoc ?? node.sourceLoc)
         const styleContext = refFile && CSS_FILE_EXT_RE.test(refFile) ? 'css' : 'js'
-        const result = ctx.tokenMatcher.checkCssVar(ref.name, {
-          prefixes: assertion.prefixes,
-          checkDeprecated: assertion.checkDeprecated,
-          context: styleContext,
-        })
+        const result =
+          ref.kind === 'stylex-var'
+            ? ctx.tokenMatcher.checkStylexVar(ref.name, {
+                checkDeprecated: assertion.checkDeprecated,
+              })
+            : ref.kind === 'tailwind-default' && ref.tailwindNamespace
+              ? ctx.tokenMatcher.checkTailwindDefaultUtility(ref.name, ref.tailwindNamespace)
+              : ctx.tokenMatcher.checkCssVar(ref.name, {
+                  prefixes: assertion.prefixes,
+                  checkDeprecated: assertion.checkDeprecated,
+                  context: styleContext,
+                })
 
         const hasCustomMessage =
           rule.message.trim().length > 0 && rule.message !== DEFAULT_VALID_TOKENS_MESSAGE
@@ -1468,13 +1504,18 @@ export function evaluateRuleOnNode(
             result.suggestions.length > 0
               ? ` Did you mean ${result.suggestions.map((s) => `"${s}"`).join(', ')}?`
               : ''
+          const defaultUnknownMsg = result.reason
+            ? `Disabled utility "${ref.name}" (${result.reason}).${didYouMean}`
+            : `Unknown design system token "${ref.name}".${didYouMean}`
           const message = hasCustomMessage
             ? rule.message.replaceAll(/\{(token|var)\}/g, ref.name)
-            : `Unknown design system token "${ref.name}".${didYouMean}`
+            : defaultUnknownMsg
           const suggestion =
             result.suggestions.length > 0
               ? `Replace with ${result.suggestions[0]}.`
-              : rule.suggestion
+              : result.reason
+                ? `${result.reason}; use a design system token utility instead.`
+                : rule.suggestion
           const fix: FindingFix | undefined =
             result.suggestions.length === 1
               ? {
@@ -1502,13 +1543,18 @@ export function evaluateRuleOnNode(
           const suggestion = result.replacement
             ? `Use ${result.replacement.syntax} (${result.replacement.token.path}) instead.`
             : rule.suggestion
-          const fix: FindingFix | undefined = result.replacement
-            ? {
-                kind: 'replaceValue',
-                replacement: result.replacement.token.cssVar,
-                description: `Replace deprecated token ${ref.name} with ${result.replacement.token.cssVar} (${result.replacement.token.path})`,
-              }
-            : undefined
+          const replacementVal =
+            ref.kind === 'stylex-var'
+              ? result.replacement?.syntax
+              : result.replacement?.token.cssVar
+          const fix: FindingFix | undefined =
+            result.replacement && replacementVal
+              ? {
+                  kind: 'replaceValue',
+                  replacement: replacementVal,
+                  description: `Replace deprecated token ${ref.name} with ${replacementVal} (${result.replacement.token.path})`,
+                }
+              : undefined
 
           emit({
             message,

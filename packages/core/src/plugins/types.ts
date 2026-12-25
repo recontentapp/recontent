@@ -108,6 +108,8 @@ export type RecontentPlugin = {
   /** Namespaced, e.g. "recontent:stylex" or "acme:a1y-contrast". Used in logs,
    *  diagnostics and file-collision errors. */
   name: string
+  /** Optional relative output directory owned by this plugin (auto-excluded by `recontent check`). */
+  outDir?: string
   /** Vite semantics: "pre" runs before unenforced plugins, "post" after. */
   enforce?: 'pre' | 'post'
   /** What the plugin consumes. `"introspection"` / `"guides"` / `"patterns"` require the corresponding block in defineConfig();

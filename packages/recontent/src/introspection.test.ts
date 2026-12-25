@@ -1504,5 +1504,88 @@ describe('F. JSDoc', () => {
         fs.rmSync(tempRoot, { recursive: true, force: true })
       }
     }, 60_000)
+
+    test('skips React Context, cleans discriminated unions, preserves generic constraints, polymorphic inherits, inline example indentation, and subcomponent category inheritance', () => {
+      const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'recontent-findings-intro-'))
+
+      try {
+        const srcDir = path.join(tempRoot, 'src')
+        fs.mkdirSync(srcDir, { recursive: true })
+        fs.writeFileSync(
+          path.join(tempRoot, 'tsconfig.json'),
+          JSON.stringify({
+            compilerOptions: {
+              target: 'ES2022',
+              module: 'ESNext',
+              moduleResolution: 'Bundler',
+              jsx: 'react-jsx',
+              strict: true,
+              typeRoots: [path.resolve(root, '../..', 'node_modules/@types')],
+            },
+            include: ['src'],
+          }),
+        )
+        fs.writeFileSync(
+          path.join(srcDir, 'index.tsx'),
+          [
+            "import { ComponentPropsWithoutRef, ElementType, ReactNode, createContext } from 'react'",
+            'export const ThemeContext = createContext({ dark: false })',
+            'export type BannerProps = ({ title: string; dismissible: true; onDismiss: () => void } | { title: string; dismissible?: false; onDismiss?: never })',
+            'export function Banner(_props: BannerProps) { return <div /> }',
+            'export function DataList<T extends { id: string }, K extends keyof T = keyof T>(_props: { items: T[]; labelKey: K }) { return <ul /> }',
+            "export type BoxProps<T extends ElementType = 'div'> = { as?: T; children?: ReactNode } & Omit<ComponentPropsWithoutRef<T>, 'as' | 'children'>",
+            "export function Box<T extends ElementType = 'div'>(_props: BoxProps<T>) { return <div /> }",
+            '/**',
+            ' * Card container.',
+            ' * @category Layout',
+            ' * @example <caption>Nested</caption>',
+            ' * <Card>',
+            ' *   <Card.Body />',
+            ' * </Card>',
+            ' */',
+            'function CardRoot(_props: { children?: ReactNode }) { return <div /> }',
+            'function CardBody(_props: { children?: ReactNode }) { return <div /> }',
+            'export const Card = Object.assign(CardRoot, { Body: CardBody })',
+          ].join('\n'),
+        )
+
+        const result = introspect({
+          config: { entry: 'src/index.tsx', importPath: '@acme/ui' },
+          root: tempRoot,
+          logger,
+        })
+        const map = new Map(result.components.map((c) => [c.name, c]))
+
+        // React Context (and Provider/Consumer) skipped
+        expect(map.has('ThemeContext')).toBe(false)
+        expect(map.has('ThemeContext.Provider')).toBe(false)
+        expect(map.has('ThemeContext.Consumer')).toBe(false)
+
+        // Discriminated union drops `| never` and simplifies `true | false` -> `boolean`
+        const banner = map.get('Banner')!
+        expect(banner.props.find((p) => p.name === 'onDismiss')?.type).toBe('() => void')
+        expect(banner.props.find((p) => p.name === 'dismissible')?.type).toBe('boolean')
+
+        // Dependent generic constraint preserved as `keyof T`
+        const dataList = map.get('DataList')!
+        expect(dataList.typeParameters).toEqual([
+          { name: 'T', constraint: '{ id: string }' },
+          { name: 'K', constraint: 'keyof T', default: 'keyof T' },
+        ])
+
+        // Polymorphic Box reports deferred ComponentPropsWithoutRef<T> in inherits
+        const box = map.get('Box')!
+        expect(box.inherits).toEqual([
+          expect.objectContaining({ name: 'ComponentPropsWithoutRef<T>', package: '@types/react' }),
+        ])
+
+        // Inline @example preserves relative indentation & subcomponent inherits @category
+        const card = map.get('Card')!
+        expect(card.examples?.[0]?.code).toBe('<Card>\n  <Card.Body />\n</Card>')
+        expect(map.get('Card.Body')?.category).toBe('Layout')
+      } finally {
+        fs.rmSync(tempRoot, { recursive: true, force: true })
+      }
+    }, 30_000)
   })
 })

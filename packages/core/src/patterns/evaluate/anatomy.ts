@@ -1275,8 +1275,50 @@ export function evaluateAnatomy(options: {
         )
 
         for (const propCandidates of propBranches) {
-          if (evaluateSlotCandidates(childSpec, propCandidates).failed) {
+          const matchedInProp = childSpec.strictSlots ? new Set<CompositionNode>() : undefined
+
+          if (evaluateSlotCandidates(childSpec, propCandidates, matchedInProp).failed) {
             return { matched: false, violations: [], skippedMissing: 0 }
+          }
+
+          if (
+            childSpec.strictSlots &&
+            matchedInProp &&
+            propCandidates.length > matchedInProp.size
+          ) {
+            const unexpected = propCandidates.filter((c) => !matchedInProp.has(c))
+
+            if (unexpected.length > 0) {
+              if (!collectViolations) {
+                return { matched: false, violations: [], skippedMissing: 0 }
+              }
+
+              const labels = [...new Set(unexpected.map((u) => nodeLabel(u)))]
+              const propLabel = [...childSpec.inProp].join('|')
+              const relatedLocations: RelatedLocation[] = []
+
+              for (
+                let u = 0;
+                u < unexpected.length && relatedLocations.length < MAX_RELATED_LOCS;
+                u++
+              ) {
+                if (unexpected[u].sourceLoc) {
+                  relatedLocations.push({
+                    message: `unexpected element <${nodeLabel(unexpected[u])}> in prop "${propLabel}"`,
+                    sourceLoc: unexpected[u].sourceLoc!,
+                  })
+                }
+              }
+
+              pushViolation({
+                message:
+                  childSpec.message ??
+                  `${rootLabel} prop "${propLabel}" contains unexpected element(s): ${labels.join(', ')}.`,
+                ...(childSpec.suggestion !== undefined ? { suggestion: childSpec.suggestion } : {}),
+                ...(relatedLocations.length > 0 ? { relatedLocations } : {}),
+                slotCallerScope: buildMissingSlotCallerScope(childSpec),
+              })
+            }
           }
         }
 

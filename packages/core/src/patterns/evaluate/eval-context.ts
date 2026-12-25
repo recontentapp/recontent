@@ -1,3 +1,4 @@
+import { ComponentInfo } from '../../introspection/model.js'
 import { DocToken } from '../../snapshot/doc-token.js'
 import { matchesGlobList } from '../spec/glob.js'
 import {
@@ -58,6 +59,10 @@ export type EvaluatePatternsOptions = {
   patternConfig?: PatternConfig
   /** Optional DS tokens enabling `validTokens` validation and token-aware `tokenOnlyStyles` suggestions/fixes. */
   tokens?: readonly DocToken[]
+  /** Optional introspected components enabling literal default prop matching (e.g. `Button` defaulting to `variant="primary"`). */
+  components?: readonly ComponentInfo[]
+  /** Optional target-level notes from plugin annotations / snapshots (e.g. Tailwind `resetDefaults`). */
+  notes?: readonly string[]
   suppressedFingerprints?: ReadonlySet<string>
   /**
    * True when evaluating a partial subset of project files (e.g. a single-file or subdirectory

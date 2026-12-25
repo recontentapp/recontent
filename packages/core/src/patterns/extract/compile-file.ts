@@ -5,6 +5,7 @@ import {
   type IgnoreDirective,
 } from '../evaluate/ignore-directives.js'
 import { buildLineStarts } from '../evaluate/line-index.js'
+import { CompositionNode } from '../spec/model.js'
 import { NameMatcher } from '../spec/selector.js'
 import {
   AstNode,
@@ -14,6 +15,7 @@ import {
 } from './ast-helpers.js'
 import { createExpressionCompiler } from './compile-expr.js'
 import { indexModuleDeclarations } from './compile-index.js'
+import { extractStylexNodes } from './extract-styles.js'
 import {
   CompiledComponentDef,
   ExtractionDiagnostics,
@@ -69,7 +71,7 @@ export function compileFile(options: {
   isLazyBarrel?: boolean
   onFileScan?: (filePath: string, scan: FileImportScan) => void
   preparsed?: ParseResult
-}): { fileIndex: FileIndex; directives: IgnoreDirective[] } | null {
+}): { fileIndex: FileIndex; directives: IgnoreDirective[]; styleNodes: CompositionNode[] } | null {
   const {
     filePath,
     code,
@@ -146,6 +148,11 @@ export function compileFile(options: {
 
   // Non-JSX files (.ts/.js barrels) need no JSX IR compilation; discard AST immediately.
   if (!isJsxFile) {
+    const styleNodes =
+      !isLazyBarrel && code.includes('@stylexjs/stylex')
+        ? extractStylexNodes(filePath, code, program)
+        : []
+
     return {
       fileIndex: {
         filePath,
@@ -161,6 +168,7 @@ export function compileFile(options: {
         looseJsx: [],
       },
       directives,
+      styleNodes,
     }
   }
 
@@ -337,6 +345,11 @@ export function compileFile(options: {
 
   sweepUnvisitedJsx(program, new Set())
 
+  const styleNodes =
+    !isLazyBarrel && code.includes('@stylexjs/stylex')
+      ? extractStylexNodes(filePath, code, program)
+      : []
+
   return {
     fileIndex: {
       filePath,
@@ -352,5 +365,6 @@ export function compileFile(options: {
       looseJsx,
     },
     directives,
+    styleNodes,
   }
 }

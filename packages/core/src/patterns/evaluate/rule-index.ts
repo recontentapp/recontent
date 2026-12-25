@@ -1,6 +1,7 @@
 import { formatSelectorBrief } from '../spec/authoring.js'
 import { compileGlob } from '../spec/glob.js'
 import {
+  ChildMatchDepth,
   CompositionNode,
   PatternNode,
   PatternRule,
@@ -613,31 +614,62 @@ export function compileRulesIndex(
                 const childWhen = compileSelector(childSel)
                 const parentMatch = compileSelector(parentSel)
                 const childStopAt = childNode.stopAt ? compileSelector(childNode.stopAt) : undefined
-                const matchAncestorQueryIdx = registerAncestorQuery(parentMatch, childStopAt)
-                const syntheticRule: PatternRule = {
-                  id: 'anatomy-owned',
-                  severity: effectiveOwnedSeverity,
-                  message:
-                    childNode.message ?? `${childLabel} must be rendered inside ${parentLabel}.`,
-                  ...(childNode.suggestion !== undefined
-                    ? { suggestion: childNode.suggestion }
-                    : {}),
-                  when: childSel,
-                  assert: {
-                    kind: 'requiresAncestor',
-                    match: parentSel,
-                    ...(childNode.stopAt ? { stopAt: childNode.stopAt } : {}),
-                  },
+                const useParentCheck =
+                  childNode.depth !== 'descendant' && childNode.inProp === undefined
+
+                if (useParentCheck) {
+                  const parentDepth: ChildMatchDepth =
+                    childNode.depth === 'immediate' ? 'immediate' : 'semantic'
+                  registerParentSelector(parentMatch)
+                  const syntheticRule: PatternRule = {
+                    id: 'anatomy-owned',
+                    severity: effectiveOwnedSeverity,
+                    message:
+                      childNode.message ?? `${childLabel} must be rendered inside ${parentLabel}.`,
+                    ...(childNode.suggestion !== undefined
+                      ? { suggestion: childNode.suggestion }
+                      : {}),
+                    when: childSel,
+                    assert: {
+                      kind: 'requiresParent',
+                      match: parentSel,
+                      depth: parentDepth,
+                    },
+                  }
+                  indexBySelector(childWhen, {
+                    pattern,
+                    rule: syntheticRule,
+                    severity: effectiveOwnedSeverity,
+                    when: childWhen,
+                    match: parentMatch,
+                  })
+                } else {
+                  const matchAncestorQueryIdx = registerAncestorQuery(parentMatch, childStopAt)
+                  const syntheticRule: PatternRule = {
+                    id: 'anatomy-owned',
+                    severity: effectiveOwnedSeverity,
+                    message:
+                      childNode.message ?? `${childLabel} must be rendered inside ${parentLabel}.`,
+                    ...(childNode.suggestion !== undefined
+                      ? { suggestion: childNode.suggestion }
+                      : {}),
+                    when: childSel,
+                    assert: {
+                      kind: 'requiresAncestor',
+                      match: parentSel,
+                      ...(childNode.stopAt ? { stopAt: childNode.stopAt } : {}),
+                    },
+                  }
+                  indexBySelector(childWhen, {
+                    pattern,
+                    rule: syntheticRule,
+                    severity: effectiveOwnedSeverity,
+                    when: childWhen,
+                    match: parentMatch,
+                    matchAncestorQueryIdx,
+                    ...(childStopAt ? { stopAt: childStopAt } : {}),
+                  })
                 }
-                indexBySelector(childWhen, {
-                  pattern,
-                  rule: syntheticRule,
-                  severity: effectiveOwnedSeverity,
-                  when: childWhen,
-                  match: parentMatch,
-                  matchAncestorQueryIdx,
-                  ...(childStopAt ? { stopAt: childStopAt } : {}),
-                })
               }
 
               registerOwned(childNode)

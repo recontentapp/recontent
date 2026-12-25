@@ -192,7 +192,7 @@ const TW_COLOR_RE =
 const TW_BG_RE =
   /\bbg-\[(?:#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color)\([^)]+\))\]/gi
 const TW_SPACING_RE =
-  /\b(?:p|px|py|pt|pr|pb|pl|ps|pe|m|mx|my|mt|mr|mb|ml|ms|me|gap|gap-x|gap-y|space-x|space-y|w|h|min-w|max-w|min-h|max-h)-\[-?(?:[1-9]\d*(?:\.\d+)?|0?\.\d+)(?:px|rem|em)\]/gi
+  /\b(?:p|px|py|pt|pr|pb|pl|ps|pe|m|mx|my|mt|mr|mb|ml|ms|me|gap|gap-x|gap-y|space-x|space-y)-\[-?(?:[1-9]\d*(?:\.\d+)?|0?\.\d+)(?:px|rem|em)\]/gi
 const TW_RADIUS_RE = /\brounded(?:-[a-z]+)?-\[(?:[1-9]\d*(?:\.\d+)?|0?\.\d+)(?:px|rem|em)\]/gi
 const TW_TYPOGRAPHY_RE =
   /\b(?:text|leading|tracking)-\[(?:[1-9]\d*(?:\.\d+)?|0?\.\d+)(?:px|rem|em)\]/gi
@@ -210,6 +210,23 @@ const TW_PATTERNS: readonly [InlineStyleProperty, RegExp][] = [
 ]
 
 const CSS_VAR_CALL_RE = /var\(\s*(--[a-zA-Z0-9_-]+)/gi
+const TW_VAR_RE =
+  /(?:^|[\s:])[a-z][a-z0-9-]*(?:-\[var\(\s*(--[a-zA-Z0-9_-]+)|-\(\s*(--[a-zA-Z0-9_-]+)\s*\))/gi
+const TW_DEFAULT_COLOR_RE =
+  /(?:^|[\s:])((?:bg|text|border|ring|outline|fill|stroke|accent|caret|decoration|divide)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-(?:50|100|200|300|400|500|600|700|800|900|950))(?=$|[\s/])/g
+const TW_DEFAULT_TEXT_RE =
+  /(?:^|[\s:])(text-(?:xs|sm|base|lg|xl|2xl|3xl|4xl|5xl|6xl|7xl|8xl|9xl))(?=$|[\s/])/g
+const TW_DEFAULT_RADIUS_RE =
+  /(?:^|[\s:])(rounded(?:-[trblse]{1,2})?-(?:xs|sm|md|lg|xl|2xl|3xl|4xl))(?=$|\s)/g
+const TW_DEFAULT_SHADOW_RE = /(?:^|[\s:])(shadow-(?:2xs|xs|sm|md|lg|xl|2xl))(?=$|[\s/])/g
+const TW_DEFAULT_FONT_RE = /(?:^|[\s:])(font-(?:sans|serif|mono))(?=$|\s)/g
+const TW_DEFAULT_PATTERNS: readonly ['color' | 'text' | 'radius' | 'shadow' | 'font', RegExp][] = [
+  ['color', TW_DEFAULT_COLOR_RE],
+  ['text', TW_DEFAULT_TEXT_RE],
+  ['radius', TW_DEFAULT_RADIUS_RE],
+  ['shadow', TW_DEFAULT_SHADOW_RE],
+  ['font', TW_DEFAULT_FONT_RE],
+]
 const VANILLA_EXTRACT_CALLEES = new Set(['style', 'styleVariants', 'globalStyle', 'recipe'])
 
 function extractCssVarRefs(
@@ -429,12 +446,92 @@ export function detectTailwindArbitraryOccurrences(
       occurrences.push({
         category,
         property: match[0],
+        source: 'tailwind',
         sourceLoc: formatLoc(filePath, lineStarts, baseOffset + match.index),
       })
     }
   }
 
   return occurrences
+}
+
+/**
+ * Extracts CSS custom property references from Tailwind v3/v4 arbitrary or shorthand classes:
+ * `bg-[var(--system-colors-bad)]`, `text-(--color-bad)`, `h-(--my-height)`.
+ */
+export function extractTailwindCssVarRefs(
+  className: string,
+  baseOffset: number,
+  filePath: string,
+  lineStarts: readonly number[],
+): CssVarReference[] {
+  if (!className.includes('--')) {
+    return []
+  }
+
+  const refs: CssVarReference[] = []
+  TW_VAR_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+
+  while ((match = TW_VAR_RE.exec(className)) !== null) {
+    const varName = match[1] ?? match[2]
+
+    if (!varName) {
+      continue
+    }
+
+    const tokenOffset =
+      match[0].startsWith(' ') ||
+      match[0].startsWith('\t') ||
+      match[0].startsWith('\n') ||
+      match[0].startsWith(':')
+        ? match.index + 1
+        : match.index
+    refs.push({
+      name: varName,
+      kind: 'css-var',
+      property: 'className',
+      sourceLoc: formatLoc(filePath, lineStarts, baseOffset + tokenOffset),
+    })
+  }
+
+  return refs
+}
+
+/**
+ * Extracts Tailwind default-scale utility candidates (e.g. `bg-blue-500`, `text-sm`) so
+ * `validTokens` can flag them when the corresponding namespace is disabled via `resetDefaults`.
+ */
+export function detectTailwindDefaultUtilityRefs(
+  className: string,
+  baseOffset: number,
+  filePath: string,
+  lineStarts: readonly number[],
+): CssVarReference[] {
+  if (!className.includes('-')) {
+    return []
+  }
+
+  const refs: CssVarReference[] = []
+
+  for (const [namespace, re] of TW_DEFAULT_PATTERNS) {
+    re.lastIndex = 0
+    let match: RegExpExecArray | null
+
+    while ((match = re.exec(className)) !== null) {
+      const utility = match[1]
+      const relOffset = match.index + (match[0].length - utility.length)
+      refs.push({
+        name: utility,
+        kind: 'tailwind-default',
+        tailwindNamespace: namespace,
+        property: 'className',
+        sourceLoc: formatLoc(filePath, lineStarts, baseOffset + relOffset),
+      })
+    }
+  }
+
+  return refs
 }
 
 function classifyStylePropValues(key: string, val: string | number): InlineStyleProperty[] {
@@ -1074,6 +1171,306 @@ export function extractVanillaExtractNodes(
 
         return
       }
+    }
+
+    walkAstChildren(node, visitAst)
+  }
+
+  visitAst(program)
+
+  return nodes
+}
+
+function isStylexConditionKey(key: string): boolean {
+  return key === 'default' || key.startsWith(':') || key.startsWith('@')
+}
+
+function isKnownStylePropertyKey(key: string): boolean {
+  return (
+    COLOR_PROP_KEY_RE.test(key) ||
+    BG_PROP_KEY_RE.test(key) ||
+    SPACING_PROP_KEY_RE.test(key) ||
+    RADIUS_PROP_KEY_RE.test(key) ||
+    TYPOGRAPHY_PROP_KEY_RE.test(key) ||
+    SHADOW_PROP_KEY_RE.test(key) ||
+    BORDER_PROP_KEY_RE.test(key)
+  )
+}
+
+/**
+ * Extracts style declarations and StyleX `vars.*` token references from `stylex.create(...)`
+ * calls in `.tsx`/`.jsx`/`.ts`/`.js` files.
+ */
+export function extractStylexNodes(
+  filePath: string,
+  code: string,
+  program: AstNode,
+): CompositionNode[] {
+  const stylexNamespaces = new Set<string>()
+  const stylexCreateAliases = new Set<string>()
+  const stylexVarObjects = new Set<string>()
+
+  // Collect `@stylexjs/stylex` bindings and `.stylex` token variable imports
+  for (const stmt of program.body ?? []) {
+    if (stmt?.type !== 'ImportDeclaration') {
+      continue
+    }
+
+    const spec = typeof stmt.source?.value === 'string' ? stmt.source.value : ''
+
+    if (spec === '@stylexjs/stylex') {
+      for (const s of stmt.specifiers ?? []) {
+        if (s.type === 'ImportNamespaceSpecifier' || s.type === 'ImportDefaultSpecifier') {
+          if (s.local?.name) {
+            stylexNamespaces.add(s.local.name)
+          }
+        } else if (s.type === 'ImportSpecifier') {
+          const importedName = s.imported?.name ?? s.imported?.value
+
+          if (importedName === 'create' && s.local?.name) {
+            stylexCreateAliases.add(s.local.name)
+          }
+        }
+      }
+    } else if (/\.stylex(?:\.[cm]?[jt]s)?$/i.test(spec) || /\/stylex\/tokens\b/i.test(spec)) {
+      for (const s of stmt.specifiers ?? []) {
+        if (s.local?.name) {
+          stylexVarObjects.add(s.local.name)
+        }
+      }
+    }
+  }
+
+  if (stylexNamespaces.size === 0 && stylexCreateAliases.size === 0) {
+    return []
+  }
+
+  const lineStarts = buildLineStarts(code)
+  const nodes: CompositionNode[] = []
+
+  function recordStylexMemberRef(
+    val: AstNode,
+    cssPropKey: string,
+    sourceLoc: string,
+    outRefs: CssVarReference[],
+  ): void {
+    const unwrapped = unwrapExpression(val)
+
+    if (!unwrapped) {
+      return
+    }
+
+    if (unwrapped.type === 'ConditionalExpression') {
+      recordStylexMemberRef(unwrapped.consequent, cssPropKey, sourceLoc, outRefs)
+      recordStylexMemberRef(unwrapped.alternate, cssPropKey, sourceLoc, outRefs)
+
+      return
+    }
+
+    if (unwrapped.type === 'LogicalExpression') {
+      if (unwrapped.operator === '&&') {
+        recordStylexMemberRef(unwrapped.right, cssPropKey, sourceLoc, outRefs)
+      } else {
+        recordStylexMemberRef(unwrapped.left, cssPropKey, sourceLoc, outRefs)
+        recordStylexMemberRef(unwrapped.right, cssPropKey, sourceLoc, outRefs)
+      }
+
+      return
+    }
+
+    if (
+      unwrapped.type === 'MemberExpression' &&
+      !unwrapped.computed &&
+      unwrapped.object?.type === 'Identifier' &&
+      unwrapped.property?.type === 'Identifier'
+    ) {
+      const objName = unwrapped.object.name
+
+      if (stylexVarObjects.has(objName) || objName === 'vars') {
+        outRefs.push({
+          name: `vars.${unwrapped.property.name}`,
+          kind: 'stylex-var',
+          property: cssPropKey,
+          sourceLoc,
+        })
+      }
+    }
+  }
+
+  function recordDeclaration(cssPropKey: string, val: AstNode, propNode: AstNode): void {
+    const sourceLoc = formatLoc(filePath, lineStarts, propNode.start ?? val.start ?? 0)
+    const lits = extractStaticStyleLiterals(val)
+    const cssVarReferences: CssVarReference[] = []
+    recordStylexMemberRef(val, cssPropKey, sourceLoc, cssVarReferences)
+
+    const classified =
+      lits.length > 0
+        ? classifyStylePropertyEntry(cssPropKey, lits, sourceLoc)
+        : { matchedByCategory: new Map<InlineStyleProperty, string[]>(), cssVarReferences: [] }
+
+    cssVarReferences.push(...classified.cssVarReferences)
+
+    if (classified.matchedByCategory.size > 0 || cssVarReferences.length > 0) {
+      const categories = [...classified.matchedByCategory.keys()]
+      const firstValues =
+        categories.length > 0 ? classified.matchedByCategory.get(categories[0])! : []
+      const displayVal =
+        firstValues.length > 0
+          ? firstValues.join(' | ')
+          : cssVarReferences.length > 0
+            ? cssVarReferences[0].name
+            : lits.map(String).join(' | ')
+
+      nodes.push({
+        kind: 'html',
+        tag: 'style',
+        ...(categories.length > 0
+          ? {
+              inlineStyleProperties: categories,
+              inlineStyleOccurrences: categories.map((category) => ({
+                category,
+                property: cssPropKey,
+                value: classified.matchedByCategory.get(category)!.join(' | '),
+                sourceLoc,
+              })),
+            }
+          : {}),
+        ...(cssVarReferences.length > 0 ? { cssVarReferences } : {}),
+        styleSignature: `${cssPropKey}:${displayVal}`,
+        sourceLoc,
+        children: [],
+      })
+    }
+  }
+
+  function walkStyleBlock(rawNode: AstNode | null | undefined, inheritedCssProp?: string): void {
+    const obj = unwrapExpression(rawNode)
+
+    if (!obj || typeof obj !== 'object') {
+      return
+    }
+
+    if (obj.type === 'ArrowFunctionExpression' || obj.type === 'FunctionExpression') {
+      if (obj.body?.type === 'BlockStatement') {
+        walkStatements(obj.body, (stmt) => {
+          if (stmt.type === 'FunctionDeclaration' || stmt.type === 'ClassDeclaration') {
+            return false
+          }
+
+          if (stmt.type === 'ReturnStatement') {
+            walkStyleBlock(stmt.argument, inheritedCssProp)
+
+            return false
+          }
+
+          return undefined
+        })
+      } else {
+        walkStyleBlock(obj.body, inheritedCssProp)
+      }
+
+      return
+    }
+
+    if (obj.type === 'ConditionalExpression') {
+      walkStyleBlock(obj.consequent, inheritedCssProp)
+      walkStyleBlock(obj.alternate, inheritedCssProp)
+
+      return
+    }
+
+    if (obj.type === 'LogicalExpression') {
+      if (obj.operator === '&&') {
+        walkStyleBlock(obj.right, inheritedCssProp)
+      } else {
+        walkStyleBlock(obj.left, inheritedCssProp)
+        walkStyleBlock(obj.right, inheritedCssProp)
+      }
+
+      return
+    }
+
+    if (obj.type !== 'ObjectExpression' || !Array.isArray(obj.properties)) {
+      return
+    }
+
+    for (const prop of obj.properties) {
+      if (prop.type === 'SpreadElement') {
+        walkStyleBlock(prop.argument, inheritedCssProp)
+        continue
+      }
+
+      if (prop.type !== 'Property') {
+        continue
+      }
+
+      const key = getPropertyKeyName(prop)
+      const val = unwrapExpression(prop.value)
+
+      if (!key || !val) {
+        continue
+      }
+
+      if (val.type === 'ObjectExpression') {
+        // StyleX supports both selector blocks (`':hover': { color: '#fff' }`) and
+        // property-level condition maps (`color: { default: '#fff', ':hover': '#000' }`).
+        const nextInherited =
+          inheritedCssProp ??
+          (isKnownStylePropertyKey(key) && !isStylexConditionKey(key) ? key : undefined)
+        walkStyleBlock(val, nextInherited)
+        continue
+      }
+
+      if (val.type === 'ArrowFunctionExpression' || val.type === 'FunctionExpression') {
+        walkStyleBlock(val, inheritedCssProp)
+        continue
+      }
+
+      const effectiveProp = inheritedCssProp ?? key
+      recordDeclaration(effectiveProp, val, prop)
+    }
+  }
+
+  function isStylexCreateCall(node: AstNode): boolean {
+    const callee = node.callee
+
+    if (callee?.type === 'Identifier') {
+      return stylexCreateAliases.has(callee.name)
+    }
+
+    return (
+      callee?.type === 'MemberExpression' &&
+      !callee.computed &&
+      callee.object?.type === 'Identifier' &&
+      stylexNamespaces.has(callee.object.name) &&
+      callee.property?.type === 'Identifier' &&
+      callee.property.name === 'create'
+    )
+  }
+
+  function visitAst(node: AstNode | null | undefined): void {
+    if (!node || typeof node !== 'object') {
+      return
+    }
+
+    if (
+      node.type === 'CallExpression' &&
+      isStylexCreateCall(node) &&
+      Array.isArray(node.arguments)
+    ) {
+      const arg0 = unwrapExpression(node.arguments[0])
+
+      if (arg0?.type === 'ObjectExpression' && Array.isArray(arg0.properties)) {
+        for (const prop of arg0.properties) {
+          if (prop.type === 'Property') {
+            walkStyleBlock(prop.value)
+          } else if (prop.type === 'SpreadElement') {
+            walkStyleBlock(prop.argument)
+          }
+        }
+      }
+
+      return
     }
 
     walkAstChildren(node, visitAst)

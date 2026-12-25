@@ -61,7 +61,7 @@ export default defineConfig({
     expect(markdown).toContain(
       "- Don't use `{colors.system-color-legacy}`: Use system.color.accent.",
     )
-    expect(markdown).toContain("- Don't use `Legacy`: Use \\`Button\\`")
+    expect(markdown).toContain("- Don't use `Legacy`: Use `Button`")
     expect(markdown).not.toContain('Source:')
     expect(markdown).not.toContain('Generated from')
   })

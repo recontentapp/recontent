@@ -256,6 +256,37 @@ export function introspect(options: {
   }
 
   components.sort((a, b) => a.name.localeCompare(b.name))
+
+  // Subcomponents without an explicit `@category` inherit their parent component's category
+  // (e.g. `Card.Body` inherits from `Card`; `Modal.Header` inherits from `Modal.Root`).
+  if (!checkOnly) {
+    const categoryByName = new Map<string, string>()
+
+    for (const comp of components) {
+      if (comp.category) {
+        categoryByName.set(comp.name, comp.category)
+      }
+    }
+
+    for (const comp of components) {
+      if (comp.category || !comp.name.includes('.')) {
+        continue
+      }
+
+      const segments = comp.name.split('.')
+
+      for (let len = segments.length - 1; len >= 1; len--) {
+        const prefix = segments.slice(0, len).join('.')
+        const inherited = categoryByName.get(prefix) ?? categoryByName.get(`${prefix}.Root`)
+
+        if (inherited) {
+          comp.category = inherited
+          break
+        }
+      }
+    }
+  }
+
   const types = checkOnly ? [] : finishTypes(analysis, components)
 
   if (!checkOnly) {

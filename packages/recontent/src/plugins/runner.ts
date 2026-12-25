@@ -158,6 +158,9 @@ export async function runPlugins(
   options: RunPluginsOptions,
 ): Promise<RunPluginsResult> {
   const failures: string[] = []
+  const blockedByIntrospectionNames: string[] = []
+  const blockedByGuidesNames: string[] = []
+  const blockedByPatternsNames: string[] = []
   const plugins = sortPlugins(config.plugins).filter((plugin) => {
     const blockedByIntrospection =
       options.introspectionError !== undefined && consumesIntrospection(plugin)
@@ -165,19 +168,32 @@ export async function runPlugins(
     const blockedByPatterns = options.patternsError !== undefined && consumesPatterns(plugin)
 
     if (blockedByIntrospection) {
-      failures.push(`[${plugin.name}] ${options.introspectionError}`)
+      blockedByIntrospectionNames.push(plugin.name)
     }
 
     if (blockedByGuides) {
-      failures.push(`[${plugin.name}] ${options.guidesError}`)
+      blockedByGuidesNames.push(plugin.name)
     }
 
     if (blockedByPatterns) {
-      failures.push(`[${plugin.name}] ${options.patternsError}`)
+      blockedByPatternsNames.push(plugin.name)
     }
 
     return !blockedByIntrospection && !blockedByGuides && !blockedByPatterns
   })
+
+  if (blockedByIntrospectionNames.length > 0 && options.introspectionError !== undefined) {
+    failures.push(`[${blockedByIntrospectionNames.join(', ')}] ${options.introspectionError}`)
+  }
+
+  if (blockedByGuidesNames.length > 0 && options.guidesError !== undefined) {
+    failures.push(`[${blockedByGuidesNames.join(', ')}] ${options.guidesError}`)
+  }
+
+  if (blockedByPatternsNames.length > 0 && options.patternsError !== undefined) {
+    failures.push(`[${blockedByPatternsNames.join(', ')}] ${options.patternsError}`)
+  }
+
   const annotations = collectPluginAnnotations(config, options.root)
   const watchFiles = new Set<string>()
   const base: PluginContext = {

@@ -487,16 +487,18 @@ Activate themes at runtime:
 ### Layout
 
 - **Box**: Neutral layout container primitive.
-- **Card**: Structured content surface with flat \`CardHeader\`, \`CardBody\`, and \`CardFooter\` slots.
-- **CardBody**: Primary body slot for a \`Card\`.
-- **CardFooter**: Footer action slot for a \`Card\`.
-- **CardHeader**: Header slot for a \`Card\`.
+- **Card**: Structured content surface with flat `CardHeader`, `CardBody`, and `CardFooter` slots.
+- **CardBody**: Primary body slot for a `Card`.
+- **CardFooter**: Footer action slot for a `Card`.
+- **CardHeader**: Header slot for a `Card`.
 - **Stack**: Flex layout primitive for arranging items along a single axis.
 
 ### Overlay
 
-- **Dialog**: Modal overlay dialog composed of \`Dialog.Header\`, \`Dialog.Body\`, and \`Dialog.Footer\`.
+- **Dialog**: Modal overlay dialog composed of `Dialog.Header`, `Dialog.Body`, and `Dialog.Footer`.
 - **Popover**: Lightweight anchored floating panel.
+
+### Other
 
 - **Dialog.Body**
 - **Dialog.Footer**
@@ -517,7 +519,7 @@ Run `recontent inspect components <Name>` for props, usage and examples.
 - **No Nested Dialog** (`no-nested-dialog`, recommended): Do not nest a Dialog inside another Dialog.
   - Rules: [error] Do not nest a Dialog inside another Dialog.
 - **Raw HTML & Token Style Guardrails** (`raw-html-guardrails`, _action_, required): Prevents raw interactive HTML controls, un-tokenized hardcoded styles, and unknown/deprecated CSS token variables.
-  - Rules: [warning] Use design system components instead of raw \<{tag}\> elements.; [warning] Avoid hardcoded color, background, spacing, or radius values; use design tokens.; [error] Use valid, non-deprecated design system CSS custom properties.
+  - Rules: [warning] Use design system components instead of raw \<button, dialog\> elements.; [warning] Avoid hardcoded color, background, spacing, or radius values; use design tokens.; [error] Use valid, non-deprecated design system CSS custom properties.
 - **Sticker Placement** (`sticker-placement`, _data-display_, recommended): Keeps decorative Sticker labels restrained and out of dialog action footers.
   - Avoid when: Action footers — Stickers are decorative badges, not interactive triggers.
   - Rules: [warning] Avoid placing Sticker badges inside Dialog.Footer.; [info] Keep at most two Sticker badges per Card to avoid visual clutter.
@@ -532,11 +534,11 @@ Run `recontent inspect patterns <id>` for full pattern details, and `recontent c
 
 ### Hooks & APIs
 
-- **useDataGrid hook** (`use-data-grid`): Server-side sorting, pagination, column visibility, and row selection with \`useDataGrid\`.
+- **useDataGrid hook** (`use-data-grid`): Server-side sorting, pagination, column visibility, and row selection with `useDataGrid`.
 
 ### Patterns
 
-- **Toast notifications** (`toast`): Imperative toast API (\`toast.success\`, \`toast.error\`, \`toast.promise\`) and placement rules.
+- **Toast notifications** (`toast`): Imperative toast API (`toast.success`, `toast.error`, `toast.promise`) and placement rules.
 - **Form conventions** (`forms`): Layout, validation timing, required markers, and error handling rules for forms.
 
 Run `recontent inspect guides <id>` for the full guide.

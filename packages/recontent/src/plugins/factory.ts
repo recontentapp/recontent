@@ -27,13 +27,16 @@ export function outputPlugin<Options extends { outDir: string }>(
   validate?: (ctx: PluginContext) => PluginDiagnostic[],
   annotate?: (ctx: PluginAnnotationContext) => PluginAnnotation,
 ): RecontentPlugin {
+  const normalizedOutDir = posixNormalize(options.outDir)
+
   return {
     name,
+    outDir: normalizedOutDir,
     dependsOn,
     ...(annotate ? { annotate } : {}),
     ...(validate ? { validate } : {}),
     generate: (ctx) => {
-      const outDir = posixNormalize(options.outDir)
+      const outDir = normalizedOutDir
 
       return generate(ctx, options).map((file) => {
         const joined = posixNormalize(posixJoin(outDir, file.filename))

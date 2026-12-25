@@ -508,6 +508,10 @@ export function extractCompositionFromFiles(
       if (compiled) {
         fileIndices.set(filePath, compiled.fileIndex)
         directives.push(...compiled.directives)
+
+        if (compiled.styleNodes.length > 0) {
+          roots.push(...compiled.styleNodes)
+        }
       }
     }
   }

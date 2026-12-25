@@ -521,12 +521,19 @@ function componentLines(components: ComponentInfo[], options: { packageName?: st
   }
 
   const groups = groupByCategory(active)
+  const hasCategories = groups.some((g) => g.category !== undefined)
   // Headings only where the components have categories: a flat list stays flat.
-  const lines = groups.flatMap(({ category, components: members }) => [
-    ...(category ? [`### ${escapeText(category)}`, ''] : []),
-    ...members.map(bullet),
-    ...(category ? [''] : []),
-  ])
+  // When both categorized and uncategorized components exist, place uncategorized under "Other"
+  // so they don't appear visually inside the last category heading.
+  const lines = groups.flatMap(({ category, components: members }) => {
+    const heading = category ?? (hasCategories ? 'Other' : undefined)
+
+    return [
+      ...(heading ? [`### ${escapeText(heading)}`, ''] : []),
+      ...members.map(bullet),
+      ...(heading ? [''] : []),
+    ]
+  })
 
   if (lines.at(-1) === '') {
     lines.pop()
@@ -726,7 +733,21 @@ function patternLines(
 
     if (activeRules.length > 0) {
       const ruleSummaries = activeRules
-        .map(({ rule, severity }) => `[${severity}] ${escapeText(rule.message)}`)
+        .map(({ rule, severity }) => {
+          let message = rule.message
+
+          if (rule.assert.kind === 'noRawHtml' && message.includes('{tag}')) {
+            const tags = Array.isArray(rule.assert.tags)
+              ? rule.assert.tags
+              : Object.keys(rule.assert.tags)
+
+            if (tags.length > 0) {
+              message = message.replaceAll('{tag}', tags.join(', '))
+            }
+          }
+
+          return `[${severity}] ${escapeText(message)}`
+        })
         .join('; ')
       lines.push(`  - Rules: ${ruleSummaries}`)
     }

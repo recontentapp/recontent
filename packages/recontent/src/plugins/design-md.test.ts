@@ -333,7 +333,7 @@ describe('components', () => {
     const md = render(withComponents)
     expect(md).not.toContain('- **Spacer**')
     expect(md).toContain("- Don't use `Spacer`: Use `Button`.")
-    expect(md).toContain("- Don't use `Row`: Use \\`Stack\\`.")
+    expect(md).toContain("- Don't use `Row`: Use `Stack`.")
   })
 
   test('nothing is added when the context has no components', () => {
@@ -378,7 +378,7 @@ describe('components', () => {
 
   test('categories become headings, uncategorized components come last, and experimental ones say so', () => {
     expect(render(detailedCtx)).toContain(
-      '## Components\n\n### Actions\n\n- **Button**\n\n### Overlays\n\n- **Dialog** (experimental): Modal window.\n\n- **Stack**\n\nRun',
+      '## Components\n\n### Actions\n\n- **Button**\n\n### Overlays\n\n- **Dialog** (experimental): Modal window.\n\n### Other\n\n- **Stack**\n\nRun',
     )
   })
 
@@ -470,7 +470,7 @@ describe('guides in DESIGN.md', () => {
 
     expect(md).toContain('Query tokens, props, types and guides on demand')
     expect(md).toContain(
-      '## Guides\n\n### Patterns\n\n- **Toast API** (`toast`): Use \\`toast.success()\\` for feedback.\n\nRun `recontent inspect guides <id> --from @acme/ds` for the full guide.',
+      '## Guides\n\n### Patterns\n\n- **Toast API** (`toast`): Use `toast.success()` for feedback.\n\nRun `recontent inspect guides <id> --from @acme/ds` for the full guide.',
     )
     expect(md).toContain("- Don't use guide `legacy-alerts`: Use the Toast API guide instead.")
   })

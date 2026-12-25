@@ -3,10 +3,14 @@ import path from 'node:path'
 
 import {
   ComponentInfo,
+  NodeSelector,
   NormalizedIntrospectionConfig,
   PatternConfig,
+  PatternNode,
   PatternSpec,
   Snapshot,
+  isAncestorConditionObject,
+  visitPatternRuleAssertions,
 } from '@recontentapp/core'
 import { DISCOVERABLE_CONFIG_NAMES, DsComponentImport, DsImportRoot } from '@recontentapp/core/node'
 
@@ -252,6 +256,56 @@ export function addIntrospectionDsIdentity(options: {
   }
 }
 
+function collectSelectorComponentNames(
+  target: Set<string>,
+  selector: NodeSelector | undefined,
+): void {
+  if (!selector) {
+    return
+  }
+
+  if (selector.component !== undefined) {
+    const list = Array.isArray(selector.component) ? selector.component : [selector.component]
+
+    for (const item of list) {
+      if (item.endsWith('.*')) {
+        const prefix = item.slice(0, -2)
+
+        if (prefix) {
+          target.add(prefix)
+        }
+      } else if (item) {
+        target.add(item)
+      }
+    }
+  }
+
+  for (const sub of selector.anyOf ?? []) {
+    collectSelectorComponentNames(target, sub)
+  }
+}
+
+function collectAnatomyStopAtComponents(target: Set<string>, node: PatternNode | undefined): void {
+  if (!node) {
+    return
+  }
+
+  collectSelectorComponentNames(target, node.stopAt)
+  collectSelectorComponentNames(target, node.condition?.descendants?.stopAt)
+
+  if (node.condition?.ancestor && isAncestorConditionObject(node.condition.ancestor)) {
+    collectSelectorComponentNames(target, node.condition.ancestor.stopAt)
+  }
+
+  if (node.condition?.notAncestor && isAncestorConditionObject(node.condition.notAncestor)) {
+    collectSelectorComponentNames(target, node.condition.notAncestor.stopAt)
+  }
+
+  for (const child of node.children ?? []) {
+    collectAnatomyStopAtComponents(target, child)
+  }
+}
+
 /**
  * Adds pattern-referenced, transparent, and boundary component names into `knownDsComponents`
  * and computes final `effectiveDsSpecifiers` / arrays for `extractCompositionFromFiles`.
@@ -272,6 +326,30 @@ export function finalizeDsIdentity(
   for (const pattern of allPatterns) {
     for (const comp of pattern.relatedComponents) {
       state.knownDsComponents.add(comp)
+    }
+
+    // `stopAt` boundaries are excluded from `relatedComponents`, but still need DS identity
+    // resolution when checking projects without `introspection`.
+    collectAnatomyStopAtComponents(state.knownDsComponents, pattern.anatomy)
+
+    for (const rule of pattern.rules) {
+      collectSelectorComponentNames(state.knownDsComponents, rule.condition?.descendants?.stopAt)
+
+      if (rule.condition?.ancestor && isAncestorConditionObject(rule.condition.ancestor)) {
+        collectSelectorComponentNames(state.knownDsComponents, rule.condition.ancestor.stopAt)
+      }
+
+      if (rule.condition?.notAncestor && isAncestorConditionObject(rule.condition.notAncestor)) {
+        collectSelectorComponentNames(state.knownDsComponents, rule.condition.notAncestor.stopAt)
+      }
+
+      visitPatternRuleAssertions(rule, {
+        onSelector(sel, role) {
+          if (role === 'stopAt') {
+            collectSelectorComponentNames(state.knownDsComponents, sel)
+          }
+        },
+      })
     }
   }
 

@@ -7591,9 +7591,7 @@
         "CardHeader",
         "CardBody",
         "CardFooter",
-        "Button",
-        "Popover",
-        "Dialog"
+        "Button"
       ],
       "anatomy": {
         "slot": "root",
@@ -7720,8 +7718,7 @@
         "Button",
         "Dialog.Header",
         "Dialog.Body",
-        "Dialog.Footer",
-        "Popover"
+        "Dialog.Footer"
       ],
       "anatomy": {
         "slot": "root",

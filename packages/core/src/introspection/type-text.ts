@@ -378,13 +378,28 @@ export function typeParametersOf(
   }
 
   return parameters.map((parameter) => {
-    const constraint = parameter.getConstraint()
-    const fallback = parameter.getDefault()
+    const decl = parameter.symbol?.declarations?.find(ts.isTypeParameterDeclaration)
+    const astConstraint = decl?.constraint?.getText().replaceAll(/\s+/g, ' ').trim()
+    const astDefault = decl?.default?.getText().replaceAll(/\s+/g, ' ').trim()
+    const constraint =
+      astConstraint ??
+      (() => {
+        const resolved = parameter.getConstraint()
+
+        return resolved ? render(resolved) : undefined
+      })()
+    const fallback =
+      astDefault ??
+      (() => {
+        const resolved = parameter.getDefault()
+
+        return resolved ? render(resolved) : undefined
+      })()
 
     return {
       name: parameter.symbol.name,
-      ...(constraint ? { constraint: render(constraint) } : {}),
-      ...(fallback ? { default: render(fallback) } : {}),
+      ...(constraint ? { constraint } : {}),
+      ...(fallback ? { default: fallback } : {}),
     }
   })
 }

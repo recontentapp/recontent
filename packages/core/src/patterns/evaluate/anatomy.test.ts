@@ -1073,4 +1073,88 @@ describe('Pattern anatomy enforcement & ownership', () => {
       invalid.some((f) => f.patternId === 'card-mixed-strict' && f.message.includes('Button')),
     ).toBe(false)
   })
+
+  test('strictSlots on inProp anatomy slots and ownedByParent parent-scoped check in partialScope', () => {
+    const { tree } = extractCompositionFromFiles({
+      files: {
+        'Demo.tsx': `
+          import { Dialog, Button, Card, Modal } from 'design-system'
+          export function Demo() {
+            return (
+              <>
+                <Dialog trigger={<Button>Ok</Button>} />
+                <Dialog trigger={<div>Bad trigger</div>} />
+                <Card>
+                  <Card.Footer>
+                    <Modal.Header.Badge>Orphan</Modal.Header.Badge>
+                  </Card.Footer>
+                </Card>
+              </>
+            )
+          }
+        `,
+      },
+      dsSpecifiers: ['design-system'],
+    })
+
+    const dialogPattern = definePattern({
+      id: 'dialog-trigger',
+      anatomy: {
+        component: 'Dialog',
+        severity: 'warning',
+        children: [
+          {
+            slot: 'trigger',
+            component: 'Button',
+            inProp: 'trigger',
+            cardinality: '0..1',
+            depth: 'immediate',
+            strictSlots: true,
+          },
+        ],
+      },
+      rules: [],
+    })
+
+    const modalPattern = definePattern({
+      id: 'modal-owned',
+      anatomy: {
+        component: 'Modal.Root',
+        severity: 'warning',
+        children: [
+          {
+            slot: 'header',
+            component: 'Modal.Header',
+            cardinality: '1',
+            children: [
+              {
+                slot: 'badge',
+                component: 'Modal.Header.Badge',
+                cardinality: '0..1',
+                ownedByParent: true,
+              },
+            ],
+          },
+        ],
+      },
+      rules: [],
+    })
+
+    const report = evaluatePatterns({
+      tree,
+      patterns: [dialogPattern, modalPattern],
+      partialScope: true,
+    })
+
+    // Line 7 `trigger={<div>Bad trigger</div>}` flagged; line 6 `trigger={<Button>}` clean
+    const triggerFindings = report.findings.filter((f) => f.patternId === 'dialog-trigger')
+    expect(triggerFindings.map((f) => f.line)).toEqual([7])
+    expect(triggerFindings[0]?.message).toContain(
+      'prop "trigger" contains unexpected element(s): div',
+    )
+
+    // Line 10 `<Modal.Header.Badge>` inside `<Card.Footer>` caught even in partialScope!
+    const ownedFindings = report.findings.filter((f) => f.ruleId === 'anatomy-owned')
+    expect(ownedFindings.map((f) => f.line)).toEqual([10])
+  })
 })

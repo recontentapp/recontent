@@ -975,4 +975,182 @@ describe('Style extraction, Tailwind arbitrary values & token matching', () => {
       "font-family:'Arial'",
     ])
   })
+
+  test('StyleX extraction, composite CSS sub-vars, and Tailwind v4 @theme/var/resetDefaults conformance', () => {
+    const tokens: DocToken[] = [
+      {
+        layer: 'ref',
+        path: 'ref.color.gray.500',
+        name: '500',
+        type: 'color',
+        cssVar: '--ref-color-gray-500',
+        values: { default: '#71717a' },
+      },
+      {
+        layer: 'system',
+        path: 'system.colors.destructive',
+        name: 'destructive',
+        type: 'color',
+        cssVar: '--system-colors-destructive',
+        usage: [
+          { target: 'tailwind', syntax: 'bg-destructive' },
+          { target: 'tailwind', syntax: 'text-destructive' },
+          { target: 'stylex', syntax: 'vars.systemColorsDestructive' },
+        ],
+        values: { default: '#dc2626' },
+      },
+      {
+        layer: 'system',
+        path: 'system.colors.legacyAccent',
+        name: 'legacyAccent',
+        type: 'color',
+        deprecated: 'Use system.colors.destructive instead.',
+        cssVar: '--system-colors-legacyAccent',
+        usage: [{ target: 'stylex', syntax: 'vars.systemColorsLegacyAccent' }],
+        values: { default: '#0ea5e9' },
+      },
+      {
+        layer: 'system',
+        path: 'system.spacing',
+        name: 'spacing',
+        type: 'dimension',
+        cssVar: '--system-spacing',
+        usage: [{ target: 'tailwind', syntax: 'p-* / gap-* (base unit)' }],
+        values: { default: '0.25rem' },
+      },
+      {
+        layer: 'system',
+        path: 'system.radius.md',
+        name: 'md',
+        type: 'dimension',
+        cssVar: '--system-radius-md',
+        usage: [{ target: 'tailwind', syntax: 'rounded-md' }],
+        values: { default: '6px' },
+      },
+      {
+        layer: 'system',
+        path: 'system.typography.body',
+        name: 'body',
+        type: 'typography',
+        cssVar: '--system-typography-body',
+        usage: [{ target: 'tailwind', syntax: 'text-body' }],
+        values: { default: 'font-size: 14px' },
+      },
+    ]
+
+    const files: Record<string, string> = {
+      'StylexDemo.tsx': `
+        import * as stylex from '@stylexjs/stylex'
+        import { vars } from './generated/stylex/tokens.stylex'
+        const styles = stylex.create({
+          bad: {
+            backgroundColor: '#dc2626',
+            padding: '13px',
+            color: { default: vars.systemColorsLegacyAccent, ':hover': '#ffffff' },
+          },
+          dyn: (w: string) => ({ width: w, borderRadius: '10px', borderColor: vars.systemColorsTypo }),
+        })
+        export function StylexDemo() { return <div {...stylex.props(styles.bad)} /> }
+      `,
+      'TailwindDemo.tsx': `
+        export function TailwindDemo() {
+          return (
+            <div className="bg-[#dc2626] p-[16px] rounded-[6px] w-[28rem] bg-blue-500 text-sm bg-[var(--system-colors-missing)] text-(--color-missing) text-body" />
+          )
+        }
+      `,
+      'app.css': `
+        .ok {
+          font-family: var(--system-typography-body-font-family);
+          color: var(--color-destructive);
+        }
+        .bad {
+          color: var(--color-missing);
+        }
+      `,
+    }
+
+    const pattern = definePattern({
+      id: 'guardrails',
+      rules: [
+        {
+          id: 'token-only',
+          severity: 'warning',
+          assert: {
+            kind: 'tokenOnlyStyles',
+            properties: ['color', 'background', 'spacing', 'radius'],
+          },
+          message: 'Use tokens',
+        },
+        {
+          id: 'valid-tokens',
+          severity: 'error',
+          assert: { kind: 'validTokens', checkDeprecated: true },
+          message: 'Invalid token',
+        },
+      ],
+    })
+
+    const { tree } = extractCompositionFromFiles({ files })
+    const report = evaluatePatterns({
+      tree,
+      patterns: [pattern],
+      tokens,
+      notes: ['Tailwind default scales are reset for: color, text.'],
+    })
+
+    // StyleX: catches hardcoded values, dynamic style function, deprecated & unknown vars.*
+    const sxFindings = report.findings.filter((f) => f.file === 'StylexDemo.tsx')
+    expect(
+      sxFindings.some((f) => f.ruleId === 'token-only' && f.styleProperty === 'backgroundColor'),
+    ).toBe(true)
+    expect(sxFindings.some((f) => f.ruleId === 'token-only' && f.styleProperty === 'padding')).toBe(
+      true,
+    )
+    expect(
+      sxFindings.some((f) => f.ruleId === 'token-only' && f.styleProperty === 'borderRadius'),
+    ).toBe(true)
+    expect(
+      sxFindings.some(
+        (f) => f.ruleId === 'valid-tokens' && f.styleValue === 'vars.systemColorsLegacyAccent',
+      ),
+    ).toBe(true)
+    expect(
+      sxFindings.some(
+        (f) => f.ruleId === 'valid-tokens' && f.styleValue === 'vars.systemColorsTypo',
+      ),
+    ).toBe(true)
+
+    // Tailwind: prefers Tailwind utilities, computes p-[16px] -> p-4, ignores w-[28rem], catches var()/(--)/resetDefaults
+    const twFindings = report.findings.filter((f) => f.file === 'TailwindDemo.tsx')
+    expect(twFindings.find((f) => f.styleProperty === 'bg-[#dc2626]')?.suggestion).toContain(
+      'bg-destructive',
+    )
+    expect(twFindings.find((f) => f.styleProperty === 'rounded-[6px]')?.suggestion).toContain(
+      'rounded-md',
+    )
+    expect(twFindings.find((f) => f.styleProperty === 'p-[16px]')?.suggestion).toContain('p-4')
+    expect(twFindings.some((f) => f.styleProperty === 'w-[28rem]')).toBe(false)
+    expect(
+      twFindings.some((f) => f.ruleId === 'valid-tokens' && f.styleValue === 'bg-blue-500'),
+    ).toBe(true)
+    expect(twFindings.some((f) => f.ruleId === 'valid-tokens' && f.styleValue === 'text-sm')).toBe(
+      true,
+    )
+    expect(
+      twFindings.some((f) => f.ruleId === 'valid-tokens' && f.styleValue === 'text-body'),
+    ).toBe(false)
+    expect(
+      twFindings.some(
+        (f) => f.ruleId === 'valid-tokens' && f.styleValue === '--system-colors-missing',
+      ),
+    ).toBe(true)
+    expect(
+      twFindings.some((f) => f.ruleId === 'valid-tokens' && f.styleValue === '--color-missing'),
+    ).toBe(true)
+
+    // CSS: composite sub-var & @theme var valid; unknown @theme var flagged
+    const cssFindings = report.findings.filter((f) => f.file === 'app.css')
+    expect(cssFindings.map((f) => f.styleValue)).toEqual(['--color-missing'])
+  })
 })

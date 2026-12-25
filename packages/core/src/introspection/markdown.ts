@@ -188,10 +188,13 @@ function inheritsLine(
 
     return `${code(type)} (${propCount({ props })}: ${names}${props.length > COLLAPSED_NAMES ? ', …' : ''})`
   })
-  const groups = inherits.map(
-    (group) =>
-      `${code(group.name)} (${propCount(group)}${group.package ? ` from ${group.package}` : ''})`,
-  )
+  const groups = inherits.map((group) => {
+    if (group.props.length === 0) {
+      return group.package ? `${code(group.name)} (from ${group.package})` : code(group.name)
+    }
+
+    return `${code(group.name)} (${propCount(group)}${group.package ? ` from ${group.package}` : ''})`
+  })
 
   return `Also accepts: ${[...shared, ...groups].join(', ')}`
 }

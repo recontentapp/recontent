@@ -1,8 +1,30 @@
 const MARKDOWN_SPECIAL_RE = /[\\`*_[\]<>|]/g
+const INLINE_CODE_SPAN_RE = /`([^`\r\n]+)`/g
 
-/** Escapes `text` so Markdown renders it literally; line breaks become `newline`. */
+/**
+ * Escapes `text` so Markdown renders it literally while preserving balanced single-line
+ * inline code spans (`` `foo` ``); line breaks become `newline`.
+ */
 export function escapeText(text: string, newline = ' '): string {
-  return text.replaceAll(MARKDOWN_SPECIAL_RE, '\\$&').replaceAll(/\r?\n/g, newline)
+  const out: string[] = []
+  let lastIndex = 0
+  INLINE_CODE_SPAN_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+
+  while ((match = INLINE_CODE_SPAN_RE.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      out.push(text.slice(lastIndex, match.index).replaceAll(MARKDOWN_SPECIAL_RE, '\\$&'))
+    }
+
+    out.push(`\`${match[1].replaceAll('|', '\\|')}\``)
+    lastIndex = match.index + match[0].length
+  }
+
+  if (lastIndex < text.length) {
+    out.push(text.slice(lastIndex).replaceAll(MARKDOWN_SPECIAL_RE, '\\$&'))
+  }
+
+  return out.join('').replaceAll(/\r?\n/g, newline)
 }
 
 function codeSpan(text: string, escapePipe: boolean): string {

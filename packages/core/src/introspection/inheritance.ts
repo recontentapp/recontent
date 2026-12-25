@@ -326,3 +326,122 @@ export function pickedKeys(analysis: Analysis, propsTypes: Iterable<ts.Type>): S
 
   return keys
 }
+
+const DEFERRED_POLY_WRAPPERS = new Set([
+  'ComponentPropsWithoutRef',
+  'ComponentPropsWithRef',
+  'ComponentProps',
+])
+
+/**
+ * Finds deferred polymorphic library props (e.g. `Omit<ComponentPropsWithoutRef<T>, ...>`)
+ * that `checker.getPropertiesOfType()` cannot materialize while `T` is an unresolved generic.
+ */
+export function deferredLibraryInherits(
+  analysis: Analysis,
+  propsTypes: Iterable<ts.Type>,
+): InheritedProps[] {
+  const { checker } = analysis
+  const found = new Map<string, InheritedProps>()
+  const seen = new Set<unknown>()
+
+  function isLibrary(symbol: ts.Symbol): boolean {
+    return (
+      !symbol.declarations?.length ||
+      symbol.declarations.every((declaration) => isExternal(analysis, declaration.getSourceFile()))
+    )
+  }
+
+  function fromDeclarations(symbol: ts.Symbol): void {
+    for (const declaration of symbol.declarations ?? []) {
+      if (ts.isTypeAliasDeclaration(declaration)) {
+        fromNode(declaration.type)
+      } else if (ts.isInterfaceDeclaration(declaration) || ts.isClassLike(declaration)) {
+        for (const clause of declaration.heritageClauses ?? []) {
+          clause.types.forEach(fromNode)
+        }
+      }
+    }
+  }
+
+  function fromNode(node: ts.Node): void {
+    if (ts.isParenthesizedTypeNode(node)) {
+      return fromNode(node.type)
+    }
+
+    if (ts.isIntersectionTypeNode(node) || ts.isUnionTypeNode(node)) {
+      return node.types.forEach(fromNode)
+    }
+
+    if (!ts.isTypeReferenceNode(node) && !ts.isExpressionWithTypeArguments(node)) {
+      return
+    }
+
+    const name = ts.isTypeReferenceNode(node) ? node.typeName : node.expression
+    const sym = checker.getSymbolAtLocation(name)
+
+    if (!sym) {
+      return
+    }
+
+    const symbol = resolveAlias(checker, sym)
+
+    if (isLibrary(symbol)) {
+      const args = node.typeArguments ?? []
+
+      if (DEFERRED_POLY_WRAPPERS.has(symbol.name) && args[0]) {
+        const argType = checker.getTypeFromTypeNode(args[0])
+
+        if ((argType.flags & ts.TypeFlags.TypeParameter) !== 0) {
+          const rendered = `${symbol.name}<${args[0].getText()}>`
+          const declFile = symbol.declarations?.[0]?.getSourceFile().fileName
+          const pkg = declFile ? packageOf(declFile) : undefined
+
+          if (!found.has(rendered)) {
+            found.set(rendered, {
+              name: rendered,
+              ...(pkg ? { package: pkg } : {}),
+              props: [],
+            })
+          }
+
+          return
+        }
+      }
+
+      if (TRANSPARENT.has(symbol.name) && args[0]) {
+        fromNode(args[0])
+      }
+    } else if (!seen.has(symbol)) {
+      seen.add(symbol)
+      fromDeclarations(symbol)
+    }
+  }
+
+  function fromType(type: ts.Type): void {
+    if (seen.has(type)) {
+      return
+    }
+
+    seen.add(type)
+    const alias = type.aliasSymbol
+
+    if (alias) {
+      if (!isLibrary(alias)) {
+        fromDeclarations(alias)
+      } else if (TRANSPARENT.has(alias.name) && type.aliasTypeArguments?.[0]) {
+        fromType(type.aliasTypeArguments[0])
+      }
+    } else if (type.isUnionOrIntersection()) {
+      type.types.forEach(fromType)
+    } else if (type.symbol && !isLibrary(type.symbol)) {
+      fromDeclarations(type.symbol)
+    }
+  }
+
+  for (const type of propsTypes) {
+    fromType(type)
+  }
+
+  return [...found.values()].toSorted(compareOrigins)
+}

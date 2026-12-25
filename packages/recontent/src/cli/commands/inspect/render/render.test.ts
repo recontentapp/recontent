@@ -438,7 +438,7 @@ describe('renderComponents', () => {
     })
     const childComp = component('Parent.Item', {
       sourceFilePath: 'src/ParentItem.tsx',
-      props: [prop('gap', { declaredIn: 'BaseProps' })],
+      props: [prop('id'), prop('gap', { declaredIn: 'BaseProps' })],
     })
     const parentChildDetail = renderComponents([parentComp, childComp], {
       format: 'markdown',
@@ -449,6 +449,20 @@ describe('renderComponents', () => {
     expect(parentChildDetail).toContain(
       'Next: `recontent inspect components Parent --props label` · `recontent inspect types BaseProps`',
     )
+
+    // Wrapper components whose only props come from a shared type keep them inline instead of hiding all props.
+    const wrapperOnlyShared = component('WrapperBadge', {
+      sourceFilePath: 'src/WrapperBadge.tsx',
+      props: [prop('gap', { declaredIn: 'BaseProps' })],
+    })
+    const wrapperDetail = renderComponents([wrapperOnlyShared], {
+      format: 'markdown',
+      summary: false,
+      types: [sharedBase],
+      shared: sharedDeclarations([compA, wrapperOnlyShared]),
+    })
+    expect(wrapperDetail).toContain('| `gap` |')
+    expect(wrapperDetail).not.toContain('Also accepts: `BaseProps`')
   })
 })
 
