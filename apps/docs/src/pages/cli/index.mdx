@@ -11,14 +11,14 @@ The `recontent` CLI scaffolds config files, builds plugin outputs, inspects toke
 recontent [options] <command>
 ```
 
-| Command                   | Description                                                                                    |
-| ------------------------- | ---------------------------------------------------------------------------------------------- |
-| [`init`](/cli/init)       | Scaffold a `recontent.config.ts` and configure coding agents.                                  |
-| [`build`](/cli/build)     | Run the configured plugins and write their output.                                             |
-| [`check`](/cli/check)     | Check TSX, JSX, CSS, and vanilla-extract files against composition patterns and design tokens. |
-| [`diff`](/cli/diff)       | Compare the config's tokens, components, types, and patterns against a previous git revision.  |
-| [`inspect`](/cli/inspect) | Browse the tokens, components, types, guides, and patterns the project defines.                |
-| [`mcp`](/cli/mcp)         | Serve the design system and UI conformance checks to coding agents over MCP.                   |
+| Command                   | Description                                                                                   |
+| ------------------------- | --------------------------------------------------------------------------------------------- |
+| [`init`](/cli/init)       | Scaffold a `recontent.config.ts` and configure coding agents.                                 |
+| [`build`](/cli/build)     | Run the configured plugins and write their output.                                            |
+| [`check`](/cli/check)     | Check TSX, JSX and CSS files against composition patterns and design tokens.                  |
+| [`diff`](/cli/diff)       | Compare the config's tokens, components, types, and patterns against a previous git revision. |
+| [`inspect`](/cli/inspect) | Browse the tokens, components, types, guides, and patterns the project defines.               |
+| [`mcp`](/cli/mcp)         | Serve the design system and UI conformance checks to coding agents over MCP.                  |
 
 Running `recontent` with no arguments prints help, equivalent to `recontent --help`.
 
@@ -63,10 +63,10 @@ Any other value causes an error.
 
 ## Exit codes
 
-| Code | Meaning                                                                                                                                                                         |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`  | Success, or help and version output.                                                                                                                                            |
-| `1`  | Failure: `check` violations or pattern errors, `build` or `diff` errors, broken project or `--fail-on-undocumented` in `inspect`, existing file in `init`, or bad `mcp` config. |
-| `2`  | `inspect` found no match for the requested path, name, id, category, type, theme, or pattern; or `check` encountered a usage, config, snapshot, baseline, or git error.         |
+| Code | Meaning                                                                                                                                                                                                                                                      |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `0`  | Success, or help and version output.                                                                                                                                                                                                                         |
+| `1`  | Failure: `check` violations, pattern errors, or `--fail-on-stale-baseline`; `build` errors or `--check` drift; `diff` errors or `--fail-on-breaking`; broken project or `--fail-on-undocumented` in `inspect`; existing file in `init`; or bad `mcp` config. |
+| `2`  | `inspect` found no match for the requested path, name, id, category, type, theme, or pattern; or `check` encountered a usage, config, snapshot, baseline, or git error.                                                                                      |
 
-Warnings never change the exit code.
+Warnings never change the exit code unless explicitly configured (for example `recontent check --fail-on warning` or `--max-warnings`).

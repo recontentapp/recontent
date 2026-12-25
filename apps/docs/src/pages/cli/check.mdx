@@ -1,6 +1,6 @@
 ---
 title: 'check'
-description: 'Check TSX, JSX, CSS, and vanilla-extract files against composition patterns, anatomies, and design tokens.'
+description: 'Check TSX, JSX, and CSS files against composition patterns, anatomies, and design tokens.'
 ---
 
 # check
@@ -15,27 +15,27 @@ Supports the [global options](/cli#global-options) `-c`, `--cwd`, and `--log-lev
 
 ## Arguments and options
 
-| Option                                      | Default | Description                                                                                                                                                                              |
-| ------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `[paths...]`                                | project | Files or directories to check relative to `--cwd`. Defaults to the config root (or `--cwd` with `--from`).                                                                               |
-| `--from <package\|file>`                    | none    | Check against a published snapshot package or file instead of a config file. Conflicts with `-c/--config`.                                                                               |
-| `--format <format>`                         | `text`  | Output format: `text`, `summary`, `json`, or `sarif`.                                                                                                                                    |
-| `--fail-on <level>`                         | `error` | Minimum severity that triggers exit `1`: `error`, `warning`, or `info`.                                                                                                                  |
-| `--max-warnings <n>`                        | none    | Exit `1` when warning count exceeds non-negative integer `n`.                                                                                                                            |
-| `--quiet`                                   | `false` | Hide warnings and info findings from output (they still count toward `--fail-on` and `--max-warnings`).                                                                                  |
-| `--ignore-pattern <glob>`                   | none    | Repeatable glob pattern anchored to `--cwd` to exclude files. Supports `!` negation.                                                                                                     |
-| `--pattern <id>`                            | none    | Repeatable pattern ID filter. Unknown IDs exit `2` with close suggestions.                                                                                                               |
-| `--rule <id>`                               | none    | Repeatable rule filter (`ruleId` or `patternId/ruleId`, including synthetic `anatomy` and `anatomy-owned`).                                                                              |
-| `--baseline <file>`                         | none    | Suppress violations listed in a baseline file.                                                                                                                                           |
-| `--write-baseline <file>`                   | none    | Write current violations to a baseline file. Conflicts with `--baseline`, `--prune-baseline`, `--fail-on-stale-baseline`, `--affected`, `--affected-files`, `--quiet`, `--format sarif`. |
-| `--prune-baseline <file>`                   | none    | Remove stale in-scope entries from an existing baseline file. Same conflicts as `--write-baseline`.                                                                                      |
-| `--fail-on-stale-baseline`                  | `false` | Exit `1` when `--baseline` contains stale entries. Requires `--baseline`.                                                                                                                |
-| `--report-unused-ignore-directives [level]` | `off`   | Report unused or unknown inline ignore directives as `warning` (default when flag is present) or `error`.                                                                                |
-| `--affected [git-ref]`                      | none    | Evaluate the full import graph and report findings affected by git changes since `git-ref` (default `HEAD`).                                                                             |
-| `--affected-files <file>`                   | none    | Repeatable changed seed files evaluated with the full import graph. Conflicts with `--affected`.                                                                                         |
-| `--stats`                                   | `false` | Print file counts, inlining diagnostics, and per-phase timings (`stderr` in `text`, embedded in `json`/`sarif`).                                                                         |
-| `--explain`                                 | `false` | Print each finding's structural tree path in `text` output.                                                                                                                              |
-| `--no-cache`                                | `false` | Disable the introspection cache and `.recontent/import-edges.json`. Allowed alongside `--from`.                                                                                          |
+| Option                                      | Default           | Description                                                                                                                                                                              |
+| ------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `[paths...]`                                | `--cwd` / project | Files or directories to check relative to `--cwd`. Defaults to `--cwd` (or the config root when you pass `-c/--config` explicitly or `--cwd` is outside the config root).                |
+| `--from <package\|file>`                    | none              | Check against a published snapshot package or file instead of a config file. Conflicts with `-c/--config`.                                                                               |
+| `--format <format>`                         | `text`            | Output format: `text`, `summary`, `json`, or `sarif`.                                                                                                                                    |
+| `--fail-on <level>`                         | `error`           | Minimum severity that triggers exit `1`: `error`, `warning`, or `info`.                                                                                                                  |
+| `--max-warnings <n>`                        | none              | Exit `1` when warning count exceeds non-negative integer `n`.                                                                                                                            |
+| `--quiet`                                   | `false`           | Hide warnings and info findings from output (they still count toward `--fail-on` and `--max-warnings`).                                                                                  |
+| `--ignore-pattern <glob>`                   | none              | Repeatable glob pattern anchored to `--cwd` to exclude files. Supports `!` negation.                                                                                                     |
+| `--pattern <id>`                            | none              | Repeatable pattern ID filter. Unknown IDs exit `2` with close suggestions.                                                                                                               |
+| `--rule <id>`                               | none              | Repeatable rule filter (`ruleId` or `patternId/ruleId`, including synthetic `anatomy` and `anatomy-owned`).                                                                              |
+| `--baseline <file>`                         | none              | Suppress violations listed in a baseline file.                                                                                                                                           |
+| `--write-baseline <file>`                   | none              | Write current violations to a baseline file. Conflicts with `--baseline`, `--prune-baseline`, `--fail-on-stale-baseline`, `--affected`, `--affected-files`, `--quiet`, `--format sarif`. |
+| `--prune-baseline <file>`                   | none              | Remove stale in-scope entries from an existing baseline file. Same conflicts as `--write-baseline`.                                                                                      |
+| `--fail-on-stale-baseline`                  | `false`           | Exit `1` when `--baseline` contains stale entries. Requires `--baseline`.                                                                                                                |
+| `--report-unused-ignore-directives [level]` | `off`             | Report unused or unknown inline ignore directives as `off`, `warning` (default when flag is present), or `error`.                                                                        |
+| `--affected [git-ref]`                      | none              | Evaluate the full import graph and report findings affected by git changes since `git-ref` (default `HEAD`).                                                                             |
+| `--affected-files <file>`                   | none              | Repeatable changed seed files evaluated with the full import graph. Conflicts with `--affected`.                                                                                         |
+| `--stats`                                   | `false`           | Print file counts, inlining diagnostics, and per-phase timings (`stderr` in `text`, embedded in `json`/`sarif`).                                                                         |
+| `--explain`                                 | `false`           | Print each finding's structural tree path in `text` output.                                                                                                                              |
+| `--no-cache`                                | `false`           | Disable the introspection cache and `.recontent/import-edges.json`. Allowed alongside `--from`.                                                                                          |
 
 ## Checked files and ignore precedence
 
@@ -79,7 +79,7 @@ raw-html-guardrails/no-raw-html-controls  warning       3      1
 Files: 3 parsed, 0 skipped, 13 ignored (3 collected)
 Ignored directories: 1
 Skipped dot directories: 1 (.storybook)
-Inlined nodes: 1 / 1,000,000
+Inlined nodes: 1 total (peak 1 / 50,000 per root)
 Timings: config 45ms, introspection 2ms (cached), collect 2ms, cache 31ms, extract 11ms, evaluate 5ms
 DS coverage: 40% — 5 patterns, 14 rules + 2 anatomy (96ms)
 ```

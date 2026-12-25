@@ -280,6 +280,7 @@ const system = defineSystemTokens({
 const noNestedDialog = definePattern({
   id: 'no-nested-dialog',
   description: 'Do not nest a Dialog inside another Dialog.',
+  tags: ['overlay'],
   severity: 'error',
   when: 'Dialog',
   assert: { kind: 'forbidsDescendant', match: 'Dialog' },
@@ -302,6 +303,9 @@ export default defineConfig({
     await server.request('initialize', INITIALIZE)
 
     expect(text(await server.call('list_patterns'))).toContain('`no-nested-dialog`')
+    const taggedPatterns = text(await server.call('list_patterns', { tags: ['overlay'] }))
+    expect(taggedPatterns).toContain('`no-nested-dialog`')
+    expect(taggedPatterns).not.toContain('`no-raw-button`')
     expect(text(await server.call('get_patterns', { ids: ['no-nested-dialog'] }))).toContain(
       'Do not nest a Dialog inside another Dialog.',
     )

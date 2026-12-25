@@ -15,6 +15,7 @@ const INPUT_BAYS = [
     file: 'recontent.config.ts',
     code: lines(`import { defineConfig, defineReferenceTokens, defineSystemTokens, tokens } from "recontent";
 import { contrast, css, designMd, docs, inspect, tailwind } from "recontent/plugins";
+import { patterns } from "./patterns";
 
 const ref = defineReferenceTokens({
   color: { blue: tokens.generateColorScale({ base: "#2563eb" }) },
@@ -32,6 +33,7 @@ export default defineConfig({
   tokens: { ref, system },
   introspection: { entry: "src/components/index.ts", importPath: "@acme/ds" },
   guides: "docs/guides",
+  patterns,
   plugins: [
     css({ outDir: "src/styles" }),
     tailwind({ outDir: "src/styles", theme: { color: system.color } }),
@@ -43,10 +45,43 @@ export default defineConfig({
 });`),
   },
   {
+    id: 'patterns',
+    kind: 'ts' as const,
+    language: 'ts' as const,
+    file: 'patterns.ts',
+    code: lines(`import { createPatternHelpers } from "recontent";
+import type * as DS from "./src/components";
+
+const { definePattern, definePatterns } = createPatternHelpers<typeof DS>();
+
+export const patterns = definePatterns({
+  patterns: [
+    definePattern({
+      id: "ui-guardrails",
+      description: "Enforce design system controls and tokens across UI files.",
+      rules: [
+        {
+          id: "no-raw-button",
+          severity: "warning",
+          assert: { kind: "noRawHtml", tags: { button: "Button" } },
+          message: "Use <Button> instead of raw <button> elements.",
+        },
+        {
+          id: "token-only-styles",
+          severity: "error",
+          assert: { kind: "tokenOnlyStyles", properties: ["color", "background"] },
+          message: "Use design system tokens instead of hardcoded colors.",
+        },
+      ],
+    }),
+  ],
+});`),
+  },
+  {
     id: 'button',
     kind: 'tsx' as const,
     language: 'ts' as const,
-    file: 'src/components/Button.tsx',
+    file: 'Button.tsx',
     code: lines(`/**
  * Triggers an action.
  *
@@ -66,7 +101,7 @@ export function PrimaryButton(props: ButtonProps) {}`),
     id: 'guide',
     kind: 'md' as const,
     language: 'md' as const,
-    file: 'docs/guides/toast.md',
+    file: 'toast.md',
     code: lines(`---
 title: Toast notifications
 category: Patterns
@@ -79,8 +114,32 @@ Call \`toast.success("Saved")\` after mutations instead of rendering inline aler
 
 const OUTPUT_BAYS = [
   {
+    id: 'check',
+    label: 'check',
+    kind: 'sh' as const,
+    language: 'sh' as const,
+    code: lines(`$ recontent check --affected origin/main
+
+warning[ui/no-raw-button]: Use <Button> instead of <button>.
+  --> src/pages/Billing.tsx:18:7
+    |
+ 18 |       <button onClick={save}>Save</button>
+    |       ^^^^^^^^^^^^^^^^^^^^^^^
+    = help: Use <Button> instead.
+
+error[ui/token-only-styles]: Avoid hardcoded colors.
+  --> src/pages/Billing.tsx:22:21
+    |
+ 22 |       <div className="bg-[#ef4444] p-4">
+    |                       ^^^^^^^^^^^^
+    = help: Use a design token class or CSS variable.
+
+✗ 2 problems (1 error, 1 warning) · 84% DS coverage (94ms)`),
+    error: '1 error, 1 warning in 1 affected file (exit 1)',
+  },
+  {
     id: 'inspect',
-    label: 'recontent inspect',
+    label: 'inspect',
     kind: 'sh' as const,
     language: 'sh' as const,
     code: lines(`$ recontent inspect components Button
@@ -99,9 +158,13 @@ Prefer a link when the click only navigates.
 
 | Prop | Type | Default | Required | Notes |
 | --- | --- | --- | --- | --- |
-| \`label\` | \`string\` | — | yes | |
+| \`label\` | \`string\` | - | yes | |
 | \`loading\` | \`boolean\` | \`false\` | no | |
 | \`variant\` | \`"primary" \\| "ghost"\` | \`"primary"\` | no | |
+
+### Patterns
+
+- \`ui-guardrails\` (required) · \`destructive-confirm-dialog\` (recommended)
 
 Also accepts: \`ButtonHTMLAttributes\` (288 props from @types/react)`),
   },
@@ -126,25 +189,28 @@ Also accepts: \`ButtonHTMLAttributes\` (288 props from @types/react)`),
   },
   {
     id: 'mcp',
-    label: 'recontent mcp',
+    label: 'mcp',
     kind: 'sh' as const,
     language: 'sh' as const,
     code: lines(`$ recontent mcp
 
-# MCP stdio server ready (8 read-only tools)
+# MCP stdio server ready (11 read-only tools)
 
 → get_design_system_overview()
 → get_tokens({ layer: "system", theme: "dark" })
 → list_components({ category: "Actions" })
 → get_components({ names: ["Button"] })
-→ get_component_types({ names: ["ButtonProps"] })
+→ get_component_types({ names: ["SelectOption"] })
 → list_guides({ category: "Patterns" })
 → get_guides({ ids: ["toast"] })
+→ list_patterns({ components: ["Dialog"] })
+→ get_patterns({ ids: ["destructive-confirm-dialog"] })
+→ check_ui({ paths: ["src/App.tsx"] })
 → search_design_system({ queries: ["danger", "#ef4444"] })`),
   },
   {
     id: 'diff',
-    label: 'recontent diff',
+    label: 'diff',
     kind: 'sh' as const,
     language: 'sh' as const,
     code: lines(`$ recontent diff origin/main --fail-on-breaking
@@ -160,8 +226,15 @@ Also accepts: \`ButtonHTMLAttributes\` (288 props from @types/react)`),
 ## Breaking (1)
 
 - \`Button\`
-  - **prop** \`variant\`: removed value \`"ghost"\``),
-    error: '2 breaking changes found (exit 1)',
+  - **prop** \`variant\`: removed value \`"ghost"\`
+
+# Patterns
+
+## Breaking (1)
+
+- \`destructive-confirm-dialog\`
+  - **rule** \`dialog-footer-single-primary\`: severity \`warning\` -> \`error\``),
+    error: '3 breaking changes found (exit 1)',
   },
 ] as const
 
@@ -169,24 +242,30 @@ const FAULTS = [
   {
     id: '01',
     title: 'Drifting tokens',
-    text: 'Values duplicated across CSS, Tailwind, TypeScript constants, and Figma silently fall out of sync.',
+    text: 'Values copied across CSS, Tailwind, TypeScript constants, and Figma silently fall out of sync.',
     tone: 'blue',
   },
   {
     id: '02',
     title: 'Stale component docs',
-    text: 'Separate docs sites and wikis go out of date the week after someone writes them.',
+    text: 'Separate docs sites and wikis go out of date the week after component code changes.',
     tone: 'yellow',
   },
   {
     id: '03',
-    title: 'Agents that guess',
-    text: 'Coding agents invent prop names, pass invalid unions, and hardcode hex colors from memory.',
+    title: 'Non-conforming UI',
+    text: 'Raw HTML controls, hardcoded colors, and broken component anatomies slip past code review.',
     tone: 'coral',
+  },
+  {
+    id: '04',
+    title: 'Agents that guess',
+    text: 'Coding agents invent prop names, ignore composition rules, and ship unverified UI.',
+    tone: 'green',
   },
 ] as const
 
-/** CH.00 // Hero instrument deck with live dual-bay workbench and core pain points solved. */
+/** CH.00: Hero instrument deck with live dual-bay workbench and core pain points solved. */
 export function HeroWorkbench() {
   const [inIdx, setInIdx] = useState(0)
   const [outIdx, setOutIdx] = useState(0)
@@ -224,8 +303,8 @@ export function HeroWorkbench() {
 
           <div className="lp-hero-right">
             <p className="lp-lede">
-              No more token drift across tools, stale component docs, coding agents guessing your
-              APIs or breaking changes slipping past review.
+              Define typed tokens, introspect React components and enforce UI conformance across
+              your codebase, served from one CLI to your team, coding agents and CI.
             </p>
             <div className="lp-key-row">
               <CopyAgentPrompt />

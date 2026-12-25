@@ -85,7 +85,7 @@ When you configure both `introspection` and `patterns`, Recontent validates comp
 ## `check --affected` cannot resolve a git revision
 
 ```text
-error: --affected: invalid git ref "origin/main". Ensure the ref exists in local git history (fetch with --unshallow or fetch-depth: 0 in CI).
+error: --affected: failed to compute git diff against "origin/main": fatal: ambiguous argument 'origin/main...HEAD': unknown revision or path not in the working tree.
 ```
 
 `--affected` accepts an optional git revision (`--affected origin/main`), so passing a path directly after `--affected` can be ambiguous if it looks like a ref. Put paths before `--affected`, or pass `--affected=HEAD`. In shallow CI clones, pass `fetch-depth: 0` to `actions/checkout`.
@@ -101,7 +101,7 @@ You fixed violations that still exist in your baseline file, and CI ran with `--
 ## Helper inlining budget exceeded
 
 ```text
-warning: component inlining budget reached (1,000,000 / 1,000,000 nodes); remaining local components were checked standalone without ancestor context. Increase `patterns.maxInlinedNodes` in your config to raise this limit.
+warning: component inlining budget reached on 1 root (peak 50,000 / 50,000 nodes per root); affected local components were checked standalone without ancestor context. Increase `patterns.maxInlinedNodes` in your config to raise this limit.
 ```
 
 Deeply nested helper components that duplicate JSX slots across branches can hit `maxInlinedNodes`. Raise `patterns.maxInlinedNodes`, lower `patterns.maxInlineDepth`, or add layout wrappers to `patterns.transparentComponents` or `patterns.boundaryComponents`.

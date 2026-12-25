@@ -635,6 +635,23 @@
 
 .lp-bay-err strong {
   color: var(--system-color-accent-coral);
+  flex-shrink: 0;
+}
+
+.lp-bay-ok {
+  display: flex;
+  gap: 0.65rem;
+  padding: 0.6rem 1.15rem;
+  background: rgba(45, 184, 124, 0.14);
+  color: var(--system-color-status-ok);
+  border-top: 1px solid rgba(45, 184, 124, 0.4);
+  font-family: var(--system-fontFamily-mono);
+  font-size: 0.76rem;
+}
+
+.lp-bay-ok strong {
+  color: var(--system-color-accent-green);
+  flex-shrink: 0;
 }
 
 /* Fault Diagnostic Strip */
@@ -646,14 +663,21 @@
   gap: 1px;
 }
 
-@media (min-width: 52rem) {
+@media (min-width: 40rem) {
   .lp-diag-strip {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 64rem) {
+  .lp-diag-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
 .lp-diag-cell {
   display: grid;
+  align-content: start;
   gap: 0.4rem;
   padding: 1.1rem 1.2rem;
   background: var(--system-color-bay);
@@ -669,6 +693,7 @@
   width: 7px;
   height: 7px;
   border-radius: 1px;
+  flex-shrink: 0;
 }
 
 .lp-diag-cell.is-coral .lp-diag-led {
@@ -681,6 +706,10 @@
 
 .lp-diag-cell.is-blue .lp-diag-led {
   background: var(--system-color-accent-blue);
+}
+
+.lp-diag-cell.is-green .lp-diag-led {
+  background: var(--system-color-accent-green);
 }
 
 .lp-diag-cell p {
@@ -727,7 +756,7 @@
   height: 0.88rem;
 }
 
-/* CH.01 // Orthogonal Patchbay */
+/* CH.03: Orthogonal Patchbay + Live Token Type Specimens */
 .lp-patchbay {
   display: grid;
   gap: 1.25rem;
@@ -736,11 +765,19 @@
 .lp-patch-controls {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 1.25rem 2rem;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem 1.75rem;
   padding: 1rem 1.2rem;
   background: var(--system-color-bay);
   border: 1px solid var(--system-color-line);
+}
+
+.lp-patch-axes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem 1.5rem;
 }
 
 .lp-switch-bank {
@@ -880,7 +917,30 @@
   display: grid;
   place-items: center;
   gap: 1rem;
-  padding: 2rem 1.25rem;
+  padding: 1.4rem 1.25rem;
+}
+
+.lp-specimen-color,
+.lp-specimen-scale {
+  width: 100%;
+  display: grid;
+  justify-items: center;
+  gap: 1.15rem;
+}
+
+.lp-specimen-color .lp-ramp-12,
+.lp-specimen-scale .lp-stage-scale,
+.lp-specimen-stage .lp-stage-type,
+.lp-specimen-stage .lp-stage-motion,
+.lp-specimen-stage .lp-stage-gradient {
+  width: 100%;
+}
+
+.lp-specimen-note {
+  padding: 0.65rem 0.9rem;
+  border-top: 1px solid rgba(128, 128, 128, 0.22);
+  font-size: 0.78rem;
+  opacity: 0.78;
 }
 
 .lp-specimen-btn {
@@ -923,102 +983,10 @@
   color: var(--system-color-onScreen);
 }
 
-/* CH.02 // Token Specimen Deck & DTCG Bridge */
-.lp-specimen-deck {
-  display: grid;
-  gap: 1.25rem;
-}
-
-@media (min-width: 60rem) {
-  .lp-specimen-deck {
-    grid-template-columns: minmax(0, 0.34fr) minmax(0, 0.66fr);
-  }
-}
-
-.lp-type-rail {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.45rem;
-}
-
-@media (min-width: 60rem) {
-  .lp-type-rail {
-    grid-template-columns: 1fr;
-  }
-}
-
-.lp-type-pill {
-  display: grid;
-  gap: 0.2rem;
-  padding: 0.72rem 0.9rem;
-  text-align: left;
-  background: var(--system-color-bay);
-  color: var(--system-color-foreground);
-  border: 1px solid var(--system-color-line);
-  border-left: 3px solid var(--system-color-line);
-  cursor: pointer;
-  transition:
-    border-color var(--system-motion-duration) var(--system-motion-easing),
-    background var(--system-motion-duration) var(--system-motion-easing);
-}
-
-.lp-type-pill:hover {
-  border-color: var(--system-color-lineStrong);
-}
-
-.lp-type-pill.is-active {
-  background: var(--system-color-background);
-  border-color: var(--system-color-lineStrong);
-  border-left-color: var(--system-color-accent-yellow);
-}
-
-.lp-type-meta {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.lp-type-badge {
-  font-family: var(--system-fontFamily-mono);
-  font-size: 0.62rem;
-  color: var(--system-color-accent-coral);
-  letter-spacing: 0.06em;
-}
-
-.lp-live-stage {
-  display: flex;
-  flex-direction: column;
-  background: var(--system-color-bay);
-  border: 1px solid var(--system-color-line);
-}
-
-.lp-stage-canvas {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  min-height: 13.5rem;
-  padding: 1.4rem;
-  background:
-    radial-gradient(circle at 1px 1px, var(--system-color-line) 1px, transparent 0) 0 0 / 16px 16px,
-    var(--system-color-background);
-  border-bottom: 1px solid var(--system-color-line);
-}
-
-.lp-stage-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.65rem;
-  margin-bottom: 1rem;
-}
-
 .lp-ramp-12 {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 0.4rem;
+  gap: 0.35rem;
 }
 
 @media (min-width: 40rem) {
@@ -1029,13 +997,13 @@
 
 .lp-ramp-cell {
   display: grid;
-  gap: 0.35rem;
+  gap: 0.3rem;
   justify-items: center;
 }
 
 .lp-ramp-swatch {
   width: 100%;
-  height: 4.25rem;
+  height: 2.85rem;
   border-radius: var(--system-radius-xs);
   border: 1px solid rgba(128, 128, 128, 0.2);
   transition:
@@ -1046,17 +1014,17 @@
 .lp-ramp-cell.is-anchor .lp-ramp-swatch {
   outline: 2px solid var(--system-color-accent-yellow);
   outline-offset: 2px;
-  transform: translateY(-3px);
+  transform: translateY(-2px);
 }
 
 .lp-ramp-step {
   font-family: var(--system-fontFamily-mono);
-  font-size: 0.66rem;
-  color: var(--system-color-subtle);
+  font-size: 0.64rem;
+  opacity: 0.6;
 }
 
 .lp-ramp-cell.is-anchor .lp-ramp-step {
-  color: var(--system-color-foreground);
+  opacity: 1;
   font-weight: var(--system-fontWeight-bold);
 }
 
@@ -1080,11 +1048,11 @@
 
 .lp-type-metrics span {
   padding: 0.22rem 0.55rem;
-  background: var(--system-color-bay);
-  border: 1px solid var(--system-color-line);
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
   font-family: var(--system-fontFamily-mono);
   font-size: 0.7rem;
-  color: var(--system-color-muted);
+  opacity: 0.82;
 }
 
 .lp-stage-motion {
@@ -1103,12 +1071,12 @@
   width: 100%;
   max-width: 8.5rem;
   height: auto;
-  background: var(--system-color-bay);
-  border: 1px solid var(--system-color-line);
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
 }
 
 .lp-bezier-axis {
-  stroke: var(--system-color-lineStrong);
+  stroke: color-mix(in srgb, currentColor 28%, transparent);
   stroke-width: 1;
 }
 
@@ -1131,8 +1099,8 @@
 .lp-motion-track {
   position: relative;
   height: 2.2rem;
-  background: var(--system-color-bay);
-  border: 1px solid var(--system-color-line);
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
   overflow: hidden;
 }
 
@@ -1181,7 +1149,7 @@
 }
 
 .lp-shadow-card strong {
-  color: var(--system-color-foreground);
+  color: inherit;
   font-family: var(--system-fontFamily-mono);
 }
 
@@ -1222,8 +1190,8 @@
 
 .lp-ruler-track {
   height: 0.7rem;
-  background: var(--system-color-bay);
-  border: 1px solid var(--system-color-line);
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
 }
 
 .lp-ruler-fill {
@@ -1232,27 +1200,8 @@
   background: var(--system-color-accent-green);
 }
 
-.lp-stage-readout {
-  display: grid;
-  gap: 0.55rem;
-  padding: 1rem 1.2rem;
-}
-
-.lp-readout-row {
-  display: grid;
-  gap: 0.2rem;
-}
-
-.lp-readout-row code {
-  display: block;
-  overflow-x: auto;
-  white-space: nowrap;
-  padding: 0.35rem 0.55rem;
-}
-
-.lp-stage-note {
-  font-size: 0.84rem;
-  color: var(--system-color-muted);
+.lp-ruler-row.is-selected .lp-ruler-fill {
+  background: var(--system-color-accent-yellow);
 }
 
 /* CH.03 // Component Introspection Carousel & Browser Tab Preview */
@@ -1580,7 +1529,8 @@
   gap: 0.4rem;
 }
 
-.lp-prop-row {
+.lp-prop-row,
+.lp-pattern-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1832,7 +1782,21 @@
   opacity: 0.3;
 }
 
-/* CH.04 // Agent Sequencer */
+/* CH.01 // Conformance Scenario Keys */
+.lp-conf-keys {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+  margin-bottom: 1rem;
+}
+
+@media (min-width: 60rem) {
+  .lp-conf-keys {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* CH.02 // Agent Sequencer */
 .lp-seq-keys {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1966,44 +1930,6 @@
 .lp-diff-line.is-add {
   background: rgba(45, 184, 124, 0.16);
   color: #86efac;
-}
-
-.lp-ci-strip {
-  display: grid;
-  margin-top: 1.25rem;
-  border: 1px solid var(--system-color-line);
-  background: var(--system-color-line);
-  gap: 1px;
-}
-
-@media (min-width: 44rem) {
-  .lp-ci-strip {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (min-width: 68rem) {
-  .lp-ci-strip {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
-.lp-ci-cell {
-  display: grid;
-  align-content: start;
-  gap: 0.4rem;
-  padding: 0.95rem 1.1rem;
-  background: var(--system-color-bay);
-}
-
-.lp-ci-cell code {
-  width: fit-content;
-  font-size: 0.76rem;
-}
-
-.lp-ci-cell p {
-  font-size: 0.85rem;
-  color: var(--system-color-muted);
 }
 
 /* CH.04 // Plugins Matrix */

@@ -18,6 +18,7 @@ type ComponentSlide = {
   importPath: string
   tags: { label: string; tone?: 'blue' | 'yellow' | 'coral' }[]
   subcomponents?: { name: string; badge?: string }[]
+  patterns?: { id: string; status: string; summary: string }[]
   props: { name: string; required?: boolean; type: string; defaultVal?: string }[]
   transitiveType?: { name: string; source: string; definition: string }
   inherited?: { type: string; count: string }
@@ -34,7 +35,7 @@ const SLIDES: ComponentSlide[] = [
     category: 'Navigation',
     url: 'design-system.acme.com/#c-Tabs',
     description:
-      'Switches between related panels. Inlined @usage markdown and @example tabs stay synced with code.',
+      'Switches between related panels. Inlined usage notes and code examples stay synced with source code.',
     importPath: 'import { Tabs } from "@acme/ds"',
     tags: [
       { label: 'Figma ↗', tone: 'blue' },
@@ -88,6 +89,7 @@ Tabs.Item = TabPanel;`),
       { label: 'Storybook', tone: 'yellow' },
       { label: 'Source ↗' },
     ],
+    patterns: [{ id: 'ui-guardrails', status: 'required', summary: 'noRawHtml · tokenOnlyStyles' }],
     props: [
       { name: 'label', required: true, type: 'string' },
       { name: 'variant', type: '"primary" | "ghost"', defaultVal: '"primary"' },
@@ -127,6 +129,13 @@ export function Button({
     importPath: 'import { Dialog } from "@acme/ds"',
     tags: [{ label: 'Figma ↗', tone: 'blue' }, { label: 'Source ↗' }],
     subcomponents: [{ name: 'Dialog.Trigger' }, { name: 'Dialog.Content' }],
+    patterns: [
+      {
+        id: 'destructive-confirm-dialog',
+        status: 'recommended',
+        summary: 'Dialog > Dialog.Header + Dialog.Body + Dialog.Footer',
+      },
+    ],
     props: [
       { name: 'open', type: 'boolean' },
       { name: 'onOpenChange', type: '(open: boolean) => void' },
@@ -156,7 +165,7 @@ Dialog.Content = DialogContent;`),
   },
 ]
 
-/** CH.03 // Component introspection slider with browser-tab design.html preview. */
+/** CH.04: Component introspection slider with browser-tab design.html preview. */
 export function ComponentIntrospection() {
   const [slideIdx, setSlideIdx] = useState(0)
   const slide = SLIDES[slideIdx]
@@ -173,21 +182,12 @@ export function ComponentIntrospection() {
             <span className="lp-mono-tag">Component introspection</span>
             <h2 className="lp-h2">Keep component docs from drifting behind your code</h2>
             <p className="lp-sub">
-              Point Recontent at your React entry file—or multiple subpath entries—to read props,
-              defaults, subcomponents, and JSDoc straight from TypeScript. Pair with Markdown
-              guides, with or without tokens.
+              Point Recontent at your React entry files to read props, defaults, subcomponents, and
+              JSDoc straight from TypeScript. Pair with Markdown guides and linked composition
+              patterns in a single searchable docs page, with or without tokens.
             </p>
           </div>
           <div className="lp-rack-links">
-            <a
-              href="https://example-docs.recontent.app/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="lp-link"
-            >
-              <span>Live docs example</span>
-              <ArrowUpRightIcon />
-            </a>
             <Link to="/guides/introspecting-components" className="lp-link">
               <span>Introspecting components</span>
               <ArrowUpRightIcon />
@@ -254,7 +254,7 @@ export function ComponentIntrospection() {
               </div>
               <div className="lp-browser-tab">
                 <LogoMark className="lp-browser-favicon" />
-                <span className="lp-browser-tab-title">{slide.name} — Design System</span>
+                <span className="lp-browser-tab-title">{slide.name} · Design System</span>
                 <span className="lp-browser-tab-x" aria-hidden="true">
                   ×
                 </span>
@@ -322,6 +322,21 @@ export function ComponentIntrospection() {
                 </div>
               ) : null}
 
+              {slide.patterns ? (
+                <div className="lp-docs-block">
+                  <span className="lp-mono-sm">PATTERNS ({slide.patterns.length})</span>
+                  <div className="lp-props-mini">
+                    {slide.patterns.map((pattern) => (
+                      <div key={pattern.id} className="lp-pattern-row">
+                        <code>{pattern.id}</code>
+                        <span className="lp-tag-chip is-coral">{pattern.status}</span>
+                        <span className="lp-docs-muted">{pattern.summary}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
               <div className="lp-docs-block">
                 <span className="lp-mono-sm">OWN PROPS ({slide.props.length})</span>
                 <div className="lp-props-mini">
@@ -348,7 +363,7 @@ export function ComponentIntrospection() {
                 <div className="lp-docs-block lp-type-drawer">
                   <div className="lp-docs-sub-row">
                     <span className="lp-mono-sm">
-                      TRANSITIVE TYPE // {slide.transitiveType.name}
+                      TRANSITIVE TYPE · {slide.transitiveType.name}
                     </span>
                     <span className="lp-mono-sm">{slide.transitiveType.source}</span>
                   </div>

@@ -20,7 +20,7 @@ const AGENT_STEPS: SeqStep[] = [
   {
     id: 'orient',
     title: 'Orient',
-    summary: 'Inspect themes, token layers, component coverage, and guides in one call.',
+    summary: 'Inspect themes, token layers, component coverage, patterns, and guides in one call.',
     command: 'recontent inspect',
     tone: 'blue',
     code: lines(`$ recontent inspect
@@ -38,29 +38,34 @@ Theme activation (css): \`dark\` → \`.dark\`
 | ref | 10 | color 10 |
 | system | 5 | color 3, dimension 2 |
 
-## Components (2)
+## Components (4)
 
-2 documented.
+4 documented.
 
-\`Button\`, \`Select\`
+\`Alert\`, \`Button\`, \`Dialog\`, \`Select\`
+
+## Patterns (4)
+
+\`button-guardrails\`, \`destructive-confirm-dialog\`, \`form-field\`, \`ui-guardrails\`
 
 ## Guides (2)
 
 \`forms\`, \`toast\`
 
-Next: \`recontent inspect tokens system.color\` · \`recontent inspect components Button\``),
+Next: \`recontent inspect components Dialog\` · \`recontent inspect patterns\``),
   },
   {
     id: 'search',
     title: 'Search',
-    summary: 'Query tokens, consumer usage syntax, components, types, and guides.',
+    summary:
+      'Query tokens, consumer usage syntax, components, types, patterns, and guides by keyword or hex.',
     command: 'recontent inspect search danger "#ef4444"',
     tone: 'yellow',
     code: lines(`$ recontent inspect search danger "#ef4444"
 
 # Search: \`danger\`, \`"#ef4444"\`
 
-3 matches.
+4 matches.
 
 ## Tokens (1)
 
@@ -70,44 +75,72 @@ Next: \`recontent inspect tokens system.color\` · \`recontent inspect component
 
 ## Components (1)
 
-- \`Alert\` — Status banner. · matched in prop \`tone\`
+- \`Alert\`: Status banner. · matched in prop \`tone\`
+
+## Patterns (1)
+
+- \`destructive-confirm-dialog\`: Confirms irreversible actions. · matched in rules
 
 ## Guides (1)
 
-- \`toast\` — Toast notifications · matched in content
+- \`toast\`: Toast notifications · matched in content
 
-Next: \`recontent inspect components Alert\``),
+Next: \`recontent inspect patterns destructive-confirm-dialog\``),
   },
   {
     id: 'drill',
     title: 'Drill down',
-    summary: 'Read exact import path, source file, prop types, defaults, and usage notes.',
-    command: 'recontent inspect components Select',
+    summary:
+      'Read exact imports, own props, defaults, usage notes, and linked patterns. Unknown names return closest matches.',
+    command: 'recontent inspect components Dialog',
     tone: 'green',
-    code: lines(`$ recontent inspect components Select
+    code: lines(`$ recontent inspect components Dialog
 
-## Select
+## Dialog
 
-Picks one option from a list.
+Modal surface for focused tasks.
 
-Import: \`import { Select } from "@acme/ds"\`
+Import: \`import { Dialog } from "@acme/ds"\`
 
-Source: \`src/components/Select.tsx\`
+Source: \`src/components/Dialog.tsx\`
 
 | Prop | Type | Default | Required | Notes |
 | --- | --- | --- | --- | --- |
-| \`onChange\` | \`(value: string) => void\` | — | no | |
-| \`options\` | \`{ value: string; label: string; }[]\` | — | yes | |
-| \`value\` | \`string\` | — | no | |`),
+| \`open\` | \`boolean\` | - | no | |
+| \`onOpenChange\` | \`(open: boolean) => void\` | - | no | |
+| \`size\` | \`"sm" \\| "md" \\| "lg" \\| "fullscreen"\` | \`"md"\` | no | |
+
+### Patterns
+
+- \`destructive-confirm-dialog\` (recommended): Confirms irreversible actions.
+
+Next: \`recontent inspect patterns destructive-confirm-dialog\``),
   },
   {
-    id: 'recover',
-    title: 'Recover',
-    summary: 'Unknown paths exit with code 2 and print closest matches so agents retry.',
-    command: 'recontent inspect tokens system.colr',
+    id: 'verify',
+    title: 'Verify UI',
+    summary:
+      'Check modified UI files and reverse dependents against patterns and tokens before finishing.',
+    command: 'recontent check --affected',
     tone: 'coral',
-    code: lines(`$ recontent inspect tokens system.colr`),
-    error: 'No token or group matches "system.colr". Did you mean `system.color`? (exit 2)',
+    code: lines(`$ recontent check --affected
+
+warning[ui-guardrails/no-raw-html-controls]: Use <Button> instead of raw <button> elements.
+  --> src/pages/Settings.tsx:41:9
+   |
+41 |         <button onClick={save}>Save</button>
+   |         ^^^^^^^^^^^^^^^^^^^^^^^
+   = help: Use <Button> instead.
+
+error[ui-guardrails/token-only-styles]: Use design tokens instead of hardcoded colors.
+  --> src/pages/Settings.tsx:44:22
+   |
+44 |         <p style={{ color: "#ef4444" }}>Failed to save</p>
+   |                     ^^^^^^^^^^^^^^^^
+   = help: Replace with var(--system-color-danger).
+
+✗ 2 problems (1 error, 1 warning) in 1 affected file · 4 patterns, 12 rules + 2 anatomy, 86% DS coverage (88ms)`),
+    error: 'Agent fixes findings from suggested hints and re-runs until clean',
   },
   {
     id: 'mcp',
@@ -128,21 +161,21 @@ Source: \`src/components/Select.tsx\`
 → get_guides({ ids: ["toast"] })
 → list_patterns({ components: ["Dialog"] })
 → get_patterns({ ids: ["destructive-confirm-dialog"] })
-→ check_ui({ paths: ["src/App.tsx"] })
+→ check_ui({ paths: ["src/pages/Settings.tsx"] })
 → search_design_system({ queries: ["danger", "#ef4444"] })`),
   },
   {
     id: 'consumer',
     title: 'Consumer',
     summary:
-      'Query a published npm package snapshot with --from (CLI or MCP)—no TypeScript build required.',
+      'Query and check against a published npm package snapshot with no TypeScript build required.',
     command: 'recontent inspect --from @acme/ds',
     tone: 'green',
     code: lines(`$ recontent inspect --from @acme/ds
 
 # Overview
 
-Config: \`@acme/ds\`
+Config: \`@acme/ds@1.4.0\`
 Themes: \`dark\`
 
 ## Tokens (48)
@@ -158,15 +191,15 @@ Themes: \`dark\`
 
 \`Alert\`, \`Badge\`, \`Button\`, \`Dialog\`, \`Input\`, \`Select\`, …
 
-## Guides (3)
+## Patterns (6)
 
-\`forms\`, \`layout\`, \`toast\`
+\`button-guardrails\`, \`destructive-confirm-dialog\`, \`form-field\`, …
 
-Next: \`recontent inspect components Alert\``),
+Next: \`recontent inspect components Dialog --from @acme/ds\` · \`recontent check --from @acme/ds\``),
   },
 ]
 
-/** CH.04 // Agent command sequencer (CLI, MCP, and --from consumers). */
+/** CH.02: Agent command sequencer (query -> write -> verify over CLI, MCP, and consumers). */
 export function AgentSequencer() {
   const [seqIdx, setSeqIdx] = useState(0)
   const current = AGENT_STEPS[seqIdx]
@@ -176,15 +209,12 @@ export function AgentSequencer() {
       <div className="lp-chassis lp-rack">
         <div className="lp-rack-head">
           <div>
-            <span className="lp-mono-tag">Agent CLI &amp; MCP</span>
-            <h2 className="lp-h2">
-              Prevent coding agents from guessing props and hardcoding colors
-            </h2>
+            <span className="lp-mono-tag">Verification loop</span>
+            <h2 className="lp-h2">Give coding agents exact APIs and a way to verify their UI</h2>
             <p className="lp-sub">
-              Let agents query tokens, consumer usage syntax, props, and Markdown guides on demand
-              over CLI or MCP—with deprecated APIs separated clearly. Ship a{' '}
-              <code>recontent.json</code> snapshot in your npm package so consuming repos can
-              inspect it with <code>--from</code>.
+              Give agents an up-front summary, let them query tokens, props, patterns and guides on
+              demand over CLI or MCP with close-match recovery and verify edited UI before
+              finishing.
             </p>
           </div>
           <div className="lp-rack-links">
@@ -217,7 +247,7 @@ export function AgentSequencer() {
         <div className="lp-seq-monitor" role="tabpanel">
           <div className="lp-bay-head">
             <span className="lp-mono-file">
-              $ {current.command} — {current.summary}
+              $ {current.command} · {current.summary}
             </span>
           </div>
           <div className="lp-bay-screen">
@@ -225,7 +255,7 @@ export function AgentSequencer() {
           </div>
           {current.error ? (
             <p className="lp-bay-err">
-              <strong>RECOVERY</strong>
+              <strong>VERIFY</strong>
               <span>{current.error}</span>
             </p>
           ) : null}

@@ -115,60 +115,63 @@ Selectors match components or HTML tags in `when`, `match`, `stopAt`, and `anato
 | `props`           | Map of prop names to `PropConstraint` values.                                       |
 | `style`           | Map of inline style properties to scalar `PropConstraint` values.                   |
 | `anyOf`           | Array of sub-selectors; at least one must match.                                    |
-| `hasChildren`     | Require (`true`) or forbid (`false`) element children.                              |
+| `hasChildren`     | Require (`true`) or forbid (`false`) any children (JSX, text, or dynamic).          |
 | `hasTextChildren` | Require (`true`) or forbid (`false`) non-empty text children.                       |
 
 In `props`, a bare literal (`variant: "primary"`) expands to `{ eq: "primary" }`, and an array (`variant: ["secondary", "ghost"]`) expands to `{ oneOf: ["secondary", "ghost"] }`. All nine operators:
 
-| Operator   | Matches when                                                                   |
-| ---------- | ------------------------------------------------------------------------------ |
-| `eq`       | The prop equals the given string, number, or boolean literal.                  |
-| `oneOf`    | The prop equals one of the listed literals.                                    |
-| `not`      | The prop is absent, or its literal value is not in the disallowed value(s).    |
-| `required` | The prop is present with a non-`undefined` value (not omitted or `undefined`). |
-| `present`  | The prop attribute appears on the element.                                     |
-| `absent`   | The prop attribute does not appear on the element.                             |
-| `object`   | A static object literal satisfies nested `PropConstraint` entries.             |
-| `every`    | Every element in a static array literal satisfies a constraint.                |
-| `some`     | At least one element in a static array literal matches.                        |
+| Operator   | Matches when                                                                                                                |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `eq`       | The prop equals the given string, number, or boolean literal.                                                               |
+| `oneOf`    | The prop equals one of the listed literals.                                                                                 |
+| `not`      | The prop is absent, or its literal value is not in the disallowed value(s).                                                 |
+| `required` | The prop is present with a non-empty value (rejects omitted props, `undefined`, and empty/whitespace-only string literals). |
+| `present`  | The prop attribute appears on the element with any defined value, including `""` or a dynamic expression.                   |
+| `absent`   | The prop attribute does not appear on the element.                                                                          |
+| `object`   | A static object literal satisfies nested `PropConstraint` entries.                                                          |
+| `every`    | Every element in a static array literal satisfies a constraint.                                                             |
+| `some`     | At least one element in a static array literal matches.                                                                     |
 
 ## Anatomy options
 
 An anatomy tree describes expected component slots. Omitting `severity` (or setting `severity: "off"`) keeps the anatomy descriptive for docs and agents while skipping tree enforcement during `recontent check`.
 
-| Option             | Scope | Description                                                                                                   |
-| ------------------ | ----- | ------------------------------------------------------------------------------------------------------------- |
-| `severity`         | Root  | `"off"` (default), `"info"`, `"warning"`, or `"error"`. Generates synthetic rule `<id>/anatomy`.              |
-| `condition`        | Root  | `RuleCondition` gating when the anatomy activates (for example destructive dialogs only).                     |
-| `slot`             | Any   | Human-readable slot name shown in diagnostics.                                                                |
-| `cardinality`      | Child | `"1"` (default), `"0..1"`, `"1..*"`, `"0..*"`, or `{ min?, max? }`.                                           |
-| `depth`            | Child | `"semantic"` (default, unwraps transparent wrappers), `"immediate"`, or `"descendant"`.                       |
-| `order`            | Any   | `"any"` (default) or `"strict"` (enforces declared child order across branches).                              |
-| `strictSlots`      | Any   | Forbid unmatched default child elements inside the container (or unmatched elements inside an `inProp` slot). |
-| `ownedByParent`    | Child | Enforce synthetic rule `<id>/anatomy-owned`, requiring the child inside its parent even outside `root`.       |
-| `inProp`           | Child | Match JSX passed via named prop(s) (`inProp: "header"`) instead of default `children`.                        |
-| `allowConditional` | Child | Allow `min >= 1` slots to pass when present on at least one conditional branch.                               |
-| `stopAt`           | Child | Selector stopping recursive descendant searches for `depth: "descendant"`.                                    |
-| `description`      | Any   | Human-readable slot description rendered in `docs()`, `DESIGN.md`, and `inspect patterns`.                    |
-| `message`          | Any   | Custom diagnostic message when this slot fails anatomy validation.                                            |
-| `suggestion`       | Any   | Custom fix suggestion shown alongside diagnostics for this slot.                                              |
+| Option                | Scope | Description                                                                                                   |
+| --------------------- | ----- | ------------------------------------------------------------------------------------------------------------- |
+| `severity`            | Root  | `"off"` (default), `"info"`, `"warning"`, or `"error"`. Generates synthetic rule `<id>/anatomy`.              |
+| `condition`           | Root  | `RuleCondition` gating when the anatomy activates (for example destructive dialogs only).                     |
+| `slot`                | Any   | Human-readable slot name shown in diagnostics.                                                                |
+| `cardinality`         | Child | `"0..*"` (default), `"1"`, `"0..1"`, `"1..*"`, or `{ min?, max? }`.                                           |
+| `depth`               | Child | `"semantic"` (default, unwraps transparent wrappers), `"immediate"`, or `"descendant"`.                       |
+| `includeNestedScopes` | Child | Requires `depth: "descendant"`. Traverse into nested instances of the parent component instead of stopping.   |
+| `order`               | Any   | `"any"` (default) or `"strict"` (enforces declared child order across branches).                              |
+| `strictSlots`         | Any   | Forbid unmatched default child elements inside the container (or unmatched elements inside an `inProp` slot). |
+| `ownedByParent`       | Child | Enforce synthetic rule `<id>/anatomy-owned`, requiring the child inside its parent even outside `root`.       |
+| `ownedMessage`        | Child | Custom diagnostic message for `anatomy-owned` violations.                                                     |
+| `ownedSuggestion`     | Child | Custom fix suggestion for `anatomy-owned` violations.                                                         |
+| `inProp`              | Child | Match JSX passed via named prop(s) (`inProp: "header"`) instead of default `children`.                        |
+| `allowConditional`    | Child | Allow `min >= 1` slots to pass when present on at least one conditional branch.                               |
+| `stopAt`              | Any   | Selector acting as a scope boundary for `depth: "descendant"` and `ownedByParent` searches.                   |
+| `description`         | Any   | Human-readable slot description rendered in `docs()`, `DESIGN.md`, and `inspect patterns`.                    |
+| `message`             | Any   | Custom diagnostic message when this slot fails anatomy validation.                                            |
+| `suggestion`          | Any   | Custom fix suggestion shown alongside diagnostics for this slot.                                              |
 
 ## Conditions and rule assertions
 
-Attach an optional `condition` to gate any rule (or root anatomy) using `ancestor`, `notAncestor`, `descendants` (`{ match, min?, max?, stopAt? }`), or `siblings` (`{ match, min?, max? }`). Rules also support file-glob `include` and `exclude`.
+Attach an optional `condition` to gate any rule (or root anatomy) using `ancestor` / `notAncestor` (a selector or `{ match, stopAt? }`), `descendants` (`{ match, min?, max?, stopAt?, includeNestedScopes?, inProp? }`), or `siblings` (`{ match, min?, max? }`). Rules also support file-glob `include` and `exclude`.
 
 Recontent supports 19 rule assertion kinds:
 
-| Category        | Assertion kinds                                                                                                                       |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Descendants     | `maxDescendants`, `minDescendants`, `requiresDescendant`, `forbidsDescendant` (`match`, `inProp?`, `stopAt?`, `includeNestedScopes?`) |
-| Direct children | `requiresChild`, `forbidsChild` (`match`, `depth?: "semantic" \| "immediate"`, `inProp?`)                                             |
-| Ancestors       | `requiresAncestor`, `forbidsAncestor` (`match`, `stopAt?`), `requiresParent`, `forbidsParent` (`match`, `depth?`)                     |
-| Siblings        | `requiresSibling`, `forbidsSibling` (`match`, `adjacent?`), `siblingOrder` (`order`)                                                  |
-| Uniqueness      | `uniqueProp` (`match`, `prop`, `stopAt?`)                                                                                             |
-| Elements/props  | `forbidsComponent` (`useInstead?`), `propConstraints` (`props`)                                                                       |
-| Raw HTML        | `noRawHtml` (`tags: string[] \| Record<string, string>`, `useInstead?`)                                                               |
-| Styles/tokens   | `tokenOnlyStyles` (`properties`), `validTokens` (`prefixes?`, `checkDeprecated?`)                                                     |
+| Category        | Assertion kinds                                                                                                                         |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Descendants     | `maxDescendants`, `minDescendants`, `requiresDescendant`, `forbidsDescendant` (`match`, `inProp?`, `stopAt?`, `includeNestedScopes?`)   |
+| Direct children | `requiresChild`, `forbidsChild` (`match`, `depth?: "semantic" \| "immediate"`, `inProp?`, `stopAt?`)                                    |
+| Ancestors       | `requiresAncestor`, `forbidsAncestor` (`match`, `stopAt?`, `inProp?`), `requiresParent`, `forbidsParent` (`match`, `depth?`, `stopAt?`) |
+| Siblings        | `requiresSibling`, `forbidsSibling` (`match`, `adjacent?`), `siblingOrder` (`order`)                                                    |
+| Uniqueness      | `uniqueProp` (`match`, `prop`, `stopAt?`, `includeNestedScopes?`, `inProp?`)                                                            |
+| Elements/props  | `forbidsComponent` (`match?`, `useInstead?`), `propConstraints` (`props`)                                                               |
+| Raw HTML        | `noRawHtml` (`tags: string[] \| Record<string, string>`, `useInstead?`)                                                                 |
+| Styles/tokens   | `tokenOnlyStyles` (`properties`), `validTokens` (`prefixes?`, `checkDeprecated?`)                                                       |
 
 `tokenOnlyStyles` accepts any combination of `"color"`, `"background"`, `"spacing"`, `"radius"`, `"typography"`, `"shadow"`, and `"border"`.
 
@@ -176,19 +179,19 @@ Recontent supports 19 rule assertion kinds:
 
 Pass an object to `definePatterns(...)` (or directly to `patterns` in `defineConfig`) to tune resolution, overrides, and ignores:
 
-| Option                  | Description                                                                                                  |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `patterns`              | Array of `PatternSpec` objects from `definePattern`.                                                         |
-| `overrides`             | Map of `patternId` or `patternId/ruleId` to `"off"`, `"info"`, `"warning"`, or `"error"`.                    |
-| `ignorePatterns`        | File globs to skip during `recontent check` (supports `!` negation).                                         |
-| `transparentComponents` | Layout wrappers (`"Box"`, `"Stack"`, `"Layout.*"`) unwrapped by semantic child and parent checks.            |
-| `unwrapComponents`      | Structural wrappers (for example `"Tooltip"`) unwrapped for semantic slot checks without affecting coverage. |
-| `boundaryComponents`    | Overlay or portal boundaries (`"Dialog"`, `"Popover"`) that stop ancestor and descendant traversal.          |
-| `transparentHtmlTags`   | Override built-in transparent HTML tags (`div`, `span`, `section`, …).                                       |
-| `interactiveHtmlTags`   | Override HTML tags counted as raw interactive elements in DS coverage.                                       |
-| `nonVisualComponents`   | Additional non-visual components excluded from DS coverage (appended to React built-ins).                    |
-| `maxInlineDepth`        | Max cross-file helper inlining depth (positive integer; default `8`).                                        |
-| `maxInlinedNodes`       | Global inlined node budget per run (positive integer; default `1000000`).                                    |
+| Option                  | Description                                                                                                                |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `patterns`              | Array of `PatternSpec` objects from `definePattern`.                                                                       |
+| `overrides`             | Map of `patternId` or `patternId/ruleId` to `"off"`, `"info"`, `"warning"`, or `"error"`.                                  |
+| `ignorePatterns`        | File globs to skip during `recontent check` (supports `!` negation).                                                       |
+| `transparentComponents` | Layout wrappers (`"Box"`, `"Stack"`, `"Layout.*"`) unwrapped by semantic child and parent checks.                          |
+| `unwrapComponents`      | Structural wrappers (for example `"Tooltip"`) unwrapped for semantic slot checks without affecting coverage.               |
+| `boundaryComponents`    | Overlay or portal boundaries (`"Dialog"`, `"Popover"`) that stop ancestor and descendant traversal.                        |
+| `transparentHtmlTags`   | Override built-in transparent HTML tags (`div`, `span`, `section`, …).                                                     |
+| `interactiveHtmlTags`   | Override HTML tags counted as raw interactive elements in DS coverage.                                                     |
+| `nonVisualComponents`   | Additional non-visual components excluded from DS coverage (appended to React built-ins).                                  |
+| `maxInlineDepth`        | Max cross-file helper inlining depth (positive integer; default `8`).                                                      |
+| `maxInlinedNodes`       | Per-root component inlined node budget before stopping further inlining for that root (positive integer; default `50000`). |
 
 ### Extending a published design system
 
@@ -217,7 +220,7 @@ Local tokens, components, guides, and patterns merge on top of the extended snap
 
 - **Cross-file helper inlining:** Follows relative imports, `tsconfig.json`/`jsconfig.json` `paths`/`baseUrl`, and barrels (`export ... from`, `export *`, `memo`, `forwardRef`, `Object.assign`) to evaluate composed trees across files.
 - **Guard analysis:** Merges contiguous mutually exclusive `&&` JSX guards (`a && <A />` with `!a && <B />`, or `x === 'a'` with `x === 'b'`) into branches to prevent false positives.
-- **Style extraction:** Checks JSX inline `style`, Tailwind arbitrary classes (`bg-[#fff]`, `p-[12px]`), `.css`, and vanilla-extract `.css.ts` (`style`, `styleVariants`, `globalStyle`, `recipe`).
+- **Style extraction:** Checks JSX inline `style`, Tailwind arbitrary classes (`bg-[#fff]`, `p-[12px]`), `.css`, vanilla-extract `.css.ts` (`style`, `styleVariants`, `globalStyle`, `recipe`), and StyleX `stylex.create(...)`.
 - **Conservative skips:** When an opaque custom component, dynamic children, or spread props block static proof, Recontent skips absence and ancestor checks rather than emitting false positives.
 
 Current limitations:

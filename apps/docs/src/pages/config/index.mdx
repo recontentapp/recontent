@@ -107,21 +107,21 @@ Components defined outside `root` (such as re-exported library components) omit 
 
 ### `guides`
 
-|          |                                                                             |
-| -------- | --------------------------------------------------------------------------- |
-| Type     | `string \| string[] \| { include: string \| string[]; exclude?: string[] }` |
-| Required | No (works standalone without `tokens` or `introspection`)                   |
+|          |                                                                                       |
+| -------- | ------------------------------------------------------------------------------------- |
+| Type     | `string \| string[] \| { include: string \| string[]; exclude?: string \| string[] }` |
+| Required | No (works standalone without `tokens` or `introspection`)                             |
 
 Directories, Markdown file paths, or glob patterns relative to `recontent.config.ts` containing free-form documentation with optional YAML frontmatter (`id`, `title`, `description`, `category`, `order`, `tags`, `deprecated`). See [Writing guides](/guides/writing-guides).
 
 ### `patterns`
 
-|          |                                                 |
-| -------- | ----------------------------------------------- |
-| Type     | `readonly PatternSpec[] \| PatternsConfigInput` |
-| Required | No (works standalone or alongside `extends`)    |
+|          |                                              |
+| -------- | -------------------------------------------- |
+| Type     | `PatternsConfigInput`                        |
+| Required | No (works standalone or alongside `extends`) |
 
-Defines composition patterns, component anatomies, severity `overrides`, `ignorePatterns`, wrapper lists (`transparentComponents`, `unwrapComponents`, `boundaryComponents`), and inlining budgets (`maxInlineDepth`, `maxInlinedNodes`). Use `definePattern`, `definePatterns`, or `createPatternHelpers<typeof DS>()`. See [Defining patterns](/guides/patterns).
+Defines composition patterns, component anatomies, severity `overrides`, `ignorePatterns`, wrapper and tag lists (`transparentComponents`, `unwrapComponents`, `boundaryComponents`, `transparentHtmlTags`, `interactiveHtmlTags`, `nonVisualComponents`), and inlining budgets (`maxInlineDepth`, `maxInlinedNodes`). Use `definePattern`, `definePatterns`, or `createPatternHelpers<typeof DS>()`. See [Defining patterns](/guides/patterns).
 
 ### `extends`
 
@@ -281,4 +281,4 @@ import type { DefineConfigInput } from 'recontent'
 const input: DefineConfigInput = { logLevel: 'debug', plugins: [] }
 ```
 
-Recontent exports config and plugin types (`DefineConfigInput`, `DefineThemesInput`, `Config`, `RecontentPlugin`, `IntrospectionConfigInput`, `IntrospectionEntry`, `ImportPathConfig`, `GuidesConfigInput`, `LogLevel`). It exports theme and token types (`ThemeOverride`, `ThemeAxis`, `ThemeAxisInput`, `ThemeAxisDefinition`, `ThemeSelection`, `ChainableMethods`, `RawToken`, `StampedToken`, `TokenScale`, `TokenGroup`, `TokenLayer`, `TokenType`, `TokenMetadata`, `TokenRegistry`, `TokenGroups`, `TokenEntry`, `TokenDiagnostic`, `FontWeightName`, `StrokeStyleName`). It also exports pattern types (`PatternsConfigInput`, `UntypedPatternInput`, `PatternSpec`, `PatternNode`, `PatternRule`, `PatternRuleAssertion`, `PatternConfig`, `PatternCategory`, `PatternStatus`, `PatternSeverityOverride`, `NodeSelector`, `PropConstraint`, `RuleCondition`, `AncestorCondition`, `AnatomyMatchDepth`, `ChildMatchDepth`, `InlineStyleProperty`).
+Recontent exports config and plugin types (`DefineConfigInput`, `DefineThemesInput`, `Config`, `RecontentPlugin`, `IntrospectionConfigInput`, `IntrospectionEntry`, `ImportPathConfig`, `GuidesConfigInput`, `LogLevel`). It exports theme and token types (`ThemeOverride`, `ThemeAxis`, `ThemeAxisInput`, `ThemeAxisDefinition`, `ThemeSelection`, `ChainableMethods`, `RawToken`, `StampedToken`, `TokenScale`, `TokenGroup`, `TokenLayer`, `TokenType`, `TokenMetadata`, `TokenRegistry`, `TokenGroups`, `TokenEntry`, `TokenDiagnostic`, `FontWeightName`, `StrokeStyleName`). It also exports pattern types (`PatternsConfigInput`, `UntypedPatternInput`, `PatternSpec`, `PatternNode`, `PatternRule`, `PatternRuleAssertion`, `PatternConfig`, `PatternCategory`, `PatternStatus`, `PatternSeverityOverride`, `NodeSelector`, `PropConstraint`, `PropConstraintInput`, `RuleCondition`, `AncestorCondition`, `AnatomyMatchDepth`, `ChildMatchDepth`, `InlineStyleProperty`, `PatternHelpers`, `DefinePatternHelper`, `DefinePatternsHelper`, `DSComponentName`, `TypedPatternConfigInput`).

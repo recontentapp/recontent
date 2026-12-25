@@ -86,4 +86,5 @@ Errors fail the build; Recontent prints warnings to stderr.
 | error    | `prefix` fails `/^[A-Za-z][A-Za-z0-9_-]*$/`.                                                            |
 | error    | `themeAttribute` fails `/^[A-Za-z][\w-]*$/`.                                                            |
 | error    | Two multi-axis contexts produce the same CSS selector (for example `.a-b-c`).                           |
+| error    | Two distinct token paths map to the same CSS custom property name.                                      |
 | warning  | You set `themeAttribute` without `themeSelector: "attribute"`, or when multiple axes use `data-<axis>`. |

@@ -99,13 +99,13 @@ When a token aliases another front matter token, `designMd()` writes a reference
 
 `designMd()` omits empty sections and emits the remaining ones in specification order:
 
-- **Overview:** Your `description`, the mapping from keys to token paths and CSS variables, and the commands that query the design system on demand (`recontent inspect` and [`recontent mcp`](/cli/mcp)).
+- **Overview:** Your `description`, any `annotate()` plugin notes, the mapping from keys to token paths and CSS variables, and the commands that query the design system on demand (`recontent inspect` and [`recontent mcp`](/cli/mcp)).
 - **Colors:** Descriptions of color tokens, color scales, and gradients.
 - **Typography:** Descriptions, font families, and font weights.
 - **Layout:** Spacing descriptions plus other dimensions such as font sizes.
 - **Elevation & Depth:** Shadow tokens.
 - **Shapes:** Radius descriptions and border tokens.
-- **Themes:** Table of overridden values for each [theme](/guides/working-with-themes).
+- **Themes:** Table of overridden values for each [theme](/guides/working-with-themes), plus runtime activation notes from `annotate()` plugins.
 - **Components:** One line per component with its description. Components with a `@category` appear under a heading for it, and `@experimental` components carry an `(experimental)` tag.
 - **Composition Patterns & Rules:** Summarizes `recommended` and `required` patterns (category, status, description, compact anatomy, `whenNotToUse`, and active rules after `overrides`), pointing agents to `recontent inspect patterns` and `recontent check`.
 - **Guides:** One line per active guide with its title, ID, and summary (grouped by frontmatter `category` when categorized), pointing agents to `recontent inspect guides <id>`.

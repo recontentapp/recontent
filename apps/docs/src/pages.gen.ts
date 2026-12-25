@@ -6,6 +6,7 @@ import type { PathsForPages } from 'waku/router'
 // prettier-ignore
 type Page =
   | { path: '/cli/build'; render: 'static' }
+  | { path: '/cli/check'; render: 'static' }
   | { path: '/cli/diff'; render: 'static' }
   | { path: '/cli'; render: 'static' }
   | { path: '/cli/init'; render: 'static' }
@@ -16,10 +17,12 @@ type Page =
   | { path: '/config/primitives'; render: 'static' }
   | { path: '/config/scales'; render: 'static' }
   | { path: '/guides/agents'; render: 'static' }
+  | { path: '/guides/conformance'; render: 'static' }
   | { path: '/guides/defining-tokens'; render: 'static' }
   | { path: '/guides/diffs'; render: 'static' }
   | { path: '/guides/documenting-components'; render: 'static' }
   | { path: '/guides/introspecting-components'; render: 'static' }
+  | { path: '/guides/patterns'; render: 'static' }
   | { path: '/guides/publishing'; render: 'static' }
   | { path: '/guides/troubleshooting'; render: 'static' }
   | { path: '/guides/using-plugins'; render: 'static' }

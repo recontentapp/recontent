@@ -580,6 +580,7 @@ function executeInspectInternal(
         category: target.category,
         components: target.components,
         status: target.status,
+        tags: target.tags,
       })
 
       if (errors.length > 0) {

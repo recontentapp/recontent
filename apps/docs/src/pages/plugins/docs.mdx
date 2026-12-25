@@ -53,14 +53,14 @@ The header displays the title, top-level tabs, a search trigger, the theme picke
 - **Usage:** Markdown from `@usage` (lists, tables, code blocks, and links; raw HTML renders as plain text).
 - **Examples:** Syntax-highlighted tabs from `@example`, each with a Copy button.
 - **Stories:** Live Storybook iframes from `@stories`, each with an open-in-Storybook link. Missing `index.json` or empty story files emit a warning and skip the section without failing the build.
-- **Props table:** Prop names, types, allowed values, defaults, descriptions, and an `Also accepts:` line for inherited library props.
 - **Patterns:** Cross-links to every composition pattern referencing the component.
+- **Props table:** Prop names, types, allowed values, defaults, descriptions, and an `Also accepts:` line for inherited library props.
 
 On small screens, the sidebar collapses into an expandable **Contents** list.
 
 **Patterns** appears whenever your config defines [`patterns`](/config#patterns) (or [`extends`](/config#extends) a snapshot with patterns). It opens on a pattern overview grid with one detail page per pattern (`design.html#pattern-<id>`). Each page shows status and category badges, anatomy summary, enforcement status, guidance lists, related components, and the active rules table.
 
-**Guides** appears whenever your config defines [`guides`](/config#guides) and loads at least one guide. The left sidebar groups guides by frontmatter `category` and sorts them by `order`, showing the selected guide's rendered Markdown, tags, deprecation badge, and optional `Source code ↗` link on the right (`design.html#guide-<id>`).
+**Guides** appears whenever your config defines [`guides`](/config#guides) and loads at least one guide. The left sidebar groups guides by frontmatter `category` and sorts them by `order`, showing the selected guide's rendered Markdown, deprecation badge, and optional `Source code ↗` link on the right (`design.html#guide-<id>`). ⌘K search indexes frontmatter `tags`.
 
 The tag row under each component name displays:
 
