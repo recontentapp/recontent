@@ -22,6 +22,7 @@ export const sidebar: NonNullable<Config['sidebar']> = [
       { text: 'Introspecting components', link: '/guides/introspecting-components' },
       { text: 'Documenting components', link: '/guides/documenting-components' },
       { text: 'Writing guides', link: '/guides/writing-guides' },
+      { text: 'Defining patterns', link: '/guides/patterns' },
     ],
   },
   {
@@ -35,6 +36,7 @@ export const sidebar: NonNullable<Config['sidebar']> = [
     text: 'Workflow',
     items: [
       { text: 'Using plugins', link: '/guides/using-plugins' },
+      { text: 'Checking UI conformance', link: '/guides/conformance' },
       { text: 'Catching breaking changes', link: '/guides/diffs' },
       { text: 'Troubleshooting', link: '/guides/troubleshooting' },
     ],
@@ -68,7 +70,7 @@ export const sidebar: NonNullable<Config['sidebar']> = [
         text: 'Docs & agents',
         items: [
           { text: 'Docs', link: '/plugins/docs' },
-          { text: 'Design.md', link: '/plugins/design-md' },
+          { text: 'DESIGN.md', link: '/plugins/design-md' },
           { text: 'Inspect', link: '/plugins/inspect' },
         ],
       },
@@ -86,6 +88,7 @@ export const sidebar: NonNullable<Config['sidebar']> = [
       { text: 'Overview', link: '/cli' },
       { text: 'init', link: '/cli/init' },
       { text: 'build', link: '/cli/build' },
+      { text: 'check', link: '/cli/check' },
       { text: 'inspect', link: '/cli/inspect' },
       { text: 'diff', link: '/cli/diff' },
       { text: 'mcp', link: '/cli/mcp' },

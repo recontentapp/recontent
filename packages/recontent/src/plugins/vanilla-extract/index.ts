@@ -9,8 +9,8 @@ import {
 
 import { propertyAccess } from '../../ts-source.js'
 import { outputPlugin } from '../factory.js'
+import { entryPath } from '../shared/theme-module.js'
 import { themeNameDiagnostics } from '../shared/theme-source.js'
-import { entryPath } from '../shared/ts-source.js'
 import {
   generateVanillaExtractFiles,
   VANILLA_EXTRACT_RESERVED_EXPORTS,
@@ -26,13 +26,12 @@ const LAYER_VAR: Record<TokenLayer, string> = {
 }
 
 export function vanillaExtract(options: VanillaExtractPluginOptions): RecontentPlugin {
-  return outputPlugin(
-    'recontent:vanilla-extract',
-    ['tokens'],
-    options,
-    generateVanillaExtractFiles,
-    themeNameDiagnostics('vanilla-extract', VANILLA_EXTRACT_RESERVED_EXPORTS),
-    (ctx: PluginAnnotationContext): PluginAnnotation => {
+  return outputPlugin({
+    name: 'recontent:vanilla-extract',
+    outDir: options.outDir,
+    dependsOn: ['tokens'],
+    validate: themeNameDiagnostics('vanilla-extract', VANILLA_EXTRACT_RESERVED_EXPORTS),
+    annotate: (ctx: PluginAnnotationContext): PluginAnnotation => {
       const tokens: Record<string, TokenUsage[]> = {}
 
       for (const entry of ctx.registry.values()) {
@@ -69,5 +68,6 @@ export function vanillaExtract(options: VanillaExtractPluginOptions): RecontentP
           : {}),
       }
     },
-  )
+    generate: (ctx) => generateVanillaExtractFiles(ctx, options),
+  })
 }

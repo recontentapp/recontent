@@ -21,7 +21,7 @@ This is a pnpm workspace orchestrated with Turborepo.
 | `packages/recontent` | The `recontent` package published to npm: CLI, `define*` API and built-in plugins |
 | `apps/docs`          | The documentation site, built with Vocs                                           |
 | `apps/*-playground`  | Example projects for the Tailwind, StyleX and vanilla-extract plugins             |
-| `.github/workflows`  | CI (build, lint, format, typecheck, test, knip) and npm publishing                |
+| `.github/workflows`  | CI (build, lint, format, typecheck, test, oxcruise) and npm publishing            |
 
 ## Setup
 
@@ -35,21 +35,21 @@ pnpm install
 pnpm build
 ```
 
-`pnpm install` also installs the [lefthook](https://lefthook.dev) git hooks, which lint and format
-staged files on commit.
+`pnpm install` also installs the [lefthook](https://lefthook.dev) git hooks, which lint, format,
+and run oxcruise on commit.
 
 ## Development
 
 Run these from the repository root:
 
-| Script           | Does                                         |
-| ---------------- | -------------------------------------------- |
-| `pnpm build`     | Build every package                          |
-| `pnpm typecheck` | Type-check every package                     |
-| `pnpm test`      | Run every test suite                         |
-| `pnpm lint`      | Lint the repository (`pnpm lint:fix` to fix) |
-| `pnpm format`    | Format the repository (`pnpm format:check`)  |
-| `pnpm knip`      | Find unused files, exports and dependencies  |
+| Script           | Does                                                      |
+| ---------------- | --------------------------------------------------------- |
+| `pnpm build`     | Build every package                                       |
+| `pnpm typecheck` | Type-check every package                                  |
+| `pnpm test`      | Run every test suite                                      |
+| `pnpm lint`      | Lint the repository (`pnpm lint:fix` to fix)              |
+| `pnpm format`    | Format the repository (`pnpm format:check`)               |
+| `pnpm oxcruise`  | Find unused files, exports, dependencies and graph issues |
 
 Typecheck and tests rely on built packages, so run `pnpm build` first.
 
@@ -72,8 +72,8 @@ plugin's output, update the snapshots and review the diff carefully: it is what 
 ## Pull requests
 
 - Branch off `master` and keep a pull request focused on one change.
-- Make sure `pnpm build`, `pnpm typecheck`, `pnpm test`, `pnpm lint` and `pnpm format:check` pass.
-  CI runs the same checks, plus `pnpm knip`.
+- Make sure `pnpm build`, `pnpm typecheck`, `pnpm test`, `pnpm lint`, `pnpm format:check` and
+  `pnpm oxcruise` pass. CI runs the same checks.
 - Update the documentation in `apps/docs/src/pages` when you change behavior, options or output.
 - Edit the root `README.md` only: the pre-commit hook copies it to `packages/recontent/README.md`,
   which is the README published to npm.
@@ -87,8 +87,9 @@ A release is a GitHub release. Publishing it runs `.github/workflows/publish.yml
 (`0.2.0`), and the workflow fails if `packages/recontent/package.json` has a different version.
 
 1. Set the new version in `packages/recontent/package.json` & `packages/core/package.json`.
-2. Run `pnpm build`, `pnpm typecheck`, `pnpm test`, `pnpm lint`, `pnpm format:check` and `pnpm knip`.
-   Commit the change with the version as the message (`0.4.0`), and merge it into `master`.
+2. Run `pnpm build`, `pnpm typecheck`, `pnpm test`, `pnpm lint`, `pnpm format:check` and
+   `pnpm oxcruise`. Commit the change with the version as the message (`0.4.0`), and merge it into
+   `master`.
 3. Copy [.github/RELEASE_TEMPLATE.md](.github/RELEASE_TEMPLATE.md) to `release-notes.md` and fill it
    in. Use `git log PREVIOUS..HEAD` for the changes, and delete the sections and comments that do not
    apply.

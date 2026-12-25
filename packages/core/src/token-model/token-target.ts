@@ -73,7 +73,9 @@ export function resolveTokenTarget<T extends TokenType = TokenType>(
 
   function addStringTarget(key: string) {
     for (const [k, entry] of registry) {
-      if (k === key || k.startsWith(`${key}.`)) {
+      if (k === key) {
+        addEntry(entry)
+      } else if (k.startsWith(`${key}.`)) {
         if (expectedType === undefined || entry.$type === expectedType) {
           addEntry(entry)
         }

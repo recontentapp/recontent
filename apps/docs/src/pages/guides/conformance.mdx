@@ -1,0 +1,148 @@
+---
+title: 'Checking UI conformance'
+description: 'Verify TSX, JSX and CSS files against your design system patterns locally, in CI, and with agents.'
+---
+
+# Checking UI conformance
+
+[`recontent check`](/cli/check) statically analyzes your UI source files against the composition patterns, anatomies, and tokens defined in your config file or a published snapshot. Use it during development, in pull requests, and in coding-agent loops.
+
+## Run a local check
+
+Run `recontent check` inside a project with `patterns` (or `extends`) in `recontent.config.ts`, or pass `--from` in a consuming app:
+
+```bash
+recontent check                       # check the whole project
+recontent check src/pages/Settings.tsx
+recontent check --from @acme/ds       # check against a published design system snapshot
+```
+
+```text
+warning[raw-html-guardrails/no-raw-html-controls]: Use design system components instead of raw <button> elements.
+  --> src/App.tsx:73:17
+    |
+ 73 |                 <button
+    |                 ^^^^^^^
+    = help: Use <Button> instead.
+
+⚠ 3 problems (0 errors, 3 warnings) in 3 files — 5 patterns, 14 rules + 2 anatomy, 40% DS coverage (133ms)
+```
+
+By default, `recontent check` exits `1` when any error-severity finding occurs. Pass `--fail-on warning` or `--max-warnings 0` to fail on warnings too.
+
+## Check only affected files
+
+Pass `--affected [git-ref]` (default `HEAD`) to report only violations affected by modified and untracked files:
+
+```bash
+recontent check --affected                # uncommitted working-tree changes
+recontent check --affected origin/main    # pull request changes against main
+```
+
+Recontent traces the symbol-aware reverse import graph across your repository, so editing a shared helper still reports violations in every calling page. It caches parsed import edges in `.recontent/import-edges.json` for fast repeat runs.
+
+If your config file, an imported pattern file, or a local snapshot changed since `git-ref`, Recontent prints a note and runs a full check automatically.
+
+To pass changed files explicitly (for example from a file watcher or pre-commit hook), use repeatable `--affected-files <file>`:
+
+```bash
+recontent check --affected-files src/components/FooterActions.tsx
+```
+
+## Adopt incrementally with baselines
+
+Existing codebases often have legacy violations you cannot fix in one pull request. Capture current violations in a baseline file so CI blocks only new regressions:
+
+1. Record existing violations from the project root:
+
+   ```bash
+   recontent check --write-baseline .recontent-baseline.json
+   ```
+
+2. Commit `.recontent-baseline.json` and pass `--baseline` in CI:
+
+   ```bash
+   recontent check --baseline .recontent-baseline.json
+   ```
+
+3. Remove fixed entries over time with `--prune-baseline`:
+
+   ```bash
+   recontent check --prune-baseline .recontent-baseline.json
+   ```
+
+4. Pass `--fail-on-stale-baseline` with `--baseline` in CI to require pruning whenever engineers fix baselined violations.
+
+Baseline keys hash the rule, file path, and structural context rather than line numbers, so unrelated edits above a violation do not invalidate the baseline.
+
+## Suppress intentional exceptions
+
+Place an inline comment directive directly above or on the line of an intentional exception:
+
+```tsx
+// recontent-ignore-next-line raw-html-guardrails/no-raw-html-controls -- native submit button for FormData
+<button type="submit">Save</button>
+```
+
+Supported directives in JS, TS, JSX, and CSS comments (`/* ... */` in `.css`):
+
+| Directive                    | Scope                                                                     |
+| ---------------------------- | ------------------------------------------------------------------------- |
+| `recontent-ignore-next-line` | Suppresses matching rules on the next line (blank lines break targeting). |
+| `recontent-ignore-line`      | Suppresses matching rules on the same line.                               |
+| `recontent-ignore-file`      | Suppresses matching rules across the entire file.                         |
+
+List one or more rule IDs (`patternId/ruleId` or bare `ruleId`), separated by commas or spaces, and append `-- <reason>` to explain the exception. Omitting rule IDs suppresses all rules at that location.
+
+Pass `--report-unused-ignore-directives` (`warning` or `error`) in CI to catch stale or mistyped directives:
+
+```bash
+recontent check --report-unused-ignore-directives error
+```
+
+## Run in GitHub Actions (SARIF)
+
+`recontent check --format sarif` emits SARIF 2.1.0 with repo-root-relative URIs, rule metadata, and call-site chains for GitHub Code Scanning:
+
+```yaml [.github/workflows/ui-conformance.yml]
+name: UI conformance
+
+on: pull_request
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Check UI conformance
+        run: npx recontent check --affected "origin/${{ github.base_ref }}" --format sarif > recontent.sarif
+
+      - name: Upload SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: recontent.sarif
+```
+
+## Understand coverage and static skips
+
+- **DS coverage (`dsCoveragePct`):** Percentage of rendered design system elements over `ds + rawInteractiveHtml + custom` elements. Layout HTML tags (`div`, `span`), transparent wrappers, inlined local helpers, and non-visual components stay excluded so the metric tracks real UI adoption.
+- **Conservative skips:** When you check a subset of files without `--affected-files`, or when a subtree renders opaque components or dynamic children, Recontent skips ancestor and absence checks instead of guessing. Pass `--stats` to inspect skipped counts and per-phase timings.
+
+## Next
+
+- Read the complete [`recontent check` CLI reference](/cli/check).
+- Wire [`recontent check --affected` and MCP `check_ui`](/guides/agents) into your coding agents.

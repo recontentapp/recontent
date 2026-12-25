@@ -5,7 +5,7 @@ description: 'Publish a snapshot of your design system so that apps and their ag
 
 # Inspect
 
-`inspect()` writes `recontent.json`, a snapshot of your tokens, themes, and—when you configure [`introspection`](/config#introspection)—your components and types. Publish this snapshot with your package so consuming apps can run [`recontent inspect --from`](/cli/inspect#headless-design-system-consumers) without your config file or source code.
+`inspect()` writes `recontent.json`, a snapshot of your tokens, themes, and—when configured—your components, types, guides, and composition patterns. Publish this snapshot with your package so consuming apps can run [`recontent inspect --from`](/cli/inspect#headless-design-system-consumers) and [`recontent check --from`](/cli/check) without your config file or source code.
 
 ```ts twoslash
 // [!include ~/snippets/inspect.config.ts]
@@ -16,22 +16,22 @@ Point the `recontent` field in `package.json` at the snapshot and publish it, as
 ## Options
 
 ```ts
-inspect(options: InspectPluginOptions): RecontentPlugin
+inspect(options?: InspectPluginOptions): RecontentPlugin
 ```
 
 | Option     | Type     | Default            | Description                                   |
 | ---------- | -------- | ------------------ | --------------------------------------------- |
-| `outDir`   | `string` | required           | Output directory relative to the config file. |
+| `outDir`   | `string` | `"."`              | Output directory relative to the config file. |
 | `filename` | `string` | `"recontent.json"` | Name of the snapshot file.                    |
 
-Plugin name: `recontent:inspect`. It includes components whenever you configure `introspection` and guides whenever you configure `guides`, working without either.
+Plugin name: `recontent:inspect`. It includes components whenever you configure `introspection`, guides whenever you configure `guides`, and composition patterns whenever you configure `patterns` or `extends`, working without any of them.
 
 ## Emitted files
 
-| File             | Content                                                                             |
-| ---------------- | ----------------------------------------------------------------------------------- |
-| `recontent.json` | `{ schemaVersion, kind: "snapshot", themes, tokens, components?, types?, guides? }` |
+| File             | Content                                                                                                                             |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `recontent.json` | `{ schemaVersion, kind: "snapshot", themes, themeUsage?, notes?, tokens, components?, types?, guides?, patterns?, patternConfig? }` |
 
-The snapshot stores the same schema as [`recontent inspect --format json`](/cli/inspect#for-scripts) with no machine-specific paths. `schemaVersion` matches that JSON output.
+The snapshot stores the same schema as [`recontent inspect --format json`](/cli/inspect#for-scripts) (`schemaVersion: "7"`) with no machine-specific paths. When you configure both `introspection` and `patterns`, `patternConfig` also records design system source exclusions (`dsExcludedDirs`, `dsExcludedFiles`) for local snapshot checks.
 
 Run [`recontent build --check`](/cli/build) in CI to keep the published snapshot in sync with your source.

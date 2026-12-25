@@ -25,10 +25,14 @@ const GIT_DIFF_LINES: DiffLine[] = [
   { kind: 'meta', text: 'diff --git a/src/components/Button.tsx b/src/components/Button.tsx' },
   { kind: 'meta', text: '@@ -2,4 +2,4 @@' },
   { kind: 'ctx', text: ' export interface ButtonProps {' },
-  { kind: 'ctx', text: '   label: string;' },
   { kind: 'del', text: '-  variant?: "primary" | "ghost";' },
   { kind: 'add', text: '+  variant?: "primary";' },
   { kind: 'ctx', text: ' }' },
+  { kind: 'ctx', text: '' },
+  { kind: 'meta', text: 'diff --git a/patterns/dialog.ts b/patterns/dialog.ts' },
+  { kind: 'meta', text: '@@ -28,3 +28,3 @@' },
+  { kind: 'del', text: '-  { id: "dialog-footer-single-primary", severity: "warning",' },
+  { kind: 'add', text: '+  { id: "dialog-footer-single-primary", severity: "error",' },
 ]
 
 const DIFF_OUTPUT = lines(`$ recontent diff origin/main --fail-on-breaking
@@ -44,30 +48,46 @@ const DIFF_OUTPUT = lines(`$ recontent diff origin/main --fail-on-breaking
 ## Breaking (1)
 
 - \`Button\`
-  - **prop** \`variant\`: removed value \`"ghost"\``)
+  - **prop** \`variant\`: removed value \`"ghost"\`
+
+# Patterns
+
+## Breaking (1)
+
+- \`destructive-confirm-dialog\`
+  - **rule** \`dialog-footer-single-primary\`: severity \`warning\` -> \`error\``)
 
 const CI_CHECKS = [
   {
-    command: 'recontent build --check',
-    detail: 'Writes nothing; exits 1 whenever generated stylesheets, docs, or snapshots drift.',
-  },
-  {
-    command: 'recontent diff origin/main --fail-on-breaking',
+    id: 'conformance',
+    title: 'UI conformance',
     detail:
-      'Compares tokens, props, and unions against git history. Pipe clean markdown to PR comments or pass --format json.',
+      'Verifies changed UI files and reverse dependents against patterns and tokens, with SARIF 2.1.0 output for GitHub Code Scanning.',
+    tone: 'coral',
   },
   {
-    command: 'recontent inspect components --undocumented --fail-on-undocumented',
+    id: 'diffs',
+    title: 'Breaking diffs',
     detail:
-      'Fails CI when any exported component is missing both @usage notes and @example snippets.',
+      'Compares tokens, themes, props, types, and patterns against git history in Markdown or JSON.',
+    tone: 'blue',
   },
   {
-    command: 'contrast({ rules })',
-    detail: 'Checks WCAG AA/AAA ratios across the Cartesian product of every color-affecting axis.',
+    id: 'freshness',
+    title: 'Freshness & contrast',
+    detail:
+      'Fails whenever generated stylesheets, docs, or snapshots drift, and checks WCAG contrast across every theme.',
+    tone: 'yellow',
+  },
+  {
+    id: 'coverage',
+    title: 'Docs coverage',
+    detail: 'Fails CI when exported components are missing usage notes and code examples.',
+    tone: 'green',
   },
 ] as const
 
-/** CH.05 // Side-by-side git diff vs breaking-diff CI gate and CI command strip. */
+/** CH.05: Side-by-side git diff vs breaking-diff CI gate and 4-column CI command strip. */
 export function GuardrailsBay() {
   return (
     <section className="lp-rack-band" id="guardrails">
@@ -76,12 +96,12 @@ export function GuardrailsBay() {
           <div>
             <span className="lp-mono-tag">CI guardrails &amp; diffs</span>
             <h2 className="lp-h2">
-              Catch breaking token, prop, and contrast regressions before merge
+              Block breaking token, prop, pattern, and contrast regressions in CI
             </h2>
             <p className="lp-sub">
-              Compare tokens and component APIs against git history, fail builds when generated
-              files drift or components lack docs, and verify WCAG contrast across every theme
-              combination.
+              Compare tokens, component APIs, and composition patterns against git history, and pair
+              diffs with UI conformance checks, generated-file freshness, documentation coverage,
+              and WCAG contrast gates.
             </p>
           </div>
           <div className="lp-rack-links">
@@ -119,15 +139,18 @@ export function GuardrailsBay() {
             </div>
             <p className="lp-bay-err">
               <strong>BREAKING</strong>
-              <span>2 breaking changes found (exit 1)</span>
+              <span>3 breaking changes found (exit 1)</span>
             </p>
           </div>
         </div>
 
-        <div className="lp-ci-strip">
+        <div className="lp-diag-strip">
           {CI_CHECKS.map((check) => (
-            <div key={check.command} className="lp-ci-cell">
-              <code>{check.command}</code>
+            <div key={check.id} className={`lp-diag-cell is-${check.tone}`}>
+              <div className="lp-diag-top">
+                <span className="lp-diag-led" aria-hidden="true" />
+                <h3 className="lp-h3">{check.title}</h3>
+              </div>
               <p>{check.detail}</p>
             </div>
           ))}

@@ -17,11 +17,12 @@ export {
   type ContrastPairResult,
   type ContrastRule,
   type ResolvedContrastColor,
-} from './color/contrast-rules.js'
+} from './token-model/contrast-rules.js'
 export {
   colorLuminance,
   fitOklchToSrgb,
   relativeLuminance,
+  toOklab,
   toOklch,
   toSrgb,
   toSrgbHex,
@@ -63,10 +64,12 @@ export { renderGuideMarkdown } from './guides/markdown.js'
 export {
   closestMatches,
   parseThemeSpec,
+  patternMatchesComponentName,
   SEARCH_SCOPES,
   searchSnapshot,
   selectComponents,
   selectGuides,
+  selectPatterns,
   selectTokens,
   selectTypes,
   TOKEN_LAYERS,
@@ -78,6 +81,101 @@ export {
   type Selection,
   type TokenQuery,
 } from './inspect/select.js'
+
+export {
+  createPatternHelpers,
+  definePattern,
+  definePatterns,
+  formatSelectorBrief,
+  type DSComponentName,
+  type PropConstraintInput,
+  type TypedPatternConfigInput,
+  type UntypedAncestorConditionInput,
+  type UntypedChildPatternNodeInput,
+  type UntypedMultiRulePatternInput,
+  type UntypedNodeSelectorInput,
+  type UntypedPatternInput,
+  type UntypedPatternNodeInput,
+  type UntypedPatternRuleAssertionInput,
+  type DefinePatternHelper,
+  type DefinePatternsHelper,
+  type PatternHelpers,
+  type UntypedPatternRuleInput,
+  type UntypedRuleConditionInput,
+  type UntypedSingleRulePatternInput,
+} from './patterns/spec/authoring.js'
+export {
+  evaluatePatterns,
+  sortFindings,
+  type EvaluatePatternsOptions,
+} from './patterns/evaluate/index.js'
+export { compileGlob } from './patterns/spec/glob.js'
+export {
+  applyInlineIgnores,
+  type IgnoreDirective,
+  type IgnoreDirectiveKind,
+  type UnusedDirectiveLevel,
+} from './patterns/evaluate/ignore-directives.js'
+export {
+  collectPatternPropRequirements,
+  validatePatternsAgainstComponents,
+  type PatternPropRequirements,
+  type PatternValidationDiagnostic,
+} from './patterns/spec/cross-check.js'
+export { formatAnatomySummary, renderPatternMarkdown } from './patterns/spec/render.js'
+export {
+  hasOwnedAnatomyChildren,
+  resolveEffectiveAnatomyOwnedSeverity,
+  resolveEffectiveAnatomySeverity,
+  resolveEffectiveRuleSeverity,
+} from './patterns/evaluate/rule-index.js'
+export {
+  isValidPatternSpec,
+  resolvePatterns,
+  validatePatternSpec,
+} from './patterns/spec/validate.js'
+export {
+  DEFAULT_INTERACTIVE_HTML_TAGS,
+  DEFAULT_NON_VISUAL_COMPONENTS,
+  DEFAULT_TRANSPARENT_HTML_TAGS,
+  INLINE_STYLE_PROPERTIES,
+  PATTERN_ASSERTION_KINDS,
+  PATTERN_CATEGORIES,
+  PATTERN_STATUSES,
+  isAncestorConditionObject,
+  patternNodeSelector,
+  visitPatternRuleAssertions,
+  type AnatomyMatchDepth,
+  type AncestorCondition,
+  type ChildMatchDepth,
+  type CompositionNode,
+  type ConformanceFinding,
+  type ConformanceReport,
+  type CoverageBreakdown,
+  type CssVarReference,
+  type ExtractedArrayProp,
+  type ExtractedObjectProp,
+  type ExtractedPropValue,
+  type FindingFix,
+  type InlineStyleOccurrence,
+  type InlineStyleProperty,
+  type NodeSelector,
+  type NormalizedPatternsConfig,
+  type PatternCategory,
+  type PatternConfig,
+  type PatternNode,
+  type PatternRule,
+  type PatternRuleAssertion,
+  type PatternSeverityOverride,
+  type PatternsConfigInput,
+  type PatternSpec,
+  type PatternStatus,
+  type PropConstraint,
+  type RelatedLocation,
+  type ResolvedPatterns,
+  type RuleCondition,
+} from './patterns/spec/model.js'
+export { mergeExtendedPatterns, mergeExtendedSnapshot } from './snapshot/merge.js'
 
 export {
   groupByCategory,
@@ -107,16 +205,18 @@ export {
 } from './introspection/model.js'
 
 export { createLogger, type Logger, type LogLevel } from './logger.js'
-export { code, deprecatedBullet, deprecationNotice, escapeText } from './markdown.js'
+export { code, deprecatedBullet, deprecationNotice, escapeText, inlineCode } from './markdown.js'
 
 export {
   collectPluginAnnotations,
   emptyAnnotations,
   formatCssPrefixConflict,
-} from './plugins/shared/annotations.js'
-export type { GeneratorContext, OutputFile } from './plugins/shared/context.js'
+  sortPlugins,
+} from './plugins/annotations.js'
 export type {
   EmittedFile,
+  GeneratorContext,
+  OutputFile,
   PluginAnnotation,
   PluginAnnotationContext,
   PluginContext,

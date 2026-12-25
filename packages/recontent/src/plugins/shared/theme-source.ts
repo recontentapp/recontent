@@ -29,7 +29,7 @@ import {
   SourceTree,
   SourceValue,
 } from '../../ts-source.js'
-import { capitalize, entryPath, scaleExportsForConfig, ScaleExport } from './ts-source.js'
+import { capitalize, entryPath, scaleExportsForConfig, ScaleExport } from './theme-module.js'
 
 type LossReporter = (tokenPath: string[], message: string) => void
 
@@ -203,7 +203,11 @@ function collectIdentifierErrors(
             'themeSystem',
             'themeComponents',
           ]
-      : []),
+      : target === 'stylex'
+        ? multiAxis
+          ? ['vars', 'ThemeSelection', 'getTheme']
+          : ['vars']
+        : []),
     ...extraReserved,
     ...JS_RESERVED_WORDS,
   ])
@@ -264,6 +268,22 @@ function collectIdentifierErrors(
 
         reserved.add(identifier)
       }
+    }
+  } else if (target === 'stylex' && !multiAxis) {
+    for (const name of singleAxisNames) {
+      if (!IDENTIFIER_RE.test(name)) {
+        continue
+      }
+
+      const identifier = `${name}Theme`
+
+      if (reserved.has(identifier)) {
+        errors.push(
+          `Theme name "${name}" cannot be used with the "${target}" output target: identifier "${identifier}" collides with a reserved export name.`,
+        )
+      }
+
+      reserved.add(identifier)
     }
   }
 
@@ -798,6 +818,7 @@ export function generateThemeSource(
   logger: Logger,
   target: string,
   scaleExports = scaleExportsForConfig(config),
+  onWarning?: (path: string[], message: string) => void,
 ): string {
   validateIdentifierGuards(config, target, scaleExports)
 
@@ -810,7 +831,12 @@ export function generateThemeSource(
     }
 
     warned.add(key)
-    logger.warn(message)
+
+    if (onWarning) {
+      onWarning(path, message)
+    } else {
+      logger.warn(message)
+    }
   }
 
   const lines: string[] = []

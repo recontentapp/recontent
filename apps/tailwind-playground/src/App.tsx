@@ -1,6 +1,8 @@
 import { ComponentType, useEffect, useState } from 'react'
 
-import { Heading, Select, Switch, Text } from '@/ui'
+import { Heading, Select, Switch, Text, Toaster } from '@/ui'
+
+import { WorkspacePatternsDemo } from './patterns-demo/WorkspacePatternsDemo'
 
 // Every documented example, so this page doubles as a visual check of the whole library.
 const modules = import.meta.glob<Record<string, ComponentType>>('./ui/*/examples/*.tsx', {
@@ -58,6 +60,8 @@ export function App() {
         </div>
       </header>
 
+      <WorkspacePatternsDemo />
+
       {Object.entries(sections).map(([component, examples]) => (
         <section key={component} className="grid gap-4">
           <Heading level={2} size="heading">
@@ -75,6 +79,7 @@ export function App() {
           </div>
         </section>
       ))}
+      <Toaster />
     </main>
   )
 }

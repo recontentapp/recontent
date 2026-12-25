@@ -1,7 +1,7 @@
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 
+import { expandHome } from '../config/load.js'
 import { Snapshot, validateSnapshot } from './types.js'
 
 /** A path rather than a package name: relative, absolute, tilde-home, or `.json`. */
@@ -51,25 +51,20 @@ function readJson(file: string): unknown {
 export function readSnapshot(
   from: string,
   cwd: string,
+  label = '--from',
 ): { snapshot: Snapshot; source: string; file: string } {
   let file: string
   let source: string
 
   if (isSnapshotFilePath(from)) {
-    const expanded =
-      from === '~'
-        ? os.homedir()
-        : from.startsWith('~/')
-          ? path.join(os.homedir(), from.slice(2))
-          : from
-    file = path.resolve(cwd, expanded)
+    file = path.resolve(cwd, expandHome(from))
     source = from
   } else {
     const directory = findPackageDirectory(from, cwd)
 
     if (!directory) {
       throw new Error(
-        `--from: package "${from}" is not installed (looked in node_modules from ${cwd} upward).`,
+        `${label}: package "${from}" is not installed (looked in node_modules from ${cwd} upward).`,
       )
     }
 
@@ -80,7 +75,7 @@ export function readSnapshot(
 
     if (typeof manifest.recontent !== 'string' || manifest.recontent.trim() === '') {
       throw new Error(
-        `--from: ${from} has no "recontent" field in its package.json. Ask its maintainers to add the \`inspect()\` plugin and publish the snapshot it writes.`,
+        `${label}: ${from} has no "recontent" field in its package.json. Ask its maintainers to add the \`inspect()\` plugin and publish the snapshot it writes.`,
       )
     }
 
@@ -88,7 +83,7 @@ export function readSnapshot(
     source = manifest.version ? `${from}@${manifest.version}` : from
   }
 
-  const snapshot = validateSnapshot(readJson(file), `--from: ${file}`, `--from: ${source}`)
+  const snapshot = validateSnapshot(readJson(file), `${label}: ${file}`, `${label}: ${source}`)
 
   return { snapshot, source, file }
 }

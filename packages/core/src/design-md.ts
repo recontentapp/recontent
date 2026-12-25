@@ -1,19 +1,27 @@
 import { groupGuidesByCategory, GuideInfo } from './guides/model.js'
 import { groupByCategory } from './introspection/markdown.js'
 import { ComponentInfo } from './introspection/model.js'
-import { code, escapeText } from './markdown.js'
-import { OutputFile } from './plugins/shared/context.js'
-import { PluginContext, ThemeUsage } from './plugins/types.js'
-import { serializeValueCss } from './serialize/values.js'
+import { code, escapeText, inlineCode } from './markdown.js'
+import {
+  resolveEffectiveAnatomyOwnedSeverity,
+  resolveEffectiveAnatomySeverity,
+  resolveEffectiveRuleSeverity,
+} from './patterns/evaluate/rule-index.js'
+import { PatternRule, PatternSeverityOverride, PatternSpec } from './patterns/spec/model.js'
+import { formatAnatomySummary } from './patterns/spec/render.js'
+import { OutputFile, PluginContext, ThemeUsage } from './plugins/types.js'
+import { GradientResolver, serializeValueCss } from './serialize/values.js'
 import { buildToken, deprecation, DocToken } from './snapshot/doc-token.js'
 import { numericCompare, Snapshot } from './snapshot/types.js'
-import { resolveEntryValue } from './token-model/alias.js'
+import { getEntry, resolveEntryValue } from './token-model/alias.js'
 import { expandedMembers } from './token-model/composite.js'
 import { pathKey } from './token-model/guards.js'
 import { ThemeAxis, TokenEntry } from './token-model/registry.js'
+import { GradientValue } from './token-model/values.js'
 
 export type DesignMdPluginOptions = {
-  outDir: string
+  /** Directory to write `DESIGN.md` into. Defaults to `"."`. */
+  outDir?: string
   /** Defaults to `DESIGN.md`. */
   filename?: string
   /** Document name, used in the front matter and as the heading. Defaults to "Design system". */
@@ -175,7 +183,17 @@ function cssValue(ctx: PluginContext, { entry, token }: Item): string {
     return token.values.default ?? ''
   }
 
-  return serializeValueCss(entry.$type, resolveEntryValue(ctx.registry, entry) as never)
+  const resolveGradient: GradientResolver = (member) =>
+    member.alias
+      ? (resolveEntryValue(ctx.registry, getEntry(ctx.registry, member.alias)) as GradientValue)
+      : member.$value
+
+  return serializeValueCss(
+    entry.$type,
+    resolveEntryValue(ctx.registry, entry) as never,
+    ctx.annotations?.cssPrefix,
+    resolveGradient,
+  )
 }
 
 function frontMatter(ctx: PluginContext, items: Item[], options: DesignMdPluginOptions): string {
@@ -260,10 +278,32 @@ function fromArgument(options: { packageName?: string }): string {
   return ` --from ${/\s/.test(name) ? JSON.stringify(name) : name}`
 }
 
+function inspectQuerySentence(
+  options: { packageName?: string },
+  hasGuides: boolean,
+  hasPatterns: boolean,
+): string {
+  const from = fromArgument(options)
+  const subjectParts = ['tokens', 'props', 'types']
+
+  if (hasGuides) {
+    subjectParts.push('guides')
+  }
+
+  if (hasPatterns) {
+    subjectParts.push('patterns')
+  }
+
+  const subject = `${subjectParts.slice(0, -1).join(', ')} and ${subjectParts.at(-1)}`
+
+  return `Query ${subject} on demand with ${code(`recontent inspect${from}`)} (or over MCP with ${code(`recontent mcp${from}`)}).`
+}
+
 function overview(
   items: Item[],
   hasComponents: boolean,
   hasGuides: boolean,
+  hasPatterns: boolean,
   options: DesignMdPluginOptions,
   notes: readonly string[] = [],
 ): string | undefined {
@@ -284,12 +324,8 @@ function overview(
     parts.push(notes.map((note) => `- ${escapeText(note)}`).join('\n'))
   }
 
-  if (example || hasComponents || hasGuides) {
-    const from = fromArgument(options)
-    const subject = hasGuides ? 'tokens, props, types and guides' : 'tokens, props and types'
-    parts.push(
-      `Query ${subject} on demand with ${code(`recontent inspect${from}`)} (or over MCP with ${code(`recontent mcp${from}`)}).`,
-    )
+  if (example || hasComponents || hasGuides || hasPatterns) {
+    parts.push(inspectQuerySentence(options, hasGuides, hasPatterns))
   }
 
   return parts.length > 0 ? parts.join('\n\n') : undefined
@@ -497,12 +533,19 @@ function componentLines(components: ComponentInfo[], options: { packageName?: st
   }
 
   const groups = groupByCategory(active)
+  const hasCategories = groups.some((g) => g.category !== undefined)
   // Headings only where the components have categories: a flat list stays flat.
-  const lines = groups.flatMap(({ category, components: members }) => [
-    ...(category ? [`### ${escapeText(category)}`, ''] : []),
-    ...members.map(bullet),
-    ...(category ? [''] : []),
-  ])
+  // When both categorized and uncategorized components exist, place uncategorized under "Other"
+  // so they don't appear visually inside the last category heading.
+  const lines = groups.flatMap(({ category, components: members }) => {
+    const heading = category ?? (hasCategories ? 'Other' : undefined)
+
+    return [
+      ...(heading ? [`### ${escapeText(heading)}`, ''] : []),
+      ...members.map(bullet),
+      ...(heading ? [''] : []),
+    ]
+  })
 
   if (lines.at(-1) === '') {
     lines.pop()
@@ -550,6 +593,17 @@ function guideGuidance(guides: GuideInfo[]): string[] {
   return guides
     .filter((guide) => guide.deprecated)
     .map((guide) => avoid(`guide ${code(guide.id)}`, reasonText(guide.deprecated!)))
+}
+
+function patternGuidance(patterns: readonly PatternSpec[]): string[] {
+  return patterns
+    .filter((pattern) => pattern.status === 'deprecated')
+    .map((pattern) =>
+      avoid(
+        `pattern ${code(pattern.id)}`,
+        pattern.description ? escapeText(pattern.description) : undefined,
+      ),
+    )
 }
 
 /** `reason` is Markdown: escape what comes from a token's metadata before passing it in. */
@@ -601,6 +655,7 @@ function guidance(
   items: Item[],
   components: ComponentInfo[],
   guides: GuideInfo[],
+  patterns: readonly PatternSpec[],
   options: DesignMdPluginOptions,
 ) {
   const lines = [
@@ -625,7 +680,100 @@ function guidance(
     }
   }
 
-  lines.push(...componentGuidance(components), ...guideGuidance(guides))
+  lines.push(
+    ...componentGuidance(components),
+    ...guideGuidance(guides),
+    ...patternGuidance(patterns),
+  )
+
+  return lines
+}
+
+function patternLines(
+  patterns: readonly PatternSpec[],
+  options: { packageName?: string },
+  overrides?: Readonly<Record<string, PatternSeverityOverride>>,
+): string[] {
+  const active = patterns.filter((p) => p.status === 'recommended' || p.status === 'required')
+
+  if (active.length === 0) {
+    return []
+  }
+
+  const lines: string[] = []
+
+  for (const pattern of active) {
+    const patternOverride =
+      overrides && Object.hasOwn(overrides, pattern.id) ? overrides[pattern.id] : undefined
+    const effectiveAnatomySeverity = resolveEffectiveAnatomySeverity(pattern, overrides)
+    const effectiveOwnedSeverity = resolveEffectiveAnatomyOwnedSeverity(pattern, overrides)
+    const activeRules = pattern.rules
+      .map((rule) => ({
+        rule,
+        severity: resolveEffectiveRuleSeverity(overrides, pattern.id, rule.id, rule.severity),
+      }))
+      .filter(
+        (entry): entry is { rule: PatternRule; severity: 'info' | 'warning' | 'error' } =>
+          entry.severity !== 'off',
+      )
+    const skipAnatomy =
+      patternOverride === 'off' &&
+      effectiveAnatomySeverity === 'off' &&
+      effectiveOwnedSeverity === 'off'
+
+    if (patternOverride === 'off' && activeRules.length === 0 && skipAnatomy) {
+      continue
+    }
+
+    const meta = [
+      code(pattern.id),
+      ...(pattern.category ? [`_${pattern.category}_`] : []),
+      pattern.status,
+    ].join(', ')
+    const desc = pattern.description ? `: ${escapeText(pattern.description)}` : ''
+    lines.push(`- **${escapeText(pattern.name)}** (${meta})${desc}`)
+
+    if (pattern.anatomy && !skipAnatomy) {
+      lines.push(`  - Anatomy: ${inlineCode(formatAnatomySummary(pattern.anatomy))}`)
+    }
+
+    if (pattern.whenNotToUse && pattern.whenNotToUse.length > 0) {
+      lines.push(
+        `  - Avoid when: ${pattern.whenNotToUse.map((item) => escapeText(item)).join('; ')}`,
+      )
+    }
+
+    if (activeRules.length > 0) {
+      const ruleSummaries = activeRules
+        .map(({ rule, severity }) => {
+          let message = rule.message
+
+          if (rule.assert.kind === 'noRawHtml' && message.includes('{tag}')) {
+            const tags = Array.isArray(rule.assert.tags)
+              ? rule.assert.tags
+              : Object.keys(rule.assert.tags)
+
+            if (tags.length > 0) {
+              message = message.replaceAll('{tag}', tags.join(', '))
+            }
+          }
+
+          return `[${severity}] ${escapeText(message)}`
+        })
+        .join('; ')
+      lines.push(`  - Rules: ${ruleSummaries}`)
+    }
+  }
+
+  if (lines.length === 0) {
+    return []
+  }
+
+  const from = fromArgument(options)
+  lines.push(
+    '',
+    `Run ${code(`recontent inspect patterns <id>${from}`)} for full pattern details, and ${code(`recontent check${from}`)} to verify conformance.`,
+  )
 
   return lines
 }
@@ -640,6 +788,7 @@ export function generateDesignMdFiles(
     .map(({ entry }) => buildItem(ctx, entry))
   const components = ctx.components ?? []
   const guides = ctx.guides ?? []
+  const patterns = ctx.patterns ?? []
   const title = options.title ?? 'Design system'
 
   const sections: string[] = []
@@ -652,7 +801,14 @@ export function generateDesignMdFiles(
 
   add(
     'Overview',
-    overview(items, components.length > 0, guides.length > 0, options, ctx.annotations?.notes),
+    overview(
+      items,
+      components.length > 0,
+      guides.length > 0,
+      patterns.length > 0,
+      options,
+      ctx.annotations?.notes,
+    ),
   )
 
   for (const section of SECTIONS) {
@@ -661,8 +817,12 @@ export function generateDesignMdFiles(
 
   add('Themes', themeTable(items, ctx.themes, ctx.annotations?.themes))
   add('Components', componentLines(components, options).join('\n'))
+  add(
+    'Composition Patterns & Rules',
+    patternLines(patterns, options, ctx.patternConfig?.overrides).join('\n'),
+  )
   add('Guides', guideLines(guides, options).join('\n'))
-  add("Do's and Don'ts", guidance(ctx, items, components, guides, options).join('\n'))
+  add("Do's and Don'ts", guidance(ctx, items, components, guides, patterns, options).join('\n'))
 
   const content = [frontMatter(ctx, items, options), `# ${escapeText(title)}`, ...sections].join(
     '\n\n',
@@ -731,13 +891,10 @@ export function renderDesignMdFromSnapshot(
     overviewParts.push(snapshot.notes.map((note) => `- ${escapeText(note)}`).join('\n'))
   }
 
-  if (exampleToken || components.length > 0 || guides.length > 0) {
-    const from = fromArgument(options)
-    const subject =
-      guides.length > 0 ? 'tokens, props, types and guides' : 'tokens, props and types'
-    overviewParts.push(
-      `Query ${subject} on demand with ${code(`recontent inspect${from}`)} (or over MCP with ${code(`recontent mcp${from}`)}).`,
-    )
+  const patterns = snapshot.patterns ?? []
+
+  if (exampleToken || components.length > 0 || guides.length > 0 || patterns.length > 0) {
+    overviewParts.push(inspectQuerySentence(options, guides.length > 0, patterns.length > 0))
   }
 
   add('Overview', overviewParts.length > 0 ? overviewParts.join('\n\n') : undefined)
@@ -768,6 +925,10 @@ export function renderDesignMdFromSnapshot(
   }
 
   add('Components', componentLines(components, options).join('\n'))
+  add(
+    'Composition Patterns & Rules',
+    patternLines(patterns, options, snapshot.patternConfig?.overrides).join('\n'),
+  )
   add('Guides', guideLines(guides, options).join('\n'))
 
   const guidanceLines = [
@@ -778,6 +939,7 @@ export function renderDesignMdFromSnapshot(
       .map((t) => avoid(code(t.path.replaceAll('.', '-')), reasonText(t.deprecated!))),
     ...componentGuidance(components),
     ...guideGuidance(guides),
+    ...patternGuidance(patterns),
   ]
   add("Do's and Don'ts", guidanceLines.join('\n'))
 

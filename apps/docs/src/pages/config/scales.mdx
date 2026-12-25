@@ -106,12 +106,12 @@ const named = tokens.generateColorScale({
 | 9-10  | Solid colors (9 is your `base`, 10 its hover state) |
 | 11-12 | Text                                                |
 
-| Option       | Type                                        | Default                                         | Description                                                                                                        |
-| ------------ | ------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `base`       | `string \| ColorInput \| RawToken<"color">` | required                                        | Anchor color for the scale. Accent scales keep `base` verbatim at step 9 unless it sits too close to `background`. |
-| `appearance` | `"light" \| "dark"`                         | `"light"`                                       | Selects light or dark reference scales to match a white or near-black page.                                        |
-| `background` | `string \| ColorInput \| RawToken<"color">` | `#ffffff` for `"light"`, `#111111` for `"dark"` | Opaque page background that step 1 follows. Throws when alpha is below `1`.                                        |
-| `neutral`    | `boolean`                                   | `false`                                         | Builds a gray scale tinted toward `base` without pinning step 9 to `base`.                                         |
-| `steps`      | `readonly Key[]`                            | `1`-`12`                                        | Exactly 12 unique step keys, ordered from background to text.                                                      |
+| Option       | Type                                                                 | Default                                         | Description                                                                                                        |
+| ------------ | -------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `base`       | `string \| ColorInput \| RawToken<"color"> \| StampedToken<"color">` | required                                        | Anchor color for the scale. Accent scales keep `base` verbatim at step 9 unless it sits too close to `background`. |
+| `appearance` | `"light" \| "dark"`                                                  | `"light"`                                       | Selects light or dark reference scales to match a white or near-black page.                                        |
+| `background` | `string \| ColorInput \| RawToken<"color"> \| StampedToken<"color">` | `#ffffff` for `"light"`, `#111111` for `"dark"` | Opaque page background that step 1 follows. Throws when alpha is below `1`.                                        |
+| `neutral`    | `boolean`                                                            | `false`                                         | Builds a gray scale tinted toward `base` without pinning step 9 to `base`.                                         |
+| `steps`      | `readonly Key[]`                                                     | `1`-`12`                                        | Exactly 12 unique step keys, ordered from background to text.                                                      |
 
 Pair a light scale and a dark scale by overriding the scale in a [theme](/guides/working-with-themes) with matching keys.

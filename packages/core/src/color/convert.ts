@@ -294,12 +294,18 @@ export function toSrgbHex(colorSpace: ColorSpace, components: readonly Component
   return `#${toByte(r)}${toByte(g)}${toByte(b)}`
 }
 
-/** Converts a color in any supported space to OKLCH: [L 0..1, C >= 0, h 0..360). */
-export function toOklch(colorSpace: ColorSpace, components: readonly Component[]): Vec3 {
+/** Converts a color in any supported space to OKLab: [L 0..1, a, b]. */
+export function toOklab(colorSpace: ColorSpace, components: readonly Component[]): Vec3 {
   const xyz = toXyzD65(colorSpace, none0(components))
   const lms = multiplyMatrix(XYZ_TO_LMS, xyz).map(Math.cbrt) as Vec3
   const [l, a, b] = multiplyMatrix(LMS_TO_OKLAB, lms)
-  const clampedL = Math.min(1, Math.max(0, l))
+
+  return [Math.min(1, Math.max(0, l)), a, b]
+}
+
+/** Converts a color in any supported space to OKLCH: [L 0..1, C >= 0, h 0..360). */
+export function toOklch(colorSpace: ColorSpace, components: readonly Component[]): Vec3 {
+  const [clampedL, a, b] = toOklab(colorSpace, components)
   const c = Math.hypot(a, b)
 
   if (c < 1e-6) {

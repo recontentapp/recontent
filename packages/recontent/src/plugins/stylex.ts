@@ -48,17 +48,17 @@ import {
 } from '../ts-source.js'
 import { outputPlugin } from './factory.js'
 import {
-  themeNameDiagnostics,
-  validateIdentifierGuards,
-  validateThemeNames,
-} from './shared/theme-source.js'
-import {
   capitalize,
   entryPath,
   scaleDocComment,
   scaleExportsForConfig,
   ScaleExport,
-} from './shared/ts-source.js'
+} from './shared/theme-module.js'
+import {
+  themeNameDiagnostics,
+  validateIdentifierGuards,
+  validateThemeNames,
+} from './shared/theme-source.js'
 
 function sanitizeSegment(segment: string): string {
   return segment.replaceAll(/[^a-zA-Z0-9]/g, '')
@@ -93,19 +93,28 @@ function flatKey(path: readonly string[]): string {
  * JS identifier is a naming conflict that must be fixed at the source, since
  * the generated keys are effectively public API for consumers.
  */
-function buildKeyMap(config: GeneratorContext): Map<string, string> {
+function collectKeyMap(config: GeneratorContext): {
+  keys: Map<string, string>
+  collisions: PluginDiagnostic[]
+} {
   const keys = new Map<string, string>()
   const owners = new Map<string, string>()
+  const collisions: PluginDiagnostic[] = []
 
-  function register(id: string, path: readonly string[]): void {
+  function register(id: string, path: readonly string[], entryPathForDiag: string[]): void {
     const key = flatKey(path)
     const owner = owners.get(key)
 
     if (owner !== undefined && owner !== id) {
-      throw new Error(
-        `StyleX key collision: token paths "${owner}" and "${id}" both flatten to "${key}". ` +
+      collisions.push({
+        severity: 'error',
+        path: entryPathForDiag,
+        message:
+          `StyleX key collision: token paths "${owner}" and "${id}" both flatten to "${key}". ` +
           'Rename one of these tokens to avoid an ambiguous generated key.',
-      )
+      })
+
+      return
     }
 
     owners.set(key, id)
@@ -122,13 +131,23 @@ function buildKeyMap(config: GeneratorContext): Map<string, string> {
         type,
         entry.$value as TokenTypeMap[typeof type],
       )) {
-        register(`${pathKey(entry.path)}.${cssProperty}`, [...base, cssProperty])
+        register(`${pathKey(entry.path)}.${cssProperty}`, [...base, cssProperty], entry.path)
       }
 
       continue
     }
 
-    register(pathKey(entry.path), base)
+    register(pathKey(entry.path), base, entry.path)
+  }
+
+  return { keys, collisions }
+}
+
+function buildKeyMap(config: GeneratorContext): Map<string, string> {
+  const { keys, collisions } = collectKeyMap(config)
+
+  if (collisions.length > 0) {
+    throw new Error(collisions[0].message)
   }
 
   return keys
@@ -726,24 +745,25 @@ export function generateStylexFiles(
 export function stylex(options: StylexPluginOptions): RecontentPlugin {
   const checkNames = themeNameDiagnostics('stylex')
 
-  return outputPlugin(
-    'recontent:stylex',
-    ['tokens'],
-    options,
-    generateStylexFiles,
-    (ctx): PluginDiagnostic[] => {
+  return outputPlugin({
+    name: 'recontent:stylex',
+    outDir: options.outDir,
+    dependsOn: ['tokens'],
+    validate: (ctx): PluginDiagnostic[] => {
       const comboError = stylexCombinationError(
         ctx.themes,
         options.maxCombinations ?? DEFAULT_MAX_COMBINATIONS,
       )
+      const { collisions } = collectKeyMap(ctx)
 
       return [
         ...checkNames(ctx),
+        ...collisions,
         ...(comboError ? [{ severity: 'error' as const, message: comboError }] : []),
       ]
     },
-    (ctx: PluginAnnotationContext): PluginAnnotation => {
-      const keys = buildKeyMap(ctx)
+    annotate: (ctx: PluginAnnotationContext): PluginAnnotation => {
+      const { keys } = collectKeyMap(ctx)
       const tokens: Record<string, TokenUsage[]> = {}
 
       for (const entry of ctx.registry.values()) {
@@ -797,5 +817,6 @@ export function stylex(options: StylexPluginOptions): RecontentPlugin {
         ...(Object.keys(contexts).length > 0 ? { themes: { target: 'stylex', contexts } } : {}),
       }
     },
-  )
+    generate: (ctx) => generateStylexFiles(ctx, options),
+  })
 }

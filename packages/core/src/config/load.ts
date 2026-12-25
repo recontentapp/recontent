@@ -24,7 +24,7 @@ function aliasTargetExists(candidate: string): boolean {
   return ALIAS_PROBE_EXTENSIONS.some((ext) => fs.existsSync(`${candidate}${ext}`))
 }
 
-function getTsconfigAliases(cwd: string): Record<string, string> {
+export function getTsconfigAliases(cwd: string): Record<string, string> {
   // Like tsc, the nearest tsconfig.json upward: a monorepo package often shares its root's.
   const tsConfigPath = ts.findConfigFile(cwd, ts.sys.fileExists)
 
@@ -103,7 +103,9 @@ function isConfig(value: unknown): value is Config {
     'themes' in value &&
     Array.isArray(value.themes) &&
     'plugins' in value &&
-    Array.isArray(value.plugins)
+    Array.isArray(value.plugins) &&
+    'logLevel' in value &&
+    typeof value.logLevel === 'string'
   )
 }
 
@@ -119,29 +121,36 @@ function extractConfig(module: Record<string, unknown>): unknown {
   return undefined
 }
 
-export function resolveConfigPath(configArg: string, options?: { cwd?: string }): string {
+/** Expands a leading `~` or `~/` to the current user's home directory. */
+export function expandHome(filePath: string): string {
   // Only the current user's home: "~user" is another user's, which this does not resolve.
-  if (configArg === '~') {
+  if (filePath === '~') {
     return os.homedir()
   }
 
-  if (configArg.startsWith('~/')) {
-    return path.join(os.homedir(), configArg.slice(2))
+  if (filePath.startsWith('~/')) {
+    return path.join(os.homedir(), filePath.slice(2))
   }
 
-  if (path.isAbsolute(configArg)) {
-    return configArg
-  }
-
-  return path.resolve(options?.cwd ?? process.cwd(), configArg)
+  return filePath
 }
 
-const DISCOVERABLE_CONFIG_NAMES = [
+export function resolveConfigPath(configArg: string, options?: { cwd?: string }): string {
+  const expanded = expandHome(configArg)
+
+  if (path.isAbsolute(expanded)) {
+    return expanded
+  }
+
+  return path.resolve(options?.cwd ?? process.cwd(), expanded)
+}
+
+export const DISCOVERABLE_CONFIG_NAMES = [
   'recontent.config.ts',
   'recontent.config.mts',
   'recontent.config.js',
   'recontent.config.mjs',
-]
+] as const
 
 /** Looks for a `recontent.config.{ts,mts,js,mjs}` file in `directory` only (no upward walk). */
 export function findConfigInDirectory(directory: string): string | undefined {

@@ -5,7 +5,7 @@ description: 'Browse the tokens and components a project defines, for people, ag
 
 # inspect
 
-`recontent inspect` prints what `recontent.config.ts` defines: tokens, themes, components and referenced types (when [`introspection`](/config#introspection) is configured), and free-form guides (when [`guides`](/config#guides) is configured).
+`recontent inspect` prints what `recontent.config.ts` defines: tokens, themes, components and referenced types (when [`introspection`](/config#introspection) is configured), free-form guides (when [`guides`](/config#guides) is configured), and composition patterns (when [`patterns`](/config#patterns) or [`extends`](/config#extends) is configured).
 
 ```bash
 recontent inspect [--format <format>] [--from <package|file>] [--no-cache]
@@ -13,6 +13,7 @@ recontent inspect tokens [path...] [--type <type>] [--theme <theme>] [--deprecat
 recontent inspect components [name...] [--category <category>] [--props <names...>] [--deprecated] [--undocumented] [--fail-on-undocumented] [--format <format>] [--no-cache]
 recontent inspect types [name...] [--deprecated] [--format <format>] [--no-cache]
 recontent inspect guides [id...] [--category <category>] [--deprecated] [--format <format>]
+recontent inspect patterns [id...] [--category <category>] [--component <name...>] [--status <status>] [--format <format>]
 recontent inspect search <query...> [--format <format>] [--no-cache]
 ```
 
@@ -32,7 +33,9 @@ recontent inspect types                # one line per type that components' prop
 recontent inspect types TabItem        # its members or values, and the types it references in turn
 recontent inspect guides               # one line per guide, grouped by category
 recontent inspect guides toast         # the full Markdown guide
-recontent inspect search danger        # every token, component, type and guide that mentions "danger"
+recontent inspect patterns             # one line per pattern with category, status, rule count, and anatomy
+recontent inspect patterns card-layout # full pattern anatomy, guidance, and rules
+recontent inspect search danger        # every token, component, type, guide, and pattern that mentions "danger"
 ```
 
 Every overview—even an empty one—ends with a `Next:` line suggesting the next command.
@@ -44,7 +47,8 @@ Every overview—even an empty one—ends with a `Next:` line suggesting the nex
 | `inspect components [name...]` | One line per component.   | Each name matches one component or family (`Tabs` includes `Tabs.Item`).        |
 | `inspect types [name...]`      | One line per type.        | Each name matches a type by id or bare name, including transitively used types. |
 | `inspect guides [id...]`       | One line per guide.       | Each id matches one guide or prefix (`patterns` includes `patterns/forms`).     |
-| `inspect search <query...>`    | Requires a query.         | Searches tokens, components, types, and guides together for every query.        |
+| `inspect patterns [id...]`     | One line per pattern.     | Each id matches a pattern by ID, printing anatomy, guidance, and active rules.  |
+| `inspect search <query...>`    | Requires a query.         | Searches tokens, components, types, guides, and patterns for every query.       |
 
 Options for `tokens`:
 
@@ -58,6 +62,8 @@ Options for `tokens`:
 
 Pass `--undocumented` to list only components with neither `@usage` nor `@example`. Descriptions, props, `@link`, `@stories`, and `@category` do not count. Pass `--fail-on-undocumented` to exit `1` in CI when any selected component lacks both. `components`, `types`, and `guides` also accept `--deprecated` (combining with `--undocumented` or `--category` as an intersection). A valid filter matching nothing prints an empty result and exits `0`.
 
+`patterns` accepts `--category <category>`, `--status <status>` (`candidate`, `recommended`, `required`, `deprecated`), and `--component <name...>` to filter to patterns involving one or more components. Unknown IDs, categories, or statuses exit `2` with close suggestions.
+
 `--no-cache` (on `inspect`, `components`, `types`, and `search`) bypasses reading and writing the [introspection cache](/config#cache).
 
 ### Markdown output
@@ -65,7 +71,7 @@ Pass `--undocumented` to list only components with neither `@usage` nor `@exampl
 Default markdown output stays compact so each component fits in a few KB:
 
 - **Tokens:** Prints path, type, value, CSS variable, notes (alias, description, deprecation), and theme overrides for active tokens, and moves deprecated tokens below in group and filter views.
-- **Components:** Prints the [import statement](/config#import-statements), source location, and a table of **own** props with project type alias expansions. Components with neither `@usage` nor `@example` carry an `undocumented` tag in summaries and search results, a notice in detail output, and a coverage count in the overview.
+- **Components:** Prints the [import statement](/config#import-statements), source location, a table of **own** props with project type alias expansions, and matching composition patterns (`## Patterns`). Components with neither `@usage` nor `@example` carry an `undocumented` tag in summaries and search results, a notice in detail output, and a coverage count in the overview.
 - **Inherited library props:** Summarizes external attributes (such as `ButtonHTMLAttributes`) on an `Also accepts:` line instead of listing hundreds of rows (`--format json` includes every name).
 - **Shared project prop types:** Lists active shared prop types (such as `BoxProps`) on `Also accepts:` unless the component itself declares that type.
 - **Long unions and types:** Shows the first 12 literal union values (`… 30 more`) and truncates long unions cleanly between members. `## Types` expands referenced object types and lists remaining types on `More types:`.
@@ -81,10 +87,11 @@ A `Next:` hint points to `--props` and `inspect types` for truncated details. `-
 - **Components:** Searches name, category, description, usage notes, deprecation text, and own prop names and descriptions.
 - **Types:** Searches id, description, usage notes, deprecation text, member names and descriptions, and literal values.
 - **Guides:** Searches id, title, category, description, tags, deprecation text, and Markdown content.
+- **Patterns:** Searches id, name, category, status, description, guidance (`whenToUse`, `whenNotToUse`), tags, related components, and rule messages.
 
 Name and path matches appear first. Markdown notes indirect matches (`· matched in usage, prop size`), and JSON includes `matchedIn` on each hit. Zero matches exits `0` and suggests close names.
 
-Color searches match formatted output values, so `#ef4444` does not match an `oklch` or `hsl` token. Without `introspection`, `search` checks tokens (and `guides`, when configured).
+Color searches match formatted output values, so `#ef4444` does not match an `oklch` or `hsl` token. Without `introspection`, `search` checks tokens (and `guides` / `patterns`, when configured).
 
 ## Documenting components
 
@@ -108,22 +115,23 @@ Markdown output lets coding agents use your design system accurately without rea
 
 `--format json` prints one JSON document containing **full details for the entire selection**, never a summary. For example, `recontent inspect tokens --format json` returns every token.
 
-| Command              | Document                                                                                                                                                                                                                                                                                                         |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `inspect`            | `{ schemaVersion, kind: "overview", config, tokens: { total, layers }, themes, components?, types?, guides? }` where `themes` is an array of `{ name, default, description?, contexts }` axes, `components` is `{ total, documented, undocumented, names, undocumentedNames }`, and `guides` is `{ total, ids }` |
-| `inspect tokens`     | `{ schemaVersion, kind: "tokens", tokens }` with `layer`, `path`, `name`, `type`, `alias?`, `description?`, `deprecated?`, `cssVar`, `usage?`, and `values` (`default` plus differing themes)                                                                                                                    |
-| `inspect components` | `{ schemaVersion, kind: "components", components, types }` matching [ComponentInfo](/plugin-api#componentinfo) and transitive [TypeInfo](/plugin-api#typeinfo)                                                                                                                                                   |
-| `inspect types`      | `{ schemaVersion, kind: "types", types }` with selected types and transitive references                                                                                                                                                                                                                          |
-| `inspect guides`     | `{ schemaVersion, kind: "guides", guides }` with `id`, `title`, `description?`, `category?`, `order?`, `tags?`, `deprecated?`, `sourceFilePath`, and `content`                                                                                                                                                   |
-| `inspect search`     | `{ schemaVersion, kind: "search", queries, tokens, components, types, guides, suggestions? }` with full hits plus `matchedIn`, and `suggestions` only on zero hits                                                                                                                                               |
+| Command              | Document                                                                                                                                                                                                 |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `inspect`            | `{ schemaVersion, kind: "overview", config, tokens: { total, layers }, themes, themeUsage?, notes?, components?, types?, guides?, patterns? }` where `patterns` is `{ total, ids }`                      |
+| `inspect tokens`     | `{ schemaVersion, kind: "tokens", tokens }` with `layer`, `path`, `name`, `type`, `alias?`, `description?`, `deprecated?`, `cssVar`, `usage?`, and `values` (`default` plus differing themes)            |
+| `inspect components` | `{ schemaVersion, kind: "components", components, types, patterns? }` matching [ComponentInfo](/plugin-api#componentinfo), transitive [TypeInfo](/plugin-api#typeinfo), and matching `patterns` metadata |
+| `inspect types`      | `{ schemaVersion, kind: "types", types }` with selected types and transitive references                                                                                                                  |
+| `inspect guides`     | `{ schemaVersion, kind: "guides", guides }` with `id`, `title`, `description?`, `category?`, `order?`, `tags?`, `deprecated?`, `sourceFilePath`, and `content`                                           |
+| `inspect patterns`   | `{ schemaVersion, kind: "patterns", patterns }` containing full `PatternSpec` entries                                                                                                                    |
+| `inspect search`     | `{ schemaVersion, kind: "search", queries, tokens, components, types, guides, patterns, suggestions? }` with full hits plus `matchedIn`, and `suggestions` only on zero hits                             |
 
-`schemaVersion` is `"6"` and bumps only on breaking schema changes.
+`schemaVersion` is `"7"` and bumps only on breaking schema changes.
 
 - **stdout** carries only the result. Logs and warnings go to stderr; `inspect components` and `inspect guides` warn only about displayed items and project-wide issues.
 - With `--theme`, every token includes that theme in `values`, falling back to its default value when not overridden.
-- Exit `0` indicates success (including empty `--deprecated`, `--category`, or `--undocumented` results). Exit `2` means no match for the requested path, name, id, category, type, or theme. Exit `1` means a broken project (bad aliases, failed introspection or guide loading, `inspect components` without `introspection`, or `inspect guides` without `guides`), or `--fail-on-undocumented` finding undocumented components.
+- Exit `0` indicates success (including empty `--deprecated`, `--category`, or `--undocumented` results). Exit `2` means no match for the requested path, name, id, category, type, theme, prop, or pattern status. Exit `1` means a broken project (bad aliases, failed introspection, guide, or pattern loading, `inspect components` without `introspection`, `inspect guides` without `guides`, or `inspect patterns` without `patterns`), or `--fail-on-undocumented` finding undocumented components.
 - With `--format json`, errors also print to stdout as `{ schemaVersion, kind: "error", errors: [{ message, input?, suggestions? }] }` so scripts never parse prose. When `--fail-on-undocumented` triggers with `--format json`, stdout still carries the `{ schemaVersion, kind: "components", ... }` result and stderr prints the failure summary.
-- `recontent inspect` (overview) and `recontent inspect search` are exceptions to exit `1`. If `introspection` or `guides` fails, overview prints what loaded and exits `0`, reporting `components: { error }` or `guides: { error }` in JSON and `_Unavailable: …_` in markdown. On the same failures, `recontent inspect search` prints partial results, writes a warning to stderr, and exits `0`. Do not treat exit `0` from `inspect search` as proof that components or guides loaded cleanly.
+- `recontent inspect` (overview) and `recontent inspect search` are exceptions to exit `1`. If `introspection`, `guides`, or `patterns` fails, overview prints what loaded and exits `0`, reporting `components: { error }`, `guides: { error }`, or `patterns: { error }` in JSON and `_Unavailable: …_` in markdown. On the same failures, `recontent inspect search` prints partial results, writes a warning to stderr, and exits `0`. Do not treat exit `0` from `inspect search` as proof that components, guides, or patterns loaded cleanly.
 
 ```bash
 # Fail CI when any component lacks @usage and @example
@@ -144,9 +152,9 @@ recontent inspect --from ./vendor/acme/recontent.json   # a snapshot file
 
 - **Package or file:** Values starting with `.` or `/`, or ending in `.json`, load a file. All other values resolve a package in `node_modules` walking up from `--cwd`, reading `package.json`'s `recontent` field relative to the package directory.
 - **Mutually exclusive flags:** Combining `--from` with `-c/--config` or `--no-cache` exits with a usage error.
-- **Components & guides:** Snapshots include components only when the author configured `introspection`, and guides only when they configured `guides`. Otherwise `inspect components`/`inspect types` or `inspect guides` exit `1`, while `inspect` and `inspect tokens` still work.
+- **Components, guides & patterns:** Snapshots include components, guides, and patterns only when the author configured `introspection`, `guides`, or `patterns`. Otherwise `inspect components`/`inspect types`, `inspect guides`, or `inspect patterns` exit `1`, while `inspect` and `inspect tokens` still work.
 - **Schema compatibility:** Opening a snapshot newer than your `recontent` version prints an upgrade error.
 
 ## Cost
 
-`inspect tokens` and `inspect guides` skip component introspection, run quickly, and keep working even if `introspection` fails. Other subcommands use component introspection when configured; see [When it runs](/guides/introspecting-components#when-it-runs) and [Cache](/config#cache). Pass `--log-level debug` to inspect timings and cache hits.
+`inspect tokens`, `inspect guides`, and `inspect patterns` skip component introspection, run quickly, and keep working even if `introspection` fails. Other subcommands use component introspection when configured; see [When it runs](/guides/introspecting-components#when-it-runs) and [Cache](/config#cache). Pass `--log-level debug` to inspect timings and cache hits.

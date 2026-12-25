@@ -311,6 +311,8 @@ pre { margin: 0 0 16px; padding: 12px 14px; overflow-x: auto; border-radius: 12p
 .props td { vertical-align: top; padding: 10px 18px; border-top: 1px solid var(--hig-bg-2); word-break: break-word; }
 .props td:first-child { white-space: nowrap; }
 .props th:nth-child(2), .props td.type { width: 36%; }
+.props.rules th:nth-child(2) { width: auto; white-space: nowrap; }
+.props.rules td:nth-child(2) { white-space: nowrap; }
 .props td.type code { overflow-wrap: anywhere; }
 .props td.type > * + * { display: block; margin-top: 4px; }
 .type-long > summary { cursor: pointer; }
@@ -741,7 +743,7 @@ body[data-density="compact"] {
 <body>
 <header class="bar">
   <h1>Design system</h1>
-  <div class="views" role="tablist" aria-label="Sections"><button type="button" role="tab" data-view-tab="tokens" aria-selected="false">Design tokens<span class="n">202</span></button><button type="button" role="tab" data-view-tab="components" aria-selected="false">Components<span class="n">1</span></button><button type="button" role="tab" data-view-tab="guides" aria-selected="false">Guides<span class="n">4</span></button></div>
+  <div class="views" role="tablist" aria-label="Sections"><button type="button" role="tab" data-view-tab="tokens" aria-selected="false">Design tokens<span class="n">202</span></button><button type="button" role="tab" data-view-tab="components" aria-selected="false">Components<span class="n">13</span></button><button type="button" role="tab" data-view-tab="patterns" aria-selected="false">Patterns<span class="n">5</span></button><button type="button" role="tab" data-view-tab="guides" aria-selected="false">Guides<span class="n">4</span></button></div>
   <div class="bar-end">
     <button type="button" class="search-btn" id="palette-open" aria-haspopup="dialog"><span>Search</span><kbd>⌘K</kbd></button>
     <div class="theme-menu">
@@ -2548,17 +2550,510 @@ body[data-density="compact"] {
   <div class="layout">
     <aside class="side">
       <button type="button" class="side-toggle" aria-expanded="false">Contents</button>
-      <nav aria-label="Components"><a href="#components-overview" data-goto="components-overview">Overview</a><span class="cat">Data display</span><a href="#c-Sticker" data-goto="c-Sticker">Sticker<span class="mini">experimental</span></a></nav>
+      <nav aria-label="Components"><a href="#components-overview" data-goto="components-overview">Overview</a><span class="cat">Action</span><a href="#c-Button" data-goto="c-Button">Button</a><span class="cat">Data display</span><a href="#c-Sticker" data-goto="c-Sticker">Sticker<span class="mini">experimental</span></a><span class="cat">Layout</span><a href="#c-Box" data-goto="c-Box">Box</a><a href="#c-Card" data-goto="c-Card">Card</a><a href="#c-CardBody" data-goto="c-CardBody">CardBody</a><a href="#c-CardFooter" data-goto="c-CardFooter">CardFooter</a><a href="#c-CardHeader" data-goto="c-CardHeader">CardHeader</a><a href="#c-Stack" data-goto="c-Stack">Stack</a><span class="cat">Overlay</span><a href="#c-Dialog" data-goto="c-Dialog">Dialog</a><a href="#c-Popover" data-goto="c-Popover">Popover</a><a href="#c-Dialog-Body" data-goto="c-Dialog-Body">Dialog.Body</a><a href="#c-Dialog-Footer" data-goto="c-Dialog-Footer">Dialog.Footer</a><a href="#c-Dialog-Header" data-goto="c-Dialog-Header">Dialog.Header</a></nav>
     </aside>
     <main>
       <div class="group" id="components-overview" data-page>
         <h2 class="title">Components</h2>
-        <p class="sub">1 component</p>
+        <p class="sub">13 components</p>
+<section class="category">
+  <h2 class="category-title">Action <span class="count">1</span></h2>
+  <div class="comp-grid"><a class="comp-card" href="#c-Button" data-goto="c-Button"><strong><span class="comp-name">Button</span></strong><span>Interactive action button.</span></a></div>
+</section>
 <section class="category">
   <h2 class="category-title">Data display <span class="count">1</span></h2>
   <div class="comp-grid"><a class="comp-card" href="#c-Sticker" data-goto="c-Sticker"><strong><span class="comp-name">Sticker</span><span class="capsule exp">Experimental</span></strong><span>Playful label stuck on the corner of a card or an image.</span></a></div>
 </section>
+<section class="category">
+  <h2 class="category-title">Layout <span class="count">6</span></h2>
+  <div class="comp-grid"><a class="comp-card" href="#c-Box" data-goto="c-Box"><strong><span class="comp-name">Box</span></strong><span>Neutral layout container primitive.</span></a><a class="comp-card" href="#c-Card" data-goto="c-Card"><strong><span class="comp-name">Card</span></strong><span>Structured content surface with flat `CardHeader`, `CardBody`, and `CardFooter` slots.</span></a><a class="comp-card" href="#c-CardBody" data-goto="c-CardBody"><strong><span class="comp-name">CardBody</span></strong><span>Primary body slot for a `Card`.</span></a><a class="comp-card" href="#c-CardFooter" data-goto="c-CardFooter"><strong><span class="comp-name">CardFooter</span></strong><span>Footer action slot for a `Card`.</span></a><a class="comp-card" href="#c-CardHeader" data-goto="c-CardHeader"><strong><span class="comp-name">CardHeader</span></strong><span>Header slot for a `Card`.</span></a><a class="comp-card" href="#c-Stack" data-goto="c-Stack"><strong><span class="comp-name">Stack</span></strong><span>Flex layout primitive for arranging items along a single axis.</span></a></div>
+</section>
+<section class="category">
+  <h2 class="category-title">Overlay <span class="count">2</span></h2>
+  <div class="comp-grid"><a class="comp-card" href="#c-Dialog" data-goto="c-Dialog"><strong><span class="comp-name">Dialog</span></strong><span>Modal overlay dialog composed of `Dialog.Header`, `Dialog.Body`, and `Dialog.Footer`.</span></a><a class="comp-card" href="#c-Popover" data-goto="c-Popover"><strong><span class="comp-name">Popover</span></strong><span>Lightweight anchored floating panel.</span></a></div>
+</section>
+<section class="category">
+  <h2 class="category-title">Other <span class="count">3</span></h2>
+  <div class="comp-grid"><a class="comp-card" href="#c-Dialog-Body" data-goto="c-Dialog-Body"><strong><span class="comp-name">Dialog.Body</span></strong></a><a class="comp-card" href="#c-Dialog-Footer" data-goto="c-Dialog-Footer"><strong><span class="comp-name">Dialog.Footer</span></strong></a><a class="comp-card" href="#c-Dialog-Header" data-goto="c-Dialog-Header"><strong><span class="comp-name">Dialog.Header</span></strong></a></div>
+</section>
       </div>
+<section class="group" id="c-Box" data-page data-search="Box Layout" data-kind="component" data-name="Box" data-meta="Layout" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#components-overview" data-goto="components-overview">Components</a> / Layout</p>
+    <div class="comp-intro">
+      <h2 class="title">Box</h2>
+      <p class="lead">Neutral layout container primitive.</p>
+      <div class="tags"><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/src/Layout.tsx" target="_blank" rel="noopener noreferrer">Source code ↗</a></div>
+    </div>
+  </header>
+  <div class="comp-section">
+  <h4>Import</h4>
+  <div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { Box } <span class="tk-keyword">from</span> <span class="tk-string">"Layout"</span></code></pre></div>
+  </div>
+  
+  
+  
+  
+  <div class="comp-section">
+    <h4>Props</h4>
+    <div class="list"><table class="props">
+  <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+  <tbody><tr>
+  <td><code class="">children</code></td>
+  <td class="type"><code>ReactNode</code></td>
+  <td></td>
+  <td></td>
+</tr>
+<tr>
+  <td><code class="">padding</code></td>
+  <td class="type"><code>&quot;none&quot; |<wbr> &quot;sm&quot; |<wbr> &quot;md&quot; |<wbr> &quot;lg&quot;</code></td>
+  <td><code>'none'</code></td>
+  <td><p class="desc">Spacing token applied around the box contents.</p></td>
+</tr></tbody>
+</table></div>
+    <p class="lead">Also accepts: <code>HTMLAttributes</code> (277 props from @types/react)</p>
+  </div>
+</section>
+<section class="group" id="c-Button" data-page data-search="Button Action" data-kind="component" data-name="Button" data-meta="Action" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#components-overview" data-goto="components-overview">Components</a> / Action</p>
+    <div class="comp-intro">
+      <h2 class="title">Button</h2>
+      <p class="lead">Interactive action button.</p>
+      <div class="tags"><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/src/Button.tsx" target="_blank" rel="noopener noreferrer">Source code ↗</a></div>
+    </div>
+  </header>
+  <div class="comp-section">
+  <h4>Import</h4>
+  <div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { Button } <span class="tk-keyword">from</span> <span class="tk-string">"Button"</span></code></pre></div>
+  </div>
+  
+  
+  
+  <div class="comp-section">
+    <h4>Patterns</h4>
+    <div class="comp-grid"><a class="comp-card" href="#pattern-card-section-layout" data-goto="pattern-card-section-layout"><strong><span class="comp-name">Card Section Layout</span><span class="pill">recommended</span></strong><span>Structured surface grouping related content with clear action hierarchy.</span></a><a class="comp-card" href="#pattern-destructive-confirm-dialog" data-goto="pattern-destructive-confirm-dialog"><strong><span class="comp-name">Destructive Confirmation Dialog</span><span class="pill">recommended</span></strong><span>Confirms irreversible actions affecting multiple records or high-impact state.</span></a><a class="comp-card" href="#pattern-raw-html-guardrails" data-goto="pattern-raw-html-guardrails"><strong><span class="comp-name">Raw HTML &amp; Token Style Guardrails</span><span class="pill">required</span></strong><span>Prevents raw interactive HTML controls, un-tokenized hardcoded styles, and unknown/deprecated CSS token variables.</span></a></div>
+  </div>
+  <div class="comp-section">
+    <h4>Props</h4>
+    <div class="list"><table class="props">
+  <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+  <tbody><tr>
+  <td><code class="">children</code></td>
+  <td class="type"><code>ReactNode</code></td>
+  <td></td>
+  <td></td>
+</tr>
+<tr>
+  <td><code class="">size</code></td>
+  <td class="type"><code>&quot;sm&quot; |<wbr> &quot;md&quot;</code></td>
+  <td><code>'md'</code></td>
+  <td><p class="desc">Control height and horizontal padding.</p></td>
+</tr>
+<tr>
+  <td><code class="">variant</code></td>
+  <td class="type"><code>&quot;primary&quot; |<wbr> &quot;secondary&quot; |<wbr> &quot;ghost&quot; |<wbr> &quot;destructive&quot; |<wbr> &quot;legacy&quot;</code></td>
+  <td><code>'secondary'</code></td>
+  <td><p class="desc">Visual emphasis of the button. Avoid `'legacy'` in new UI.</p></td>
+</tr></tbody>
+</table></div>
+    <p class="lead">Also accepts: <code>ButtonHTMLAttributes</code> (287 props from @types/react)</p>
+  </div>
+</section>
+<section class="group" id="c-Card" data-page data-search="Card Layout" data-kind="component" data-name="Card" data-meta="Layout" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#components-overview" data-goto="components-overview">Components</a> / Layout</p>
+    <div class="comp-intro">
+      <h2 class="title">Card</h2>
+      <p class="lead">Structured content surface with flat `CardHeader`, `CardBody`, and `CardFooter` slots.</p>
+      <div class="tags"><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/src/Card.tsx" target="_blank" rel="noopener noreferrer">Source code ↗</a></div>
+    </div>
+  </header>
+  <div class="comp-section">
+  <h4>Import</h4>
+  <div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { Card } <span class="tk-keyword">from</span> <span class="tk-string">"Card"</span></code></pre></div>
+  </div>
+  
+  
+  
+  <div class="comp-section">
+    <h4>Patterns</h4>
+    <div class="comp-grid"><a class="comp-card" href="#pattern-card-section-layout" data-goto="pattern-card-section-layout"><strong><span class="comp-name">Card Section Layout</span><span class="pill">recommended</span></strong><span>Structured surface grouping related content with clear action hierarchy.</span></a><a class="comp-card" href="#pattern-sticker-placement" data-goto="pattern-sticker-placement"><strong><span class="comp-name">Sticker Placement</span><span class="pill">recommended</span></strong><span>Keeps decorative Sticker labels restrained and out of dialog action footers.</span></a></div>
+  </div>
+  <div class="comp-section">
+    <h4>Props</h4>
+    <div class="list"><table class="props">
+  <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+  <tbody><tr>
+  <td><code class="">children</code></td>
+  <td class="type"><code>ReactNode</code></td>
+  <td></td>
+  <td></td>
+</tr>
+<tr>
+  <td><code class="">elevation</code></td>
+  <td class="type"><code>&quot;flat&quot; |<wbr> &quot;raised&quot;</code></td>
+  <td><code>'raised'</code></td>
+  <td><p class="desc">Visual elevation surface.</p></td>
+</tr>
+<tr>
+  <td><code class="">footer</code></td>
+  <td class="type"><code>ReactNode</code></td>
+  <td></td>
+  <td><p class="desc">Optional footer slot rendered below the body.</p></td>
+</tr></tbody>
+</table></div>
+    <p class="lead">Also accepts: <code>HTMLAttributes</code> (277 props from @types/react)</p>
+  </div>
+</section>
+<section class="group" id="c-CardBody" data-page data-search="CardBody Layout" data-kind="component" data-name="CardBody" data-meta="Layout" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#components-overview" data-goto="components-overview">Components</a> / Layout</p>
+    <div class="comp-intro">
+      <h2 class="title">CardBody</h2>
+      <p class="lead">Primary body slot for a `Card`.</p>
+      <div class="tags"><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/src/Card.tsx" target="_blank" rel="noopener noreferrer">Source code ↗</a></div>
+    </div>
+  </header>
+  <div class="comp-section">
+  <h4>Import</h4>
+  <div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { CardBody } <span class="tk-keyword">from</span> <span class="tk-string">"Card"</span></code></pre></div>
+  </div>
+  
+  
+  
+  <div class="comp-section">
+    <h4>Patterns</h4>
+    <div class="comp-grid"><a class="comp-card" href="#pattern-card-section-layout" data-goto="pattern-card-section-layout"><strong><span class="comp-name">Card Section Layout</span><span class="pill">recommended</span></strong><span>Structured surface grouping related content with clear action hierarchy.</span></a></div>
+  </div>
+  <div class="comp-section">
+    <h4>Props</h4>
+    <div class="list"><table class="props">
+  <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+  <tbody><tr>
+  <td><code class="">children</code></td>
+  <td class="type"><code>ReactNode</code></td>
+  <td></td>
+  <td></td>
+</tr></tbody>
+</table></div>
+    <p class="lead">Also accepts: <code>HTMLAttributes</code> (277 props from @types/react)</p>
+  </div>
+</section>
+<section class="group" id="c-CardFooter" data-page data-search="CardFooter Layout" data-kind="component" data-name="CardFooter" data-meta="Layout" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#components-overview" data-goto="components-overview">Components</a> / Layout</p>
+    <div class="comp-intro">
+      <h2 class="title">CardFooter</h2>
+      <p class="lead">Footer action slot for a `Card`.</p>
+      <div class="tags"><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/src/Card.tsx" target="_blank" rel="noopener noreferrer">Source code ↗</a></div>
+    </div>
+  </header>
+  <div class="comp-section">
+  <h4>Import</h4>
+  <div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { CardFooter } <span class="tk-keyword">from</span> <span class="tk-string">"Card"</span></code></pre></div>
+  </div>
+  
+  
+  
+  <div class="comp-section">
+    <h4>Patterns</h4>
+    <div class="comp-grid"><a class="comp-card" href="#pattern-card-section-layout" data-goto="pattern-card-section-layout"><strong><span class="comp-name">Card Section Layout</span><span class="pill">recommended</span></strong><span>Structured surface grouping related content with clear action hierarchy.</span></a></div>
+  </div>
+  <div class="comp-section">
+    <h4>Props</h4>
+    <div class="list"><table class="props">
+  <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+  <tbody><tr>
+  <td><code class="">children</code></td>
+  <td class="type"><code>ReactNode</code></td>
+  <td></td>
+  <td></td>
+</tr>
+<tr>
+  <td><code class="">sticky</code></td>
+  <td class="type"><code>boolean</code></td>
+  <td><code>false</code></td>
+  <td><p class="desc">Keeps the footer pinned when the card body scrolls.</p></td>
+</tr></tbody>
+</table></div>
+    <p class="lead">Also accepts: <code>HTMLAttributes</code> (277 props from @types/react)</p>
+  </div>
+</section>
+<section class="group" id="c-CardHeader" data-page data-search="CardHeader Layout" data-kind="component" data-name="CardHeader" data-meta="Layout" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#components-overview" data-goto="components-overview">Components</a> / Layout</p>
+    <div class="comp-intro">
+      <h2 class="title">CardHeader</h2>
+      <p class="lead">Header slot for a `Card`.</p>
+      <div class="tags"><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/src/Card.tsx" target="_blank" rel="noopener noreferrer">Source code ↗</a></div>
+    </div>
+  </header>
+  <div class="comp-section">
+  <h4>Import</h4>
+  <div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { CardHeader } <span class="tk-keyword">from</span> <span class="tk-string">"Card"</span></code></pre></div>
+  </div>
+  
+  
+  
+  <div class="comp-section">
+    <h4>Patterns</h4>
+    <div class="comp-grid"><a class="comp-card" href="#pattern-card-section-layout" data-goto="pattern-card-section-layout"><strong><span class="comp-name">Card Section Layout</span><span class="pill">recommended</span></strong><span>Structured surface grouping related content with clear action hierarchy.</span></a></div>
+  </div>
+  <div class="comp-section">
+    <h4>Props</h4>
+    <div class="list"><table class="props">
+  <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+  <tbody><tr>
+  <td><code class="">children</code></td>
+  <td class="type"><code>ReactNode</code></td>
+  <td></td>
+  <td></td>
+</tr></tbody>
+</table></div>
+    <p class="lead">Also accepts: <code>HTMLAttributes</code> (277 props from @types/react)</p>
+  </div>
+</section>
+<section class="group" id="c-Dialog" data-page data-search="Dialog Overlay" data-kind="component" data-name="Dialog" data-meta="Overlay" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#components-overview" data-goto="components-overview">Components</a> / Overlay</p>
+    <div class="comp-intro">
+      <h2 class="title">Dialog</h2>
+      <p class="lead">Modal overlay dialog composed of `Dialog.Header`, `Dialog.Body`, and `Dialog.Footer`.</p>
+      <div class="tags"><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/src/Dialog.tsx" target="_blank" rel="noopener noreferrer">Source code ↗</a></div>
+    </div>
+  </header>
+  <div class="comp-section">
+  <h4>Import</h4>
+  <div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { Dialog } <span class="tk-keyword">from</span> <span class="tk-string">"Dialog"</span></code></pre></div>
+  </div>
+  
+  
+  
+  <div class="comp-section">
+    <h4>Patterns</h4>
+    <div class="comp-grid"><a class="comp-card" href="#pattern-destructive-confirm-dialog" data-goto="pattern-destructive-confirm-dialog"><strong><span class="comp-name">Destructive Confirmation Dialog</span><span class="pill">recommended</span></strong><span>Confirms irreversible actions affecting multiple records or high-impact state.</span></a><a class="comp-card" href="#pattern-no-nested-dialog" data-goto="pattern-no-nested-dialog"><strong><span class="comp-name">No Nested Dialog</span><span class="pill">recommended</span></strong><span>Do not nest a Dialog inside another Dialog.</span></a><a class="comp-card" href="#pattern-raw-html-guardrails" data-goto="pattern-raw-html-guardrails"><strong><span class="comp-name">Raw HTML &amp; Token Style Guardrails</span><span class="pill">required</span></strong><span>Prevents raw interactive HTML controls, un-tokenized hardcoded styles, and unknown/deprecated CSS token variables.</span></a><a class="comp-card" href="#pattern-sticker-placement" data-goto="pattern-sticker-placement"><strong><span class="comp-name">Sticker Placement</span><span class="pill">recommended</span></strong><span>Keeps decorative Sticker labels restrained and out of dialog action footers.</span></a></div>
+  </div>
+  <div class="comp-section">
+    <h4>Props</h4>
+    <div class="list"><table class="props">
+  <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+  <tbody><tr>
+  <td><code class="">children</code></td>
+  <td class="type"><code>ReactNode</code></td>
+  <td></td>
+  <td></td>
+</tr>
+<tr>
+  <td><code class="">open</code></td>
+  <td class="type"><code>boolean</code></td>
+  <td><code>true</code></td>
+  <td><p class="desc">Whether the dialog is open.</p></td>
+</tr></tbody>
+</table></div>
+    <p class="lead">Also accepts: <code>HTMLAttributes</code> (277 props from @types/react)</p>
+  </div>
+</section>
+<section class="group" id="c-Dialog-Body" data-page data-search="Dialog.Body" data-kind="component" data-name="Dialog.Body" data-meta="Component" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#components-overview" data-goto="components-overview">Components</a></p>
+    <div class="comp-intro">
+      <h2 class="title">Dialog.Body</h2>
+      
+      <div class="tags"><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/src/Dialog.tsx" target="_blank" rel="noopener noreferrer">Source code ↗</a></div>
+    </div>
+  </header>
+  <div class="comp-section">
+  <h4>Import</h4>
+  <div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { Dialog } <span class="tk-keyword">from</span> <span class="tk-string">"Dialog"</span></code></pre></div>
+  </div>
+  
+  
+  
+  <div class="comp-section">
+    <h4>Patterns</h4>
+    <div class="comp-grid"><a class="comp-card" href="#pattern-destructive-confirm-dialog" data-goto="pattern-destructive-confirm-dialog"><strong><span class="comp-name">Destructive Confirmation Dialog</span><span class="pill">recommended</span></strong><span>Confirms irreversible actions affecting multiple records or high-impact state.</span></a><a class="comp-card" href="#pattern-no-nested-dialog" data-goto="pattern-no-nested-dialog"><strong><span class="comp-name">No Nested Dialog</span><span class="pill">recommended</span></strong><span>Do not nest a Dialog inside another Dialog.</span></a><a class="comp-card" href="#pattern-raw-html-guardrails" data-goto="pattern-raw-html-guardrails"><strong><span class="comp-name">Raw HTML &amp; Token Style Guardrails</span><span class="pill">required</span></strong><span>Prevents raw interactive HTML controls, un-tokenized hardcoded styles, and unknown/deprecated CSS token variables.</span></a></div>
+  </div>
+  <div class="comp-section">
+    <h4>Props</h4>
+    <div class="list"><table class="props">
+  <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+  <tbody><tr>
+  <td><code class="">children</code></td>
+  <td class="type"><code>ReactNode</code></td>
+  <td></td>
+  <td></td>
+</tr></tbody>
+</table></div>
+    <p class="lead">Also accepts: <code>HTMLAttributes</code> (277 props from @types/react)</p>
+  </div>
+</section>
+<section class="group" id="c-Dialog-Footer" data-page data-search="Dialog.Footer" data-kind="component" data-name="Dialog.Footer" data-meta="Component" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#components-overview" data-goto="components-overview">Components</a></p>
+    <div class="comp-intro">
+      <h2 class="title">Dialog.Footer</h2>
+      
+      <div class="tags"><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/src/Dialog.tsx" target="_blank" rel="noopener noreferrer">Source code ↗</a></div>
+    </div>
+  </header>
+  <div class="comp-section">
+  <h4>Import</h4>
+  <div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { Dialog } <span class="tk-keyword">from</span> <span class="tk-string">"Dialog"</span></code></pre></div>
+  </div>
+  
+  
+  
+  <div class="comp-section">
+    <h4>Patterns</h4>
+    <div class="comp-grid"><a class="comp-card" href="#pattern-destructive-confirm-dialog" data-goto="pattern-destructive-confirm-dialog"><strong><span class="comp-name">Destructive Confirmation Dialog</span><span class="pill">recommended</span></strong><span>Confirms irreversible actions affecting multiple records or high-impact state.</span></a><a class="comp-card" href="#pattern-no-nested-dialog" data-goto="pattern-no-nested-dialog"><strong><span class="comp-name">No Nested Dialog</span><span class="pill">recommended</span></strong><span>Do not nest a Dialog inside another Dialog.</span></a><a class="comp-card" href="#pattern-raw-html-guardrails" data-goto="pattern-raw-html-guardrails"><strong><span class="comp-name">Raw HTML &amp; Token Style Guardrails</span><span class="pill">required</span></strong><span>Prevents raw interactive HTML controls, un-tokenized hardcoded styles, and unknown/deprecated CSS token variables.</span></a><a class="comp-card" href="#pattern-sticker-placement" data-goto="pattern-sticker-placement"><strong><span class="comp-name">Sticker Placement</span><span class="pill">recommended</span></strong><span>Keeps decorative Sticker labels restrained and out of dialog action footers.</span></a></div>
+  </div>
+  <div class="comp-section">
+    <h4>Props</h4>
+    <div class="list"><table class="props">
+  <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+  <tbody><tr>
+  <td><code class="">align</code></td>
+  <td class="type"><code>&quot;start&quot; |<wbr> &quot;end&quot;</code></td>
+  <td><code>'end'</code></td>
+  <td><p class="desc">Alignment of footer actions.</p></td>
+</tr>
+<tr>
+  <td><code class="">children</code></td>
+  <td class="type"><code>ReactNode</code></td>
+  <td></td>
+  <td></td>
+</tr></tbody>
+</table></div>
+    <p class="lead">Also accepts: <code>HTMLAttributes</code> (277 props from @types/react)</p>
+  </div>
+</section>
+<section class="group" id="c-Dialog-Header" data-page data-search="Dialog.Header" data-kind="component" data-name="Dialog.Header" data-meta="Component" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#components-overview" data-goto="components-overview">Components</a></p>
+    <div class="comp-intro">
+      <h2 class="title">Dialog.Header</h2>
+      
+      <div class="tags"><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/src/Dialog.tsx" target="_blank" rel="noopener noreferrer">Source code ↗</a></div>
+    </div>
+  </header>
+  <div class="comp-section">
+  <h4>Import</h4>
+  <div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { Dialog } <span class="tk-keyword">from</span> <span class="tk-string">"Dialog"</span></code></pre></div>
+  </div>
+  
+  
+  
+  <div class="comp-section">
+    <h4>Patterns</h4>
+    <div class="comp-grid"><a class="comp-card" href="#pattern-destructive-confirm-dialog" data-goto="pattern-destructive-confirm-dialog"><strong><span class="comp-name">Destructive Confirmation Dialog</span><span class="pill">recommended</span></strong><span>Confirms irreversible actions affecting multiple records or high-impact state.</span></a><a class="comp-card" href="#pattern-no-nested-dialog" data-goto="pattern-no-nested-dialog"><strong><span class="comp-name">No Nested Dialog</span><span class="pill">recommended</span></strong><span>Do not nest a Dialog inside another Dialog.</span></a><a class="comp-card" href="#pattern-raw-html-guardrails" data-goto="pattern-raw-html-guardrails"><strong><span class="comp-name">Raw HTML &amp; Token Style Guardrails</span><span class="pill">required</span></strong><span>Prevents raw interactive HTML controls, un-tokenized hardcoded styles, and unknown/deprecated CSS token variables.</span></a></div>
+  </div>
+  <div class="comp-section">
+    <h4>Props</h4>
+    <div class="list"><table class="props">
+  <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+  <tbody><tr>
+  <td><code class="">children</code></td>
+  <td class="type"><code>ReactNode</code></td>
+  <td></td>
+  <td></td>
+</tr>
+<tr>
+  <td><code class="">title</code></td>
+  <td class="type"><code>string</code></td>
+  <td></td>
+  <td><p class="desc">Required accessible heading displayed at the top of the dialog.</p></td>
+</tr></tbody>
+</table></div>
+    <p class="lead">Also accepts: <code>HTMLAttributes</code> (276 props from @types/react)</p>
+  </div>
+</section>
+<section class="group" id="c-Popover" data-page data-search="Popover Overlay" data-kind="component" data-name="Popover" data-meta="Overlay" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#components-overview" data-goto="components-overview">Components</a> / Overlay</p>
+    <div class="comp-intro">
+      <h2 class="title">Popover</h2>
+      <p class="lead">Lightweight anchored floating panel.</p>
+      <div class="tags"><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/src/Popover.tsx" target="_blank" rel="noopener noreferrer">Source code ↗</a></div>
+    </div>
+  </header>
+  <div class="comp-section">
+  <h4>Import</h4>
+  <div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { Popover } <span class="tk-keyword">from</span> <span class="tk-string">"Popover"</span></code></pre></div>
+  </div>
+  
+  
+  
+  
+  <div class="comp-section">
+    <h4>Props</h4>
+    <div class="list"><table class="props">
+  <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+  <tbody><tr>
+  <td><code class="">children</code></td>
+  <td class="type"><code>ReactNode</code></td>
+  <td></td>
+  <td></td>
+</tr>
+<tr>
+  <td><code class="">open</code></td>
+  <td class="type"><code>boolean</code></td>
+  <td><code>false</code></td>
+  <td><p class="desc">Whether the popover content is visible.</p></td>
+</tr>
+<tr>
+  <td><code class="">placement</code></td>
+  <td class="type"><code>&quot;top&quot; |<wbr> &quot;bottom&quot;</code></td>
+  <td><code>'bottom'</code></td>
+  <td><p class="desc">Preferred placement relative to the trigger.</p></td>
+</tr></tbody>
+</table></div>
+    <p class="lead">Also accepts: <code>HTMLAttributes</code> (277 props from @types/react)</p>
+  </div>
+</section>
+<section class="group" id="c-Stack" data-page data-search="Stack Layout" data-kind="component" data-name="Stack" data-meta="Layout" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#components-overview" data-goto="components-overview">Components</a> / Layout</p>
+    <div class="comp-intro">
+      <h2 class="title">Stack</h2>
+      <p class="lead">Flex layout primitive for arranging items along a single axis.</p>
+      <div class="tags"><a class="tag" href="https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground/src/Layout.tsx" target="_blank" rel="noopener noreferrer">Source code ↗</a></div>
+    </div>
+  </header>
+  <div class="comp-section">
+  <h4>Import</h4>
+  <div class="code-box"><button type="button" class="copy" data-copy>Copy</button><pre><code><span class="tk-keyword">import</span> { Stack } <span class="tk-keyword">from</span> <span class="tk-string">"Layout"</span></code></pre></div>
+  </div>
+  
+  
+  
+  
+  <div class="comp-section">
+    <h4>Props</h4>
+    <div class="list"><table class="props">
+  <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+  <tbody><tr>
+  <td><code class="">children</code></td>
+  <td class="type"><code>ReactNode</code></td>
+  <td></td>
+  <td></td>
+</tr>
+<tr>
+  <td><code class="">direction</code></td>
+  <td class="type"><code>&quot;row&quot; |<wbr> &quot;column&quot;</code></td>
+  <td><code>'column'</code></td>
+  <td><p class="desc">Flex axis for arranging children.</p></td>
+</tr>
+<tr>
+  <td><code class="">gap</code></td>
+  <td class="type"><code>&quot;sm&quot; |<wbr> &quot;md&quot; |<wbr> &quot;lg&quot;</code></td>
+  <td><code>'md'</code></td>
+  <td><p class="desc">Gap size between stacked items.</p></td>
+</tr></tbody>
+</table></div>
+    <p class="lead">Also accepts: <code>HTMLAttributes</code> (277 props from @types/react)</p>
+  </div>
+</section>
 <section class="group" id="c-Sticker" data-page data-search="Sticker Data display Experimental" data-kind="component" data-name="Sticker" data-meta="Data display · Experimental" hidden>
   <header class="comp-head">
     <p class="breadcrumb"><a class="crumb" href="#components-overview" data-goto="components-overview">Components</a> / Data display</p>
@@ -2626,6 +3121,10 @@ sparingly: one tilted sticker per surface keeps it feeling spontaneous.</p>
   <div class="ex-panel" role="tabpanel" data-ex-panel="2" hidden><iframe class="story-frame" src="http://localhost:6006/iframe.html?id=sticker--in-a-card&amp;viewMode=story" title="In a card" loading="lazy"></iframe><a class="story-open" href="http://localhost:6006/?path=/story/sticker--in-a-card" target="_blank" rel="noopener noreferrer">Open in Storybook ↗</a></div>
   </div>
   <div class="comp-section">
+    <h4>Patterns</h4>
+    <div class="comp-grid"><a class="comp-card" href="#pattern-sticker-placement" data-goto="pattern-sticker-placement"><strong><span class="comp-name">Sticker Placement</span><span class="pill">recommended</span></strong><span>Keeps decorative Sticker labels restrained and out of dialog action footers.</span></a></div>
+  </div>
+  <div class="comp-section">
     <h4>Props</h4>
     <div class="list"><table class="props">
   <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
@@ -2643,6 +3142,224 @@ sparingly: one tilted sticker per surface keeps it feeling spontaneous.</p>
 </tr></tbody>
 </table></div>
     <p class="lead">Also accepts: <code>HTMLAttributes</code> (277 props from @types/react)</p>
+  </div>
+</section>
+    </main>
+  </div>
+</div>
+<div data-view="patterns" hidden>
+  <div class="layout">
+    <aside class="side">
+      <button type="button" class="side-toggle" aria-expanded="false">Contents</button>
+      <nav aria-label="Patterns"><a href="#patterns-overview" data-goto="patterns-overview">Overview</a><a href="#pattern-card-section-layout" data-goto="pattern-card-section-layout">Card Section Layout</a><a href="#pattern-destructive-confirm-dialog" data-goto="pattern-destructive-confirm-dialog">Destructive Confirmation Dialog</a><a href="#pattern-no-nested-dialog" data-goto="pattern-no-nested-dialog">No Nested Dialog</a><a href="#pattern-raw-html-guardrails" data-goto="pattern-raw-html-guardrails">Raw HTML &amp; Token Style Guardrails</a><a href="#pattern-sticker-placement" data-goto="pattern-sticker-placement">Sticker Placement</a></nav>
+    </aside>
+    <main>
+      <div class="group" id="patterns-overview" data-page>
+        <h2 class="title">Patterns</h2>
+        <p class="sub">5 patterns</p>
+        <div class="comp-grid"><a class="comp-card" href="#pattern-card-section-layout" data-goto="pattern-card-section-layout"><strong><span class="comp-name">Card Section Layout</span><span class="pill">recommended</span></strong><span>Structured surface grouping related content with clear action hierarchy.</span></a><a class="comp-card" href="#pattern-destructive-confirm-dialog" data-goto="pattern-destructive-confirm-dialog"><strong><span class="comp-name">Destructive Confirmation Dialog</span><span class="pill">recommended</span></strong><span>Confirms irreversible actions affecting multiple records or high-impact state.</span></a><a class="comp-card" href="#pattern-no-nested-dialog" data-goto="pattern-no-nested-dialog"><strong><span class="comp-name">No Nested Dialog</span><span class="pill">recommended</span></strong><span>Do not nest a Dialog inside another Dialog.</span></a><a class="comp-card" href="#pattern-raw-html-guardrails" data-goto="pattern-raw-html-guardrails"><strong><span class="comp-name">Raw HTML &amp; Token Style Guardrails</span><span class="pill">required</span></strong><span>Prevents raw interactive HTML controls, un-tokenized hardcoded styles, and unknown/deprecated CSS token variables.</span></a><a class="comp-card" href="#pattern-sticker-placement" data-goto="pattern-sticker-placement"><strong><span class="comp-name">Sticker Placement</span><span class="pill">recommended</span></strong><span>Keeps decorative Sticker labels restrained and out of dialog action footers.</span></a></div>
+      </div>
+<section class="group" id="pattern-card-section-layout" data-page data-search="Card Section Layout card-section-layout layout recommended Structured surface grouping related content with clear action hierarchy. Card CardHeader CardBody CardFooter Button card layout actions" data-kind="pattern" data-name="Card Section Layout" data-meta="layout · recommended" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#patterns-overview" data-goto="patterns-overview">Patterns</a> / layout</p>
+    <div class="comp-intro">
+      <h2 class="title">Card Section Layout</h2>
+      <p class="lead">Structured surface grouping related content with clear action hierarchy.</p>
+      <div class="tags"><span class="pill">recommended</span><span class="tag">layout</span></div>
+    </div>
+  </header>
+  <div class="comp-section">
+    <h4>Anatomy</h4>
+    <pre><code>Card &gt; CardHeader? + CardBody + CardFooter?</code></pre>
+    <p class="lead">Descriptive only (not enforced).</p>
+  </div>
+  <div class="comp-section"><h4>When not to use</h4><div class="md"><ul><li>Modal confirmation flows — use Dialog instead.</li></ul></div></div>
+  <div class="comp-section">
+    <h4>Components</h4>
+    <div class="tags"><a class="tag" href="#c-Card" data-goto="c-Card">Card</a><a class="tag" href="#c-CardHeader" data-goto="c-CardHeader">CardHeader</a><a class="tag" href="#c-CardBody" data-goto="c-CardBody">CardBody</a><a class="tag" href="#c-CardFooter" data-goto="c-CardFooter">CardFooter</a><a class="tag" href="#c-Button" data-goto="c-Button">Button</a></div>
+  </div>
+  <div class="comp-section">
+    <h4>Rules</h4>
+    <div class="list"><table class="props rules">
+      <thead><tr><th>Rule</th><th>Severity</th><th>Message</th><th>Suggestion</th></tr></thead>
+      <tbody><tr>
+        <td><code>card-single-primary-cta</code></td>
+        <td><span class="pill">warning</span></td>
+        <td>Card should contain at most one primary Button (excluding nested Cards/Overlays).</td>
+        <td>Keep one primary CTA per Card and use secondary/ghost for other actions.</td>
+      </tr>
+<tr>
+        <td><code>card-requires-immediate-body</code></td>
+        <td><span class="pill">info</span></td>
+        <td>Card should have CardBody as an immediate child.</td>
+        <td>Place &lt;CardBody&gt; directly under &lt;Card&gt; without intermediate wrappers.</td>
+      </tr>
+<tr>
+        <td><code>card-footer-requires-card</code></td>
+        <td><span class="capsule">error</span></td>
+        <td>CardFooter must be rendered inside a Card.</td>
+        <td>Move CardFooter inside &lt;Card&gt; or use Dialog.Footer inside &lt;Dialog&gt;.</td>
+      </tr>
+<tr>
+        <td><code>no-legacy-button-variant</code></td>
+        <td><span class="pill">warning</span></td>
+        <td>Button variant=&quot;legacy&quot; is deprecated.</td>
+        <td>Replace variant=&quot;legacy&quot; with &quot;secondary&quot; or &quot;ghost&quot;.</td>
+      </tr></tbody>
+    </table></div>
+  </div>
+</section>
+<section class="group" id="pattern-destructive-confirm-dialog" data-page data-search="Destructive Confirmation Dialog destructive-confirm-dialog overlay recommended Confirms irreversible actions affecting multiple records or high-impact state. Dialog Button Dialog.Header Dialog.Body Dialog.Footer modal confirmation overlay" data-kind="pattern" data-name="Destructive Confirmation Dialog" data-meta="overlay · recommended" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#patterns-overview" data-goto="patterns-overview">Patterns</a> / overlay</p>
+    <div class="comp-intro">
+      <h2 class="title">Destructive Confirmation Dialog</h2>
+      <p class="lead">Confirms irreversible actions affecting multiple records or high-impact state.</p>
+      <div class="tags"><span class="pill">recommended</span><span class="tag">overlay</span></div>
+    </div>
+  </header>
+  <div class="comp-section">
+    <h4>Anatomy</h4>
+    <pre><code>Dialog &gt; Dialog.Header + Dialog.Body + (Dialog.Footer &gt; Button[secondary|ghost] + Button[destructive])</code></pre>
+    <p class="lead">Enforced as <code>warning</code>.</p>
+  </div>
+  <div class="comp-section"><h4>When to use</h4><div class="md"><ul><li>Deleting workspace resources, revoking tokens, or other irreversible bulk mutations.</li></ul></div></div>
+  <div class="comp-section"><h4>When not to use</h4><div class="md"><ul><li>Reversible single-item deletes — prefer an immediate action with an Undo Toast.</li><li>Long multi-field forms — use a dedicated route instead.</li></ul></div></div>
+  <div class="comp-section">
+    <h4>Components</h4>
+    <div class="tags"><a class="tag" href="#c-Dialog" data-goto="c-Dialog">Dialog</a><a class="tag" href="#c-Button" data-goto="c-Button">Button</a><a class="tag" href="#c-Dialog-Header" data-goto="c-Dialog-Header">Dialog.Header</a><a class="tag" href="#c-Dialog-Body" data-goto="c-Dialog-Body">Dialog.Body</a><a class="tag" href="#c-Dialog-Footer" data-goto="c-Dialog-Footer">Dialog.Footer</a></div>
+  </div>
+  <div class="comp-section">
+    <h4>Rules</h4>
+    <div class="list"><table class="props rules">
+      <thead><tr><th>Rule</th><th>Severity</th><th>Message</th><th>Suggestion</th></tr></thead>
+      <tbody><tr>
+        <td><code>dialog-footer-single-primary</code></td>
+        <td><span class="pill">warning</span></td>
+        <td>Dialog.Footer should contain at most one primary or destructive Button.</td>
+        <td>Downgrade secondary actions to variant=&quot;secondary&quot; or variant=&quot;ghost&quot;.</td>
+      </tr>
+<tr>
+        <td><code>dialog-footer-min-action</code></td>
+        <td><span class="pill">warning</span></td>
+        <td>Dialog.Footer must include at least one Button action.</td>
+        <td>Add a dismiss or confirm Button inside Dialog.Footer.</td>
+      </tr>
+<tr>
+        <td><code>dialog-requires-header</code></td>
+        <td><span class="pill">warning</span></td>
+        <td>Dialog requires a semantic child Dialog.Header.</td>
+        <td>Render &lt;Dialog.Header title=&quot;...&quot; /&gt; directly or inside Box/Stack.</td>
+      </tr>
+<tr>
+        <td><code>dialog-header-requires-title</code></td>
+        <td><span class="pill">warning</span></td>
+        <td>Dialog.Header requires a title prop for accessible labeling.</td>
+        <td>Pass a non-empty title prop to Dialog.Header.</td>
+      </tr></tbody>
+    </table></div>
+  </div>
+</section>
+<section class="group" id="pattern-no-nested-dialog" data-page data-search="No Nested Dialog no-nested-dialog recommended Do not nest a Dialog inside another Dialog. Dialog" data-kind="pattern" data-name="No Nested Dialog" data-meta="recommended" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#patterns-overview" data-goto="patterns-overview">Patterns</a></p>
+    <div class="comp-intro">
+      <h2 class="title">No Nested Dialog</h2>
+      <p class="lead">Do not nest a Dialog inside another Dialog.</p>
+      <div class="tags"><span class="pill">recommended</span></div>
+    </div>
+  </header>
+  
+  
+  <div class="comp-section">
+    <h4>Components</h4>
+    <div class="tags"><a class="tag" href="#c-Dialog" data-goto="c-Dialog">Dialog</a></div>
+  </div>
+  <div class="comp-section">
+    <h4>Rules</h4>
+    <div class="list"><table class="props rules">
+      <thead><tr><th>Rule</th><th>Severity</th><th>Message</th><th>Suggestion</th></tr></thead>
+      <tbody><tr>
+        <td><code>no-nested-dialog</code></td>
+        <td><span class="capsule">error</span></td>
+        <td>Do not nest a Dialog inside another Dialog.</td>
+        <td>Transition steps inside one Dialog body or promote to a dedicated route.</td>
+      </tr></tbody>
+    </table></div>
+  </div>
+</section>
+<section class="group" id="pattern-raw-html-guardrails" data-page data-search="Raw HTML &amp; Token Style Guardrails raw-html-guardrails action required Prevents raw interactive HTML controls, un-tokenized hardcoded styles, and unknown/deprecated CSS token variables. Button Dialog" data-kind="pattern" data-name="Raw HTML &amp; Token Style Guardrails" data-meta="action · required" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#patterns-overview" data-goto="patterns-overview">Patterns</a> / action</p>
+    <div class="comp-intro">
+      <h2 class="title">Raw HTML &amp; Token Style Guardrails</h2>
+      <p class="lead">Prevents raw interactive HTML controls, un-tokenized hardcoded styles, and unknown/deprecated CSS token variables.</p>
+      <div class="tags"><span class="pill">required</span><span class="tag">action</span></div>
+    </div>
+  </header>
+  
+  
+  <div class="comp-section">
+    <h4>Components</h4>
+    <div class="tags"><a class="tag" href="#c-Button" data-goto="c-Button">Button</a><a class="tag" href="#c-Dialog" data-goto="c-Dialog">Dialog</a></div>
+  </div>
+  <div class="comp-section">
+    <h4>Rules</h4>
+    <div class="list"><table class="props rules">
+      <thead><tr><th>Rule</th><th>Severity</th><th>Message</th><th>Suggestion</th></tr></thead>
+      <tbody><tr>
+        <td><code>no-raw-html-controls</code></td>
+        <td><span class="pill">warning</span></td>
+        <td>Use design system components instead of raw &lt;{tag}&gt; elements.</td>
+        <td></td>
+      </tr>
+<tr>
+        <td><code>token-only-styles</code></td>
+        <td><span class="pill">warning</span></td>
+        <td>Avoid hardcoded color, background, spacing, or radius values; use design tokens.</td>
+        <td>Reference CSS custom properties (var(--...)) or vanilla-extract token vars.</td>
+      </tr>
+<tr>
+        <td><code>valid-tokens</code></td>
+        <td><span class="capsule">error</span></td>
+        <td>Use valid, non-deprecated design system CSS custom properties.</td>
+        <td></td>
+      </tr></tbody>
+    </table></div>
+  </div>
+</section>
+<section class="group" id="pattern-sticker-placement" data-page data-search="Sticker Placement sticker-placement data-display recommended Keeps decorative Sticker labels restrained and out of dialog action footers. Dialog.Footer Sticker Card" data-kind="pattern" data-name="Sticker Placement" data-meta="data-display · recommended" hidden>
+  <header class="comp-head">
+    <p class="breadcrumb"><a class="crumb" href="#patterns-overview" data-goto="patterns-overview">Patterns</a> / data-display</p>
+    <div class="comp-intro">
+      <h2 class="title">Sticker Placement</h2>
+      <p class="lead">Keeps decorative Sticker labels restrained and out of dialog action footers.</p>
+      <div class="tags"><span class="pill">recommended</span><span class="tag">data-display</span></div>
+    </div>
+  </header>
+  
+  <div class="comp-section"><h4>When not to use</h4><div class="md"><ul><li>Action footers — Stickers are decorative badges, not interactive triggers.</li></ul></div></div>
+  <div class="comp-section">
+    <h4>Components</h4>
+    <div class="tags"><a class="tag" href="#c-Dialog-Footer" data-goto="c-Dialog-Footer">Dialog.Footer</a><a class="tag" href="#c-Sticker" data-goto="c-Sticker">Sticker</a><a class="tag" href="#c-Card" data-goto="c-Card">Card</a></div>
+  </div>
+  <div class="comp-section">
+    <h4>Rules</h4>
+    <div class="list"><table class="props rules">
+      <thead><tr><th>Rule</th><th>Severity</th><th>Message</th><th>Suggestion</th></tr></thead>
+      <tbody><tr>
+        <td><code>no-sticker-in-dialog-footer</code></td>
+        <td><span class="pill">warning</span></td>
+        <td>Avoid placing Sticker badges inside Dialog.Footer.</td>
+        <td>Move the Sticker to Dialog.Header or Dialog.Body.</td>
+      </tr>
+<tr>
+        <td><code>card-max-two-stickers</code></td>
+        <td><span class="pill">info</span></td>
+        <td>Keep at most two Sticker badges per Card to avoid visual clutter.</td>
+        <td></td>
+      </tr></tbody>
+    </table></div>
   </div>
 </section>
     </main>
@@ -2844,8 +3561,8 @@ toast.<span class="tk-fn">promise</span>(<span class="tk-fn">saveDocument</span>
   </div>
 </div>
 <div class="palette" id="palette" hidden>
-  <div class="palette-panel" role="dialog" aria-modal="true" aria-label="Search tokens, components and guides">
-    <input id="palette-input" type="text" placeholder="Search tokens, components and guides" autocomplete="off" spellcheck="false" aria-label="Search" aria-controls="palette-list">
+  <div class="palette-panel" role="dialog" aria-modal="true" aria-label="Search tokens, components, patterns and guides">
+    <input id="palette-input" type="text" placeholder="Search tokens, components, patterns and guides" autocomplete="off" spellcheck="false" aria-label="Search" aria-controls="palette-list">
     <ul class="palette-list" id="palette-list" role="listbox"></ul>
     <div class="palette-foot" aria-hidden="true">
       <span><kbd>↑↓</kbd> move</span>
@@ -2856,7 +3573,7 @@ toast.<span class="tk-fn">promise</span>(<span class="tk-fn">saveDocument</span>
 </div>
 <script>
 (function () {
-  var viewKeys = ["tokens", "components", "guides"];
+  var viewKeys = ["tokens", "components", "patterns", "guides"];
   var layerKeys = ["ref", "system", "layer-components"];
   var viewTabs = document.querySelectorAll("[data-view-tab]");
   var views = document.querySelectorAll("[data-view]");
@@ -2865,6 +3582,7 @@ toast.<span class="tk-fn">promise</span>(<span class="tk-fn">saveDocument</span>
 
   function defaultPage(view) {
     if (view === "components") return "components-overview";
+    if (view === "patterns") return "patterns-overview";
     var root = document.querySelector('[data-view="' + view + '"]');
     var first = root && root.querySelector("[data-page]");
     return first ? first.id : null;
@@ -3159,7 +3877,7 @@ toast.<span class="tk-fn">promise</span>(<span class="tk-fn">saveDocument</span>
   var LIMIT = 50;
   var MAX_RECENT = 5;
   var RECENT_KEY = "recontent-docs-recent:" + location.pathname;
-  var LABELS = { recent: "Recent", guide: "Guides", component: "Components", token: "Tokens" };
+  var LABELS = { recent: "Recent", pattern: "Patterns", guide: "Guides", component: "Components", token: "Tokens" };
   var index = [];
   var byId = Object.create(null);
   document.querySelectorAll("[data-search]").forEach(function (el) {
@@ -3217,7 +3935,7 @@ toast.<span class="tk-fn">promise</span>(<span class="tk-fn">saveDocument</span>
         out.push({ item: byId[id], group: "recent" });
       });
     }
-    ["guide", "component", "token"].forEach(function (kind) {
+    ["pattern", "guide", "component", "token"].forEach(function (kind) {
       var hits = [];
       index.forEach(function (item) {
         if (item.kind !== kind || seen[item.id]) return;

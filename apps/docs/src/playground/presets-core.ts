@@ -6,7 +6,7 @@ export const SAAS_WORKSPACE_PRESET = `import {
   defineTheme,
   tokens,
 } from 'recontent'
-import { contrast, css, designMD, docs, tailwind, typescript } from 'recontent/plugins'
+import { contrast, css, designMd, docs, tailwind, typescript } from 'recontent/plugins'
 
 // 1. Reference layer: OKLCH color scales & primitive values
 const ref = defineReferenceTokens({
@@ -119,7 +119,7 @@ export default defineConfig({
     docs({ outDir: 'dist', title: 'Acme Design System' }),
     tailwind({ outDir: 'dist' }),
     typescript({ outDir: 'dist' }),
-    designMD({ outDir: 'dist' }),
+    designMd({ outDir: 'dist' }),
     contrast({
       rules: [
         { foreground: system.color.foreground, background: system.color.background, min: 4.5 },

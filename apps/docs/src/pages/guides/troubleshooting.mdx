@@ -73,3 +73,35 @@ warning: No plugins configured in recontent.config.ts; add some from "recontent/
 ```
 
 Without plugins, `recontent build` validates tokens without emitting files. Add at least one plugin to `plugins`. See [Using plugins](/guides/using-plugins).
+
+## Pattern cross-check warnings
+
+```text
+warning: [patterns] Unknown component "Dialg" in pattern "no-nested-dialog". Did you mean "Dialog"?
+```
+
+When you configure both `introspection` and `patterns`, Recontent validates component names, prop names, and literal prop values against your introspected components. Fix the typo, or use [`createPatternHelpers<typeof DS>()`](/guides/patterns#type-safe-component-and-prop-names) to catch mismatches in your editor.
+
+## `check --affected` cannot resolve a git revision
+
+```text
+error: --affected: failed to compute git diff against "origin/main": fatal: ambiguous argument 'origin/main...HEAD': unknown revision or path not in the working tree.
+```
+
+`--affected` accepts an optional git revision (`--affected origin/main`), so passing a path directly after `--affected` can be ambiguous if it looks like a ref. Put paths before `--affected`, or pass `--affected=HEAD`. In shallow CI clones, pass `fetch-depth: 0` to `actions/checkout`.
+
+## Stale baseline entries
+
+```text
+error: 2 stale baseline entries found:
+```
+
+You fixed violations that still exist in your baseline file, and CI ran with `--fail-on-stale-baseline`. Run `recontent check --prune-baseline <file>` and commit the updated baseline.
+
+## Helper inlining budget exceeded
+
+```text
+warning: component inlining budget reached on 1 root (peak 50,000 / 50,000 nodes per root); affected local components were checked standalone without ancestor context. Increase `patterns.maxInlinedNodes` in your config to raise this limit.
+```
+
+Deeply nested helper components that duplicate JSX slots across branches can hit `maxInlinedNodes`. Raise `patterns.maxInlinedNodes`, lower `patterns.maxInlineDepth`, or add layout wrappers to `patterns.transparentComponents` or `patterns.boundaryComponents`.

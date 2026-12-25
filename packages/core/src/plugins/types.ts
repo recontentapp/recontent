@@ -1,6 +1,7 @@
 import { GuideInfo } from '../guides/model.js'
 import { ComponentInfo, TypeInfo } from '../introspection/model.js'
 import { Logger } from '../logger.js'
+import { PatternConfig, PatternSpec } from '../patterns/spec/model.js'
 import { TokenGroups, TokenRegistry, ThemeAxis } from '../token-model/registry.js'
 
 /** A file a plugin wants written. `path` is relative to the project root — the
@@ -10,6 +11,21 @@ export type EmittedFile = {
   content: string
   writeMode?: 'always' | 'once'
 }
+
+/** Structural subset of `Config`/`PluginContext` every generator needs. Both
+ *  types are assignable to this, so generators work unchanged whether called
+ *  from a legacy `Config` or from a plugin's `PluginContext`. */
+export type GeneratorContext = {
+  registry: TokenRegistry
+  /** Absent when only a registry is at hand, e.g. when building a snapshot. */
+  groups?: TokenGroups
+  themes: ThemeAxis[]
+  logger?: Logger
+  annotations?: ResolvedAnnotations
+}
+
+/** A file a generator produces, named relative to the plugin's `outDir`. */
+export type OutputFile = { filename: string; content: string; writeMode?: 'always' | 'once' }
 
 export type TokenUsage = {
   /** Short target identifier, e.g. `"tailwind"`, `"stylex"`, `"vanilla-extract"`, `"ts"`, `"swift"`. */
@@ -53,6 +69,8 @@ export type PluginDiagnostic = {
   component?: string
   /** Guide ID, when guide-scoped. */
   guide?: string
+  /** Pattern ID (or `patternId/ruleId`), when pattern-scoped. */
+  pattern?: string
 }
 
 export type PluginAnnotationContext = {
@@ -80,23 +98,37 @@ export type PluginContext = {
   types?: TypeInfo[]
   /** Sorted by order, then title/id. Only set for plugins that declare `"guides"` or `"guides?"` in `dependsOn`, and only when `guides` is configured. */
   guides?: GuideInfo[]
+  /** Sorted by id. Only set for plugins that declare `"patterns"` or `"patterns?"` in `dependsOn`, and only when `patterns` is configured. */
+  patterns?: PatternSpec[]
+  /** Explicit wrapper/coverage config accompanying `patterns`. */
+  patternConfig?: PatternConfig
 }
 
 export type RecontentPlugin = {
   /** Namespaced, e.g. "recontent:stylex" or "acme:a1y-contrast". Used in logs,
    *  diagnostics and file-collision errors. */
   name: string
+  /** Optional relative output directory owned by this plugin (auto-excluded by `recontent check`). */
+  outDir?: string
   /** Vite semantics: "pre" runs before unenforced plugins, "post" after. */
   enforce?: 'pre' | 'post'
-  /** What the plugin consumes. `"introspection"` / `"guides"` require the corresponding block in defineConfig();
-   *  `"introspection?"` / `"guides?"` use them when configured and work without them otherwise. */
-  dependsOn?: ('tokens' | 'introspection' | 'introspection?' | 'guides' | 'guides?')[]
+  /** What the plugin consumes. `"introspection"` / `"guides"` / `"patterns"` require the corresponding block in defineConfig();
+   *  `"introspection?"` / `"guides?"` / `"patterns?"` use them when configured and work without them otherwise. */
+  dependsOn?: (
+    | 'tokens'
+    | 'introspection'
+    | 'introspection?'
+    | 'guides'
+    | 'guides?'
+    | 'patterns'
+    | 'patterns?'
+  )[]
 
-  /** Pure, fast metadata contribution read by `inspect`, `mcp`, `docs()`, `designMD()`, and `recontent.json`. */
+  /** Pure, fast metadata contribution read by `inspect`, `mcp`, `docs()`, `designMd()`, and `recontent.json`. */
   annotate?(ctx: PluginAnnotationContext): PluginAnnotation
   buildStart?(ctx: PluginContext): void | Promise<void>
   /** Errors abort the build before anything is written. */
   validate?(ctx: PluginContext): PluginDiagnostic[] | Promise<PluginDiagnostic[]>
   generate?(ctx: PluginContext): EmittedFile[] | Promise<EmittedFile[]>
-  buildEnd?(ctx: PluginContext & { files: EmittedFile[] }): void | Promise<void>
+  buildEnd?(ctx: PluginContext & { files: readonly Readonly<EmittedFile>[] }): void | Promise<void>
 }

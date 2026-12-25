@@ -164,6 +164,32 @@ function readFile(
   }
 }
 
+function rawExampleTagTexts(symbol: ts.Symbol): string[] | undefined {
+  const results: string[] = []
+
+  for (const decl of symbol.declarations ?? []) {
+    const sf = decl.getSourceFile()
+    const astTags = ts.getJSDocTags(decl)
+
+    for (const astTag of astTags) {
+      if (astTag.tagName.text !== 'example') {
+        continue
+      }
+
+      const raw = sf.text
+        .slice(astTag.tagName.end, astTag.end)
+        .replace(/\s*\*\/\s*$/, '')
+        .split(/\r?\n/)
+        .map((line, index) => (index === 0 ? line : line.replace(/^\s*\*\s?/, '')))
+        .join('\n')
+
+      results.push(raw)
+    }
+  }
+
+  return results.length > 0 ? results : undefined
+}
+
 /** `component` is the component the symbol is, or belongs to, so that warnings about its documentation can be tied to it. */
 export function jsDoc(analysis: Analysis, symbol: ts.Symbol, component?: string): JsDoc {
   const { checker } = analysis
@@ -190,9 +216,14 @@ export function jsDoc(analysis: Analysis, symbol: ts.Symbol, component?: string)
   const experimentalTag = tag('experimental')
   const experimental = experimentalTag && render(experimentalTag.text)
   const defaultValue = plain('default') || plain('defaultValue')
-  const examples = tags
-    .filter((candidate) => candidate.name === 'example')
-    .map((candidate) => parseExample(ts.displayPartsToString(candidate.text)))
+  const rawExamples = rawExampleTagTexts(symbol)
+  const exampleTexts =
+    rawExamples ??
+    tags
+      .filter((candidate) => candidate.name === 'example')
+      .map((candidate) => ts.displayPartsToString(candidate.text))
+  const examples = exampleTexts
+    .map((text) => parseExample(text))
     .flatMap((example): ExampleInfo[] => {
       if (!example) {
         return []

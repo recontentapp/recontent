@@ -2,15 +2,19 @@ import path from 'node:path'
 
 import ts from 'typescript'
 
-import { loadConfig } from './config/load.js'
+import { loadConfig, resolveConfigPath } from './config/load.js'
 import { Config } from './config/types.js'
 import { LoadedGuides, loadGuides } from './guides/load.js'
 import { IntrospectionWarning } from './introspection/analysis.js'
 import { readCache, writeCache } from './introspection/cache.js'
 import { introspect, watchableFiles } from './introspection/index.js'
+import { type PatternPropRequirements } from './introspection/model.js'
 import { resolveInputs } from './introspection/program.js'
 import { Logger, LogLevel, createLogger } from './logger.js'
-import { Introspected } from './snapshot/types.js'
+import { type ResolvedPatterns } from './patterns/spec/model.js'
+import { resolvePatterns } from './patterns/spec/validate.js'
+import { readSnapshot } from './snapshot/read.js'
+import { Introspected, Snapshot } from './snapshot/types.js'
 
 export type Project = {
   config: Config
@@ -24,10 +28,11 @@ export async function loadProject(options: {
   configPath: string
   logLevel?: LogLevel
 }): Promise<Project> {
-  const config = await loadConfig(options.configPath)
+  const configPath = resolveConfigPath(options.configPath)
+  const config = await loadConfig(configPath)
   const logger = createLogger(options.logLevel ?? config.logLevel)
 
-  return { config, logger, configPath: options.configPath, root: path.dirname(options.configPath) }
+  return { config, logger, configPath, root: path.dirname(configPath) }
 }
 
 export type Components = {
@@ -37,8 +42,12 @@ export type Components = {
   warnings: IntrospectionWarning[]
   /** Files whose change should trigger a rebuild. */
   watch: string[]
+  /** Relative stylesheets imported by introspected project source files (excluded from TS cache invalidation). */
+  styleFiles?: string[]
   /** Pass back as `oldProgram`. Absent when the cache answered. */
   program?: ts.Program
+  /** True when loaded from disk cache, false when freshly introspected. */
+  cached?: boolean
 }
 
 /**
@@ -53,14 +62,26 @@ export async function loadIntrospection(
     oldProgram?: ts.Program
     /** Absent for `--no-cache`: neither read nor written. `version` is recontent's, since a new one may analyze differently. */
     cache?: { version: string }
+    /**
+     * Lightweight mode for `recontent check`: reuses a fresh full cache when present,
+     * otherwise introspects component identities/source paths plus only the props
+     * constrained by active patterns, storing the result in a separate `-check` cache.
+     */
+    checkOnly?: { props?: PatternPropRequirements }
   },
 ): Promise<Components> {
   const { config, logger, configPath, root } = project
-  const introspection = config.introspection!
-  const { entries, tsconfigPath } = resolveInputs(introspection, root)
+
+  if (!config.introspection) {
+    throw new Error('Project has no `introspection` configured.')
+  }
+
+  const introspection = config.introspection
+  const resolved = resolveInputs(introspection, root)
+  const { entries, tsconfigPath } = resolved
   const entryPaths = entries.map((item) => item.entry)
 
-  const key =
+  const fullKey =
     options.cache &&
     JSON.stringify({
       recontent: options.cache.version,
@@ -70,15 +91,66 @@ export async function loadIntrospection(
       tsconfigPath,
     })
 
-  const cached = key === undefined ? undefined : readCache(root, configPath, key)
+  // A fresh full cache satisfies both full and checkOnly callers.
+  const cachedFull = fullKey === undefined ? undefined : readCache(root, configPath, fullKey)
 
-  if (cached) {
+  if (cachedFull) {
     logger.debug('introspection: reused the cache.')
 
     return {
-      introspection: cached.introspection,
-      warnings: cached.warnings,
-      watch: watchableFiles(entryPaths, cached.files),
+      introspection: cachedFull.introspection,
+      warnings: cachedFull.warnings,
+      watch: watchableFiles(entryPaths, cachedFull.files),
+      ...(cachedFull.styleFiles ? { styleFiles: cachedFull.styleFiles } : {}),
+      cached: true,
+    }
+  }
+
+  function canonicalizeCheckProps(
+    props: PatternPropRequirements | undefined,
+  ): { exact: [string, string[]][]; prefixes: [string, string[]][] } | null {
+    if (!props) {
+      return null
+    }
+
+    const exact = Object.entries(props.exact)
+      .map(([k, v]): [string, string[]] => [k, [...v].toSorted()])
+      .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    const prefixes = Object.entries(props.prefixes)
+      .map(([k, v]): [string, string[]] => [k, [...v].toSorted()])
+      .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+
+    if (exact.length === 0 && prefixes.length === 0) {
+      return null
+    }
+
+    return { exact, prefixes }
+  }
+
+  const checkKey =
+    options.checkOnly && options.cache
+      ? JSON.stringify({
+          recontent: options.cache.version,
+          typescript: ts.version,
+          config: introspection,
+          entries: entryPaths,
+          tsconfigPath,
+          checkProps: canonicalizeCheckProps(options.checkOnly.props),
+        })
+      : undefined
+
+  const cachedCheck =
+    checkKey === undefined ? undefined : readCache(root, configPath, checkKey, '-check')
+
+  if (cachedCheck) {
+    logger.debug('introspection: reused the check cache.')
+
+    return {
+      introspection: cachedCheck.introspection,
+      warnings: cachedCheck.warnings,
+      watch: watchableFiles(entryPaths, cachedCheck.files),
+      ...(cachedCheck.styleFiles ? { styleFiles: cachedCheck.styleFiles } : {}),
+      cached: true,
     }
   }
 
@@ -87,29 +159,43 @@ export async function loadIntrospection(
     root,
     logger,
     oldProgram: options.oldProgram,
+    resolvedInputs: resolved,
+    ...(options.checkOnly ? { checkOnly: options.checkOnly } : {}),
   })
   const warnings = [...result.warnings]
 
   const watch = watchableFiles(entryPaths, result.files)
 
-  if (key !== undefined) {
-    writeCache(root, configPath, key, {
-      introspection: { components: result.components, types: result.types },
-      warnings,
-      files: result.files,
-      missingFiles: result.missingFiles,
-      // Not the config's own: `.recontent` and the plugins' output are created there after this is stamped.
-      directories: [...new Set(watch.map((file) => path.dirname(file)))].filter(
-        (directory) => directory !== root,
-      ),
-    })
+  const writeKey = options.checkOnly ? checkKey : fullKey
+  const cacheSuffix = options.checkOnly ? '-check' : ''
+
+  if (writeKey !== undefined) {
+    writeCache(
+      root,
+      configPath,
+      writeKey,
+      {
+        introspection: { components: result.components, types: result.types },
+        warnings,
+        files: result.files,
+        missingFiles: result.missingFiles,
+        ...(result.styleFiles ? { styleFiles: result.styleFiles } : {}),
+        // Not the config's own: `.recontent` and the plugins' output are created there after this is stamped.
+        directories: [...new Set(watch.map((file) => path.dirname(file)))].filter(
+          (directory) => directory !== root,
+        ),
+      },
+      cacheSuffix,
+    )
   }
 
   return {
     introspection: { components: result.components, types: result.types },
     warnings,
     watch,
+    ...(result.styleFiles ? { styleFiles: result.styleFiles } : {}),
     program: result.program,
+    cached: false,
   }
 }
 
@@ -120,4 +206,28 @@ export function loadProjectGuides(project: Project): LoadedGuides {
   }
 
   return loadGuides({ config: project.config.guides, root: project.root })
+}
+
+/** Resolves and validates the composition patterns configured on a project whose config sets `patterns`. */
+export function resolveProjectPatterns(project: Project): ResolvedPatterns {
+  if (!project.config.patterns) {
+    throw new Error('Project has no `patterns` configured.')
+  }
+
+  return resolvePatterns(project.config.patterns)
+}
+
+export type ResolvedExtendedSnapshot = {
+  snapshot: Snapshot
+  source: string
+  file: string
+}
+
+/** Reads the extended DS snapshot referenced by `config.extends`, if configured. */
+export function resolveExtendedProject(project: Project): ResolvedExtendedSnapshot | undefined {
+  if (!project.config.extends) {
+    return undefined
+  }
+
+  return readSnapshot(project.config.extends, project.root, 'extends')
 }

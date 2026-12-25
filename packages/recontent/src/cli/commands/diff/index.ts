@@ -2,8 +2,19 @@ import fs, { promises as fsp } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { LogLevel, Introspected, diagnoseRegistry } from '@recontentapp/core'
-import { loadConfig, loadIntrospection, loadProject } from '@recontentapp/core/node'
+import {
+  LogLevel,
+  Introspected,
+  diagnoseRegistry,
+  mergeExtendedPatterns,
+  resolvePatterns,
+} from '@recontentapp/core'
+import {
+  loadConfig,
+  loadIntrospection,
+  loadProject,
+  resolveExtendedProject,
+} from '@recontentapp/core/node'
 
 import {
   archiveRevision,
@@ -17,6 +28,7 @@ import { exitWithError, reportError } from '../../utils/exit.js'
 import { plural } from '../../utils/format.js'
 import { diffComponents, ComponentsDiff } from './components.js'
 import { countBreakingChanges, formatDiff, formatDiffError, DiffFormat } from './format.js'
+import { diffPatterns, PatternsDiff } from './patterns.js'
 import { diffConfigs } from './tokens.js'
 
 export type DiffOptions = {
@@ -98,8 +110,11 @@ async function diffAgainstRevision(options: DiffOptions): Promise<void> {
   process.on('SIGTERM', onSignal)
 
   let baseConfig
+  let baseExtended
   let components: ComponentsDiff | undefined
   let componentsNote: string | undefined
+
+  const headExtended = headConfig.extends ? resolveExtendedProject(headProject) : undefined
 
   try {
     archiveRevision(gitRoot, rev, tmpDir)
@@ -112,21 +127,20 @@ async function diffAgainstRevision(options: DiffOptions): Promise<void> {
     // The archive holds no installed dependencies, which introspection needs to resolve types.
     linkNodeModules(canonicalGitRoot, tmpDir, path.dirname(canonicalConfigPath))
     baseConfig = await loadConfig(tmpConfigPath, { resolveFrom: configDir })
+    const baseProject = {
+      // The old revision's warnings are not actionable.
+      config: baseConfig,
+      logger,
+      configPath: tmpConfigPath,
+      root: path.dirname(tmpConfigPath),
+    }
+    baseExtended = baseConfig.extends ? resolveExtendedProject(baseProject) : undefined
 
     if (headConfig.introspection && !baseConfig.introspection) {
       componentsNote = `Components were not compared: ${rev} has no introspection configured.`
     } else if (baseConfig.introspection) {
       // A diff that silently dropped components would mislead, so a failure here fails the command.
-      const base = await loadIntrospection(
-        {
-          // The old revision's warnings are not actionable.
-          config: baseConfig,
-          logger,
-          configPath: tmpConfigPath,
-          root: path.dirname(tmpConfigPath),
-        },
-        {},
-      ).catch((error: unknown) => {
+      const base = await loadIntrospection(baseProject, {}).catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error)
         throw new Error(`Introspecting the components at ${rev} failed: ${message}`)
       })
@@ -151,7 +165,52 @@ async function diffAgainstRevision(options: DiffOptions): Promise<void> {
     await fsp.rm(tmpDir, { recursive: true, force: true })
   }
 
-  const diff = { tokens: diffConfigs(baseConfig, headConfig), components, componentsNote }
+  let patterns: PatternsDiff | undefined
+
+  const baseHasPatterns = Boolean(
+    baseConfig.patterns ||
+    baseExtended?.snapshot.patterns?.length ||
+    baseExtended?.snapshot.patternConfig,
+  )
+  const headHasPatterns = Boolean(
+    headConfig.patterns ||
+    headExtended?.snapshot.patterns?.length ||
+    headExtended?.snapshot.patternConfig,
+  )
+
+  if (baseHasPatterns || headHasPatterns) {
+    const baseLocal = baseConfig.patterns ? resolvePatterns(baseConfig.patterns) : undefined
+    const headLocal = headConfig.patterns ? resolvePatterns(headConfig.patterns) : undefined
+    const baseResolved = baseExtended
+      ? mergeExtendedPatterns(
+          {
+            patterns: baseExtended.snapshot.patterns,
+            patternConfig: baseExtended.snapshot.patternConfig,
+          },
+          baseLocal,
+        )
+      : baseLocal
+    const headResolved = headExtended
+      ? mergeExtendedPatterns(
+          {
+            patterns: headExtended.snapshot.patterns,
+            patternConfig: headExtended.snapshot.patternConfig,
+          },
+          headLocal,
+        )
+      : headLocal
+    patterns = diffPatterns(baseResolved?.patterns ?? [], headResolved?.patterns ?? [], {
+      baseOverrides: baseResolved?.patternConfig?.overrides,
+      headOverrides: headResolved?.patternConfig?.overrides,
+    })
+  }
+
+  const diff = {
+    tokens: diffConfigs(baseConfig, headConfig),
+    components,
+    componentsNote,
+    patterns,
+  }
 
   // The diff is the command's payload (stdout, so `--format json` can be
   // piped). The markdown header stays on stderr; JSON carries the same

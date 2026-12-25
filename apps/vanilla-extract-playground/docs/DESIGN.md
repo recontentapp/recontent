@@ -181,7 +181,7 @@ Calm, dense UI components and tokens for the vanilla-extract playground.
 
 Keys mirror token paths and CSS variables: `system-border-default` is `system.border.default` (`--system-border-default`).
 
-Query tokens, props, types and guides on demand with `recontent inspect` (or over MCP with `recontent mcp`).
+Query tokens, props, types, guides and patterns on demand with `recontent inspect` (or over MCP with `recontent mcp`).
 
 ## Colors
 
@@ -476,11 +476,55 @@ Activate themes at runtime:
 
 ## Components
 
+### Action
+
+- **Button**: Interactive action button.
+
 ### Data display
 
 - **Sticker** (experimental): Playful label stuck on the corner of a card or an image.
 
+### Layout
+
+- **Box**: Neutral layout container primitive.
+- **Card**: Structured content surface with flat `CardHeader`, `CardBody`, and `CardFooter` slots.
+- **CardBody**: Primary body slot for a `Card`.
+- **CardFooter**: Footer action slot for a `Card`.
+- **CardHeader**: Header slot for a `Card`.
+- **Stack**: Flex layout primitive for arranging items along a single axis.
+
+### Overlay
+
+- **Dialog**: Modal overlay dialog composed of `Dialog.Header`, `Dialog.Body`, and `Dialog.Footer`.
+- **Popover**: Lightweight anchored floating panel.
+
+### Other
+
+- **Dialog.Body**
+- **Dialog.Footer**
+- **Dialog.Header**
+
 Run `recontent inspect components <Name>` for props, usage and examples.
+
+## Composition Patterns & Rules
+
+- **Card Section Layout** (`card-section-layout`, _layout_, recommended): Structured surface grouping related content with clear action hierarchy.
+  - Anatomy: `Card > CardHeader? + CardBody + CardFooter?`
+  - Avoid when: Modal confirmation flows — use Dialog instead.
+  - Rules: [warning] Card should contain at most one primary Button (excluding nested Cards/Overlays).; [info] Card should have CardBody as an immediate child.; [error] CardFooter must be rendered inside a Card.; [warning] Button variant="legacy" is deprecated.
+- **Destructive Confirmation Dialog** (`destructive-confirm-dialog`, _overlay_, recommended): Confirms irreversible actions affecting multiple records or high-impact state.
+  - Anatomy: `Dialog > Dialog.Header + Dialog.Body + (Dialog.Footer > Button[secondary|ghost] + Button[destructive])`
+  - Avoid when: Reversible single-item deletes — prefer an immediate action with an Undo Toast.; Long multi-field forms — use a dedicated route instead.
+  - Rules: [warning] Dialog.Footer should contain at most one primary or destructive Button.; [warning] Dialog.Footer must include at least one Button action.; [warning] Dialog requires a semantic child Dialog.Header.; [warning] Dialog.Header requires a title prop for accessible labeling.
+- **No Nested Dialog** (`no-nested-dialog`, recommended): Do not nest a Dialog inside another Dialog.
+  - Rules: [error] Do not nest a Dialog inside another Dialog.
+- **Raw HTML & Token Style Guardrails** (`raw-html-guardrails`, _action_, required): Prevents raw interactive HTML controls, un-tokenized hardcoded styles, and unknown/deprecated CSS token variables.
+  - Rules: [warning] Use design system components instead of raw \<button, dialog\> elements.; [warning] Avoid hardcoded color, background, spacing, or radius values; use design tokens.; [error] Use valid, non-deprecated design system CSS custom properties.
+- **Sticker Placement** (`sticker-placement`, _data-display_, recommended): Keeps decorative Sticker labels restrained and out of dialog action footers.
+  - Avoid when: Action footers — Stickers are decorative badges, not interactive triggers.
+  - Rules: [warning] Avoid placing Sticker badges inside Dialog.Footer.; [info] Keep at most two Sticker badges per Card to avoid visual clutter.
+
+Run `recontent inspect patterns <id>` for full pattern details, and `recontent check` to verify conformance.
 
 ## Guides
 
@@ -490,11 +534,11 @@ Run `recontent inspect components <Name>` for props, usage and examples.
 
 ### Hooks & APIs
 
-- **useDataGrid hook** (`use-data-grid`): Server-side sorting, pagination, column visibility, and row selection with \`useDataGrid\`.
+- **useDataGrid hook** (`use-data-grid`): Server-side sorting, pagination, column visibility, and row selection with `useDataGrid`.
 
 ### Patterns
 
-- **Toast notifications** (`toast`): Imperative toast API (\`toast.success\`, \`toast.error\`, \`toast.promise\`) and placement rules.
+- **Toast notifications** (`toast`): Imperative toast API (`toast.success`, `toast.error`, `toast.promise`) and placement rules.
 - **Form conventions** (`forms`): Layout, validation timing, required markers, and error handling rules for forms.
 
 Run `recontent inspect guides <id>` for the full guide.

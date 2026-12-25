@@ -1,33 +1,38 @@
-import fs from 'node:fs'
 import { createRequire } from 'node:module'
-import os from 'node:os'
-import path from 'node:path'
 
-import { LogLevel } from '@recontentapp/core'
-import {
-  ConfigLoadError,
-  discoverConfigPath,
-  findConfigInDirectory,
-  resolveConfigPath,
-  isSnapshotFilePath,
-  readSnapshot,
-} from '@recontentapp/core/node'
 import { Command, CommanderError, Option } from 'commander'
 
-import { runBuild } from './commands/build.js'
-import { DIFF_FORMATS, formatDiffError, DiffFormat } from './commands/diff/format.js'
-import { runDiff } from './commands/diff/index.js'
-import { InstructionFile, McpClient, SkillTarget } from './commands/init/agents/index.js'
-import { parseMcpClients } from './commands/init/agents/mcp.js'
-import { parseSkillTargets } from './commands/init/agents/skill.js'
-import { runInit, InitOptions } from './commands/init/index.js'
-import { PRESETS, PRESET_NAMES } from './commands/init/presets/index.js'
-import { finishInitPrompt, promptInitPlan } from './commands/init/prompts.js'
-import { runInspect, InspectRequest } from './commands/inspect/index.js'
-import { FORMATS, renderErrors, Format } from './commands/inspect/render.js'
-import { runMcp } from './commands/mcp/index.js'
-import { reportError } from './utils/exit.js'
-import { displayPath } from './utils/fs.js'
+import { registerBuildCommand } from './commands/build/command.js'
+import { registerCheckCommand } from './commands/check/command.js'
+import { formatCheckErrorJson } from './commands/check/index.js'
+import { registerDiffCommand } from './commands/diff/command.js'
+import { formatDiffError } from './commands/diff/format.js'
+import { registerInitCommand } from './commands/init/command.js'
+import { registerInspectCommand } from './commands/inspect/command.js'
+import { renderErrors as formatInspectErrorJson } from './commands/inspect/render/index.js'
+import { registerMcpCommand } from './commands/mcp/command.js'
+import { createCliContext } from './context.js'
+import { renderCliHeader } from './utils/banner.js'
+
+function isBrokenPipeError(error: unknown): boolean {
+  return Boolean(
+    error &&
+    typeof error === 'object' &&
+    'code' in error &&
+    (error as { code?: unknown }).code === 'EPIPE',
+  )
+}
+
+function handleStreamError(error: NodeJS.ErrnoException): void {
+  if (error.code === 'EPIPE') {
+    process.exit(0)
+  }
+
+  throw error
+}
+
+process.stdout.on('error', handleStreamError)
+process.stderr.on('error', handleStreamError)
 
 const require = createRequire(import.meta.url)
 const packageJson = require('../../package.json') as { version: string }
@@ -37,7 +42,7 @@ const program = new Command()
 program
   .name('recontent')
   .description(
-    'Define design tokens once in recontent.config.ts, then generate the outputs your project consumes (CSS, DTCG, docs, ...) with plugins.',
+    'Design system toolchain: define tokens, introspect components, author guides and composition patterns, generate outputs with plugins, and run inspect, diff, check, or mcp.',
   )
   .version(packageJson.version)
   .option(
@@ -56,645 +61,131 @@ program
   )
   .showHelpAfterError('(run with --help for usage)')
   .configureHelp({ showGlobalOptions: true })
+  .addHelpText('beforeAll', ({ error }) =>
+    renderCliHeader(packageJson.version, error ? process.stderr : process.stdout),
+  )
   .exitOverride()
 
-type GlobalOptions = {
-  config?: string
-  cwd?: string
-  logLevel?: string
-}
+// A bare `recontent` behaves like `recontent --help`: help on stdout, exit 0.
+const argv = process.argv.length > 2 ? process.argv : [...process.argv, '--help']
+const cli = createCliContext(program, packageJson.version, argv)
 
-function resolveLogLevel(explicit: string | undefined): LogLevel | undefined {
-  const value = explicit ?? process.env.RECONTENT_LOG_LEVEL
+registerInitCommand(program, cli)
+registerBuildCommand(program, cli)
+registerDiffCommand(program, cli)
+registerInspectCommand(program, cli)
+registerCheckCommand(program, cli)
+registerMcpCommand(program, cli)
 
-  if (value === undefined) {
-    return undefined
+function handleFatalCliError(error: unknown): void {
+  if (isBrokenPipeError(error)) {
+    process.exit(0)
   }
 
-  if (value !== 'info' && value !== 'debug') {
-    const source = explicit === undefined ? '$RECONTENT_LOG_LEVEL' : '--log-level'
-    program.error(`error: ${source} must be "info" or "debug", got "${value}"`)
+  const subcommand = getSubcommandName(argv)
+  const message = error instanceof Error ? error.message : String(error)
+  cli.reportFatalError(error)
 
-    return undefined
-  }
-
-  return value
-}
-
-function expandHome(input: string): string {
-  if (input === '~') {
-    return os.homedir()
-  }
-
-  if (input.startsWith('~/')) {
-    return path.join(os.homedir(), input.slice(2))
-  }
-
-  return input
-}
-
-function resolveCwdAndLogLevel(): { cwd: string; logLevel?: LogLevel } {
-  const opts = program.opts<GlobalOptions>()
-  const cwd = path.resolve(process.cwd(), expandHome(opts.cwd ?? '.'))
-
-  if (!fs.statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) {
-    throw new Error(`--cwd: directory not found: "${cwd}".`)
-  }
-
-  return { cwd, logLevel: resolveLogLevel(opts.logLevel) }
-}
-
-/** Resolves the global `--cwd`, `-c/--config`, and `--log-level` options once,
- * before a command's action runs. With `discover: false` (only `init` needs
- * this — it creates the config rather than discovering an existing one),
- * a missing `-c` resolves to `fallback` instead of an upward search. */
-function resolveGlobalOptions({
-  discover = true,
-  fallback,
-}: { discover?: boolean; fallback?: string } = {}): {
-  cwd: string
-  configPath: string
-  logLevel?: LogLevel
-} {
-  const opts = program.opts<GlobalOptions>()
-  const { cwd, logLevel } = resolveCwdAndLogLevel()
-  const configPath = opts.config
-    ? resolveConfigPath(opts.config, { cwd })
-    : discover
-      ? discoverConfigPath(cwd)
-      : resolveConfigPath(fallback!, { cwd })
-
-  return { cwd, configPath, logLevel }
-}
-
-type InitCliOptions = {
-  preset?: string
-  dtcg?: string[]
-  force?: boolean
-  from?: string
-  skill?: boolean | string | (boolean | string)[]
-  mcp?: string[]
-  agentsMd?: boolean
-  claudeMd?: boolean
-  designMd?: string
-  yes?: boolean
-}
-
-program
-  .command('init')
-  .description('Scaffold a recontent.config.ts and configure coding agents for your design system')
-  .addOption(
-    new Option('--preset <name>', 'Design system preset to start from').choices(PRESET_NAMES),
-  )
-  .option(
-    '--dtcg <path>',
-    'Generate the config from DTCG tokens instead of a preset: a *.resolver.json, a *.tokens.json/*.json file, or a directory (repeatable)',
-    (file: string, previous: string[] = []) => [...previous, file],
-  )
-  .option('--force', 'Overwrite an existing config file')
-  .option(
-    '--from <package|file>',
-    'Configure agent integrations for a published design system snapshot',
-  )
-  .option(
-    '--skill [target]',
-    'Write a project-local Agent Skill (agents, claude, or all; repeatable or comma-separated; default: agents)',
-    (target: string, previous?: boolean | (boolean | string)[]) =>
-      Array.isArray(previous)
-        ? [...previous, target]
-        : previous !== undefined
-          ? [previous, target]
-          : [target],
-  )
-  .option(
-    '--mcp <client>',
-    'Configure MCP server for a client (claude, cursor, vscode, or all; repeatable or comma-separated)',
-    (client: string, previous: string[] = []) => [...previous, client],
-  )
-  .option('--agents-md', 'Add or update the Recontent section in AGENTS.md')
-  .option('--claude-md', 'Add or update the Recontent section in CLAUDE.md')
-  .option(
-    '--design-md <path>',
-    'Path to DESIGN.md referenced by generated agent files (auto-detected if omitted)',
-  )
-  .option('-y, --yes', 'Skip interactive prompts and accept defaults')
-  .addHelpText(
-    'after',
-    `\nPresets:\n${PRESETS.map((preset) => `  ${preset.name.padEnd(16)}${preset.description}`).join('\n')}`,
-  )
-  .action(async (options: InitCliOptions) => {
-    if (options.preset && options.dtcg) {
-      return program.error('error: --preset and --dtcg are mutually exclusive')
+  if (subcommand === 'check') {
+    if (isJsonFormat(argv)) {
+      process.stdout.write(`${formatCheckErrorJson(message)}\n`)
     }
 
-    let from: string | undefined
-
-    if (options.from !== undefined) {
-      from = options.from.trim()
-
-      if (from.length === 0) {
-        return program.error('error: --from must be a non-empty package name or snapshot path')
-      }
-    }
-
-    if (from !== undefined && (options.preset || options.dtcg)) {
-      return program.error('error: --from cannot be used with --preset or --dtcg')
-    }
-
-    const explicitConfig = program.opts<GlobalOptions>().config
-
-    if (from !== undefined && explicitConfig !== undefined) {
-      return program.error(
-        "error: option '--from <package|file>' cannot be used with option '-c, --config <path>'",
-      )
-    }
-
-    let skillTargets: SkillTarget[] | undefined
-
-    if (options.skill !== undefined) {
-      try {
-        skillTargets = parseSkillTargets(options.skill)
-      } catch (error) {
-        return program.error(`error: ${error instanceof Error ? error.message : String(error)}`)
-      }
-    }
-
-    let mcpClients: McpClient[] | undefined
-
-    if (options.mcp) {
-      try {
-        mcpClients = parseMcpClients(options.mcp)
-      } catch (error) {
-        return program.error(`error: ${error instanceof Error ? error.message : String(error)}`)
-      }
-    }
-
-    const instructions: InstructionFile[] = []
-
-    if (options.agentsMd) {
-      instructions.push('AGENTS.md')
-    }
-
-    if (options.claudeMd) {
-      instructions.push('CLAUDE.md')
-    }
-
-    const hasSourceFlag = Boolean(options.preset || options.dtcg)
-    const hasAgentFlag = Boolean(skillTargets?.length || mcpClients?.length || instructions.length)
-    const hasActionFlag = hasSourceFlag || hasAgentFlag
-
-    const { cwd, configPath, logLevel } = resolveGlobalOptions({
-      discover: false,
-      fallback: 'recontent.config.ts',
-    })
-    const configArg = explicitConfig !== undefined ? displayPath(cwd, configPath) : undefined
-    const existingConfigPath =
-      explicitConfig !== undefined
-        ? fs.existsSync(configPath)
-          ? configPath
-          : undefined
-        : findConfigInDirectory(cwd)
-
-    if (from !== undefined && isSnapshotFilePath(from)) {
-      readSnapshot(from, cwd)
-    }
-
-    if (!hasActionFlag && !options.yes) {
-      if (!process.stdin.isTTY || !process.stdout.isTTY) {
-        return program.error(
-          'error: interactive init requires a TTY. Pass flags instead (e.g. --preset neutral, --dtcg <path>, --from <pkg>, --skill, --mcp <client>, or -y).',
-        )
-      }
-
-      const plan = await promptInitPlan({
-        cwd,
-        existingConfigPath: options.force ? undefined : existingConfigPath,
-        from,
-        designMdPath: options.designMd,
-        version: packageJson.version,
-      })
-
-      if (plan === 'cancelled') {
-        return
-      }
-
-      await runInit({ cwd, configPath, configArg, logLevel, force: options.force, ...plan })
-
-      if (!process.exitCode) {
-        finishInitPrompt()
-      }
-
-      return
-    }
-
-    let source: InitOptions['source'] = options.dtcg
-      ? { dtcg: options.dtcg }
-      : options.preset
-        ? { preset: options.preset }
-        : undefined
-
-    let agents: InitOptions['agents']
-
-    if (hasAgentFlag) {
-      agents = {
-        mode: mcpClients && mcpClients.length > 0 ? 'mcp' : 'cli',
-        skills: skillTargets,
-        mcp: mcpClients,
-        instructions: instructions.length > 0 ? instructions : undefined,
-        designMdPath: options.designMd,
-      }
-    }
-
-    if (options.yes) {
-      if (!source && from === undefined && (!existingConfigPath || options.force)) {
-        source = { preset: 'neutral' }
-      }
-
-      agents ??= {
-        mode: 'cli',
-        skills: ['agents'],
-        designMdPath: options.designMd,
-      }
-    }
-
-    await runInit({
-      cwd,
-      configPath,
-      configArg,
-      logLevel,
-      force: options.force,
-      source,
-      from,
-      agents,
-    })
-  })
-
-const NO_CACHE_HELP =
-  'Neither read nor write the introspection cache (a file in .recontent/ next to ' +
-  'the config). The cache goes stale when a new file changes how an import resolves outside the ' +
-  "directories of the project's own files; use this flag then, in CI, or to debug introspection"
-
-/** Introspection results are cached unless `--no-cache`; the version invalidates them across upgrades. */
-function cacheOption(options: { cache: boolean }): { version: string } | undefined {
-  return options.cache ? { version: packageJson.version } : undefined
-}
-
-program
-  .command('build')
-  .description('Run the plugins configured in the config file to generate their output')
-  .option('-w, --watch', 'Rerun the build whenever the config file (or a file it imports) changes')
-  .addOption(
-    new Option(
-      '--check',
-      'Write nothing; exit 1 if any generated file is missing or differs from what the build would write',
-    ).conflicts('watch'),
-  )
-  .option('--no-cache', NO_CACHE_HELP)
-  .action(async (options: { watch?: boolean; check?: boolean; cache: boolean }) => {
-    const { cwd, configPath, logLevel } = resolveGlobalOptions()
-    await runBuild({
-      cwd,
-      configPath,
-      logLevel,
-      watch: options.watch,
-      check: options.check,
-      cache: cacheOption(options),
-    })
-  })
-
-program
-  .command('diff [rev]')
-  .description(
-    "Compare the config's tokens and, when introspection is configured, components and types against a previous git revision (default HEAD)",
-  )
-  .addHelpText(
-    'after',
-    '\nThe revision must be an ancestor of HEAD: diffing loads and executes its config, so an ' +
-      'unmerged branch or third-party-writable ref is rejected. Merge or rebase first.',
-  )
-  .option(
-    '--fail-on-breaking',
-    'Exit with code 1 on a breaking change: tokens or themes removed, tokens renamed or retyped, components or types removed, props removed, made required or narrowed',
-  )
-  .addOption(
-    new Option('--format <format>', 'Output format').choices(DIFF_FORMATS).default('markdown'),
-  )
-  .option('--no-cache', NO_CACHE_HELP)
-  .action(
-    async (
-      rev: string | undefined,
-      options: { failOnBreaking?: boolean; format: DiffFormat; cache: boolean },
-    ) => {
-      let globals: ReturnType<typeof resolveGlobalOptions>
-
-      try {
-        globals = resolveGlobalOptions()
-      } catch (error) {
-        if (options.format !== 'json') {
-          throw error
-        }
-
-        reportFatalError(error)
-        console.log(formatDiffError(error instanceof Error ? error.message : String(error)))
-        process.exitCode = 1
-
-        return
-      }
-
-      const { cwd, configPath, logLevel } = globals
-      await runDiff({
-        cwd,
-        configPath,
-        logLevel,
-        rev,
-        failOnBreaking: options.failOnBreaking,
-        format: options.format,
-        cache: cacheOption(options),
-      })
-    },
-  )
-
-const inspect = program
-  .command('inspect')
-  .description('Show what the config defines: tokens, components, types and guides')
-  .addHelpText(
-    'after',
-    `
-Start with \`recontent inspect\` for an overview, then drill down:
-  recontent inspect tokens [path...]       groups with counts; a path shows one token or everything under it
-  recontent inspect components [name...]   one line per component; a name shows its import, props and the
-                                           types they reference, long lists shortened and props shared with
-                                           other components summarized. --props <name...> shows those props in full
-  recontent inspect types [name...]        one line per project type; a name shows its members or values
-  recontent inspect guides [id...]         one line per guide; an id shows the full guide markdown
-  recontent inspect search <query...>      tokens, components, types and guides whose names, descriptions,
-                                           usage notes, content or values contain any query (a color, a CSS variable, "toast")
-
-Output is markdown by default. --format json returns full detail for the whole selection
-(never a summary) under { schemaVersion, kind, ... }, with data on stdout and logs on stderr.
-Without a config, browse a design system installed as a dependency: --from <package|file> reads the
-snapshot its maintainers publish with the inspect() plugin (a package's package.json "recontent" field,
-or a path to a recontent.json). It replaces -c/--config and --no-cache, and works with every command above.
-
-An unknown path, name, type or theme exits 2 and suggests the closest matches; with --format json
-the errors are also printed on stdout as { schemaVersion, kind: "error", errors }. Exit 1 is for a
-broken project, or when --fail-on-undocumented finds undocumented components.`,
-  )
-
-type InspectCliOptions = {
-  format: Format
-  cache: boolean
-  from?: string
-}
-
-function inspectOptions(command: Command): InspectCliOptions {
-  return command.optsWithGlobals<InspectCliOptions>()
-}
-
-type Source = { cwd: string; logLevel?: LogLevel } & ({ from: string } | { configPath: string })
-
-/** Where `inspect` and `mcp` read the design system: a published snapshot, or the discovered config. */
-function resolveSource(from: string | undefined): Source {
-  if (from !== undefined) {
-    if (program.opts<GlobalOptions>().config !== undefined) {
-      return program.error(
-        "error: option '--from <package|file>' cannot be used with option '-c, --config <path>'",
-      )
-    }
-
-    return { ...resolveCwdAndLogLevel(), from }
-  }
-
-  try {
-    return resolveGlobalOptions()
-  } catch (error) {
-    throw error instanceof ConfigLoadError
-      ? new Error(
-          `${error.message}\nTo browse an installed design system instead, pass --from <package|file>.`,
-          { cause: error },
-        )
-      : error
-  }
-}
-
-async function runInspectTarget(
-  request: InspectRequest,
-  options: InspectCliOptions,
-): Promise<void> {
-  let source: Source
-
-  try {
-    source = resolveSource(options.from)
-  } catch (error) {
-    if (options.format !== 'json' || error instanceof CommanderError) {
-      throw error
-    }
-
-    reportFatalError(error)
-    process.stdout.write(
-      `${renderErrors([{ message: error instanceof Error ? error.message : String(error) }])}\n`,
-    )
-    process.exitCode = 1
+    process.exitCode = 2
 
     return
   }
 
-  await runInspect({
-    ...source,
-    format: options.format,
-    ...request,
-    ...('from' in source ? {} : { cache: cacheOption(options) }),
-  })
-}
-
-// Defined once here: commander lets a parent's options appear after its subcommand, so
-// `inspect tokens --format json` works, and subcommands read it back from their parent.
-inspect
-  .addOption(new Option('--format <format>', 'Output format').choices(FORMATS).default('markdown'))
-  .addOption(
-    new Option(
-      '--from <package|file>',
-      "Inspect a design system's published snapshot (a package name, or a path to recontent.json) instead of a config",
-    ).conflicts('cache'),
-  )
-  .option('--no-cache', NO_CACHE_HELP)
-  .action(async (options: InspectCliOptions) => {
-    await runInspectTarget({ target: { kind: 'overview' } }, options)
-  })
-
-inspect
-  .command('tokens [path...]')
-  .description('List token groups, or the tokens at or under the given dotted paths')
-  .option('--type <type>', 'Only tokens of this type (e.g. color)')
-  .option(
-    '--theme <theme>',
-    'Show values for this theme or axis selection only (e.g. dark or brand=acme,mode=dark)',
-  )
-  .option('--deprecated', 'Only deprecated tokens')
-  .action(
-    async (
-      paths: string[],
-      options: { type?: string; theme?: string; deprecated?: boolean },
-      command: Command,
-    ) => {
-      await runInspectTarget(
-        { target: { kind: 'tokens', paths, ...options } },
-        inspectOptions(command),
-      )
-    },
-  )
-
-inspect
-  .command('components [name...]')
-  .description(
-    'List components, or the props of the given components (Tabs also matches Tabs.Item)',
-  )
-  .option('--category <category>', 'Only components in this category')
-  .option('--deprecated', 'Only deprecated components')
-  .option('--undocumented', 'Only components with neither @usage nor @example')
-  .option(
-    '--fail-on-undocumented',
-    'Exit with code 1 if any selected component has neither @usage nor @example',
-  )
-  .option(
-    '--props <names...>',
-    'Only these props, shown in full without shortening (includes deprecated, inherited, and shared props)',
-  )
-  .action(
-    async (
-      names: string[],
-      options: {
-        category?: string
-        deprecated?: boolean
-        undocumented?: boolean
-        failOnUndocumented?: boolean
-        props?: string[]
-      },
-      command: Command,
-    ) => {
-      await runInspectTarget(
-        {
-          target: {
-            kind: 'components',
-            names,
-            category: options.category,
-            deprecated: options.deprecated,
-            undocumented: options.undocumented,
-            props: options.props,
-          },
-          failOnUndocumented: options.failOnUndocumented,
-        },
-        inspectOptions(command),
-      )
-    },
-  )
-
-inspect
-  .command('types [name...]')
-  .description('List the project types that components reference, or the given types in full')
-  .option('--deprecated', 'Only deprecated types')
-  .action(async (names: string[], options: { deprecated?: boolean }, command: Command) => {
-    await runInspectTarget(
-      { target: { kind: 'types', names, deprecated: options.deprecated } },
-      inspectOptions(command),
-    )
-  })
-
-inspect
-  .command('guides [id...]')
-  .description('List free-form documentation guides, or print the given guides in full')
-  .option('--category <category>', 'Only guides in this category')
-  .option('--deprecated', 'Only deprecated guides')
-  .action(
-    async (
-      ids: string[],
-      options: { category?: string; deprecated?: boolean },
-      command: Command,
-    ) => {
-      await runInspectTarget(
-        {
-          target: {
-            kind: 'guides',
-            ids,
-            category: options.category,
-            deprecated: options.deprecated,
-          },
-        },
-        inspectOptions(command),
-      )
-    },
-  )
-
-inspect
-  .command('search <query...>')
-  .description(
-    'Find tokens, components, types and guides whose names, descriptions, usage notes, content or values contain any of the queries',
-  )
-  .action(async (queries: string[], _options: object, command: Command) => {
-    await runInspectTarget({ target: { kind: 'search', queries } }, inspectOptions(command))
-  })
-
-program
-  .command('mcp')
-  .description(
-    'Start a stdio MCP server exposing the design system to coding agents (tokens, components, types and guides)',
-  )
-  .addOption(
-    new Option(
-      '--from <package|file>',
-      "Serve a design system's published snapshot (a package name, or a path to recontent.json) instead of a config",
-    ).conflicts('cache'),
-  )
-  .option('--no-cache', NO_CACHE_HELP)
-  .addHelpText(
-    'after',
-    `
-Communicates over JSON-RPC 2.0 on stdin/stdout; all logs go to stderr.
-Exposes read-only tools for browsing the overview, tokens, components, types, guides, and search.
-Changes to the config, its imports, the components, the guides or the snapshot are picked up without a restart.
-
-Examples:
-  recontent mcp                     Serve the local recontent.config.ts
-  recontent mcp --from @acme/ds     Serve an installed package's published snapshot`,
-  )
-  .action(async (options: { from?: string; cache: boolean }) => {
-    const source = resolveSource(options.from)
-    await runMcp({
-      ...source,
-      version: packageJson.version,
-      ...('from' in source ? {} : { cache: cacheOption(options) }),
-    })
-  })
-
-function reportFatalError(error: unknown): void {
-  let debug = false
-
-  try {
-    debug = resolveLogLevel(program.opts<GlobalOptions>().logLevel) === 'debug'
-  } catch {
-    // Options not parsed yet (error happened during parsing itself).
+  if (isJsonFormat(argv)) {
+    if (subcommand === 'diff') {
+      process.stdout.write(`${formatDiffError(message)}\n`)
+    } else if (subcommand === 'inspect') {
+      process.stdout.write(`${formatInspectErrorJson([{ message }])}\n`)
+    }
   }
 
-  reportError(error, debug)
+  process.exitCode = 1
 }
 
-process.on('unhandledRejection', (error: unknown) => {
-  reportFatalError(error)
-  process.exitCode = 1
-})
+process.on('unhandledRejection', handleFatalCliError)
 
-// A bare `recontent` behaves like `recontent --help`: help on stdout, exit 0.
-const argv = process.argv.length > 2 ? process.argv : [...process.argv, '--help']
+function getSubcommandName(args: readonly string[]): string | undefined {
+  const valueFlags = new Set(['-c', '--config', '--cwd', '--log-level'])
+
+  for (let i = 2; i < args.length; i++) {
+    const token = args[i]
+
+    if (token === '--') {
+      return undefined
+    }
+
+    if (valueFlags.has(token)) {
+      i++
+      continue
+    }
+
+    if (token.startsWith('-')) {
+      continue
+    }
+
+    return token
+  }
+
+  return undefined
+}
+
+function isJsonFormat(args: readonly string[]): boolean {
+  let format: string | undefined
+
+  for (let i = 2; i < args.length; i++) {
+    const token = args[i]
+
+    if (token === '--') {
+      break
+    }
+
+    if (token === '--format' && i + 1 < args.length) {
+      format = args[++i]
+    } else if (token.startsWith('--format=')) {
+      format = token.slice('--format='.length)
+    }
+  }
+
+  return format === 'json'
+}
 
 program.parseAsync(argv).catch((error: unknown) => {
   if (error instanceof CommanderError) {
     // Commander already wrote the message (or help/version output) to the
-    // right stream; its exit code is 0 for help/version and 1 for usage errors.
+    // right stream; its exit code is 0 for help/version. For `check`, usage
+    // errors exit 2 so callers can distinguish them from exit 1 (violations found).
+    if (error.exitCode !== 0) {
+      const subcommand = getSubcommandName(argv)
+      const message = error.message.replace(/^error:\s*/, '')
+
+      if (subcommand === 'check') {
+        if (isJsonFormat(argv)) {
+          process.stdout.write(`${formatCheckErrorJson(message)}\n`)
+        }
+
+        process.exitCode = 2
+
+        return
+      }
+
+      if (isJsonFormat(argv)) {
+        if (subcommand === 'diff') {
+          process.stdout.write(`${formatDiffError(message)}\n`)
+        } else if (subcommand === 'inspect') {
+          process.stdout.write(`${formatInspectErrorJson([{ message }])}\n`)
+        }
+      }
+    }
+
     process.exitCode = error.exitCode
 
     return
   }
 
-  reportFatalError(error)
-  process.exitCode = 1
+  handleFatalCliError(error)
 })

@@ -6,5 +6,5 @@
     "declaration": false,
     "declarationMap": false
   },
-  "include": ["src", ".storybook", "recontent.config.ts"]
+  "include": ["src", "patterns", ".storybook", "recontent.config.ts"]
 }

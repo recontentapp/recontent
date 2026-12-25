@@ -64,6 +64,7 @@ const API_PRIMITIVES = [
   'ctx.themes',
   'ctx.components',
   'ctx.guides',
+  'ctx.patterns',
   'ctx.annotations',
   'ctx.addWatchFile()',
   'definePlugin()',
@@ -127,8 +128,8 @@ export function PluginApiBay() {
             <h2 className="lp-h2">Extend Recontent to your custom needs & stack</h2>
             <p className="lp-sub">
               Write targets, validators, or workflow tools on the same five-hook lifecycle as
-              built-in plugins, with resolved tokens, themes, introspected components, guides, and
-              plugin annotations already in context.
+              built-in plugins, with resolved tokens, themes, introspected components, guides,
+              patterns, and plugin annotations already in context.
             </p>
           </div>
           <div className="lp-rack-links">

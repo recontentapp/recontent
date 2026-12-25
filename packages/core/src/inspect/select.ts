@@ -1,8 +1,12 @@
+import { closestMatches } from '../closest-matches.js'
 import { GuideInfo } from '../guides/model.js'
 import { ComponentInfo, TypeInfo } from '../introspection/model.js'
+import { PATTERN_CATEGORIES, PATTERN_STATUSES, PatternSpec } from '../patterns/spec/model.js'
 import { DocToken, SnapshotThemeAxis } from '../snapshot/doc-token.js'
 import { TokenLayer } from '../token-model/model.js'
 import { TokenType } from '../token-model/values.js'
+
+export { closestMatches }
 
 /** Every token type; the keys are checked against `TokenType` in both directions. */
 export const TOKEN_TYPES = Object.keys({
@@ -28,52 +32,8 @@ export const TOKEN_LAYERS = Object.keys({
   components: 0,
 } satisfies Record<TokenLayer, 0>) as [TokenLayer, ...TokenLayer[]]
 
-export const SEARCH_SCOPES = ['tokens', 'components', 'types', 'guides'] as const
+export const SEARCH_SCOPES = ['tokens', 'components', 'types', 'guides', 'patterns'] as const
 export type SearchScope = (typeof SEARCH_SCOPES)[number]
-
-function distance(a: string, b: string): number {
-  let previous = Array.from({ length: b.length + 1 }, (_, i) => i)
-
-  for (let i = 1; i <= a.length; i++) {
-    const row = [i]
-
-    for (let j = 1; j <= b.length; j++) {
-      row[j] = Math.min(
-        previous[j] + 1,
-        row[j - 1] + 1,
-        previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
-      )
-    }
-
-    previous = row
-  }
-
-  return previous[b.length]
-}
-
-/** Up to three candidates within a typo's reach of `input`, closest first. */
-export function closestMatches(input: string, candidates: Iterable<string>): string[] {
-  const needle = input.toLowerCase()
-  const limit = Math.max(2, Math.floor(needle.length * 0.3))
-  const scored: { candidate: string; score: number }[] = []
-
-  for (const candidate of new Set(candidates)) {
-    if (Math.abs(needle.length - candidate.length) > limit) {
-      continue
-    }
-
-    const score = distance(needle, candidate.toLowerCase())
-
-    if (score <= limit) {
-      scored.push({ candidate, score })
-    }
-  }
-
-  return scored
-    .toSorted((a, b) => a.score - b.score || a.candidate.localeCompare(b.candidate))
-    .slice(0, 3)
-    .map(({ candidate }) => candidate)
-}
 
 type SelectionError = { message: string; input: string; suggestions: string[] }
 
@@ -206,7 +166,7 @@ export function parseThemeSpec(
 
     if (Object.hasOwn(selection, axisName)) {
       errors.push({
-        message: `Duplicate theme axis "${axisName}" in --theme.`,
+        message: `Duplicate theme axis "${axisName}" in theme selection.`,
         input: part,
         suggestions: [],
       })
@@ -285,8 +245,10 @@ export function selectTokens(
     selected = selected.filter((token) => token.type === query.type)
   }
 
-  if (query.deprecated) {
-    selected = selected.filter((token) => token.deprecated)
+  if (query.deprecated === true) {
+    selected = selected.filter((token) => Boolean(token.deprecated))
+  } else if (query.deprecated === false) {
+    selected = selected.filter((token) => !token.deprecated)
   }
 
   return { selected, errors }
@@ -306,8 +268,16 @@ export function selectComponents(
   let selected = components
 
   if (query.names.length > 0) {
-    const names = components.map((component) => component.name)
-    const selectors = new Set(names.flatMap((name) => [name, name.split('.')[0]]))
+    const selectors = new Set<string>()
+
+    for (const component of components) {
+      selectors.add(component.name)
+      const parts = component.name.split('.')
+
+      for (let i = 1; i < parts.length; i++) {
+        selectors.add(parts.slice(0, i).join('.'))
+      }
+    }
 
     for (const name of query.names) {
       if (!selectors.has(name)) {
@@ -337,12 +307,16 @@ export function selectComponents(
     }
   }
 
-  if (query.deprecated) {
-    selected = selected.filter((component) => component.deprecated)
+  if (query.deprecated === true) {
+    selected = selected.filter((component) => Boolean(component.deprecated))
+  } else if (query.deprecated === false) {
+    selected = selected.filter((component) => !component.deprecated)
   }
 
-  if (query.undocumented) {
+  if (query.undocumented === true) {
     selected = selected.filter((component) => !component.documented)
+  } else if (query.undocumented === false) {
+    selected = selected.filter((component) => component.documented)
   }
 
   if (query.props?.length) {
@@ -393,8 +367,10 @@ export function selectTypes(
     )
   }
 
-  if (query.deprecated) {
-    selected = selected.filter((type) => type.deprecated)
+  if (query.deprecated === true) {
+    selected = selected.filter((type) => Boolean(type.deprecated))
+  } else if (query.deprecated === false) {
+    selected = selected.filter((type) => !type.deprecated)
   }
 
   return { selected, errors }
@@ -445,8 +421,88 @@ export function selectGuides(
     }
   }
 
-  if (query.deprecated) {
-    selected = selected.filter((guide) => guide.deprecated)
+  if (query.deprecated === true) {
+    selected = selected.filter((guide) => Boolean(guide.deprecated))
+  } else if (query.deprecated === false) {
+    selected = selected.filter((guide) => !guide.deprecated)
+  }
+
+  return { selected, errors }
+}
+
+/** Selects composition patterns by IDs, category, related components, status, or tags. */
+export function patternMatchesComponentName(
+  pattern: Pick<PatternSpec, 'relatedComponents'>,
+  componentName: string,
+  options?: { caseInsensitive?: boolean },
+): boolean {
+  const needle = options?.caseInsensitive ? componentName.toLowerCase() : componentName
+  const needleDot = `${needle}.`
+
+  return pattern.relatedComponents.some((raw) => {
+    const rc = options?.caseInsensitive ? raw.toLowerCase() : raw
+
+    return rc === needle || rc.startsWith(needleDot) || needle.startsWith(`${rc}.`)
+  })
+}
+
+export function selectPatterns(
+  patterns: PatternSpec[],
+  query: {
+    ids?: string[]
+    category?: string
+    components?: string[]
+    status?: string
+    tags?: string[]
+  } = {},
+): Selection<PatternSpec> {
+  const errors: SelectionError[] = []
+  let selected = patterns
+
+  if (query.ids && query.ids.length > 0) {
+    const allIds = new Set(patterns.map((p) => p.id))
+    const queryIds = new Set(query.ids)
+
+    for (const id of query.ids) {
+      if (!allIds.has(id)) {
+        errors.push(unknown('pattern', id, allIds))
+      }
+    }
+
+    selected = selected.filter((p) => queryIds.has(p.id))
+  }
+
+  if (query.category !== undefined) {
+    const needle = query.category.toLowerCase()
+
+    if (!(PATTERN_CATEGORIES as readonly string[]).includes(needle)) {
+      errors.push(unknown('pattern category', query.category, PATTERN_CATEGORIES))
+      selected = []
+    } else {
+      selected = selected.filter((p) => p.category?.toLowerCase() === needle)
+    }
+  }
+
+  if (query.status !== undefined) {
+    const needle = query.status.toLowerCase()
+
+    if (!(PATTERN_STATUSES as readonly string[]).includes(needle)) {
+      errors.push(unknown('pattern status', query.status, PATTERN_STATUSES))
+      selected = []
+    } else {
+      selected = selected.filter((p) => p.status.toLowerCase() === needle)
+    }
+  }
+
+  if (query.components && query.components.length > 0) {
+    selected = selected.filter((p) =>
+      query.components!.some((c) => patternMatchesComponentName(p, c, { caseInsensitive: true })),
+    )
+  }
+
+  if (query.tags && query.tags.length > 0) {
+    const needles = new Set(query.tags.map((t) => t.toLowerCase()))
+    selected = selected.filter((p) => p.tags?.some((tag) => needles.has(tag.toLowerCase())))
   }
 
   return { selected, errors }
@@ -459,6 +515,7 @@ export type SearchResult = {
   components: Hit<ComponentInfo>[]
   types: Hit<TypeInfo>[]
   guides: Hit<GuideInfo>[]
+  patterns: Hit<PatternSpec>[]
   /** Only when nothing matched: names a typo could have meant. */
   suggestions: string[]
 }
@@ -522,6 +579,24 @@ function guideFields(guide: GuideInfo): Field[] {
   ]
 }
 
+function patternFields(pattern: PatternSpec): Field[] {
+  return [
+    ['id', pattern.id],
+    ['name', pattern.name],
+    ['category', pattern.category],
+    ['description', pattern.description],
+    ...pattern.relatedComponents.map((c): Field => ['component', c]),
+    ...(pattern.tags ?? []).map((tag): Field => ['tag', tag]),
+    ...(pattern.whenToUse ?? []).map((text): Field => ['whenToUse', text]),
+    ...(pattern.whenNotToUse ?? []).map((text): Field => ['whenNotToUse', text]),
+    ...pattern.rules.flatMap((rule): Field[] => [
+      [`rule ${rule.id}`, rule.id],
+      [`rule ${rule.id}`, rule.message],
+      [`rule ${rule.id}`, rule.suggestion],
+    ]),
+  ]
+}
+
 /** Every item with at least one field containing a query, name hits first, otherwise in the original order. */
 function search<T>(
   items: T[],
@@ -568,11 +643,13 @@ export function searchSnapshot(
     components: ComponentInfo[]
     types: TypeInfo[]
     guides?: GuideInfo[]
+    patterns?: PatternSpec[]
   },
   queries: string[],
   scope?: SearchScope[],
 ): SearchResult {
   const guides = snapshot.guides ?? []
+  const patterns = snapshot.patterns ?? []
   const needles = queries.map((query) => query.toLowerCase())
   const active = new Set<SearchScope>(scope?.length ? scope : SEARCH_SCOPES)
   const result: SearchResult = {
@@ -582,11 +659,18 @@ export function searchSnapshot(
       : [],
     types: active.has('types') ? search(snapshot.types, needles, typeFields) : [],
     guides: active.has('guides') ? search(guides, needles, guideFields, ['id', 'title']) : [],
+    patterns: active.has('patterns')
+      ? search(patterns, needles, patternFields, ['id', 'name'])
+      : [],
     suggestions: [],
   }
 
   if (
-    result.tokens.length + result.components.length + result.types.length + result.guides.length ===
+    result.tokens.length +
+      result.components.length +
+      result.types.length +
+      result.guides.length +
+      result.patterns.length ===
     0
   ) {
     const candidates = [
@@ -594,6 +678,7 @@ export function searchSnapshot(
       ...(active.has('components') ? snapshot.components.map((component) => component.name) : []),
       ...(active.has('types') ? snapshot.types.map((type) => type.name) : []),
       ...(active.has('guides') ? guides.flatMap((guide) => [guide.id, guide.title]) : []),
+      ...(active.has('patterns') ? patterns.flatMap((pattern) => [pattern.id, pattern.name]) : []),
     ]
     result.suggestions = [...new Set(queries.flatMap((query) => closestMatches(query, candidates)))]
   }

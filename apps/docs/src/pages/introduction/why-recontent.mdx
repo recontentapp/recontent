@@ -15,9 +15,9 @@ Coding agents make this drift worse. They write UI from memory, invent prop name
 
 **Components: introspected from your own TypeScript.** Point Recontent at your components and it reads their props, defaults, and types. Document them with JSDoc next to the code (`@usage`, `@example`, `@category`, `@deprecated`), and every output includes that documentation. See [Introspecting components](/guides/introspecting-components) and [Documenting components](/guides/documenting-components).
 
-**Agents: the exact API, on demand.** [`recontent inspect`](/cli/inspect) gives agents real props, tokens, and usage notes in compact answers with recoverable errors. Agents can also search tokens, components, and types by name or hex value with `recontent inspect search`. [`DESIGN.md`](/plugins/design-md) loads compact guidance up front, and `--from` lets consuming apps inspect an npm package. See [Coding with agents](/guides/agents).
+**Agents: the exact API, on demand.** [`recontent inspect`](/cli/inspect) gives agents real props, tokens, composition patterns, and usage notes in compact answers with recoverable errors. Agents can also search tokens, components, types, guides, and patterns by name or hex value with `recontent inspect search`. [`DESIGN.md`](/plugins/design-md) loads compact guidance up front, and `--from` lets consuming apps inspect an npm package. See [Coding with agents](/guides/agents).
 
-**Guardrails: CI catches regressions.** [`recontent diff`](/guides/diffs) flags breaking token and prop changes, [`contrast()`](/plugins/contrast) enforces WCAG ratios across every theme, and `recontent build --check` catches stale generated files. Each command exits with a non-zero code that CI understands.
+**Guardrails: CI catches regressions.** [`recontent check`](/cli/check) verifies TSX, JSX and CSS files against composition patterns and design tokens. [`recontent diff`](/cli/diff) flags breaking token, prop, and pattern changes, [`contrast()`](/plugins/contrast) enforces WCAG ratios across every theme, and `recontent build --check` catches stale generated files. Each command exits with a non-zero code that CI understands.
 
 ## Who it is for
 

@@ -1,5 +1,4 @@
-import { GeneratorContext } from '../plugins/shared/context.js'
-import { TokenUsage } from '../plugins/types.js'
+import { GeneratorContext, TokenUsage } from '../plugins/types.js'
 import {
   cssVarName,
   serializeCompositeCss,

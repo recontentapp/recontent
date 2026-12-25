@@ -21,6 +21,7 @@ import {
 
 import {
   contextSelectorFor,
+  cssCollisionDiagnostics,
   cssOptionDiagnostics,
   formatRule,
   generateCss,
@@ -39,7 +40,7 @@ type TokenGroup<T extends TokenType> =
   | ScaleBinding<T>
   | { [key: string]: TokenGroup<T> }
 
-type TailwindThemeOptions = {
+export type TailwindThemeOptions = {
   color?: TokenGroup<'color'>
   /** A bare token here emits Tailwind's `--spacing` base unit. */
   spacing?: TokenGroup<'dimension'>
@@ -85,7 +86,7 @@ type TailwindThemeOptions = {
   }
 }
 
-type ThemeNamespace = Exclude<keyof TailwindThemeOptions, 'defaults'>
+export type ThemeNamespace = Exclude<keyof TailwindThemeOptions, 'defaults'>
 
 export type TailwindPluginOptions = CssGeneratorOptions & {
   outDir: string
@@ -801,17 +802,24 @@ export function tailwind(options: TailwindPluginOptions): RecontentPlugin {
     return mapping
   }
 
-  return outputPlugin(
-    'recontent:tailwind',
-    ['tokens'],
-    options,
-    (ctx, opts) => generateTailwindFiles(ctx, opts, getMapping(ctx)),
-    (ctx: PluginContext) => [
+  return outputPlugin({
+    name: 'recontent:tailwind',
+    outDir: options.outDir,
+    dependsOn: ['tokens'],
+    validate: (ctx: PluginContext) => [
       ...cssOptionDiagnostics(options, ctx?.themes ?? []),
+      ...cssCollisionDiagnostics(ctx.registry, options.prefix),
       ...getMapping(ctx).diagnostics,
     ],
-    (ctx: PluginAnnotationContext): PluginAnnotation => {
-      const mapping = buildTailwindMapping(ctx.registry, ctx.themes, options)
+    annotate: (ctx: PluginAnnotationContext): PluginAnnotation => {
+      let tokenUsages: Record<string, TokenUsage[]> = {}
+
+      try {
+        tokenUsages = buildTailwindMapping(ctx.registry, ctx.themes, options).tokenUsages
+      } catch {
+        // Validation errors are surfaced by `validate()`; keep `annotate()` non-throwing.
+      }
+
       const allVariants = collectThemeVariants(ctx.themes, options)
       const activeVariants = new Set(selectedVariants(allVariants, options).map((v) => v.rawName))
       const contexts: Record<string, string> = {}
@@ -834,11 +842,12 @@ export function tailwind(options: TailwindPluginOptions): RecontentPlugin {
       }
 
       return {
-        ...(options.prefix ? { cssPrefix: options.prefix } : {}),
-        ...(Object.keys(mapping.tokenUsages).length > 0 ? { tokens: mapping.tokenUsages } : {}),
+        cssPrefix: options.prefix ?? '',
+        ...(Object.keys(tokenUsages).length > 0 ? { tokens: tokenUsages } : {}),
         ...(Object.keys(contexts).length > 0 ? { themes: { target: 'tailwind', contexts } } : {}),
         ...(notes.length > 0 ? { notes } : {}),
       }
     },
-  )
+    generate: (ctx) => generateTailwindFiles(ctx, options, getMapping(ctx)),
+  })
 }

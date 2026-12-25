@@ -8,16 +8,16 @@ import ts from 'typescript'
 import { resolveAlias, Analysis, TypeDeclaration, TypeStore } from './analysis.js'
 import { jsDoc } from './jsdoc.js'
 import { ComponentInfo, TypeInfo, TypeParameterInfo } from './model.js'
+import { describeMembers } from './props.js'
 import {
   declaredTypeNode,
-  describeMembers,
   hasInstantiatedTypeParam,
   inSourceOrder,
   isExternal,
   literalValues,
   oneLine,
   printer,
-} from './props.js'
+} from './type-text.js'
 
 export function createTypeStore(root: string): TypeStore {
   return { root, ids: new Map(), types: [], declarers: new Map() }
@@ -70,14 +70,23 @@ export function declaredTypeId(
   analysis: Analysis,
   declaration: ts.InterfaceDeclaration | ts.TypeAliasDeclaration,
 ): string | undefined {
+  const cache = analysis.declaredTypeIdCache
+
+  if (cache?.has(declaration)) {
+    return cache.get(declaration)
+  }
+
   const symbol = analysis.checker.getSymbolAtLocation(declaration.name)
 
   if (!symbol || isExternal(analysis, declaration.getSourceFile())) {
+    cache?.set(declaration, undefined)
+
     return undefined
   }
 
   const id = typeId(analysis.types, declaration)
   analysis.types.declarers.set(id, { symbol, declaration })
+  cache?.set(declaration, id)
 
   return id
 }
@@ -131,11 +140,21 @@ function referencesOfType(
     type.types.forEach(next)
   }
 
-  if (
-    type.flags & ts.TypeFlags.Object &&
-    (type as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference
-  ) {
-    checker.getTypeArguments(type as ts.TypeReference).forEach(next)
+  if (type.flags & ts.TypeFlags.Object) {
+    const objectFlags = (type as ts.ObjectType).objectFlags
+
+    if (objectFlags & ts.ObjectFlags.Reference) {
+      checker.getTypeArguments(type as ts.TypeReference).forEach(next)
+    }
+
+    if (
+      objectFlags & ts.ObjectFlags.Anonymous &&
+      !((type.symbol?.flags ?? 0) & ts.SymbolFlags.Module)
+    ) {
+      for (const prop of checker.getPropertiesOfType(type)) {
+        next(checker.getTypeOfSymbol(prop))
+      }
+    }
   }
 
   for (const signature of type.getCallSignatures()) {
@@ -152,17 +171,32 @@ export function referencesOfProperty(
   analysis: Analysis,
   property: ts.Symbol,
   type: ts.Type,
+  precomputedInstantiated?: boolean,
 ): string[] {
   const node = declaredTypeNode(property)
-  const found = new Set<string>()
 
-  if (node && !hasInstantiatedTypeParam(analysis.checker, node, type)) {
+  if (
+    node &&
+    !(precomputedInstantiated ?? hasInstantiatedTypeParam(analysis.checker, node, type))
+  ) {
+    const found = new Set<string>()
     referencesIn(analysis, node, found)
-  } else {
-    referencesOfType(analysis, type, found)
+
+    return [...found]
   }
 
-  return [...found]
+  const cached = analysis.referencesOfTypeCache?.get(type)
+
+  if (cached !== undefined) {
+    return cached
+  }
+
+  const found = new Set<string>()
+  referencesOfType(analysis, type, found)
+  const list = [...found]
+  analysis.referencesOfTypeCache?.set(type, list)
+
+  return list
 }
 
 function typeParametersOf(declaration: TypeDeclaration): TypeParameterInfo[] | undefined {
@@ -225,7 +259,7 @@ function collect(analysis: Analysis, symbol: ts.Symbol, declaration: TypeDeclara
       values = constants
     }
   } else if (ts.isTypeAliasDeclaration(declaration)) {
-    const literals = literalValues(checker, declared)
+    const literals = literalValues(checker, declared, analysis.literalValuesCache)
     values = literals && inSourceOrder(literals, definition)
   }
 

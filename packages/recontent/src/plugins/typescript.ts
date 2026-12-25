@@ -27,13 +27,13 @@ import {
   SourceValue,
 } from '../ts-source.js'
 import { outputPlugin } from './factory.js'
+import { entryPath, generateThemeModule, scaleExportsForConfig } from './shared/theme-module.js'
 import {
   generateThemeSource,
   themeNameDiagnostics,
   MemberLookup,
   ThemeTargetSpec,
 } from './shared/theme-source.js'
-import { entryPath, generateThemeModule, scaleExportsForConfig } from './shared/ts-source.js'
 
 function scalarSourceValue(type: TokenType, value: TokenTypeMap[TokenType]): SourceValue {
   switch (type) {
@@ -216,12 +216,12 @@ export function annotateThemeTarget(
 }
 
 export function typescript(options: TypeScriptPluginOptions): RecontentPlugin {
-  return outputPlugin(
-    'recontent:typescript',
-    ['tokens'],
-    options,
-    generateTypeScriptFiles,
-    themeNameDiagnostics('typescript'),
-    (ctx) => annotateThemeTarget(ctx, 'ts'),
-  )
+  return outputPlugin({
+    name: 'recontent:typescript',
+    outDir: options.outDir,
+    dependsOn: ['tokens'],
+    validate: themeNameDiagnostics('typescript'),
+    annotate: (ctx) => annotateThemeTarget(ctx, 'ts'),
+    generate: (ctx) => generateTypeScriptFiles(ctx, options),
+  })
 }

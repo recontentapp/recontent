@@ -7,9 +7,12 @@ import {
   TypeInfo,
   Logger,
   EmittedFile,
+  PatternConfig,
+  PatternSpec,
   PluginContext,
   PluginDiagnostic,
   RecontentPlugin,
+  sortPlugins,
 } from '@recontentapp/core'
 
 import {
@@ -18,24 +21,6 @@ import {
   posixRelative,
   posixResolve,
 } from './shared/posix-path.js'
-
-function sortPlugins(plugins: RecontentPlugin[]): RecontentPlugin[] {
-  const pre: RecontentPlugin[] = []
-  const normal: RecontentPlugin[] = []
-  const post: RecontentPlugin[] = []
-
-  for (const plugin of plugins) {
-    if (plugin.enforce === 'pre') {
-      pre.push(plugin)
-    } else if (plugin.enforce === 'post') {
-      post.push(plugin)
-    } else {
-      normal.push(plugin)
-    }
-  }
-
-  return [...pre, ...normal, ...post]
-}
 
 function consumesIntrospection(plugin: RecontentPlugin): boolean {
   return (
@@ -50,15 +35,22 @@ function consumesGuides(plugin: RecontentPlugin): boolean {
   )
 }
 
+function consumesPatterns(plugin: RecontentPlugin): boolean {
+  return (
+    plugin.dependsOn?.includes('patterns') === true ||
+    plugin.dependsOn?.includes('patterns?') === true
+  )
+}
+
 /**
  * Whether the project needs introspecting: it has an `introspection` block and
  * a plugin consumes components. A plugin that requires them (`"introspection"`,
  * not `"introspection?"`) while the config has no block is a config error.
  */
-export function needsIntrospection(config: Config): boolean {
+export function needsIntrospection(config: Config, hasExtended = false): boolean {
   const required = config.plugins.find((plugin) => plugin.dependsOn?.includes('introspection'))
 
-  if (required && !config.introspection) {
+  if (required && !config.introspection && !hasExtended) {
     throw new Error(
       `\`${required.name}\` depends on introspection; add \`introspection\` to defineConfig().`,
     )
@@ -72,14 +64,24 @@ export function needsIntrospection(config: Config): boolean {
  * plugin consumes them. A plugin requiring `"guides"` without `guides` in
  * `defineConfig()` is a config error.
  */
-export function needsGuides(config: Config): boolean {
+export function needsGuides(config: Config, hasExtended = false): boolean {
   const required = config.plugins.find((plugin) => plugin.dependsOn?.includes('guides'))
 
-  if (required && !config.guides) {
+  if (required && !config.guides && !hasExtended) {
     throw new Error(`\`${required.name}\` depends on guides; add \`guides\` to defineConfig().`)
   }
 
   return config.guides !== undefined && config.plugins.some(consumesGuides)
+}
+
+export function needsPatterns(config: Config, hasExtended = false): boolean {
+  const required = config.plugins.find((plugin) => plugin.dependsOn?.includes('patterns'))
+
+  if (required && !config.patterns && !hasExtended) {
+    throw new Error(`\`${required.name}\` depends on patterns; add \`patterns\` to defineConfig().`)
+  }
+
+  return (config.patterns !== undefined || hasExtended) && config.plugins.some(consumesPatterns)
 }
 
 export type RunPluginsOptions = {
@@ -91,10 +93,16 @@ export type RunPluginsOptions = {
   types?: TypeInfo[]
   /** Handed to the plugins that depend on guides. */
   guides?: GuideInfo[]
+  /** Handed to the plugins that depend on patterns. */
+  patterns?: PatternSpec[]
+  /** Pattern config accompanying `patterns`. */
+  patternConfig?: PatternConfig
   /** Why `components` is missing: the plugins that depend on it fail with this message, the others still run. */
   introspectionError?: string
   /** Why `guides` is missing: the plugins that depend on it fail with this message, the others still run. */
   guidesError?: string
+  /** Why `patterns` is missing: the plugins that depend on it fail with this message, the others still run. */
+  patternsError?: string
   /** Called with the generated files before `buildEnd` runs, so `buildEnd` sees the written files on disk. */
   write?: (files: readonly EmittedFile[]) => void | Promise<void>
   /** When true (e.g. `build --check`), skips `buildEnd` side effects. */
@@ -103,7 +111,7 @@ export type RunPluginsOptions = {
   onWatchFile?: (resolvedPath: string) => void
 }
 
-type RunDiagnostic = PluginDiagnostic & { plugin: string }
+export type RunDiagnostic = PluginDiagnostic & { plugin: string }
 
 export type RunPluginsResult = {
   files: EmittedFile[]
@@ -133,22 +141,43 @@ export async function runPlugins(
   options: RunPluginsOptions,
 ): Promise<RunPluginsResult> {
   const failures: string[] = []
+  const blockedByIntrospectionNames: string[] = []
+  const blockedByGuidesNames: string[] = []
+  const blockedByPatternsNames: string[] = []
   const plugins = sortPlugins(config.plugins).filter((plugin) => {
     const blockedByIntrospection =
       options.introspectionError !== undefined && consumesIntrospection(plugin)
     const blockedByGuides = options.guidesError !== undefined && consumesGuides(plugin)
+    const blockedByPatterns = options.patternsError !== undefined && consumesPatterns(plugin)
 
     if (blockedByIntrospection) {
-      failures.push(`[${plugin.name}] ${options.introspectionError}`)
+      blockedByIntrospectionNames.push(plugin.name)
     }
 
     if (blockedByGuides) {
-      failures.push(`[${plugin.name}] ${options.guidesError}`)
+      blockedByGuidesNames.push(plugin.name)
     }
 
-    return !blockedByIntrospection && !blockedByGuides
+    if (blockedByPatterns) {
+      blockedByPatternsNames.push(plugin.name)
+    }
+
+    return !blockedByIntrospection && !blockedByGuides && !blockedByPatterns
   })
-  const annotations = collectPluginAnnotations(config, options.root)
+
+  if (blockedByIntrospectionNames.length > 0 && options.introspectionError !== undefined) {
+    failures.push(`[${blockedByIntrospectionNames.join(', ')}] ${options.introspectionError}`)
+  }
+
+  if (blockedByGuidesNames.length > 0 && options.guidesError !== undefined) {
+    failures.push(`[${blockedByGuidesNames.join(', ')}] ${options.guidesError}`)
+  }
+
+  if (blockedByPatternsNames.length > 0 && options.patternsError !== undefined) {
+    failures.push(`[${blockedByPatternsNames.join(', ')}] ${options.patternsError}`)
+  }
+
+  const annotations = collectPluginAnnotations({ ...config, plugins }, options.root)
   const watchFiles = new Set<string>()
   const base: PluginContext = {
     registry: config.registry,
@@ -174,6 +203,9 @@ export async function runPlugins(
         ? { components: options.components, types: options.types }
         : {}),
       ...(consumesGuides(plugin) ? { guides: options.guides } : {}),
+      ...(consumesPatterns(plugin)
+        ? { patterns: options.patterns, patternConfig: options.patternConfig }
+        : {}),
     }
   }
 
@@ -224,10 +256,17 @@ export async function runPlugins(
 
     for (const file of pluginFiles) {
       const normalized = posixNormalize(file.path)
+
+      if (file.path.trim() === '' || normalized === '' || normalized === '.') {
+        throw new Error(
+          `Plugin "${plugin.name}" emitted an invalid empty file path: "${file.path}".`,
+        )
+      }
+
       const resolved = posixResolve(options.root, normalized)
       const relToRoot = posixRelative(options.root, resolved)
 
-      if (relToRoot.startsWith('..') || posixIsAbsolute(relToRoot)) {
+      if (relToRoot === '..' || relToRoot.startsWith('../') || posixIsAbsolute(relToRoot)) {
         throw new Error(
           `Plugin "${plugin.name}" attempted to emit a file outside project root: "${file.path}".`,
         )

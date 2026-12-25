@@ -40,24 +40,33 @@ export function renderInstructionsBlock(options: {
   if (mode === 'cli') {
     lines.push(
       '```bash',
-      `recontent inspect${targetSuffix}                    # overview: themes, token layers, components, guides`,
-      `recontent inspect components <Name>${targetSuffix}  # exact import, props, defaults, and usage notes`,
+      `recontent inspect${targetSuffix}                    # overview: themes, token layers, components, guides, patterns`,
+      `recontent inspect components <Name>${targetSuffix}  # exact import, props, defaults, usage notes, and patterns`,
+      `recontent inspect patterns [id]${targetSuffix}      # composition patterns, anatomy, and rules`,
       `recontent inspect tokens <group>${targetSuffix}     # token values, CSS variables, and theme overrides`,
       `recontent inspect types <Name>${targetSuffix}       # project TypeScript types referenced by props`,
       `recontent inspect guides [id]${targetSuffix}        # non-component APIs, hooks, patterns, and conventions`,
       `recontent inspect search <query>${targetSuffix}     # search by keyword, CSS variable, or raw value`,
+      `recontent check --affected${targetSuffix}           # verify modified UI files against patterns and tokens`,
       '```',
     )
   } else {
     lines.push(
-      '- `get_design_system_overview` — themes, token layers, component, type, and guide names',
-      '- `list_components` / `get_components` — browse components and inspect exact imports, props, and usage notes',
+      '- `get_design_system_overview` — themes, token layers, component, type, guide, and pattern names',
+      '- `list_components` / `get_components` — browse components and inspect exact imports, props, usage notes, and related patterns',
+      '- `list_patterns` / `get_patterns` — browse and inspect composition patterns, anatomy, and rules',
       '- `get_tokens` — token groups, values, CSS variables, and theme overrides',
       '- `get_component_types` — project TypeScript types referenced by props',
       '- `list_guides` / `get_guides` — free-form guides for non-component APIs, hooks, patterns, and conventions',
       '- `search_design_system` — search by keyword, CSS variable, or raw value',
+      '- `check_ui` — verify UI snippets or workspace files against patterns and tokens',
     )
   }
+
+  lines.push(
+    '',
+    'Avoid items in `Deprecated (do not use)` sections and follow their replacement guidance.',
+  )
 
   if (!isConsumer) {
     lines.push('', `Do not edit generated files directly; run \`${buildCmd}\` instead.`)

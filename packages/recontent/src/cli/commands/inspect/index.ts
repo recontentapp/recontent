@@ -9,21 +9,26 @@ import {
   createSnapshot,
   Snapshot,
   diagnoseRegistry,
+  mergeExtendedSnapshot,
   TokenLayer,
   searchSnapshot,
   selectComponents,
   selectGuides,
+  selectPatterns,
   selectTokens,
   selectTypes,
   SearchScope,
+  type ResolvedPatterns,
 } from '@recontentapp/core'
 import {
   IntrospectionWarning,
   LoadedGuides,
   readSnapshot,
+  resolveExtendedProject,
   loadIntrospection,
   loadProject,
   loadProjectGuides,
+  resolveProjectPatterns,
   Components,
   Project,
 } from '@recontentapp/core/node'
@@ -36,13 +41,14 @@ import {
   renderErrors,
   renderGuides,
   renderOverview,
+  renderPatterns,
   renderSearch,
   renderTokens,
   renderTypes,
   sharedDeclarations,
   Format,
   InspectError,
-} from './render.js'
+} from './render/index.js'
 
 export type InspectTarget =
   | { kind: 'overview' }
@@ -64,10 +70,18 @@ export type InspectTarget =
     }
   | { kind: 'types'; names: string[]; deprecated?: boolean }
   | { kind: 'guides'; ids: string[]; category?: string; deprecated?: boolean }
+  | {
+      kind: 'patterns'
+      ids: string[]
+      category?: string
+      components?: string[]
+      status?: string
+      tags?: string[]
+    }
   | { kind: 'search'; queries: string[]; scope?: SearchScope[] }
 
 export function needsIntrospection(target: InspectTarget): boolean {
-  if (target.kind === 'tokens' || target.kind === 'guides') {
+  if (target.kind === 'tokens' || target.kind === 'guides' || target.kind === 'patterns') {
     return false
   }
 
@@ -79,12 +93,29 @@ export function needsIntrospection(target: InspectTarget): boolean {
 }
 
 export function needsGuides(target: InspectTarget): boolean {
-  if (target.kind === 'tokens' || target.kind === 'components' || target.kind === 'types') {
+  if (
+    target.kind === 'tokens' ||
+    target.kind === 'components' ||
+    target.kind === 'types' ||
+    target.kind === 'patterns'
+  ) {
     return false
   }
 
   if (target.kind === 'search' && target.scope?.length) {
     return target.scope.includes('guides')
+  }
+
+  return true
+}
+
+export function needsPatterns(target: InspectTarget): boolean {
+  if (target.kind === 'tokens' || target.kind === 'types' || target.kind === 'guides') {
+    return false
+  }
+
+  if (target.kind === 'search' && target.scope?.length) {
+    return target.scope.includes('patterns')
   }
 
   return true
@@ -137,6 +168,7 @@ export type LoadedSnapshot = {
   sourceKind: 'config' | 'snapshot'
   introspectionError?: string
   guidesError?: string
+  patternsError?: string
   /** What introspecting the project had to say; none from a published snapshot. */
   warnings?: IntrospectionWarning[]
   /** What loading the project's guides had to say; none from a published snapshot. */
@@ -221,6 +253,14 @@ export function tryGuides(project: Project): { guides?: LoadedGuides; error?: st
   }
 }
 
+export function tryPatterns(project: Project): { patterns?: ResolvedPatterns; error?: string } {
+  try {
+    return { patterns: resolveProjectPatterns(project) }
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
 export function loadHeadlessSnapshot(
   from: string,
   cwd: string,
@@ -244,10 +284,11 @@ function executeInspectInternal(
     sourceKind,
     introspectionError,
     guidesError,
+    patternsError,
     warnings = [],
     guideWarnings = [],
   } = loaded
-  const { tokens, themes, themeUsage, notes, components, types, guides } = snapshot
+  const { tokens, themes, themeUsage, notes, components, types, guides, patterns } = snapshot
   function failure(errors: InspectError[], exitCode: 1 | 2 = NO_MATCH) {
     return {
       ok: false as const,
@@ -271,15 +312,18 @@ function executeInspectInternal(
   const searchIncludesComponents =
     scopedSearch && (searchScopes!.includes('components') || searchScopes!.includes('types'))
   const searchIncludesGuides = scopedSearch && searchScopes!.includes('guides')
+  const searchIncludesPatterns = scopedSearch && searchScopes!.includes('patterns')
   const guidesAvailable = guides !== undefined && guidesError === undefined
   const componentsAvailable = components !== undefined && introspectionError === undefined
+  const patternsAvailable = patterns !== undefined && patternsError === undefined
 
   const requiresComponents =
     target.kind === 'components' ||
     target.kind === 'types' ||
     (searchIncludesComponents &&
       !searchIncludesTokens &&
-      (!searchIncludesGuides || !guidesAvailable))
+      (!searchIncludesGuides || !guidesAvailable) &&
+      (!searchIncludesPatterns || !patternsAvailable))
 
   if (requiresComponents) {
     if (introspectionError !== undefined) {
@@ -305,7 +349,8 @@ function executeInspectInternal(
     target.kind === 'guides' ||
     (searchIncludesGuides &&
       !searchIncludesTokens &&
-      (!searchIncludesComponents || !componentsAvailable))
+      (!searchIncludesComponents || !componentsAvailable) &&
+      (!searchIncludesPatterns || !patternsAvailable))
 
   if (requiresGuides) {
     if (guidesError !== undefined) {
@@ -327,6 +372,33 @@ function executeInspectInternal(
     }
   }
 
+  const requiresPatterns =
+    target.kind === 'patterns' ||
+    (searchIncludesPatterns &&
+      !searchIncludesTokens &&
+      (!searchIncludesComponents || !componentsAvailable) &&
+      (!searchIncludesGuides || !guidesAvailable))
+
+  if (requiresPatterns) {
+    if (patternsError !== undefined) {
+      return failure([{ message: patternsError }], 1)
+    }
+
+    if (!patterns) {
+      return failure(
+        [
+          {
+            message:
+              sourceKind === 'config'
+                ? `${source} has no \`patterns\` configured. Add \`patterns: [myPattern]\` to defineConfig() to inspect patterns.`
+                : `${source} has no patterns in its snapshot. Its maintainers need \`patterns\` in their config for the \`inspect()\` plugin to include them.`,
+          },
+        ],
+        1,
+      )
+    }
+  }
+
   switch (target.kind) {
     case 'overview': {
       return succeed(
@@ -340,8 +412,10 @@ function executeInspectInternal(
             components,
             types,
             guides,
+            patterns,
             introspectionError,
             guidesError,
+            patternsError,
           },
           format,
           hints,
@@ -359,7 +433,13 @@ function executeInspectInternal(
 
       const output = renderSearch(
         searchSnapshot(
-          { tokens, components: components ?? [], types: types ?? [], guides: guides ?? [] },
+          {
+            tokens,
+            components: components ?? [],
+            types: types ?? [],
+            guides: guides ?? [],
+            patterns: patterns ?? [],
+          },
           queries,
           target.scope,
         ),
@@ -385,6 +465,10 @@ function executeInspectInternal(
 
       if (guidesError !== undefined && needsGuides(target)) {
         result.warnings.unshift({ message: guidesError })
+      }
+
+      if (patternsError !== undefined && needsPatterns(target)) {
+        result.warnings.unshift({ message: patternsError })
       }
 
       return result
@@ -429,12 +513,14 @@ function executeInspectInternal(
           summary: target.names.length === 0,
           allComponents: components ?? [],
           types: types ?? [],
+          patterns: patterns ?? [],
           shared: sharedDeclarations(components ?? []),
           props: target.props,
           deprecated: target.deprecated,
           hints,
         }),
         ({ component }) => component === undefined || names.has(component),
+        patternsError !== undefined ? [{ message: patternsError }] : [],
       )
 
       return trackUndocumented
@@ -488,6 +574,28 @@ function executeInspectInternal(
           .map((warning) => ({ message: warning.message })),
       )
     }
+    case 'patterns': {
+      const { selected, errors } = selectPatterns(patterns ?? [], {
+        ids: target.ids,
+        category: target.category,
+        components: target.components,
+        status: target.status,
+        tags: target.tags,
+      })
+
+      if (errors.length > 0) {
+        return failure(errors)
+      }
+
+      return succeed(
+        renderPatterns(selected, {
+          format,
+          summary: target.ids.length === 0,
+          hints,
+          overrides: loaded.snapshot.patternConfig?.overrides,
+        }),
+      )
+    }
   }
 }
 
@@ -518,6 +626,7 @@ async function loadLocalSnapshot(
   const { configPath, cwd, logLevel, target } = options
   const project = await loadCheckedProject({ configPath, cwd, logLevel })
   const { config, logger } = project
+  const extended = resolveExtendedProject(project)
   const annotations = collectCheckedAnnotations(project)
   const { components, error } =
     needsIntrospection(target) && config.introspection
@@ -525,14 +634,28 @@ async function loadLocalSnapshot(
       : {}
   const { guides, error: guidesError } =
     needsGuides(target) && config.guides ? tryGuides(project) : {}
+  const { patterns, error: patternsError } =
+    needsPatterns(target) && config.patterns ? tryPatterns(project) : {}
+
+  const localSnapshot = createSnapshot(
+    config,
+    components?.introspection,
+    guides?.guides,
+    annotations,
+    patterns ? { patterns: patterns.patterns, patternConfig: patterns.patternConfig } : undefined,
+  )
+  const snapshot = extended
+    ? mergeExtendedSnapshot(localSnapshot, extended.snapshot, patterns)
+    : localSnapshot
 
   return {
     loaded: {
-      snapshot: createSnapshot(config, components?.introspection, guides?.guides, annotations),
+      snapshot,
       source: displayPath(cwd, configPath),
       sourceKind: 'config',
       introspectionError: error,
       guidesError,
+      patternsError,
       warnings: components?.warnings,
       guideWarnings: guides?.warnings,
     },

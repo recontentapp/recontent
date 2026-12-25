@@ -74,3 +74,12 @@ The document nests tokens by path (`system` → `color` → `background`). Each 
 ```
 
 To go in the reverse direction, run [`recontent init --dtcg`](/cli/init#importing-dtcg-tokens) to generate a config file from existing DTCG files.
+
+## Diagnostics
+
+Errors fail the build; Recontent prints warnings to stderr.
+
+| Severity | When                                                                                                                  |
+| -------- | --------------------------------------------------------------------------------------------------------------------- |
+| error    | Two theme contexts write the same `themes/<stem>.tokens.json` file (including case-only collisions on macOS/Windows). |
+| warning  | A literal dimension uses `em` (unsupported by DTCG): exported as `rem` with the same numeric value.                   |

@@ -16,3 +16,7 @@ pre-commit:
       priority: 3
       glob: 'README.md'
       run: cp README.md packages/recontent/README.md && git add packages/recontent/README.md
+    oxcruise:
+      priority: 4
+      glob: '*.{js,jsx,mjs,cjs,ts,tsx,mdx,json}'
+      run: pnpm exec oxcruise

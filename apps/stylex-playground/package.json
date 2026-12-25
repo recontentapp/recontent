@@ -8,7 +8,9 @@
     "start": "pnpm dev:tokens && vite",
     "build": "pnpm dev:tokens && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "check": "recontent check",
+    "inspect": "recontent inspect"
   },
   "devDependencies": {
     "@stylexjs/rollup-plugin": "0.19.2",

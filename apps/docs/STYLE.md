@@ -46,3 +46,6 @@ This guide defines the writing rules for `apps/docs/src/pages/`. It adapts ASD-S
 | component     | An introspected React component exported from `introspection.entry`.           | widget, element                      |
 | snapshot      | The `recontent.json` file emitted by `inspect()` and read by `inspect --from`. | manifest, bundle                     |
 | introspection | Reading React components, props, types, and JSDoc with TypeScript.             | extraction, scanning                 |
+| pattern       | A named composition spec defined with `definePattern` (anatomy and rules).     | lint preset, template                |
+| anatomy       | The expected component slot hierarchy of a pattern.                            | skeleton, DOM tree                   |
+| baseline      | A JSON file recording existing violations suppressed by `check --baseline`.    | allowlist, snapshot (for violations) |

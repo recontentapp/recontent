@@ -13,11 +13,11 @@ Point `guides` at a directory, file path, glob pattern, or list of paths relativ
 
 ```ts
 import { defineConfig } from 'recontent'
-import { designMD, docs, inspect } from 'recontent/plugins'
+import { designMd, docs, inspect } from 'recontent/plugins'
 
 export default defineConfig({
   guides: 'docs/guides',
-  plugins: [docs({ outDir: 'docs' }), designMD({ outDir: '.' }), inspect({ outDir: 'dist' })],
+  plugins: [docs({ outDir: 'docs' }), designMd({ outDir: '.' }), inspect({ outDir: 'dist' })],
 })
 ```
 
@@ -70,6 +70,6 @@ If your Markdown starts with a `# Heading` that matches `title`, Recontent strip
 | [`recontent inspect`](/cli/inspect) | Listed in the overview, browsed with `inspect guides [id...]`, and searched by `inspect search`.                                          |
 | [`recontent mcp`](/cli/mcp)         | Exposed via `list_guides`, `get_guides`, `get_design_system_overview`, and `search_design_system` (live reload).                          |
 | [`docs()`](/plugins/docs)           | Rendered in a dedicated **Guides** tab with a frontmatter-driven sidebar on the left and the active guide on the right, plus `⌘K` search. |
-| [`designMD()`](/plugins/design-md)  | Indexed under `## Guides` (with deprecated guides under "Do's and Don'ts"), pointing agents to `inspect guides`.                          |
+| [`designMd()`](/plugins/design-md)  | Indexed under `## Guides` (with deprecated guides under "Do's and Don'ts"), pointing agents to `inspect guides`.                          |
 | [`inspect()`](/plugins/inspect)     | Included in `recontent.json` so consumers using `--from <package>` get guides automatically.                                              |
 | [`recontent diff`](/cli/diff)       | Ignored (consistent with `@usage` and `@example`, which count as documentation rather than API).                                          |

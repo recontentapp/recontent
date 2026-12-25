@@ -1,4 +1,5 @@
 import {
+  createPatternHelpers,
   defineConfig,
   defineReferenceTokens,
   defineComponentTokens,
@@ -7,7 +8,56 @@ import {
   defineThemeAxis,
   tokens,
 } from 'recontent'
-import { contrast, designMD, docs, vanillaExtract } from 'recontent/plugins'
+import { contrast, designMd, docs, inspect, vanillaExtract } from 'recontent/plugins'
+
+import cardLayout from './patterns/card-layout.pattern'
+import destructiveConfirmDialog from './patterns/destructive-confirm-dialog.pattern'
+import rawHtmlGuardrails from './patterns/raw-html-guardrails.pattern'
+import type * as DS from './src/components'
+
+const { definePattern, definePatterns } = createPatternHelpers<typeof DS>()
+
+const noNestedDialog = definePattern({
+  id: 'no-nested-dialog',
+  description: 'Do not nest a Dialog inside another Dialog.',
+  severity: 'error',
+  when: 'Dialog',
+  assert: { kind: 'forbidsDescendant', match: 'Dialog' },
+  suggestion: 'Transition steps inside one Dialog body or promote to a dedicated route.',
+})
+
+const stickerPlacement = definePattern({
+  id: 'sticker-placement',
+  name: 'Sticker Placement',
+  category: 'data-display',
+  status: 'recommended',
+  description: 'Keeps decorative Sticker labels restrained and out of dialog action footers.',
+  whenNotToUse: ['Action footers — Stickers are decorative badges, not interactive triggers.'],
+  rules: [
+    {
+      id: 'no-sticker-in-dialog-footer',
+      severity: 'warning',
+      when: 'Dialog.Footer',
+      assert: {
+        kind: 'forbidsDescendant',
+        match: 'Sticker',
+      },
+      message: 'Avoid placing Sticker badges inside Dialog.Footer.',
+      suggestion: 'Move the Sticker to Dialog.Header or Dialog.Body.',
+    },
+    {
+      id: 'card-max-two-stickers',
+      severity: 'info',
+      when: 'Card',
+      assert: {
+        kind: 'maxDescendants',
+        match: 'Sticker',
+        max: 2,
+      },
+      message: 'Keep at most two Sticker badges per Card to avoid visual clutter.',
+    },
+  ],
+})
 
 const ref = defineReferenceTokens({
   color: {
@@ -582,6 +632,16 @@ const compact = defineTheme(
 export default defineConfig({
   introspection: { entry: 'src/components.ts', importPath: { root: 'src' } },
   guides: 'guides',
+  patterns: definePatterns({
+    patterns: [
+      cardLayout,
+      destructiveConfirmDialog,
+      noNestedDialog,
+      rawHtmlGuardrails,
+      stickerPlacement,
+    ],
+    transparentComponents: ['Box', 'Stack'],
+  }),
   tokens: { ref, system, components },
   themes: {
     mode: defineThemeAxis({
@@ -614,13 +674,16 @@ export default defineConfig({
     docs({
       outDir: 'docs',
       color: '#2563eb',
-      storybook: { outDir: 'storybook-static', url: 'http://localhost:6006' },
+      storybook: { buildDir: 'storybook-static', url: 'http://localhost:6006' },
       gitBaseUrl:
         'https://github.com/recontentapp/recontent/blob/master/apps/vanilla-extract-playground',
     }),
-    designMD({
+    designMd({
       outDir: 'docs',
       description: 'Calm, dense UI components and tokens for the vanilla-extract playground.',
+    }),
+    inspect({
+      outDir: 'docs',
     }),
     vanillaExtract({
       outDir: 'src/generated',

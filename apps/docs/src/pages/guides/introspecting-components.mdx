@@ -5,7 +5,7 @@ description: 'Let Recontent read your React components, their props and the type
 
 # Introspecting components
 
-Point Recontent at your components and it reads them with the TypeScript compiler: props, defaults, subcomponents, and referenced types. You add no annotations and maintain no duplicate metadata. [`recontent inspect`](/cli/inspect), [`docs()`](/plugins/docs), [`designMD()`](/plugins/design-md), [`recontent diff`](/cli/diff), and any [plugin](/plugin-api) depending on `introspection` all consume the result.
+Point Recontent at your components and it reads them with the TypeScript compiler: props, defaults, subcomponents, and referenced types. You add no annotations and maintain no duplicate metadata. [`recontent inspect`](/cli/inspect), [`docs()`](/plugins/docs), [`designMd()`](/plugins/design-md), [`recontent diff`](/cli/diff), and any [plugin](/plugin-api) depending on `introspection` all consume the result.
 
 ## Configure introspection
 
@@ -51,7 +51,7 @@ export default defineConfig({
 
 Recontent treats a PascalCase export as a component when it is callable and returns a React-renderable type, or when it is a class with a `render` method. Because the TypeScript compiler resolves each export, plain functions, `FC`, `memo`, `forwardRef`, `lazy`, and class components all work. Recontent skips hooks, constants, enums, types, and PascalCase helpers such as `FormatDate(date): string`.
 
-Recontent reports subcomponents one level deep with dotted names. Both `Object.assign(Tabs, { Item })` and `Tabs.Item = Item` produce `Tabs.Item`, and `export * as Dialog from "./dialog"` produces `Dialog.Root` and `Dialog.Trigger`.
+Recontent reports nested subcomponents up to four levels deep with dotted names. Both `Object.assign(Tabs, { Item })` and `Tabs.Item = Item` produce `Tabs.Item`, nested members produce names such as `Modal.Header.Stepper`, and `export * as Dialog from "./dialog"` produces `Dialog.Root` and `Dialog.Trigger`. Recontent guards against cycles and skips TypeScript enums attached to component namespaces.
 
 For cross-file wrappers (`memo`, `forwardRef`, `Object.assign`, or HOCs taking the component first), `sourceFilePath` points to the implementation file inside the config root. `import` keeps pointing to the exported wrapper, and external-library wrappers stay on the wrapper file. When the wrapper has no JSDoc comment, Recontent falls back to the implementation's JSDoc without mixing both.
 
@@ -72,7 +72,9 @@ Recontent accepts two weak-evidence exports with a warning naming them: an untyp
 
 ## When it runs
 
-Recontent builds the TypeScript program only when a configured plugin depends on components (such as [`docs()`](/plugins/docs) or [`designMD()`](/plugins/design-md)), or when you run `recontent inspect` or `recontent inspect components`. Token-only builds skip introspection completely, so a broken `introspection` block never blocks them. `recontent build --watch` rebuilds when component files inside the entry's package change, and [caching](/config#cache) keeps repeated runs near instant.
+Recontent builds the TypeScript program only when a configured plugin depends on components (such as [`docs()`](/plugins/docs) or [`designMd()`](/plugins/design-md)), or when you run `recontent inspect`, `recontent inspect components`, or `recontent check`. `recontent check` uses lightweight introspection (cached separately in `.recontent/cache-<hash>-check.json`) and reuses a warm full cache when present.
+
+Recontent scopes `tsconfig` matching to configured entries so large monorepos skip unrelated source files, while automatically reading ambient `.d.ts` declarations (`declare global`, `declare module`, `export as namespace`, `/// <reference>`). Token-only builds skip introspection completely, so a broken `introspection` block never blocks them. `recontent build --watch` rebuilds when component files inside the entry's package change, and [caching](/config#cache) keeps repeated runs near instant.
 
 ## Components only
 
@@ -85,7 +87,7 @@ export default defineConfig({
 })
 ```
 
-`defineConfig` throws when you omit `tokens`, `introspection`, and `guides`.
+`defineConfig` throws when you omit `tokens`, `introspection`, `guides`, `patterns`, and `extends`.
 
 ## Next
 

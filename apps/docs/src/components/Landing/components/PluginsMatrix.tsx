@@ -7,7 +7,7 @@ const PLUGINS_CONFIG = lines(`import { defineConfig } from "recontent";
 import {
   contrast,
   css,
-  designMD,
+  designMd,
   docs,
   dtcg,
   inspect,
@@ -25,7 +25,7 @@ export default defineConfig({
     typescriptNative({ outDir: "native/tokens" }),
     dtcg({ outDir: "design" }),
     docs({ outDir: "public/design" }),
-    designMD({ outDir: "." }),
+    designMd({ outDir: "." }),
     inspect({ outDir: "dist" }),
     contrast({
       rules: [{ foreground: system.color.text, background: system.color.surface }],
@@ -53,47 +53,47 @@ const FEATURED_PLUGINS: PluginPatch[] = [
     label: 'Tailwind v4',
     fn: 'tailwind()',
     to: '/plugins/tailwind',
-    text: 'Maps @theme utilities and stacked theme @custom-variants.',
+    text: 'Maps theme utilities and stacked theme custom variants.',
     tone: 'green',
   },
   {
     label: 'TypeScript',
     fn: 'typescript()',
     to: '/plugins/typescript',
-    text: 'Typed web constants, scale unions, and resolveTheme().',
+    text: 'Typed web constants, scale unions, and runtime theme resolution.',
     tone: 'coral',
   },
   {
     label: 'DTCG / Figma',
     fn: 'dtcg()',
     to: '/plugins/dtcg',
-    text: 'W3C .tokens.json files and resolver deltas for Figma & Tokens Studio.',
+    text: 'W3C token files and resolver deltas for Figma and Tokens Studio.',
     tone: 'yellow',
   },
   {
     label: 'Docs site',
     fn: 'docs()',
     to: '/plugins/docs',
-    text: 'Self-contained searchable (⌘K) catalog for tokens, components, guides, and Storybook.',
+    text: 'Self-contained searchable catalog for tokens, components, patterns, guides, and Storybook.',
     tone: 'yellow',
   },
   {
     label: 'DESIGN.md',
-    fn: 'designMD()',
+    fn: 'designMd()',
     to: '/plugins/design-md',
-    text: 'Concise tokens, usage syntax, themes, components, and guides agents load up front.',
+    text: 'Concise tokens, usage syntax, themes, components, patterns, and guides agents load up front.',
     tone: 'green',
   },
   {
-    label: 'WCAG Contrast',
-    fn: 'contrast()',
-    to: '/plugins/contrast',
-    text: 'Enforces AA/AAA contrast pairs across all color-affecting themes.',
+    label: 'Consumer snapshot',
+    fn: 'inspect()',
+    to: '/plugins/inspect',
+    text: 'Emits a portable snapshot so consuming apps can inspect, check, and extend your design system.',
     tone: 'blue',
   },
 ]
 
-/** CH.06 // Built-in output patch matrix. */
+/** CH.06: Built-in output patch matrix. */
 export function PluginsMatrix() {
   return (
     <section className="lp-rack-band" id="plugins">
@@ -103,10 +103,9 @@ export function PluginsMatrix() {
             <span className="lp-mono-tag">Built-in plugins</span>
             <h2 className="lp-h2">Quit maintaining separate token files for every styling tool</h2>
             <p className="lp-sub">
-              Emit CSS variables, Tailwind, TypeScript, DTCG, docs, and agent files from one
-              config—with each output plugin annotating its consumer syntax for docs and agents. Run{' '}
-              <code>recontent build --watch</code> alongside Vite or Storybook without triggering
-              extra HMR.
+              Emit CSS variables, Tailwind, TypeScript, DTCG, docs, and agent files from one config,
+              with each output plugin annotating its consumer syntax for docs and agents. Watch mode
+              rebuilds alongside Vite or Storybook without triggering extra HMR.
             </p>
           </div>
           <div className="lp-rack-links">
@@ -146,7 +145,9 @@ export function PluginsMatrix() {
                   <ArrowUpRightIcon />
                 </div>
                 <strong>&amp; more</strong>
-                <p>vanilla-extract, StyleX, React Native, and inspect() in the docs.</p>
+                <p>
+                  vanilla-extract, StyleX, React Native, and WCAG contrast validation in the docs.
+                </p>
               </Link>
             </li>
           </ul>

@@ -124,14 +124,14 @@
       }
     },
     {
-      "files": ["**/*.config.ts", "**/*.config.mjs", "**/test/helpers/**", "tools/**"],
+      "files": ["**/*.config.ts", "**/*.config.mjs", "**/test-helpers/**", "tools/**"],
       "rules": {
         "import/no-default-export": "off",
         "unicorn/filename-case": "off"
       }
     },
     {
-      "files": ["**/test/**"],
+      "files": ["**/*.test.ts", "**/*.test.mjs", "**/test-helpers/**"],
       "rules": {
         "eslint/no-shadow": "off",
         "eslint/no-console": "off",
@@ -153,7 +153,7 @@
           {
             "patterns": [
               {
-                "group": ["**/test/**"],
+                "group": ["**/test-helpers/**", "**/*.test.*", "**/fixtures/**"],
                 "message": "Source code must not import from tests."
               }
             ]
@@ -163,11 +163,9 @@
     },
     {
       "files": [
-        "packages/recontent/src/token-model/**",
         "packages/recontent/src/plugins/**",
-        "packages/recontent/src/serialize/**",
-        "packages/recontent/src/color/**",
-        "packages/recontent/src/authoring/**"
+        "packages/recontent/src/authoring/**",
+        "packages/recontent/src/ts-source.ts"
       ],
       "rules": {
         "eslint/no-restricted-imports": [
@@ -175,16 +173,67 @@
           {
             "patterns": [
               {
-                "group": ["**/test/**"],
+                "group": ["**/test-helpers/**", "**/*.test.*", "**/fixtures/**"],
                 "message": "Source code must not import from tests."
               },
               {
                 "group": ["**/cli/**"],
                 "message": "The CLI sits on top of the library: lower layers must not depend on it."
+              },
+              {
+                "group": ["node:*", "typescript", "oxc-parser", "@recontentapp/core/node"],
+                "message": "Authoring and plugins must remain browser- and edge-safe (no Node/TS/oxc imports)."
               }
             ]
           }
         ]
+      }
+    },
+    {
+      "files": [
+        "packages/core/src/color/**",
+        "packages/core/src/token-model/**",
+        "packages/core/src/serialize/**",
+        "packages/core/src/plugins/**",
+        "packages/core/src/inspect/**",
+        "packages/core/src/config/types.ts",
+        "packages/core/src/guides/model.ts",
+        "packages/core/src/guides/markdown.ts",
+        "packages/core/src/snapshot/doc-token.ts",
+        "packages/core/src/snapshot/merge.ts",
+        "packages/core/src/snapshot/types.ts",
+        "packages/core/src/introspection/model.ts",
+        "packages/core/src/introspection/markdown.ts",
+        "packages/core/src/patterns/spec/**",
+        "packages/core/src/patterns/evaluate/**",
+        "packages/core/src/closest-matches.ts",
+        "packages/core/src/design-md.ts",
+        "packages/core/src/index.ts",
+        "packages/core/src/logger.ts",
+        "packages/core/src/markdown.ts"
+      ],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/test-helpers/**", "**/*.test.*", "**/fixtures/**"],
+                "message": "Source code must not import from tests."
+              },
+              {
+                "group": ["node:*", "typescript", "jiti", "oxc-parser"],
+                "message": "Edge/browser-safe @recontentapp/core modules must not import Node, TypeScript, jiti, or oxc-parser."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["**/*.test.ts", "**/*.test.mjs", "**/test-helpers/**"],
+      "rules": {
+        "eslint/no-restricted-imports": "off"
       }
     }
   ],
@@ -196,7 +245,7 @@
     "**/*.gen.tsx",
     "**/*.gen.css.ts",
     "**/generated/**",
-    "**/test/fixtures/**"
+    "packages/recontent/fixtures/**"
   ],
   "jsPlugins": ["./tools/oxlint-plugin.mjs"]
 }

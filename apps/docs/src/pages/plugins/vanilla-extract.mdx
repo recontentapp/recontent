@@ -15,6 +15,8 @@ description: 'Generate typed vanilla-extract theme contracts from your tokens.'
 
 Add the vanilla-extract plugin for your bundler (for Vite, `@vanilla-extract/vite-plugin`) and install `@vanilla-extract/css`.
 
+See the [vanilla-extract playground](https://github.com/recontentapp/recontent/tree/master/apps/vanilla-extract-playground) for a complete Vite example.
+
 ## Usage
 
 Apply `themeClass` to a root element and compose `<name>ThemeClass` alongside it on the same element to override tokens additively (or `${brandThemes[brand]} ${modeThemes[mode]}` when multiple axes are configured). Composing on the same element ensures `ref` overrides propagate to aliased `system` and `components` variables. Style descendants with the generated `vars`:
@@ -65,6 +67,8 @@ Plugin name: `recontent:vanilla-extract`.
 
 Each condition below fails the build.
 
-| When                                                                      |
-| ------------------------------------------------------------------------- |
-| A single-axis theme name or multi-axis name is not a valid TS identifier. |
+| Severity | When                                                                                                                              |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| error    | A single-axis theme name or multi-axis name is not a valid TypeScript identifier.                                                 |
+| error    | A theme or scale export name collides with a reserved export (`vars`, `refVars`, `systemVars`, `componentVars`, `themeClass`, …). |
+| error    | Two scales produce the same exported name (`RefSpacing`). Rename one of them.                                                     |

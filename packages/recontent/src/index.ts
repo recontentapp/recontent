@@ -1,3 +1,4 @@
+export type { ChainableMethods } from './authoring/metadata.js'
 export { tokens } from './authoring/tokens.js'
 export {
   defineReferenceTokens,
@@ -6,7 +7,42 @@ export {
   defineConfig,
 } from './authoring/define.js'
 export type { DefineConfigInput, DefineThemesInput } from './authoring/define.js'
-export type { Config } from '@recontentapp/core'
+export {
+  createPatternHelpers,
+  definePattern,
+  definePatterns,
+  DEFAULT_INTERACTIVE_HTML_TAGS,
+  DEFAULT_NON_VISUAL_COMPONENTS,
+  DEFAULT_TRANSPARENT_HTML_TAGS,
+  INLINE_STYLE_PROPERTIES,
+  PATTERN_ASSERTION_KINDS,
+  PATTERN_CATEGORIES,
+  PATTERN_STATUSES,
+  type AnatomyMatchDepth,
+  type AncestorCondition,
+  type ChildMatchDepth,
+  type DefinePatternHelper,
+  type DefinePatternsHelper,
+  type DSComponentName,
+  type InlineStyleProperty,
+  type NodeSelector,
+  type PatternCategory,
+  type PatternConfig,
+  type PatternHelpers,
+  type PatternNode,
+  type PatternRule,
+  type PatternRuleAssertion,
+  type PatternsConfigInput,
+  type PatternSeverityOverride,
+  type PatternSpec,
+  type PatternStatus,
+  type PropConstraint,
+  type PropConstraintInput,
+  type RuleCondition,
+  type TypedPatternConfigInput,
+  type UntypedPatternInput,
+} from '@recontentapp/core'
+export type { Config, RecontentPlugin } from '@recontentapp/core'
 export type { GuidesConfigInput } from '@recontentapp/core'
 export type {
   ImportPathConfig,
@@ -15,13 +51,21 @@ export type {
 } from '@recontentapp/core'
 export type { LogLevel } from '@recontentapp/core'
 export type {
+  FontWeightName,
   RawToken,
   StampedToken,
+  StrokeStyleName,
+  TokenDiagnostic,
+  TokenEntry,
   TokenGroup,
+  TokenGroups,
   TokenLayer,
+  TokenMetadata,
   TokenNode,
+  TokenRegistry,
   TokenScale,
   TokenTree,
+  TokenType,
 } from '@recontentapp/core'
 export type { ThemeAxis, ThemeSelection } from '@recontentapp/core'
 export {

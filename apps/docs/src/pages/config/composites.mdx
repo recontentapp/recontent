@@ -105,11 +105,11 @@ const brand = tokens.gradient({
 })
 ```
 
-| Option  | Type                              | Default    | Notes                                                                                                       |
-| ------- | --------------------------------- | ---------- | ----------------------------------------------------------------------------------------------------------- |
-| `kind`  | `"linear" \| "radial" \| "conic"` | `"linear"` |                                                                                                             |
-| `angle` | string                            | `"180deg"` | A number with `deg`, `grad`, `rad`, or `turn`.                                                              |
-| `stops` | at least 2                        | required   | `{ color, position }` with `position` clamped to `0`–`1`. A stop can also splice in another gradient token. |
+| Option  | Type                              | Default    | Notes                                                                                                                                        |
+| ------- | --------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kind`  | `"linear" \| "radial" \| "conic"` | `"linear"` |                                                                                                                                              |
+| `angle` | string                            | `"180deg"` | A number with `deg`, `grad`, `rad`, or `turn`.                                                                                               |
+| `stops` | at least 2                        | required   | `{ color, position }` with `position` between `0` and `1` (values outside `[0, 1]` throw). A stop can also splice in another gradient token. |
 
 CSS emits `linear-gradient(90deg, #2563eb 0%, #7c3aed 100%)`, `radial-gradient(…)`, or `conic-gradient(from 90deg, …)`.
 

@@ -49,12 +49,12 @@ export function PrimaryButton(props: ButtonProps) {}
 | Description     | Yes                                   | Yes                       | First paragraph, per component    | Ignored                           |
 | `@default`      | Yes, in the props table               | Yes, in the props table   | No                                | A changed default is not breaking |
 | `@deprecated`   | Yes, with the replacement             | Yes, as a notice          | Under "Do's and Don'ts"           | A new deprecation is not breaking |
-| `@experimental` | Yes                                   | Yes, as a notice          | No                                | Ignored                           |
+| `@experimental` | Yes                                   | Yes, as a notice          | `(experimental)` tag              | Ignored                           |
 | `@usage`        | Yes                                   | Yes, rendered as markdown | No, points to `recontent inspect` | Ignored                           |
 | `@example`      | Yes, one-line examples only for props | Yes, as tabs              | No, points to `recontent inspect` | Ignored                           |
 | `@link`         | Yes, as a list of links               | Yes, as tags              | No                                | Ignored                           |
 | `@stories`      | Yes, as a list of files               | Yes, embedded as tabs     | No                                | Ignored                           |
-| `@category`     | Groups `inspect components`           | Groups the navigation     | No                                | Ignored                           |
+| `@category`     | Groups `inspect components`           | Groups the navigation     | Groups Components headings        | Ignored                           |
 
 Examples, usage notes, links, stories, and categories count as documentation rather than API, so [`recontent diff`](/cli/diff) ignores them.
 

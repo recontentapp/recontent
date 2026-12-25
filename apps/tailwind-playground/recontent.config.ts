@@ -7,7 +7,13 @@ import {
   defineThemeAxis,
   tokens,
 } from 'recontent'
-import { contrast, designMD, docs, tailwind } from 'recontent/plugins'
+import { contrast, designMd, docs, inspect, tailwind } from 'recontent/plugins'
+
+import { formComposition } from './patterns/forms.pattern'
+import { definePatterns } from './patterns/helpers'
+import { layoutAndData } from './patterns/layout-and-data.pattern'
+import { overlayComposition } from './patterns/overlays.pattern'
+import { stylingGuardrails } from './patterns/styling-guardrails.pattern'
 
 const ref = defineReferenceTokens({
   color: {
@@ -230,6 +236,11 @@ export default defineConfig({
   },
   introspection: { entry: 'src/ui/index.ts', importPath: '@/ui' },
   guides: 'guides',
+  patterns: definePatterns({
+    patterns: [overlayComposition, formComposition, layoutAndData, stylingGuardrails],
+    unwrapComponents: ['Tooltip'],
+    boundaryComponents: ['Dialog', 'AlertDialog', 'Sheet', 'Popover', 'HoverCard'],
+  }),
   plugins: [
     contrast({
       rules: [
@@ -281,10 +292,10 @@ export default defineConfig({
       outDir: 'docs',
       title: 'Design system',
       color: '#4f46e5',
-      storybook: { outDir: 'storybook-static', url: 'https://example-storybook.recontent.app/' },
+      storybook: { buildDir: 'storybook-static', url: 'https://example-storybook.recontent.app/' },
       gitBaseUrl: 'https://github.com/recontentapp/recontent/blob/master/apps/tailwind-playground',
     }),
-    designMD({
+    designMd({
       outDir: 'docs',
       title: 'Design system',
       description:
@@ -298,6 +309,9 @@ export default defineConfig({
         'reach for Tailwind default palettes or sizes: they are reset and do not exist',
         'read `ref` tokens in product code; use `system` tokens so themes apply',
       ],
+    }),
+    inspect({
+      outDir: 'docs',
     }),
   ],
 })

@@ -37,8 +37,8 @@ export function InitDeck() {
             </div>
             <h2 className="lp-h2">Get started in minutes, not days</h2>
             <p className="lp-sub">
-              Scaffold a token preset, import existing DTCG files, or configure Agent Skills,{' '}
-              <code>AGENTS.md</code>, and MCP in one command.
+              Scaffold a token preset, import existing DTCG files, or configure Agent Skills,
+              instruction files, and MCP in one command.
             </p>
             <div className="lp-key-row">
               <CopyAgentPrompt />

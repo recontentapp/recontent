@@ -7,6 +7,9 @@ import {
   LogLevel,
   NormalizedGuidesConfig,
   NormalizedIntrospectionConfig,
+  NormalizedPatternsConfig,
+  PatternSeverityOverride,
+  PatternsConfigInput,
   RecontentPlugin,
   isRawToken,
   isStampedToken,
@@ -139,9 +142,14 @@ function walkAndStamp(input: unknown, path: string[], layer: TokenLayer, depth =
     return result
   }
 
-  Object.defineProperty(result, '_kind', { value: 'group', enumerable: false })
+  Object.defineProperties(result, {
+    _kind: { value: 'group', enumerable: false },
+    _path: { value: path, enumerable: false },
+  })
 
-  return withScaleMethods(result, input)
+  const isAlias = (input as { _path?: string[] })._path !== undefined
+
+  return withScaleMethods(result, isAlias ? getAliasMetadata(input) : input)
 }
 
 const INVALID_NAME_CHARS = /[.{}:\t\r\n;]/
@@ -225,7 +233,9 @@ function collectEntries(
   }
 
   if (isTokenGroup(node)) {
-    const metadata = metadataFields(node)
+    const groupPath = (node as { _path?: string[] })._path
+    const isUnstampedAlias = groupPath !== undefined && pathKey(groupPath) !== pathKey(path)
+    const metadata = metadataFields(isUnstampedAlias ? getAliasMetadata(node) : node)
 
     if (Object.keys(metadata).length > 0) {
       groups.set(pathKey(path), { path, layer, ...metadata })
@@ -255,26 +265,32 @@ export type DefineThemesInput =
   | Record<string, Record<string, ThemeOverride> | ThemeAxisDefinition>
 
 export type DefineConfigInput = {
+  /**
+   * Inherit tokens, components, types, guides, and composition patterns from a published
+   * design system package (e.g. `'@acme/ds'`) or a relative path to a `recontent.json` snapshot.
+   */
+  extends?: string
   tokens?: {
     ref?: TokenTree
     system?: TokenTree
     components?: TokenTree
   }
   themes?: DefineThemesInput
-  plugins?: RecontentPlugin | RecontentPlugin[]
+  plugins?: RecontentPlugin | readonly RecontentPlugin[]
   logLevel?: LogLevel
   introspection?: IntrospectionConfigInput
   guides?: GuidesConfigInput
+  patterns?: PatternsConfigInput
 }
 
 function normalizePlugins(
-  plugins: RecontentPlugin | RecontentPlugin[] | undefined,
+  plugins: RecontentPlugin | readonly RecontentPlugin[] | undefined,
 ): RecontentPlugin[] {
   if (!plugins) {
     return []
   }
 
-  const list = Array.isArray(plugins) ? plugins : [plugins]
+  const list = Array.isArray(plugins) ? Array.from(plugins) : [plugins]
 
   for (const plugin of list) {
     if (
@@ -292,7 +308,7 @@ function normalizePlugins(
       continue
     }
 
-    const expected = `Plugin "${plugin.name}": \`dependsOn\` must be an array of "tokens", "introspection", "introspection?", "guides" and/or "guides?".`
+    const expected = `Plugin "${plugin.name}": \`dependsOn\` must be an array of "tokens", "introspection", "introspection?", "guides", "guides?", "patterns" and/or "patterns?".`
 
     if (!Array.isArray(plugin.dependsOn)) {
       throw new TypeError(expected)
@@ -310,7 +326,9 @@ function normalizePlugins(
         input !== 'introspection' &&
         input !== 'introspection?' &&
         input !== 'guides' &&
-        input !== 'guides?'
+        input !== 'guides?' &&
+        input !== 'patterns' &&
+        input !== 'patterns?'
       ) {
         throw new Error(expected)
       }
@@ -323,7 +341,7 @@ function normalizePlugins(
 function validateImportPath(importPath: unknown, label: string): ImportPathConfig {
   const valid =
     typeof importPath === 'string'
-      ? importPath !== ''
+      ? importPath.trim() !== ''
       : typeof importPath === 'object' &&
         importPath !== null &&
         typeof (importPath as { root?: unknown }).root === 'string' &&
@@ -345,11 +363,17 @@ function validateExclude(exclude: unknown, label: string): string[] | undefined 
     return undefined
   }
 
-  if (!Array.isArray(exclude) || exclude.some((n) => typeof n !== 'string')) {
-    throw new Error(`defineConfig's \`${label}\` must be an array of export names.`)
+  if (!Array.isArray(exclude)) {
+    throw new TypeError(`defineConfig's \`${label}\` must be an array of non-empty export names.`)
   }
 
-  return exclude
+  const dense = Array.from(exclude)
+
+  if (dense.some((n) => typeof n !== 'string' || n.trim() === '')) {
+    throw new Error(`defineConfig's \`${label}\` must be an array of non-empty export names.`)
+  }
+
+  return dense
 }
 
 function normalizeIntrospection(
@@ -365,7 +389,7 @@ function normalizeIntrospection(
 
   const { tsconfig, exclude } = introspection
 
-  if (tsconfig !== undefined && (typeof tsconfig !== 'string' || tsconfig === '')) {
+  if (tsconfig !== undefined && (typeof tsconfig !== 'string' || tsconfig.trim() === '')) {
     throw new Error("defineConfig's `introspection.tsconfig` must be a non-empty string.")
   }
 
@@ -381,14 +405,14 @@ function normalizeIntrospection(
         throw new Error("defineConfig's `introspection.entries` must contain at least one entry.")
       }
 
-      entries = rawEntries.map((item, index) => {
+      entries = Array.from(rawEntries).map((item, index) => {
         if (typeof item !== 'object' || item === null) {
           throw new Error(
             `defineConfig's \`introspection.entries[${index}]\` must be an object with \`entry\` and \`importPath\`.`,
           )
         }
 
-        if (typeof item.entry !== 'string' || item.entry === '') {
+        if (typeof item.entry !== 'string' || item.entry.trim() === '') {
           throw new Error(
             `defineConfig's \`introspection.entries[${index}].entry\` must be a non-empty string.`,
           )
@@ -420,7 +444,7 @@ function normalizeIntrospection(
           )
         }
 
-        if (typeof entry !== 'string' || entry === '') {
+        if (typeof entry !== 'string' || entry.trim() === '') {
           throw new Error(
             `defineConfig's \`introspection.entries[${JSON.stringify(importPath)}]\` must be a non-empty entry path.`,
           )
@@ -436,7 +460,7 @@ function normalizeIntrospection(
   } else {
     const single = introspection as { entry?: unknown; importPath?: unknown }
 
-    if (typeof single.entry !== 'string' || single.entry === '') {
+    if (typeof single.entry !== 'string' || single.entry.trim() === '') {
       throw new Error("defineConfig's `introspection.entry` must be a non-empty string.")
     }
 
@@ -492,18 +516,33 @@ function normalizeGuides(
     )
   }
 
-  const include = normalizeList(guides.include, 'guides.include')
-  const { exclude } = guides
+  const guidesObj = guides as { include?: unknown; exclude?: unknown }
+  const include = normalizeList(guidesObj.include, 'guides.include')
+  const { exclude } = guidesObj
 
   if (exclude !== undefined) {
+    if (typeof exclude === 'string') {
+      if (exclude.trim() === '') {
+        throw new Error(
+          "defineConfig's `guides.exclude` must be a non-empty string or array of non-empty strings.",
+        )
+      }
+
+      return { include, exclude: [exclude] }
+    }
+
     if (!Array.isArray(exclude)) {
-      throw new TypeError("defineConfig's `guides.exclude` must be an array of non-empty strings.")
+      throw new TypeError(
+        "defineConfig's `guides.exclude` must be a non-empty string or array of non-empty strings.",
+      )
     }
 
     const denseExclude = Array.from(exclude)
 
     if (denseExclude.some((entry) => typeof entry !== 'string' || entry.trim() === '')) {
-      throw new Error("defineConfig's `guides.exclude` must be an array of non-empty strings.")
+      throw new Error(
+        "defineConfig's `guides.exclude` must be a non-empty string or array of non-empty strings.",
+      )
     }
 
     return {
@@ -513,6 +552,157 @@ function normalizeGuides(
   }
 
   return { include }
+}
+
+function normalizePatterns(
+  patterns: PatternsConfigInput | undefined,
+): NormalizedPatternsConfig | undefined {
+  if (patterns === undefined) {
+    return undefined
+  }
+
+  function validateStringArray(value: unknown, label: string): string[] | undefined {
+    if (value === undefined) {
+      return undefined
+    }
+
+    if (!Array.isArray(value)) {
+      throw new TypeError(`defineConfig's \`${label}\` must be an array of non-empty strings.`)
+    }
+
+    const dense = Array.from(value)
+
+    if (dense.some((v) => typeof v !== 'string' || v.trim() === '')) {
+      throw new Error(`defineConfig's \`${label}\` must be an array of non-empty strings.`)
+    }
+
+    return dense
+  }
+
+  function validateStringOrArray(value: unknown, label: string): string[] | undefined {
+    if (value === undefined) {
+      return undefined
+    }
+
+    if (typeof value === 'string') {
+      if (value.trim() === '') {
+        throw new Error(
+          `defineConfig's \`${label}\` must be a non-empty string or array of non-empty strings.`,
+        )
+      }
+
+      return [value]
+    }
+
+    return validateStringArray(value, label)
+  }
+
+  if (Array.isArray(patterns)) {
+    return { patterns: Array.from(patterns) }
+  }
+
+  if (typeof patterns !== 'object' || patterns === null) {
+    throw new TypeError(
+      "defineConfig's `patterns` must be an array of PatternSpec objects or `{ patterns: PatternSpec[], ... }`.",
+    )
+  }
+
+  const config = patterns as Exclude<PatternsConfigInput, readonly unknown[]>
+
+  if (config.patterns !== undefined && !Array.isArray(config.patterns)) {
+    throw new TypeError(
+      "defineConfig's `patterns.patterns` must be an array of PatternSpec objects.",
+    )
+  }
+
+  let overrides: Record<string, PatternSeverityOverride> | undefined
+
+  if (config.overrides !== undefined) {
+    if (
+      typeof config.overrides !== 'object' ||
+      config.overrides === null ||
+      Array.isArray(config.overrides)
+    ) {
+      throw new TypeError(
+        'defineConfig\'s `patterns.overrides` must be an object mapping pattern or rule IDs to "off" | "info" | "warning" | "error".',
+      )
+    }
+
+    const validSeverities = new Set(['off', 'info', 'warning', 'error'])
+    const forbiddenOverrideKeys = new Set(['__proto__', 'constructor', 'prototype'])
+    const out: Record<string, PatternSeverityOverride> = Object.create(null)
+
+    for (const [key, val] of Object.entries(config.overrides)) {
+      if (key.trim() === '' || forbiddenOverrideKeys.has(key)) {
+        throw new Error(
+          `defineConfig's \`patterns.overrides\` has an invalid key ${JSON.stringify(key)}.`,
+        )
+      }
+
+      if (typeof val !== 'string' || !validSeverities.has(val)) {
+        throw new Error(
+          `defineConfig's \`patterns.overrides[${JSON.stringify(key)}]\` must be "off", "info", "warning", or "error".`,
+        )
+      }
+
+      out[key] = val
+    }
+
+    if (Object.keys(out).length > 0) {
+      overrides = out
+    }
+  }
+
+  const ignorePatterns = validateStringOrArray(config.ignorePatterns, 'patterns.ignorePatterns')
+  const transparentComponents = validateStringArray(
+    config.transparentComponents,
+    'patterns.transparentComponents',
+  )
+  const unwrapComponents = validateStringArray(config.unwrapComponents, 'patterns.unwrapComponents')
+  const boundaryComponents = validateStringArray(
+    config.boundaryComponents,
+    'patterns.boundaryComponents',
+  )
+  const transparentHtmlTags = validateStringArray(
+    config.transparentHtmlTags,
+    'patterns.transparentHtmlTags',
+  )
+  const interactiveHtmlTags = validateStringArray(
+    config.interactiveHtmlTags,
+    'patterns.interactiveHtmlTags',
+  )
+  const nonVisualComponents = validateStringArray(
+    config.nonVisualComponents,
+    'patterns.nonVisualComponents',
+  )
+
+  if (
+    config.maxInlineDepth !== undefined &&
+    (!Number.isInteger(config.maxInlineDepth) || config.maxInlineDepth < 1)
+  ) {
+    throw new Error("defineConfig's `patterns.maxInlineDepth` must be a positive integer.")
+  }
+
+  if (
+    config.maxInlinedNodes !== undefined &&
+    (!Number.isInteger(config.maxInlinedNodes) || config.maxInlinedNodes < 1)
+  ) {
+    throw new Error("defineConfig's `patterns.maxInlinedNodes` must be a positive integer.")
+  }
+
+  return {
+    patterns: config.patterns ? Array.from(config.patterns) : [],
+    ...(ignorePatterns !== undefined ? { ignorePatterns } : {}),
+    ...(transparentComponents !== undefined ? { transparentComponents } : {}),
+    ...(unwrapComponents !== undefined ? { unwrapComponents } : {}),
+    ...(boundaryComponents !== undefined ? { boundaryComponents } : {}),
+    ...(transparentHtmlTags !== undefined ? { transparentHtmlTags } : {}),
+    ...(interactiveHtmlTags !== undefined ? { interactiveHtmlTags } : {}),
+    ...(nonVisualComponents !== undefined ? { nonVisualComponents } : {}),
+    ...(overrides !== undefined ? { overrides } : {}),
+    ...(config.maxInlineDepth !== undefined ? { maxInlineDepth: config.maxInlineDepth } : {}),
+    ...(config.maxInlinedNodes !== undefined ? { maxInlinedNodes: config.maxInlinedNodes } : {}),
+  }
 }
 
 function normalizeLogLevel(logLevel: LogLevel | undefined): LogLevel {
@@ -606,7 +796,10 @@ function normalizeThemes(input?: DefineThemesInput): ThemeAxis[] {
 
     if (
       !isThemeAxisDefinition(rawAxis) &&
-      (typeof rawAxis !== 'object' || rawAxis === null || Array.isArray(rawAxis))
+      (typeof rawAxis !== 'object' ||
+        rawAxis === null ||
+        Array.isArray(rawAxis) ||
+        rawAxis instanceof Map)
     ) {
       throw new Error(
         `Invalid theme "${axisName}": expected a ThemeOverride from defineTheme() or a theme axis.`,
@@ -658,7 +851,79 @@ function normalizeThemes(input?: DefineThemesInput): ThemeAxis[] {
   return axes
 }
 
+const VALID_CONFIG_KEYS = new Set([
+  'extends',
+  'tokens',
+  'themes',
+  'plugins',
+  'logLevel',
+  'introspection',
+  'guides',
+  'patterns',
+])
+
+const CONFIG_KEY_SUGGESTIONS: Record<string, string> = {
+  components: 'introspection',
+  theme: 'themes',
+  plugin: 'plugins',
+  guide: 'guides',
+  pattern: 'patterns',
+  token: 'tokens',
+}
+
+const VALID_TOKEN_LAYER_KEYS = new Set(['ref', 'system', 'components'])
+
+const TOKEN_LAYER_SUGGESTIONS: Record<string, string> = {
+  component: 'components',
+  semantic: 'system',
+  reference: 'ref',
+  primitive: 'ref',
+  primitives: 'ref',
+}
+
+function validateConfigShape(input: unknown): asserts input is DefineConfigInput {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    throw new Error('defineConfig expects a configuration object.')
+  }
+
+  for (const key of Object.keys(input)) {
+    if (!VALID_CONFIG_KEYS.has(key)) {
+      const suggestion = CONFIG_KEY_SUGGESTIONS[key]
+      const hint = suggestion ? ` Did you mean "${suggestion}"?` : ''
+      throw new Error(`Unknown option "${key}" in defineConfig().${hint}`)
+    }
+  }
+
+  const tokens = (input as { tokens?: unknown }).tokens
+
+  if (tokens !== undefined) {
+    if (
+      typeof tokens !== 'object' ||
+      tokens === null ||
+      Array.isArray(tokens) ||
+      isTokenLeaf(tokens) ||
+      isTokenScale(tokens) ||
+      isTokenGroup(tokens)
+    ) {
+      throw new Error(
+        "defineConfig's `tokens` must be an object with optional `ref`, `system`, and/or `components` layers.",
+      )
+    }
+
+    for (const key of Object.keys(tokens)) {
+      if (!VALID_TOKEN_LAYER_KEYS.has(key)) {
+        const suggestion = TOKEN_LAYER_SUGGESTIONS[key]
+        const hint = suggestion
+          ? ` Did you mean "${suggestion}"?`
+          : ' Expected layer keys: "ref", "system", and/or "components" (e.g. `tokens: { ref, system }`).'
+        throw new Error(`Unknown key "${key}" in defineConfig's \`tokens\`.${hint}`)
+      }
+    }
+  }
+}
+
 export function defineConfig(input: DefineConfigInput): Config {
+  validateConfigShape(input)
   const themes = normalizeThemes(input.themes)
 
   const registry: TokenRegistry = new Map()
@@ -689,14 +954,33 @@ export function defineConfig(input: DefineConfigInput): Config {
     }
   }
 
+  let extendsTarget: string | undefined
+
+  if (input.extends !== undefined) {
+    if (typeof input.extends !== 'string' || input.extends.trim() === '') {
+      throw new Error("defineConfig's `extends` must be a non-empty package name or snapshot path.")
+    }
+
+    extendsTarget = input.extends.trim()
+  }
+
   const hasLayer =
     input.tokens && (input.tokens.ref || input.tokens.system || input.tokens.components)
 
-  if (!hasLayer && !input.introspection && input.guides === undefined) {
-    throw new Error('defineConfig requires tokens, an introspection block, or guides.')
+  if (
+    !extendsTarget &&
+    !hasLayer &&
+    !input.introspection &&
+    input.guides === undefined &&
+    input.patterns === undefined
+  ) {
+    throw new Error(
+      'defineConfig requires extends, tokens, an introspection block, guides, or patterns.',
+    )
   }
 
   return {
+    ...(extendsTarget !== undefined ? { extends: extendsTarget } : {}),
     registry,
     groups,
     diagnostics,
@@ -705,5 +989,6 @@ export function defineConfig(input: DefineConfigInput): Config {
     logLevel: normalizeLogLevel(input.logLevel),
     introspection: normalizeIntrospection(input.introspection),
     guides: normalizeGuides(input.guides),
+    patterns: normalizePatterns(input.patterns),
   }
 }

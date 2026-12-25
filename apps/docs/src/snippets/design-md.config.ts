@@ -5,7 +5,7 @@ import {
   defineTheme,
   tokens,
 } from 'recontent'
-import { designMD } from 'recontent/plugins'
+import { designMd } from 'recontent/plugins'
 
 const ref = defineReferenceTokens({
   color: {
@@ -33,7 +33,7 @@ export default defineConfig({
   themes: { dark },
   introspection: { entry: 'src/components/index.ts', importPath: '@acme/ds' },
   plugins: [
-    designMD({
+    designMd({
       outDir: 'docs',
       title: 'Acme design system',
       description: 'Calm, dense UI for back-office tools.',

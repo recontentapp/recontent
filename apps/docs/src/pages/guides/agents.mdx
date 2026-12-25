@@ -7,10 +7,11 @@ description: 'Give coding agents the exact props, tokens and usage notes of your
 
 Without guidance, a coding agent writes UI from memory of other design systems. It invents prop names, passes invalid values, and hardcodes `#2563eb` instead of using `system.color.accent`. The fix is not a longer prompt; give the agent a fast way to query your design system.
 
-Recontent solves this in two layers:
+Recontent solves this in three layers:
 
-- [`DESIGN.md`](/plugins/design-md) gives agents a short file to load up front: tokens, rules, and the component list.
-- [`recontent inspect`](/cli/inspect) answers detailed questions on demand: exact component props, defaults, and token values.
+- [`DESIGN.md`](/plugins/design-md) gives agents a short file to load up front: tokens, rules, patterns, and the component list.
+- [`recontent inspect`](/cli/inspect) answers detailed questions on demand: exact component props, defaults, patterns, and token values.
+- [`recontent check`](/cli/check) verifies modified UI files against composition patterns, anatomies, and design tokens before agents finish a task.
 
 ## Configure agents
 
@@ -30,7 +31,7 @@ recontent init --mcp cursor --skill
 recontent init --from @acme/ds --skill
 ```
 
-If you also want an up-front design system summary, configure [`introspection`](/guides/introspecting-components) and add `designMD()`:
+If you also want an up-front design system summary, configure [`introspection`](/guides/introspecting-components) and add `designMd()`:
 
 ```ts twoslash
 // [!include ~/snippets/design-md.config.ts]
@@ -46,40 +47,47 @@ For reference, here is the managed block `recontent init --agents-md` writes for
 Use Recontent as the source of truth for this project's design system. Do not guess component props, token names, or raw CSS values. Read `docs/DESIGN.md` first.
 
 ```bash
-recontent inspect                    # overview: themes, token layers, component names
-recontent inspect components <Name>  # exact import, props, defaults, and usage notes
+recontent inspect                    # overview: themes, token layers, components, guides, patterns
+recontent inspect components <Name>  # exact import, props, defaults, usage notes, and patterns
+recontent inspect patterns [id]      # composition patterns, anatomy, and rules
 recontent inspect tokens <group>     # token values, CSS variables, and theme overrides
 recontent inspect types <Name>       # project TypeScript types referenced by props
+recontent inspect guides [id]        # non-component APIs, hooks, patterns, and conventions
 recontent inspect search <query>     # search by keyword, CSS variable, or raw value
+recontent check --affected           # verify modified UI files against patterns and tokens
 ```
+
+Avoid items in `Deprecated (do not use)` sections and follow their replacement guidance.
 
 Do not edit generated files directly; run `recontent build` instead.
 ````
 
 ## The loop
 
-Each command narrows the scope so the agent never loads the entire design system for one answer:
+Each command narrows the scope so the agent never loads the entire design system for one answer, then verifies the generated UI:
 
 ```bash
-recontent inspect                      # what exists: counts, themes, component names, then a Next: line
-recontent inspect components Select    # the props of one component, with types, defaults and usage notes
+recontent inspect                      # what exists: counts, themes, component and pattern names
+recontent inspect components Select    # props, types, defaults, usage notes, and linked patterns
+recontent inspect patterns card-layout # anatomy, guidance, and rules for a multi-component pattern
 recontent inspect tokens system.color  # the tokens under one group, with values and CSS variables
 recontent inspect types TabItem        # a type that a prop references
-recontent inspect search danger        # tokens, components and types that mention a word, a value or a CSS variable
+recontent inspect search danger        # tokens, components, types, guides, and patterns matching a query
+recontent check --affected             # verify edited UI files and reverse dependents
 ```
 
 Recontent prints identifiers exactly as code uses them: token paths, CSS variables, component names, and prop names. Agents can copy them directly.
 
 ## MCP server
 
-Some agent hosts only call MCP tools and cannot run shell commands. For those hosts, run [`recontent mcp`](/cli/mcp). It exposes read-only tools for the overview, tokens, components, types, and search.
+Some agent hosts only call MCP tools and cannot run shell commands. For those hosts, run [`recontent mcp`](/cli/mcp). It exposes read-only tools for the overview, tokens, components, types, guides, patterns, search, and UI conformance (`check_ui`).
 
 ```bash
 recontent mcp                     # serve the local config
 recontent mcp --from @acme/ds     # serve an installed package's snapshot
 ```
 
-The server reloads when the config, a component, or the snapshot changes. Prefer the CLI when the agent can run commands: it needs no client configuration.
+The server reloads when the config, a component, a guide, or the snapshot changes. Prefer the CLI when the agent can run commands: it needs no client configuration.
 
 ## Recovering from mistakes
 
@@ -89,7 +97,7 @@ When a name matches nothing, `recontent inspect` exits with code `2` and prints 
 error: No token or group matches "system.colr". Did you mean `system.color`?
 ```
 
-The agent retries with the suggestion instead of guessing again. Exit code `1` signals a broken project (such as a broken alias or failed introspection), which the agent must report instead of retrying.
+The agent retries with the suggestion instead of guessing again. For `recontent inspect`, exit code `1` signals a broken project (such as a broken alias or failed introspection), which the agent must report instead of retrying. For `recontent check`, exit code `1` signals conformance violations the agent must fix, while exit code `2` signals a usage, config, snapshot, or git error.
 
 ## Cost
 

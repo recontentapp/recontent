@@ -9,7 +9,7 @@ export default defineConfig({
     // (no separate CSS extraction/import step is needed).
     stylexPlugin({
       runtimeInjection: true,
-      unstable_moduleResolution: { type: 'commonJS', rootDir: __dirname },
+      unstable_moduleResolution: { type: 'commonJS', rootDir: import.meta.dirname },
     }),
     react(),
   ],

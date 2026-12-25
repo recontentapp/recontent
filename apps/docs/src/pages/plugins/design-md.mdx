@@ -1,11 +1,11 @@
 ---
-title: 'Design.md'
+title: 'DESIGN.md'
 description: "Generate DESIGN.md, a short file for agents following Google's DESIGN.md format."
 ---
 
-# Design.md
+# DESIGN.md
 
-`designMD()` writes `DESIGN.md` following Google's [DESIGN.md specification](https://github.com/google-labs-code/design.md) (`alpha`). It gives coding agents a compact file to load up front with YAML token front matter and concise usage prose. Keep it brief: agents fetch full component props on demand with `recontent inspect`. For a browsable HTML page, see [`docs()`](/plugins/docs).
+`designMd()` writes `DESIGN.md` following Google's [DESIGN.md specification](https://github.com/google-labs-code/design.md) (`alpha`). It gives coding agents a compact file to load up front with YAML token front matter and concise usage prose. Keep it brief: agents fetch full component props on demand with `recontent inspect`. For a browsable HTML page, see [`docs()`](/plugins/docs).
 
 ```ts twoslash
 // [!include ~/snippets/design-md.config.ts]
@@ -14,12 +14,12 @@ description: "Generate DESIGN.md, a short file for agents following Google's DES
 ## Options
 
 ```ts
-designMD(options: DesignMdPluginOptions): RecontentPlugin
+designMd(options?: DesignMdPluginOptions): RecontentPlugin
 ```
 
 | Option        | Type       | Default           | Description                                                                                |
 | ------------- | ---------- | ----------------- | ------------------------------------------------------------------------------------------ |
-| `outDir`      | `string`   | required          | Output directory relative to the config file.                                              |
+| `outDir`      | `string`   | `"."`             | Output directory relative to the config file.                                              |
 | `filename`    | `string`   | `"DESIGN.md"`     | Name of the emitted file.                                                                  |
 | `title`       | `string`   | `"Design system"` | Document `name` and top-level heading.                                                     |
 | `description` | `string`   | none              | Purpose of the design system. Appears in front matter and Overview.                        |
@@ -29,7 +29,7 @@ designMD(options: DesignMdPluginOptions): RecontentPlugin
 
 Set `packageName` when you ship `DESIGN.md` inside your published package. Consumers have the package installed but not your config, so the commands need `--from`. Leave it unset for a file you commit in the design system's own repository.
 
-Plugin name: `recontent:design-md`. It includes components whenever you configure `introspection` and guides whenever you configure `guides`, working without either; see [`dependsOn`](/plugin-api#recontentplugin) for failure behavior.
+Plugin name: `recontent:design-md`. It includes components, guides, and patterns whenever configured, working without any of them. See [`dependsOn`](/plugin-api#recontentplugin) for failure behavior.
 
 ## Emitted files
 
@@ -81,7 +81,7 @@ Run `recontent inspect components <Name> --from @acme/ds` for props, usage and e
 
 ## Front matter
 
-`designMD()` writes `ref`, `system`, and `components` tokens to YAML front matter. Each key joins the token's full path with `-`, matching its CSS variable without `--`: `system-color-background` corresponds to `system.color.background` and `--system-color-background`.
+`designMd()` writes `ref`, `system`, and `components` tokens to YAML front matter. Each key joins the token's full path with `-`, matching its CSS variable without `--`: `system-color-background` corresponds to `system.color.background` and `--system-color-background`.
 
 The plugin groups each token by type:
 
@@ -93,21 +93,22 @@ The plugin groups each token by type:
 | `spacing`    | `dimension` with `spac`, `gap`, `padding`, `margin`, or `inset` in its path                                 |
 | `components` | Every token in the `components` layer as `components.<component>.<token>`                                   |
 
-When a token aliases another front matter token, `designMD()` writes a reference such as `"{colors.ref-color-white}"`. All other tokens emit their CSS values. Because themes sit outside the front matter spec, theme overrides appear in the **Themes** section below.
+When a token aliases another front matter token, `designMd()` writes a reference such as `"{colors.ref-color-white}"`. All other tokens emit their CSS values. Because themes sit outside the front matter spec, theme overrides appear in the **Themes** section below.
 
 ## Prose
 
-`designMD()` omits empty sections and emits the remaining ones in specification order:
+`designMd()` omits empty sections and emits the remaining ones in specification order:
 
-- **Overview:** Your `description`, the mapping from keys to token paths and CSS variables, and the commands that query the design system on demand (`recontent inspect` and [`recontent mcp`](/cli/mcp)).
+- **Overview:** Your `description`, any `annotate()` plugin notes, the mapping from keys to token paths and CSS variables, and the commands that query the design system on demand (`recontent inspect` and [`recontent mcp`](/cli/mcp)).
 - **Colors:** Descriptions of color tokens, color scales, and gradients.
 - **Typography:** Descriptions, font families, and font weights.
 - **Layout:** Spacing descriptions plus other dimensions such as font sizes.
 - **Elevation & Depth:** Shadow tokens.
 - **Shapes:** Radius descriptions and border tokens.
-- **Themes:** Table of overridden values for each [theme](/guides/working-with-themes).
+- **Themes:** Table of overridden values for each [theme](/guides/working-with-themes), plus runtime activation notes from `annotate()` plugins.
 - **Components:** One line per component with its description. Components with a `@category` appear under a heading for it, and `@experimental` components carry an `(experimental)` tag.
+- **Composition Patterns & Rules:** Summarizes `recommended` and `required` patterns (category, status, description, compact anatomy, `whenNotToUse`, and active rules after `overrides`), pointing agents to `recontent inspect patterns` and `recontent check`.
 - **Guides:** One line per active guide with its title, ID, and summary (grouped by frontmatter `category` when categorized), pointing agents to `recontent inspect guides <id>`.
-- **Do's and Don'ts:** Your `dos` and `donts`, followed by deprecated tokens, scales, components, component props, and guides with their notices.
+- **Do's and Don'ts:** Your `dos` and `donts`, followed by deprecated tokens, scales, components, component props, guides, and deprecated patterns with their notices.
 
-Token types without a specification section (durations, easing curves, transitions, and numbers) do not appear in `DESIGN.md`. Components require [`introspection`](/config#introspection); without it, `designMD()` omits the Components section.
+Token types without a specification section (durations, easing curves, transitions, and numbers) do not appear in `DESIGN.md`. Components require [`introspection`](/config#introspection); without it, `designMd()` omits the Components section.

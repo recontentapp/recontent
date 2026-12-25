@@ -42,18 +42,18 @@ When multiple axes are configured, variants include the axis prefix (`mode-dark`
 tailwind(options: TailwindPluginOptions): RecontentPlugin
 ```
 
-| Option                | Type                              | Default          | Description                                                                                                 |
-| --------------------- | --------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------- |
-| `outDir`              | `string`                          | required         | Output directory relative to the config file.                                                               |
-| `filename`            | `string`                          | `"tailwind.css"` | Name of the generated file.                                                                                 |
-| `theme`               | `object`                          | none             | Maps Tailwind namespaces to tokens. See [Namespaces](#namespaces).                                          |
-| `themeVariants`       | `boolean \| string[]`             | `true`           | Emits `@custom-variant` per theme: `true` for all, a list of names, or `false`.                             |
-| `resetDefaults`       | `boolean \| "all" \| Namespace[]` | `false`          | Resets Tailwind defaults: `true` for namespaces in `theme`, an explicit list, or `"all"` (`--*: initial;`). |
-| `typographyUtilities` | `boolean`                         | `false`          | Emits a `text-<key>` utility that also sets `font-family` for each typography token.                        |
-| `layer`               | `string \| false`                 | `"theme"`        | Wraps CSS variables in `@layer <name>`, or disables layering with `false`.                                  |
-| `prefix`              | `string`                          | none             | Same as the [CSS plugin](/plugins/css#options).                                                             |
-| `themeSelector`       | `"class" \| "attribute"`          | `"class"`        | Same as the [CSS plugin](/plugins/css#options).                                                             |
-| `themeAttribute`      | `string`                          | `"data-theme"`   | Same as the [CSS plugin](/plugins/css#options).                                                             |
+| Option                | Type                                   | Default          | Description                                                                                                 |
+| --------------------- | -------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------- |
+| `outDir`              | `string`                               | required         | Output directory relative to the config file.                                                               |
+| `filename`            | `string`                               | `"tailwind.css"` | Name of the generated file.                                                                                 |
+| `theme`               | `object`                               | none             | Maps Tailwind namespaces to tokens. See [Namespaces](#namespaces).                                          |
+| `themeVariants`       | `boolean \| string[]`                  | `true`           | Emits `@custom-variant` per theme: `true` for all, a list of names, or `false`.                             |
+| `resetDefaults`       | `boolean \| "all" \| ThemeNamespace[]` | `false`          | Resets Tailwind defaults: `true` for namespaces in `theme`, an explicit list, or `"all"` (`--*: initial;`). |
+| `typographyUtilities` | `boolean`                              | `false`          | Emits a `text-<key>` utility that also sets `font-family` for each typography token.                        |
+| `layer`               | `string \| false`                      | `"theme"`        | Wraps CSS variables in `@layer <name>`, or disables layering with `false`.                                  |
+| `prefix`              | `string`                               | none             | Same as the [CSS plugin](/plugins/css#options).                                                             |
+| `themeSelector`       | `"class" \| "attribute"`               | `"class"`        | Same as the [CSS plugin](/plugins/css#options).                                                             |
+| `themeAttribute`      | `string`                               | `"data-theme"`   | Same as the [CSS plugin](/plugins/css#options).                                                             |
 
 Plugin name: `recontent:tailwind`.
 

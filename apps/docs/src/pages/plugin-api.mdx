@@ -27,22 +27,26 @@ import {
 ```ts
 interface RecontentPlugin {
   name: string
-  dependsOn?: ('tokens' | 'introspection' | 'introspection?' | 'guides' | 'guides?')[]
+  outDir?: string
+  dependsOn?: (
+    'tokens' | 'introspection' | 'introspection?' | 'guides' | 'guides?' | 'patterns' | 'patterns?'
+  )[]
   enforce?: 'pre' | 'post'
   annotate?(ctx: PluginAnnotationContext): PluginAnnotation
   buildStart?(ctx: PluginContext): void | Promise<void>
   validate?(ctx: PluginContext): PluginDiagnostic[] | Promise<PluginDiagnostic[]>
   generate?(ctx: PluginContext): EmittedFile[] | Promise<EmittedFile[]>
-  buildEnd?(ctx: PluginContext & { files: EmittedFile[] }): void | Promise<void>
+  buildEnd?(ctx: PluginContext & { files: readonly Readonly<EmittedFile>[] }): void | Promise<void>
 }
 ```
 
 | Member       | Description                                                                                                                                                       |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `name`       | Required namespaced identifier (for example `"acme:a11y-contrast"`). Appears in logs, diagnostics, and collisions.                                                |
-| `dependsOn`  | Optional dependencies beyond tokens: `"introspection"`, `"introspection?"`, `"guides"`, or `"guides?"`. See below.                                                |
+| `outDir`     | Optional relative output directory owned by this plugin (auto-excluded by `recontent check` and `check_ui`). Set automatically by `outputPlugin()`.               |
+| `dependsOn`  | Optional dependencies beyond tokens: `"introspection"`, `"introspection?"`, `"guides"`, `"guides?"`, `"patterns"`, or `"patterns?"`. See below.                   |
 | `enforce`    | `"pre"` runs before default plugins; `"post"` runs after. Plugins keep their array order within each group.                                                       |
-| `annotate`   | Pure, synchronous metadata (`cssPrefix`, per-token usage syntax, theme activation, notes) read by `inspect`, `mcp`, `docs()`, `designMD()`, and `recontent.json`. |
+| `annotate`   | Pure, synchronous metadata (`cssPrefix`, per-token usage syntax, theme activation, notes) read by `inspect`, `mcp`, `docs()`, `designMd()`, and `recontent.json`. |
 | `buildStart` | Runs first, once per build, for every plugin.                                                                                                                     |
 | `validate`   | Returns diagnostics. Any `"error"` aborts the build before Recontent writes files.                                                                                |
 | `generate`   | Returns the files to emit.                                                                                                                                        |
@@ -51,26 +55,28 @@ interface RecontentPlugin {
 Rules for `dependsOn`:
 
 - Every plugin receives tokens automatically (`"tokens"` is a no-op).
-- `"introspection"` / `"guides"` require [`introspection`](/config#introspection) / [`guides`](/config#guides) in the config file; omitting it causes a config error naming the plugin.
-- `"introspection?"` / `"guides?"` supply `ctx.components` / `ctx.guides` when available and pass `undefined` otherwise (used by `docs()`, `designMD()`, and `inspect()`).
-- If introspection or guide loading fails, only plugins declaring that dependency fail with that error; all other plugins still run.
+- `"introspection"` / `"guides"` / `"patterns"` require [`introspection`](/config#introspection) / [`guides`](/config#guides) / [`patterns`](/config#patterns) (or `extends`) in the config file; omitting one causes a config error naming the plugin.
+- `"introspection?"` / `"guides?"` / `"patterns?"` supply `ctx.components` / `ctx.guides` / `ctx.patterns` when available and pass `undefined` otherwise (used by `docs()`, `designMd()`, and `inspect()`).
+- If introspection, guide loading, or pattern resolution fails, only plugins declaring that dependency fail with that error; all other plugins still run.
 
 Every hook can return a `Promise`. Recontent runs each phase across all plugins before starting the next: `buildStart`, `validate`, `generate`, file writes, then `buildEnd`. If any hook throws, the build exits with code `1`. Recontent skips `buildEnd` under `recontent build --check`, after validation errors, or when `generate` throws.
 
 ## PluginContext
 
-| Field          | Type                              | Description                                                                                                                               |
-| -------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `registry`     | `Map<string, TokenEntry>`         | Every token keyed by its dotted path (`"system.color.accent"`).                                                                           |
-| `groups`       | `Map<string, TokenGroupMetadata>` | Metadata for groups wrapped with `tokens.group(...)`, keyed by dotted path.                                                               |
-| `themes`       | `ThemeAxis[]`                     | Orthogonal theme axes ordered by `resolutionOrder` (`{ name, default, description?, contexts }`).                                         |
-| `root`         | `string`                          | Absolute path of the directory containing the config file.                                                                                |
-| `logger`       | `Logger`                          | `info`, `warn`, `error`, and `debug` methods writing to stderr.                                                                           |
-| `annotations`  | `ResolvedAnnotations`             | Aggregated `annotate()` metadata (`cssPrefix`, `tokens`, `themes`, `notes`) from all configured plugins.                                  |
-| `addWatchFile` | `(fileOrDir: string) => void`     | Register an external file or directory to trigger rebuilds under `recontent build --watch`.                                               |
-| `components`   | `ComponentInfo[] \| undefined`    | Project [components](#componentinfo). Present only when the plugin declares `"introspection"` or `"introspection?"` and it is configured. |
-| `types`        | `TypeInfo[] \| undefined`         | Project [types](#typeinfo) referenced by component props. Present whenever `components` is present.                                       |
-| `guides`       | `GuideInfo[] \| undefined`        | Free-form [guides](#guideinfo). Present only when the plugin declares `"guides"` or `"guides?"` and `guides` is configured.               |
+| Field           | Type                              | Description                                                                                                                                |
+| --------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `registry`      | `Map<string, TokenEntry>`         | Every token keyed by its dotted path (`"system.color.accent"`).                                                                            |
+| `groups`        | `Map<string, TokenGroupMetadata>` | Metadata for groups wrapped with `tokens.group(...)`, keyed by dotted path.                                                                |
+| `themes`        | `ThemeAxis[]`                     | Orthogonal theme axes ordered by `resolutionOrder` (`{ name, default, description?, contexts }`).                                          |
+| `root`          | `string`                          | Absolute path of the directory containing the config file.                                                                                 |
+| `logger`        | `Logger`                          | `info`, `warn`, `error`, and `debug` methods writing to stderr.                                                                            |
+| `annotations`   | `ResolvedAnnotations`             | Aggregated `annotate()` metadata (`cssPrefix`, `tokens`, `themes`, `notes`) from all configured plugins.                                   |
+| `addWatchFile`  | `(fileOrDir: string) => void`     | Register an external file or directory to trigger rebuilds under `recontent build --watch`.                                                |
+| `components`    | `ComponentInfo[] \| undefined`    | Project [components](#componentinfo). Present only when the plugin declares `"introspection"` or `"introspection?"` and it is configured.  |
+| `types`         | `TypeInfo[] \| undefined`         | Project [types](#typeinfo) referenced by component props. Present whenever `components` is present.                                        |
+| `guides`        | `GuideInfo[] \| undefined`        | Free-form [guides](#guideinfo). Present only when the plugin declares `"guides"` or `"guides?"` and `guides` is configured.                |
+| `patterns`      | `PatternSpec[] \| undefined`      | Resolved composition [patterns](/guides/patterns). Present only when the plugin declares `"patterns"` or `"patterns?"` and patterns exist. |
+| `patternConfig` | `PatternConfig \| undefined`      | Resolved pattern settings (`overrides`, `ignorePatterns`, wrapper lists, budgets). Present whenever `patterns` is present.                 |
 
 A `TokenEntry` describes one token:
 
@@ -112,15 +118,15 @@ type ThemeUsage = {
 }
 
 type PluginAnnotation = {
-  cssPrefix?: string // CSS custom property prefix (e.g. "ds" → "--ds-...")
+  cssPrefix?: string // CSS variable prefix (e.g. "ds" → "--ds-...")
   tokens?: Record<string, TokenUsage[]> // keyed by dotted token path
   themes?: ThemeUsage
   notes?: string[] // target conventions shown in DESIGN.md and inspect overview
 }
 ```
 
-- **Shared surfaces:** `docs()` (`design.html`), `designMD()` (`DESIGN.md`), `inspect()` (`recontent.json`), `recontent inspect`, and `recontent mcp` all read `ctx.annotations` automatically. `recontent inspect search` also indexes every `TokenUsage.syntax`, so `recontent inspect search DSColor.systemColorAccent` finds the matching token.
-- **Prefix conflicts:** If two plugins declare different non-empty `cssPrefix` values, Recontent reports an error diagnostic and aborts the build.
+- **Shared surfaces:** `docs()` (`design.html`), `designMd()` (`DESIGN.md`), `inspect()` (`recontent.json`), `recontent inspect`, and `recontent mcp` all read `ctx.annotations` automatically. `recontent inspect search` also indexes every `TokenUsage.syntax`, so `recontent inspect search DSColor.systemColorAccent` finds the matching token.
+- **Prefix conflicts:** If two plugins declare different `cssPrefix` values (including prefixed vs unprefixed), Recontent reports an error diagnostic and aborts the build.
 
 ## Watching external files (`addWatchFile`)
 
@@ -155,10 +161,11 @@ export function iconManifest(options: { manifest: string; outDir: string }) {
 
 `recontent/plugins` exports the same helpers that built-in plugins use so custom plugins avoid boilerplate and path/math bugs:
 
-### `definePlugin` & `outputPlugin`
+### `definePlugin`, `outputPlugin`, & `runPlugins`
 
 - `definePlugin(plugin)` preserves full TypeScript inference when writing a `RecontentPlugin` object.
-- `outputPlugin(name, dependsOn, options, generate, validate?, annotate?)` wraps a generator returning `{ filename, content, writeMode? }[]` relative to `options.outDir`, normalizing Windows paths and rejecting any filename that escapes `outDir`.
+- `outputPlugin(options)` wraps a sync or async `generate(ctx)` returning `{ filename, content, writeMode? }[]` relative to `options.outDir`. It normalizes Windows paths, rejects escaping filenames, and supports all lifecycle hooks.
+- `runPlugins(config, options)` executes plugins programmatically in-memory (exported alongside `RunPluginsOptions`, `RunPluginsResult`, and `RunDiagnostic`), useful for testing custom plugins.
 
 ### `resolveTokenTarget`
 
@@ -174,13 +181,13 @@ resolveTokenTarget<T extends TokenType>(
 
 ### Curated exports
 
-| Category                 | Exports                                                                                                                                                                   |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Alias & themes**       | `resolveValue`, `aliasChain`, `themeCombinations`, `themedEntry`, `resolveEntryValue`, `terminalEntry`, `walkAliasChain`, `getEntry`, `CircularAliasError`                |
-| **Composites & guards**  | `isCompositeType`, `isExpandedComposite`, `compositeMembers`, `expandedMembers`, `pathKey`, `isTokenLeaf`, `isRawToken`, `isStampedToken`, `isTokenScale`, `isTokenGroup` |
-| **Serialization**        | `cssVarName`, `serializeValueCss`, `serializeCompositeCss`, `serializeFontWeight`, `entryToDtcgNode`, `serializeValueDtcg`, `roundTo`                                     |
-| **Color & contrast**     | `toSrgb`, `toOklch`, `toSrgbHex`, `fitOklchToSrgb`, `parseCssColor`, `parseHexColor`, `wcagContrastRatio`, `relativeLuminance`, `colorLuminance`, `compositeSrgbOver`     |
-| **Introspection & docs** | `typeClosure`, `activeTypeReferences`, `groupByCategory`, `groupGuidesByCategory`, `createSnapshot`, `buildToken`, `collectPluginAnnotations`                             |
+| Category                 | Exports                                                                                                                                                                                                      |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Alias & themes**       | `resolveValue`, `aliasChain`, `themeCombinations`, `themedEntry`, `resolveEntryValue`, `terminalEntry`, `walkAliasChain`, `getEntry`, `CircularAliasError`                                                   |
+| **Composites & guards**  | `isCompositeType`, `isExpandedComposite`, `compositeMembers`, `expandedMembers`, `pathKey`, `isTokenLeaf`, `isRawToken`, `isStampedToken`, `isTokenScale`, `isTokenGroup`                                    |
+| **Serialization**        | `cssVarName`, `serializeValueCss`, `serializeColorCss`, `serializeCompositeCss`, `serializeFontWeight`, `entryToDtcgNode`, `serializeValueDtcg`, `setNested`, `roundTo`                                      |
+| **Color & contrast**     | `toSrgb`, `toOklch`, `toSrgbHex`, `fitOklchToSrgb`, `parseCssColor`, `parseHexColor`, `wcagContrastRatio`, `relativeLuminance`, `colorLuminance`, `compositeSrgbOver`                                        |
+| **Introspection & docs** | `typeClosure`, `activeTypeReferences`, `groupByCategory`, `groupGuidesByCategory`, `createSnapshot`, `buildToken`, `collectPluginAnnotations`, `emptyAnnotations`, `formatCssPrefixConflict`, `createLogger` |
 
 ## resolveValue
 
@@ -323,6 +330,7 @@ type PluginDiagnostic = {
   path?: string[] // the token, when the diagnostic is token-scoped
   component?: string // component (or Component.prop), when component-scoped
   guide?: string // guide ID, when guide-scoped
+  pattern?: string // pattern ID, when pattern-scoped
 }
 ```
 
@@ -334,7 +342,7 @@ If a hook throws, Recontent reports `[<plugin name>] <hook> failed: <message>`.
 
 ### Native output target (SwiftUI + annotations)
 
-This complete config defines a `swiftColors()` plugin using `outputPlugin()`, `aliasChain()`, `themeCombinations()`, `toSrgb()`, and `annotate()`. Because it annotates tokens and themes, `designMD()`, `docs()`, `recontent inspect`, and `recontent mcp` all surface `DSColor.*` usage automatically:
+This complete config defines a `swiftColors()` plugin using `outputPlugin()`, `aliasChain()`, `themeCombinations()`, `toSrgb()`, and `annotate()`. Because it annotates tokens and themes, `designMd()`, `docs()`, `recontent inspect`, and `recontent mcp` all surface `DSColor.*` usage automatically:
 
 ```ts twoslash
 // [!include ~/snippets/custom-plugin.config.ts]

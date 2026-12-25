@@ -11,7 +11,9 @@
     "**/*.gen.tsx",
     "**/*.gen.css.ts",
     "**/generated/**",
+    "apps/stylex-playground/docs/**",
+    "apps/tailwind-playground/docs/**",
     "apps/vanilla-extract-playground/docs/**",
-    "**/test/fixtures/**"
+    "packages/recontent/fixtures/**"
   ]
 }

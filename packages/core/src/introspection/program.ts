@@ -9,6 +9,7 @@ import {
   IntrospectionEntry,
   NormalizedIntrospectionConfig,
 } from './model.js'
+import { createScopedParseConfigHost } from './tsconfig-match.js'
 
 function formatDiagnostic(diagnostic: ts.Diagnostic): string {
   return ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')
@@ -54,7 +55,7 @@ export function resolveInputs(
     return {
       entry,
       importPath: item.importPath,
-      ...(item.exclude !== undefined ? { exclude: item.exclude } : {}),
+      ...(item.exclude !== undefined ? { exclude: [...item.exclude] } : {}),
     }
   })
 
@@ -85,6 +86,50 @@ const sourceFiles = new Map<string, { mtimeMs: number; size: number; file: ts.So
 function createCachingHost(options: ts.CompilerOptions): ts.CompilerHost {
   const host = ts.createCompilerHost(options)
   const getSourceFile = host.getSourceFile.bind(host)
+  const origFileExists = host.fileExists.bind(host)
+  const origDirExists = host.directoryExists?.bind(host)
+  const origRealpath = host.realpath?.bind(host)
+  const fileExistsCache = new Map<string, boolean>()
+  const dirExistsCache = new Map<string, boolean>()
+  const realpathCache = new Map<string, string>()
+
+  host.fileExists = (fileName) => {
+    let hit = fileExistsCache.get(fileName)
+
+    if (hit === undefined) {
+      hit = origFileExists(fileName)
+      fileExistsCache.set(fileName, hit)
+    }
+
+    return hit
+  }
+
+  if (origDirExists) {
+    host.directoryExists = (directoryName) => {
+      let hit = dirExistsCache.get(directoryName)
+
+      if (hit === undefined) {
+        hit = origDirExists(directoryName)
+        dirExistsCache.set(directoryName, hit)
+      }
+
+      return hit
+    }
+  }
+
+  if (origRealpath) {
+    host.realpath = (filePath) => {
+      let hit = realpathCache.get(filePath)
+
+      if (hit === undefined) {
+        hit = origRealpath(filePath)
+        realpathCache.set(filePath, hit)
+      }
+
+      return hit
+    }
+  }
+
   const resolutionCache = ts.createModuleResolutionCache(
     host.getCurrentDirectory(),
     host.getCanonicalFileName.bind(host),
@@ -150,19 +195,42 @@ export function createIntrospectionProgram(options: {
   oldProgram?: ts.Program
 }): { program: ts.Program; configFiles: string[] } {
   const { entries, tsconfigPath } = options
+  const ambientDtsFiles = new Set<string>()
   const source = ts.readJsonConfigFile(tsconfigPath, ts.sys.readFile)
-  const parsed = ts.parseJsonSourceFileConfigFileContent(source, ts.sys, path.dirname(tsconfigPath))
+  const parsed = ts.parseJsonSourceFileConfigFileContent(
+    source,
+    createScopedParseConfigHost(entries, ambientDtsFiles),
+    path.dirname(tsconfigPath),
+  )
 
-  if (parsed.errors.length > 0) {
-    throw new Error(`${tsconfigPath}: ${parsed.errors.map(formatDiagnostic).join('\n')}`)
+  // TS18003 ("No inputs were found") is expected when none of `entries` matched `include`/`exclude`;
+  // let the explicit `includedSet` check below produce the actionable error message.
+  const configErrors = parsed.errors.filter((e) => e.code !== 18003)
+
+  if (configErrors.length > 0) {
+    throw new Error(`${tsconfigPath}: ${configErrors.map(formatDiagnostic).join('\n')}`)
   }
 
   // A solution-style tsconfig (`files: []` plus references) would otherwise
   // be silently applied with none of the options its project files set.
-  const includedSet = new Set(parsed.fileNames.map((name) => path.resolve(name)))
+  const caseSensitive = ts.sys.useCaseSensitiveFileNames
+  function toPathKey(filePath: string) {
+    return caseSensitive ? filePath : filePath.toLowerCase()
+  }
+
+  const includedSet = new Set<string>()
+
+  for (const name of parsed.fileNames) {
+    const resolved = path.resolve(name)
+    includedSet.add(toPathKey(resolved))
+
+    if (/\.d\.[cm]?ts$/i.test(resolved)) {
+      ambientDtsFiles.add(resolved)
+    }
+  }
 
   for (const entry of entries) {
-    if (!includedSet.has(entry)) {
+    if (!includedSet.has(toPathKey(entry))) {
       throw new Error(
         `introspection.entry "${entry}" is not included by "${tsconfigPath}". Set introspection.tsconfig to the tsconfig that covers it.`,
       )
@@ -177,7 +245,7 @@ export function createIntrospectionProgram(options: {
     noEmit: true,
   }
   const program = ts.createProgram({
-    rootNames: [...entries],
+    rootNames: [...new Set([...entries, ...ambientDtsFiles])],
     options: compilerOptions,
     host: createCachingHost(compilerOptions),
     oldProgram: options.oldProgram,

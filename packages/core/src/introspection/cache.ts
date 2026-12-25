@@ -6,7 +6,7 @@ import { Introspected } from '../snapshot/types.js'
 import { IntrospectionWarning } from './analysis.js'
 
 /** Bumped when the cache shape or introspection output semantics change. */
-const FORMAT = 10
+const FORMAT = 13
 
 type FileStamp = [path: string, mtimeMs: number, size: number]
 
@@ -19,17 +19,21 @@ type CacheFile = {
   directories: FileStamp[]
   /** Referenced doc files that did not exist when cached; creating any of them invalidates the cache. */
   missingFiles?: string[]
+  /** Relative stylesheets imported by project source files (not stamped; CSS edits do not bust TS cache). */
+  styleFiles?: string[]
   introspection: Introspected
   warnings: IntrospectionWarning[]
 }
 
-export type Cached = Pick<CacheFile, 'introspection' | 'warnings'> & { files: string[] }
+export type Cached = Pick<CacheFile, 'introspection' | 'warnings' | 'styleFiles'> & {
+  files: string[]
+}
 
 /** One file per config, so that two configs in the same directory don't evict each other. */
-function cachePath(root: string, configPath: string): string {
+function cachePath(root: string, configPath: string, suffix = ''): string {
   const id = crypto.createHash('sha256').update(path.resolve(configPath)).digest('hex').slice(0, 8)
 
-  return path.join(root, '.recontent', `cache-${id}.json`)
+  return path.join(root, '.recontent', `cache-${id}${suffix}.json`)
 }
 
 function stamp(file: string): FileStamp | undefined {
@@ -45,9 +49,16 @@ function stamp(file: string): FileStamp | undefined {
  * Not detected: a new file that changes module resolution outside the
  * directories of the project's own files, or in a dependency's.
  */
-export function readCache(root: string, configPath: string, key: string): Cached | undefined {
+export function readCache(
+  root: string,
+  configPath: string,
+  key: string,
+  suffix = '',
+): Cached | undefined {
   try {
-    const cache = JSON.parse(fs.readFileSync(cachePath(root, configPath), 'utf8')) as CacheFile
+    const cache = JSON.parse(
+      fs.readFileSync(cachePath(root, configPath, suffix), 'utf8'),
+    ) as CacheFile
 
     if (cache.format !== FORMAT || cache.key !== key) {
       return undefined
@@ -65,6 +76,7 @@ export function readCache(root: string, configPath: string, key: string): Cached
           introspection: cache.introspection,
           warnings: cache.warnings,
           files: cache.files.map(([file]) => file),
+          ...(cache.styleFiles?.length ? { styleFiles: cache.styleFiles } : {}),
         }
       : undefined
   } catch {
@@ -81,7 +93,9 @@ export function writeCache(
     files: string[]
     directories: string[]
     missingFiles?: string[]
+    styleFiles?: string[]
   },
+  suffix = '',
 ): void {
   let temporary: string | undefined
 
@@ -99,11 +113,12 @@ export function writeCache(
       files: files as FileStamp[],
       directories: directories as FileStamp[],
       ...(result.missingFiles?.length ? { missingFiles: result.missingFiles } : {}),
+      ...(result.styleFiles?.length ? { styleFiles: result.styleFiles } : {}),
       introspection: result.introspection,
       warnings: result.warnings,
     }
 
-    const file = cachePath(root, configPath)
+    const file = cachePath(root, configPath, suffix)
     fs.mkdirSync(path.dirname(file), { recursive: true })
 
     // Keeps the directory out of version control without touching the user's .gitignore.

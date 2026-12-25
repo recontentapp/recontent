@@ -13,10 +13,11 @@ import {
   Documentation,
   IntrospectionConfigInput,
   NormalizedIntrospectionConfig,
+  type PatternPropRequirements,
   TypeInfo,
 } from './model.js'
 import { createIntrospectionProgram, resolveInputs } from './program.js'
-import { describeComponent } from './props.js'
+import { describeComponent, describeComponentForCheck } from './props.js'
 import { createTypeStore, finishTypes } from './types.js'
 
 export type IntrospectionResult = {
@@ -27,8 +28,16 @@ export type IntrospectionResult = {
   warnings: IntrospectionWarning[]
   /** Pass back as `oldProgram` on the next run to reuse unchanged source files. */
   program: ts.Program
-  /** Absolute paths of everything the result was computed from: every source file of the program, dependencies' declarations included, and the tsconfig files. */
+  /**
+   * Absolute paths of every file the TypeScript introspection result was computed from:
+   * program source files (dependencies' declarations included), tsconfig files, entry
+   * `package.json` files, and readable JSDoc doc files (`@example`/`@usage`/`@stories`).
+   * Relative stylesheets are tracked separately in `styleFiles` so CSS edits do not
+   * invalidate TypeScript introspection caches.
+   */
   files: string[]
+  /** Absolute paths of relative stylesheets imported by project source files (query suffixes stripped). */
+  styleFiles?: string[]
   /** Absolute paths of referenced doc files that did not exist during this run (for cache invalidation). */
   missingFiles?: string[]
 }
@@ -98,14 +107,48 @@ function resolveLinks(components: ComponentInfo[], types: TypeInfo[], logger: Lo
   }
 }
 
+function checkedPropsForComponent(
+  name: string,
+  requirements: PatternPropRequirements | undefined,
+  prefixEntries: readonly [string, readonly string[]][],
+): ReadonlySet<string> | undefined {
+  if (!requirements) {
+    return undefined
+  }
+
+  const exact = requirements.exact[name]
+  let set: Set<string> | undefined = exact ? new Set(exact) : undefined
+
+  for (let i = 0; i < prefixEntries.length; i++) {
+    const [prefix, propNames] = prefixEntries[i]
+
+    if (name === prefix || name.startsWith(`${prefix}.`)) {
+      set ??= new Set()
+
+      for (let j = 0; j < propNames.length; j++) {
+        set.add(propNames[j])
+      }
+    }
+  }
+
+  return set && set.size > 0 ? set : undefined
+}
+
 export function introspect(options: {
   config: IntrospectionConfigInput | NormalizedIntrospectionConfig
   root: string
   logger: Logger
   oldProgram?: ts.Program
+  /** Optional pre-resolved inputs (avoids redundant `resolveInputs` from `loadIntrospection`). */
+  resolvedInputs?: ReturnType<typeof resolveInputs>
+  /**
+   * Lightweight mode for `recontent check`: skips full prop/type/JSDoc expansion and
+   * inspects props only for components constrained by active patterns.
+   */
+  checkOnly?: { props?: PatternPropRequirements }
 }): IntrospectionResult {
-  const { config, root, logger } = options
-  const { entries, tsconfigPath } = resolveInputs(config, root)
+  const { config, root, logger, checkOnly } = options
+  const { entries, tsconfigPath } = options.resolvedInputs ?? resolveInputs(config, root)
   const entryPaths = entries.map((item) => item.entry)
 
   const programStart = performance.now()
@@ -117,7 +160,24 @@ export function introspect(options: {
   const checker = program.getTypeChecker()
   const programMs = performance.now() - programStart
 
-  const entryReactNodes = entryPaths.map((entryPath) => findReactNode(program, checker, entryPath))
+  const resolutionCache = ts.createModuleResolutionCache(
+    root,
+    (fileName) => (ts.sys.useCaseSensitiveFileNames ? fileName : fileName.toLowerCase()),
+    program.getCompilerOptions(),
+  )
+  const reactNodeByDir = new Map<string, ts.Type | undefined>()
+  const entryReactNodes = entryPaths.map((entryPath) => {
+    const dir = path.dirname(entryPath)
+
+    if (reactNodeByDir.has(dir)) {
+      return reactNodeByDir.get(dir)
+    }
+
+    const found = findReactNode(program, checker, entryPath, resolutionCache)
+    reactNodeByDir.set(dir, found)
+
+    return found
+  })
   const defaultReactNode = entryReactNodes.find(Boolean)
 
   if (!defaultReactNode) {
@@ -136,11 +196,22 @@ export function introspect(options: {
     docFiles: new Set(),
     missingDocFiles: new Set(),
     ancestorsCache: new Map(),
+    externalFileCache: new Map(),
+    assignableToReactNodeCache: new Map(),
+    declaredTypeIdCache: new Map(),
+    literalValuesCache: new Map(),
+    pickedKeysCache: new Map(),
+    referencesOfTypeCache: new Map(),
+    occurrenceCache: new Map(),
+    syntheticTypeTextCache: new Map(),
+    syntheticResolvedTextCache: new Map(),
+    propJsDocCache: new Map(),
     warnings: [],
   }
 
   const components: ComponentInfo[] = []
   const seen = new Map<string, { symbol: ts.Symbol; entry: string }>()
+  const checkPrefixEntries = checkOnly?.props ? Object.entries(checkOnly.props.prefixes) : []
 
   for (const [index, entrySpec] of entries.entries()) {
     analysis.reactNode = entryReactNodes[index] ?? defaultReactNode
@@ -171,30 +242,120 @@ export function introspect(options: {
       }
 
       seen.set(candidate.name, { symbol: candidate.symbol, entry: entrySpec.entry })
-      const component = describeComponent(analysis, candidate, root)
+      const component = checkOnly
+        ? describeComponentForCheck(
+            analysis,
+            candidate,
+            root,
+            checkedPropsForComponent(candidate.name, checkOnly.props, checkPrefixEntries),
+          )
+        : describeComponent(analysis, candidate, root)
       const statement = importOf(component.name)
       components.push(statement ? Object.assign(component, { import: statement }) : component)
     }
   }
 
   components.sort((a, b) => a.name.localeCompare(b.name))
-  const types = finishTypes(analysis, components)
-  resolveLinks(components, types, logger)
+
+  // Subcomponents without an explicit `@category` inherit their parent component's category
+  // (e.g. `Card.Body` inherits from `Card`; `Modal.Header` inherits from `Modal.Root`).
+  if (!checkOnly) {
+    const categoryByName = new Map<string, string>()
+
+    for (const comp of components) {
+      if (comp.category) {
+        categoryByName.set(comp.name, comp.category)
+      }
+    }
+
+    for (const comp of components) {
+      if (comp.category || !comp.name.includes('.')) {
+        continue
+      }
+
+      const segments = comp.name.split('.')
+
+      for (let len = segments.length - 1; len >= 1; len--) {
+        const prefix = segments.slice(0, len).join('.')
+        const inherited = categoryByName.get(prefix) ?? categoryByName.get(`${prefix}.Root`)
+
+        if (inherited) {
+          comp.category = inherited
+          break
+        }
+      }
+    }
+  }
+
+  const types = checkOnly ? [] : finishTypes(analysis, components)
+
+  if (!checkOnly) {
+    resolveLinks(components, types, logger)
+  }
+
   logger.debug(
-    `introspection: ${components.length} component(s), ${types.length} type(s), program ${Math.round(programMs)}ms, analysis ${Math.round(performance.now() - analyzeStart)}ms.`,
+    checkOnly
+      ? `introspection (check): ${components.length} component(s), program ${Math.round(programMs)}ms, analysis ${Math.round(performance.now() - analyzeStart)}ms.`
+      : `introspection: ${components.length} component(s), ${types.length} type(s), program ${Math.round(programMs)}ms, analysis ${Math.round(performance.now() - analyzeStart)}ms.`,
   )
 
-  const files = program
-    .getSourceFiles()
-    .filter((file) => !program.isSourceFileDefaultLibrary(file))
-    .map((file) => path.resolve(file.fileName))
+  const RELATIVE_STYLESHEET_RE = /^\.{1,2}\/.*\.(?:css|scss|sass|less|pcss|styl)$/i
+  const files: string[] = []
+  const styleFiles: string[] = []
 
-  const packageJsons = entryPaths
-    .map((entryPath) =>
-      ts.findConfigFile(path.dirname(entryPath), ts.sys.fileExists, 'package.json'),
-    )
-    .filter((pkg): pkg is string => pkg !== undefined)
-    .map((pkg) => path.resolve(pkg))
+  for (const sf of program.getSourceFiles()) {
+    if (program.isSourceFileDefaultLibrary(sf)) {
+      continue
+    }
+
+    const resolvedFile = path.resolve(sf.fileName)
+    files.push(resolvedFile)
+
+    if (
+      program.isSourceFileFromExternalLibrary(sf) ||
+      resolvedFile.split(path.sep).includes('node_modules')
+    ) {
+      continue
+    }
+
+    const fileDir = path.dirname(resolvedFile)
+
+    for (const stmt of sf.statements) {
+      if (
+        (ts.isImportDeclaration(stmt) || ts.isExportDeclaration(stmt)) &&
+        stmt.moduleSpecifier &&
+        ts.isStringLiteral(stmt.moduleSpecifier)
+      ) {
+        const specPath = stmt.moduleSpecifier.text.split('?', 1)[0]
+
+        if (RELATIVE_STYLESHEET_RE.test(specPath)) {
+          const cssPath = path.resolve(fileDir, specPath)
+
+          if (ts.sys.fileExists(cssPath)) {
+            styleFiles.push(cssPath)
+          }
+        }
+      }
+    }
+  }
+
+  const packageJsonByDir = new Map<string, string | undefined>()
+  const packageJsons: string[] = []
+
+  for (const entryPath of entryPaths) {
+    const dir = path.dirname(entryPath)
+
+    if (!packageJsonByDir.has(dir)) {
+      packageJsonByDir.set(dir, ts.findConfigFile(dir, ts.sys.fileExists, 'package.json'))
+    }
+
+    const pkg = packageJsonByDir.get(dir)
+
+    if (pkg) {
+      packageJsons.push(path.resolve(pkg))
+    }
+  }
+
   const allFiles = [
     ...new Set([
       ...files,
@@ -203,6 +364,7 @@ export function introspect(options: {
       ...analysis.docFiles,
     ]),
   ]
+  const uniqueStyleFiles = [...new Set(styleFiles)]
 
   return {
     components,
@@ -210,6 +372,7 @@ export function introspect(options: {
     warnings: analysis.warnings,
     program,
     files: allFiles,
+    ...(uniqueStyleFiles.length > 0 ? { styleFiles: uniqueStyleFiles } : {}),
     ...(analysis.missingDocFiles && analysis.missingDocFiles.size > 0
       ? { missingFiles: [...analysis.missingDocFiles] }
       : {}),
@@ -226,16 +389,17 @@ export function watchableFiles(
   files: string[],
 ): string[] {
   const entryList = typeof entryOrEntries === 'string' ? [entryOrEntries] : entryOrEntries
+  const packageJsonByDir = new Map<string, string | undefined>()
   const packageRoots = [
     ...new Set(
       entryList.map((entry) => {
-        const packageJson = ts.findConfigFile(
-          path.dirname(entry),
-          ts.sys.fileExists,
-          'package.json',
-        )
+        const dir = path.dirname(entry)
 
-        return path.dirname(packageJson ?? entry)
+        if (!packageJsonByDir.has(dir)) {
+          packageJsonByDir.set(dir, ts.findConfigFile(dir, ts.sys.fileExists, 'package.json'))
+        }
+
+        return path.dirname(packageJsonByDir.get(dir) ?? entry)
       }),
     ),
   ]

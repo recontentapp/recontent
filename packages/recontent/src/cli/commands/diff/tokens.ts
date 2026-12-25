@@ -54,14 +54,19 @@ export type TokenDiff = {
 
 export function stableStringify(value: unknown): string {
   if (Array.isArray(value)) {
-    return `[${value.map(stableStringify).join(',')}]`
+    return `[${value.map((item) => (item === undefined ? 'null' : stableStringify(item))).join(',')}]`
   }
 
   if (value !== null && typeof value === 'object') {
-    const keys = Object.keys(value).toSorted()
-    const entries = keys.map(
-      (key) => `${JSON.stringify(key)}:${stableStringify((value as Record<string, unknown>)[key])}`,
-    )
+    const obj = value as Record<string, unknown>
+    const keys = Object.keys(obj).toSorted()
+    const entries: string[] = []
+
+    for (const key of keys) {
+      if (obj[key] !== undefined) {
+        entries.push(`${JSON.stringify(key)}:${stableStringify(obj[key])}`)
+      }
+    }
 
     return `{${entries.join(',')}}`
   }
