@@ -39,6 +39,18 @@
       "tools/oxlint-plugin.mjs"
     ]
   },
+  "forbid": [
+    {
+      "name": "core-edge-no-node-or-packages",
+      "message": "Edge/browser-safe @recontentapp/core entrypoint must not reach Node built-ins or external packages.",
+      "from": "packages/core/src/index.ts",
+      "to": {
+        "kind": ["builtin", "package"],
+        "reachable": true,
+        "typeOnly": false
+      }
+    }
+  ],
   "rules": {
     "orphan-modules": {
       "level": "error",

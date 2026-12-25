@@ -4,7 +4,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { toPosix } from './ds-identity.js'
-import { FileImportScan, scanFileImports } from './scan-imports.js'
+import { scanFileImports } from './extract-node.js'
+import { type FileImportScan } from './scan-imports.js'
 
 export type { FileImportScan } from './scan-imports.js'
 

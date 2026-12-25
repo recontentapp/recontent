@@ -26,11 +26,12 @@ export {
 } from './patterns/baseline.js'
 export {
   extractCompositionFromFiles,
+  isBarrelModuleSource,
   type ExtractCompositionTreeOptions,
   type ExtractionDiagnostics,
   type ExtractionResult,
-} from './patterns/extract/extract-tsx.js'
-export { isBarrelModuleSource, isLazyNonJsxModule } from './patterns/extract/scan-imports.js'
+} from './patterns/extract/extract-node.js'
+export { isLazyNonJsxModule } from './patterns/extract/scan-imports.js'
 export {
   loadImportEdgeCache,
   type FileImportScan,

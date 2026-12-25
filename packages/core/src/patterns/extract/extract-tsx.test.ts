@@ -16,8 +16,7 @@ import {
   isBarrelModuleSource,
   loadImportEdgeCache,
 } from '../../node.js'
-import { extractCompositionTreeFromTsx } from './extract-tsx.js'
-import { scanFileImports } from './scan-imports.js'
+import { extractCompositionTreeFromTsx, scanFileImports } from './extract-node.js'
 
 const tempDirs: string[] = []
 

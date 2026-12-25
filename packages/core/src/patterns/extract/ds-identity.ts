@@ -1,6 +1,42 @@
-import path from 'node:path'
-
 import { compareCodepoints } from '../spec/model.js'
+
+function posixBasename(p: string): string {
+  let end = p.length
+
+  while (end > 0 && p.charCodeAt(end - 1) === 47) {
+    end--
+  }
+
+  if (end === 0) {
+    return ''
+  }
+
+  const slash = p.lastIndexOf('/', end - 1)
+
+  return slash === -1 ? p.slice(0, end) : p.slice(slash + 1, end)
+}
+
+function posixDirname(p: string): string {
+  let end = p.length
+
+  while (end > 1 && p.charCodeAt(end - 1) === 47) {
+    end--
+  }
+
+  const slash = p.lastIndexOf('/', end - 1)
+
+  if (slash === -1) {
+    return '.'
+  }
+
+  let dirEnd = slash
+
+  while (dirEnd > 1 && p.charCodeAt(dirEnd - 1) === 47) {
+    dirEnd--
+  }
+
+  return dirEnd === 0 ? '/' : p.slice(0, dirEnd)
+}
 
 export type DsComponentImport = {
   /** Component name (e.g. "Button", "Modal"). */
@@ -191,10 +227,10 @@ export function createDsIdentityCatalog(options: {
 
       set.add(item.component)
 
-      const parentDir = path.posix.dirname(base)
+      const parentDir = posixDirname(base)
       const rootName = item.component.split('.')[0]
 
-      if (parentDir && parentDir !== '.' && path.posix.basename(parentDir) === rootName) {
+      if (parentDir && parentDir !== '.' && posixBasename(parentDir) === rootName) {
         dsComponentDirToDefault.set(parentDir, rootName)
         let dirSet = dsComponentDirToComponentsSet.get(parentDir)
 
@@ -218,7 +254,7 @@ export function createDsIdentityCatalog(options: {
         exactComponentImportMap.set(key, sorted[0])
       }
     } else {
-      const specBase = path.posix.basename(stripModuleExt(specifier))
+      const specBase = posixBasename(stripModuleExt(specifier))
       const hasBare = sorted.some((c) => !c.includes('.'))
 
       if (comps.has(specBase)) {
@@ -247,7 +283,7 @@ export function createDsIdentityCatalog(options: {
   for (const [base, comps] of dsSourceBasenameToComponentsSet) {
     const sorted = [...comps].toSorted((a, b) => a.length - b.length || compareCodepoints(a, b))
     dsSourceBasenameToComponents.set(base, sorted)
-    const baseName = path.posix.basename(base)
+    const baseName = posixBasename(base)
     const hasBare = sorted.some((c) => !c.includes('.'))
     const defaultComp = comps.has(baseName)
       ? baseName

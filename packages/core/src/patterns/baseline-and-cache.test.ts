@@ -19,7 +19,7 @@ import {
   readBaseline,
   writeBaseline,
 } from '../node.js'
-import { scanFileImports } from './extract/scan-imports.js'
+import { scanFileImports } from './extract/extract-node.js'
 
 const tempDirs: string[] = []
 

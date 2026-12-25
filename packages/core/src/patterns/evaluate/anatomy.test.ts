@@ -8,7 +8,7 @@ import {
   type CompositionNode,
 } from '../../index.js'
 import { extractCompositionFromFiles } from '../../node.js'
-import { extractCompositionTreeFromTsx } from '../extract/extract-tsx.js'
+import { extractCompositionTreeFromTsx } from '../extract/extract-node.js'
 import { matchesSelector } from '../spec/selector.js'
 import { validatePatternSpec } from '../spec/validate.js'
 
