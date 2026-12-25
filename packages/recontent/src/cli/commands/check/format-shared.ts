@@ -6,6 +6,8 @@ import { ExtractionDiagnostics } from '@recontentapp/core/node'
 import { plural } from '../../utils/format.js'
 import { toPosix } from '../../utils/paths.js'
 
+export const CHECK_SCHEMA_VERSION = '1'
+
 export type CheckFormat = 'text' | 'summary' | 'json' | 'sarif'
 export const CHECK_FORMATS: CheckFormat[] = ['text', 'summary', 'json', 'sarif']
 
@@ -156,7 +158,11 @@ export function formatRuleCountLabel(ruleCount: number, anatomyRuleCount = 0): s
 }
 
 export function formatCheckErrorJson(message: string): string {
-  return JSON.stringify({ kind: 'error', errors: [{ message }] }, null, 2)
+  return JSON.stringify(
+    { schemaVersion: CHECK_SCHEMA_VERSION, kind: 'error', errors: [{ message }] },
+    null,
+    2,
+  )
 }
 
 export function emitCheckError(format: CheckFormat, message: string, exitCode = 2): void {

@@ -42,7 +42,10 @@ export function closestMatches(input: string, candidates: Iterable<string>): str
   }
 
   return scored
-    .toSorted((a, b) => a.score - b.score || a.candidate.localeCompare(b.candidate))
+    .toSorted(
+      (a, b) =>
+        a.score - b.score || (a.candidate < b.candidate ? -1 : a.candidate > b.candidate ? 1 : 0),
+    )
     .slice(0, 3)
     .map(({ candidate }) => candidate)
 }

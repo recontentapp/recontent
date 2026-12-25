@@ -26,8 +26,10 @@ describe('renderProjectSkill & writeProjectSkill', () => {
     expect(producer).toMatch(/^---\nname: recontent\n/)
     expect(producer).toContain('Read `docs/DESIGN.md` first')
     expect(producer).toContain('recontent inspect components <Name>')
-    expect(producer).toContain('Exit code 2')
-    expect(producer).toContain('Exit code 1')
+    expect(producer).toContain('`recontent inspect` exit code 2')
+    expect(producer).toContain('`recontent inspect` exit code 1')
+    expect(producer).toContain('`recontent check` exit code 1')
+    expect(producer).toContain('`recontent check` exit code 2')
     expect(producer).toContain('recontent build')
     expect(producer).not.toContain('get_design_system_overview')
 

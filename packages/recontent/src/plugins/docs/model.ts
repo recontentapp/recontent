@@ -1,6 +1,7 @@
 import {
   ComponentInfo,
   GuideInfo,
+  PatternSeverityOverride,
   PatternSpec,
   buildToken,
   deprecation,
@@ -33,6 +34,7 @@ export type DocsModel = {
   components: ComponentInfo[]
   guides: GuideInfo[]
   patterns: PatternSpec[]
+  patternOverrides?: Readonly<Record<string, PatternSeverityOverride>>
 }
 
 export function buildDocsModel(ctx: PluginContext, title: string): DocsModel {
@@ -81,5 +83,6 @@ export function buildDocsModel(ctx: PluginContext, title: string): DocsModel {
     components: ctx.components ?? [],
     guides: ctx.guides ?? [],
     patterns: ctx.patterns ?? [],
+    ...(ctx.patternConfig?.overrides ? { patternOverrides: ctx.patternConfig.overrides } : {}),
   }
 }

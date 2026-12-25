@@ -126,7 +126,7 @@ export function parseIgnoreDirectivesFromComments(
 }
 
 /**
- * Extracts `/* ... *\/` comments from CSS source for inline ignore directive parsing.
+ * Extracts `/* ... *\/` and `// ...` (SCSS/Sass/Less) comments from CSS source for inline ignore directive parsing.
  */
 export function extractCssComments(css: string): CommentLike[] {
   const comments: CommentLike[] = []
@@ -156,6 +156,38 @@ export function extractCssComments(css: string): CommentLike[] {
       continue
     }
 
+    // Skip unquoted url(...) values so `url(https://...)` or `url(//cdn...)` isn't parsed as a `//` comment.
+    if (
+      (ch === 'u' || ch === 'U') &&
+      (i === 0 || !/[a-zA-Z0-9_-]/.test(css[i - 1])) &&
+      (css[i + 1] === 'r' || css[i + 1] === 'R') &&
+      (css[i + 2] === 'l' || css[i + 2] === 'L') &&
+      css[i + 3] === '('
+    ) {
+      let j = i + 4
+
+      while (
+        j < css.length &&
+        (css[j] === ' ' || css[j] === '\t' || css[j] === '\n' || css[j] === '\r')
+      ) {
+        j++
+      }
+
+      if (j < css.length && css[j] !== '"' && css[j] !== "'") {
+        while (j < css.length && css[j] !== ')') {
+          if (css[j] === '\\') {
+            j += 2
+            continue
+          }
+
+          j++
+        }
+
+        i = j < css.length ? j + 1 : j
+        continue
+      }
+    }
+
     if (ch === '/' && css[i + 1] === '*') {
       const end = css.indexOf('*/', i + 2)
       const closePos = end === -1 ? css.length : end + 2
@@ -166,6 +198,20 @@ export function extractCssComments(css: string): CommentLike[] {
         end: closePos,
       })
       i = closePos
+    } else if (ch === '/' && css[i + 1] === '/' && (i === 0 || css[i - 1] !== ':')) {
+      let end = i + 2
+
+      while (end < css.length && css[end] !== '\n' && css[end] !== '\r') {
+        end++
+      }
+
+      comments.push({
+        type: 'Line',
+        value: css.slice(i + 2, end),
+        start: i,
+        end,
+      })
+      i = end
     } else {
       i++
     }
@@ -255,7 +301,12 @@ export function applyInlineIgnores(options: {
   let suppressedCount = 0
 
   for (const finding of findings) {
-    const fileIndex = finding.file ? indexByFile.get(finding.file) : undefined
+    const parsedLoc =
+      finding.file === undefined || finding.line === undefined
+        ? parseSourceLoc(finding.sourceLoc)
+        : undefined
+    const findingFile = finding.file ?? parsedLoc?.file
+    const fileIndex = findingFile ? indexByFile.get(findingFile) : undefined
 
     if (!fileIndex) {
       activeFindings.push(finding)
@@ -276,7 +327,7 @@ export function applyInlineIgnores(options: {
     }
 
     if (!matchedDirective) {
-      const findingLine = finding.line ?? parseSourceLoc(finding.sourceLoc).line
+      const findingLine = finding.line ?? parsedLoc?.line
 
       if (findingLine !== undefined) {
         const lineDirectives = fileIndex.byTargetLine.get(findingLine)
@@ -347,10 +398,13 @@ export function applyInlineIgnores(options: {
       const baseKeyBody = `${directive.kind}:${ruleListKey}#${sigOcc}`
 
       // Check for unknown rule IDs if knownRuleIds is provided
+      let unknownRuleSet: Set<string> | undefined
+
       if (knownRuleIds && directive.rules.length > 0) {
         const unknownRules = directive.rules.filter((r) => !knownRuleIds.has(r))
 
         if (unknownRules.length > 0) {
+          unknownRuleSet = new Set(unknownRules)
           unusedDirectiveFindings.push({
             id: `unused-directive:${directive.file}:${directive.line}${idDisambig}:unknown`,
             baselineKey: `recontent/unused-ignore-directive:${encodedFile}:${baseKeyBody}-unknown`,
@@ -364,7 +418,6 @@ export function applyInlineIgnores(options: {
             column: col,
             file: directive.file,
           })
-          continue
         }
       }
 
@@ -388,7 +441,10 @@ export function applyInlineIgnores(options: {
       } else {
         const usedRules = usedRulesByDirective.get(directive)
         const unusedRules = directive.rules.filter(
-          (r) => (!activeRuleIds || activeRuleIds.has(r)) && !usedRules?.has(r),
+          (r) =>
+            !unknownRuleSet?.has(r) &&
+            (!activeRuleIds || activeRuleIds.has(r)) &&
+            !usedRules?.has(r),
         )
 
         if (unusedRules.length > 0) {

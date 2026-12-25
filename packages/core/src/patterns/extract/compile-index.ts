@@ -512,6 +512,20 @@ export function indexModuleDeclarations(options: {
       compoundTargetNames.add(op.targetName)
     }
 
+    // Propagate compoundTargetNames through wrapper/alias chains (e.g. `const Alias = memo(Wrapper)`).
+    let addedCompoundAlias = true
+
+    while (addedCompoundAlias) {
+      addedCompoundAlias = false
+
+      for (const alias of deferredAssignAliases) {
+        if (!compoundTargetNames.has(alias.name) && compoundTargetNames.has(alias.targetName)) {
+          compoundTargetNames.add(alias.name)
+          addedCompoundAlias = true
+        }
+      }
+    }
+
     function getOrCreateMembers(targetName: string): CompoundMembers {
       let entry = compoundMembers.get(targetName)
 
@@ -536,6 +550,14 @@ export function indexModuleDeclarations(options: {
       }
 
       const { root, subPath } = dotted
+
+      if (compoundTargetNames.has(root)) {
+        return {
+          kind: 'local-def',
+          name: root,
+          ...(subPath ? { subPath } : {}),
+        }
+      }
 
       if (imports.dsNamespaces.has(root)) {
         return subPath ? { kind: 'ds', component: subPath } : undefined
@@ -567,7 +589,7 @@ export function indexModuleDeclarations(options: {
         return { kind: 'local-ns', file: localNsFile, exportName: subPath ?? '' }
       }
 
-      const targetKey = compoundTargetNames.has(root) ? root : (localDefAliases.get(root) ?? root)
+      const targetKey = localDefAliases.get(root) ?? root
 
       if (rawDefs.has(targetKey) || compoundTargetNames.has(targetKey)) {
         return {
@@ -639,6 +661,20 @@ export function indexModuleDeclarations(options: {
 
       const entry = getOrCreateMembers(op.targetName)
       entry.props.set(op.propPath, ref)
+    }
+
+    // Propagate compound members to plain/wrapper aliases (`const Alias = memo(Wrapper)`)
+    for (const alias of deferredAssignAliases) {
+      if (alias.assignSources || !compoundTargetNames.has(alias.targetName)) {
+        continue
+      }
+
+      const ref = resolveExprToCompoundRef({ type: 'Identifier', name: alias.targetName })
+
+      if (ref) {
+        const entry = getOrCreateMembers(alias.name)
+        entry.spreads.push(ref)
+      }
     }
 
     for (const [key, entry] of compoundMembers) {
@@ -852,13 +888,12 @@ export function findVarEntry(
 }
 
 /**
- * Collects function-hoisted `FunctionDeclaration`s and `var` declarations across a function body,
- * and records re-assignments into matching hoisted/block entries when walking blocks.
+ * Collects block-scoped `FunctionDeclaration`s and `let`/`const` declarations for a statement list
+ * (`var` declarations are pre-collected into `hoistedVars`/`hoistedHelpers` across the function body,
+ * and assignments are recorded once in the expression compiler's lexical scope pass).
  */
 export function collectBlockLocalJsxVars(
   statements: readonly AstNode[],
-  hoistedVars: Map<string, LocalJsxVarEntry>,
-  hoistedHelpers: Map<string, AstNode>,
   parentCtx: LocalJsxVarContext | undefined,
 ): LocalJsxVarContext | undefined {
   const vars = new Map<string, LocalJsxVarEntry>()
@@ -877,10 +912,7 @@ export function collectBlockLocalJsxVars(
       continue
     }
 
-    if (stmt.type === 'VariableDeclaration') {
-      const targetVars = stmt.kind === 'var' ? hoistedVars : vars
-      const targetHelpers = stmt.kind === 'var' ? hoistedHelpers : helperFns
-
+    if (stmt.type === 'VariableDeclaration' && stmt.kind !== 'var') {
       for (const decl of stmt.declarations ?? []) {
         if (decl.id?.type !== 'Identifier') {
           continue
@@ -891,11 +923,11 @@ export function collectBlockLocalJsxVars(
         const helperFn = unwrapRenderHelperFn(init)
 
         if (helperFn) {
-          targetHelpers.set(name, helperFn)
+          helperFns.set(name, helperFn)
           continue
         }
 
-        let entry = targetVars.get(name)
+        let entry = vars.get(name)
 
         if (!entry) {
           entry = {
@@ -903,58 +935,28 @@ export function collectBlockLocalJsxVars(
             hasEmptyInitOrAssign: false,
             firstOffset: decl.start ?? stmt.start ?? 0,
           }
-          targetVars.set(name, entry)
+          vars.set(name, entry)
         }
 
         if (!init || isNullishLiteral(init)) {
           entry.hasEmptyInitOrAssign = true
-        } else {
+        } else if (!entry.exprs.includes(init)) {
           entry.exprs.push(init)
         }
       }
     }
   }
 
-  const blockCtx: LocalJsxVarContext | undefined =
-    vars.size > 0 || helperFns.size > 0
-      ? {
-          vars,
-          helperFns,
-          compiled: new Map(),
-          compiling: new Set(),
-          compilingHelpers: new Set(),
-          parent: parentCtx,
-        }
-      : parentCtx
-
-  // Record direct re-assignments to visible `let`/`var` entries in this block or outer scopes
-  for (const stmt of statements) {
-    if (stmt?.type !== 'ExpressionStatement') {
-      continue
-    }
-
-    const expr = unwrapExpression(stmt.expression)
-
-    if (
-      expr?.type === 'AssignmentExpression' &&
-      expr.operator === '=' &&
-      expr.left?.type === 'Identifier'
-    ) {
-      const entry = findVarEntry(expr.left.name, blockCtx)
-
-      if (entry) {
-        const rhs = unwrapExpression(expr.right)
-
-        if (!rhs || isNullishLiteral(rhs)) {
-          entry.hasEmptyInitOrAssign = true
-        } else if (!unwrapRenderHelperFn(rhs)) {
-          entry.exprs.push(rhs)
-        }
+  return vars.size > 0 || helperFns.size > 0
+    ? {
+        vars,
+        helperFns,
+        compiled: new Map(),
+        compiling: new Set(),
+        compilingHelpers: new Set(),
+        parent: parentCtx,
       }
-    }
-  }
-
-  return blockCtx
+    : parentCtx
 }
 
 export function hasLocalJsxVar(name: string, ctx: LocalJsxVarContext | undefined): boolean {

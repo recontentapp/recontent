@@ -1,0 +1,112 @@
+---
+title: 'check'
+description: 'Check TSX, JSX, CSS, and Vanilla Extract files against composition patterns, anatomies, and design tokens.'
+---
+
+# check
+
+`recontent check` statically checks UI files against the composition patterns, anatomies, and tokens defined in `recontent.config.ts` or a published snapshot (`--from`).
+
+```bash
+recontent check [paths...] [--from <package|file>] [--format <format>] [--fail-on <level>] [--affected [git-ref]]
+```
+
+Supports the [global options](/cli#global-options) `-c`, `--cwd`, and `--log-level`. See [Defining patterns](/guides/patterns) and [Checking UI conformance](/guides/conformance) for walkthroughs.
+
+## Arguments and options
+
+| Option                                      | Default | Description                                                                                                                              |
+| ------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `[paths...]`                                | project | Files or directories to check relative to `--cwd`. Defaults to the config root (or `--cwd` with `--from`).                               |
+| `--from <package\|file>`                    | none    | Check against a published snapshot package or file instead of a config file. Conflicts with `-c/--config`.                               |
+| `--format <format>`                         | `text`  | Output format: `text`, `summary`, `json`, or `sarif`.                                                                                    |
+| `--fail-on <level>`                         | `error` | Minimum severity that triggers exit `1`: `error`, `warning`, or `info`.                                                                  |
+| `--max-warnings <n>`                        | none    | Exit `1` when warning count exceeds non-negative integer `n`.                                                                            |
+| `--quiet`                                   | `false` | Hide warnings and info findings from output (they still count toward `--fail-on` and `--max-warnings`).                                  |
+| `--ignore-pattern <glob>`                   | none    | Repeatable glob pattern anchored to `--cwd` to exclude files. Supports `!` negation.                                                     |
+| `--pattern <id>`                            | none    | Repeatable pattern ID filter. Unknown IDs exit `2` with close suggestions.                                                               |
+| `--rule <id>`                               | none    | Repeatable rule filter (`ruleId` or `patternId/ruleId`, including synthetic `anatomy` and `anatomy-owned`).                              |
+| `--baseline <file>`                         | none    | Suppress violations listed in a baseline file.                                                                                           |
+| `--write-baseline <file>`                   | none    | Write current violations to a baseline file. Conflicts with `--baseline`, `--prune-baseline`, `--affected`, `--quiet`, `--format sarif`. |
+| `--prune-baseline <file>`                   | none    | Remove stale in-scope entries from an existing baseline file. Same conflicts as `--write-baseline`.                                      |
+| `--fail-on-stale-baseline`                  | `false` | Exit `1` when `--baseline` contains stale entries. Requires `--baseline`.                                                                |
+| `--report-unused-ignore-directives [level]` | `off`   | Report unused or unknown inline ignore directives as `warning` (default when flag is present) or `error`.                                |
+| `--affected [git-ref]`                      | none    | Evaluate the full import graph and report findings affected by git changes since `git-ref` (default `HEAD`).                             |
+| `--affected-files <file>`                   | none    | Repeatable changed seed files evaluated with the full import graph. Conflicts with `--affected`.                                         |
+| `--stats`                                   | `false` | Print file counts, inlining diagnostics, and per-phase timings (`stderr` in `text`, embedded in `json`/`sarif`).                         |
+| `--explain`                                 | `false` | Print each finding's structural tree path in `text` output.                                                                              |
+| `--no-cache`                                | `false` | Disable the introspection cache and `.recontent/import-edges.json`. Allowed alongside `--from`.                                          |
+
+## Checked files and ignore precedence
+
+`recontent check` inspects `.tsx`, `.jsx`, `.css`, and `.css.ts` files (and parses `.ts`/`.js` barrels lazily for cross-file resolution). It always skips `node_modules`, `.git`, `.recontent`, `dist`, `storybook-static`, and dot-prefixed directories.
+
+Ignore rules apply in layers from lowest to highest priority:
+
+1. Nested `.gitignore` files from the git root down to each directory.
+2. Default design system source exclusions (the introspected DS source files and directories).
+3. `patterns.ignorePatterns` from the config file or snapshot.
+4. CLI `--ignore-pattern` flags (supports `!` negation to re-include paths).
+
+When checking via `--from <package>` (an npm package name), Recontent skips design system source directory exclusions and applies only `ignorePatterns`, `.gitignore`, and CLI flags.
+
+## Output formats
+
+### `text` (default)
+
+Prints compiler-style code snippets, related locations, cross-file call chains, fix suggestions, and a summary footer:
+
+```text
+warning[raw-html-guardrails/no-raw-html-controls]: Use design system components instead of raw <button> elements.
+  --> src/App.tsx:73:17
+    |
+ 73 |                 <button
+    |                 ^^^^^^^
+    = help: Use <Button> instead.
+
+⚠ 3 problems (0 errors, 3 warnings) in 3 files — 5 patterns, 14 rules + 2 anatomy, 40% DS coverage (133ms)
+```
+
+### `summary`
+
+Prints a rule-by-rule breakdown table followed by file counts, timings, and DS coverage:
+
+```text
+Rule                                      Severity  Count  Files
+----------------------------------------  --------  -----  -----
+raw-html-guardrails/no-raw-html-controls  warning       3      1
+
+Files: 3 parsed, 0 skipped, 13 ignored (3 collected)
+Ignored directories: 1
+Skipped dot directories: 1 (.storybook)
+Inlined nodes: 1 / 1,000,000
+Timings: config 45ms, introspection 2ms (cached), collect 2ms, cache 31ms, extract 11ms, evaluate 5ms
+DS coverage: 40% — 5 patterns, 14 rules + 2 anatomy (96ms)
+```
+
+### `json`
+
+Prints a single self-contained JSON document to **stdout** matching the envelope convention of `inspect` and `diff` (`schemaVersion: "1"`):
+
+| Action             | JSON document                                                                                                                                                    |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Normal check       | `{ schemaVersion: "1", kind: "check", findings, counts, coverage, dsCoveragePct, matchedPatterns, ..., warnings?, baselinedCount?, staleBaselineKeys?, stats? }` |
+| `--write-baseline` | `{ schemaVersion: "1", kind: "baseline-written", baseline, count }`                                                                                              |
+| `--prune-baseline` | `{ schemaVersion: "1", kind: "baseline-pruned", baseline, removedCount, remainingCount }`                                                                        |
+| Errors             | `{ schemaVersion: "1", kind: "error", errors: [{ message }] }`                                                                                                   |
+
+### `sarif`
+
+Prints a SARIF 2.1.0 log with RFC 3986 encoded repo-root-relative URIs, canonical rule descriptors, structural and baseline fingerprints (`recontent/structural/v1`, `recontent/baseline/v1`), related locations, and fix metadata.
+
+## Exit codes
+
+| Code | Meaning                                                                                                                                       |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | Clean run (no violations meeting `--fail-on` / `--max-warnings` / `--fail-on-stale-baseline`), or baseline mutation succeeded.                |
+| `1`  | Conformance violations met `--fail-on` or `--max-warnings`, or `--fail-on-stale-baseline` detected stale baseline entries.                    |
+| `2`  | Usage or environment error: invalid flags, missing config or snapshot, unreadable baseline, invalid git ref, or unknown `--pattern`/`--rule`. |
+
+:::note
+`recontent check` uses exit `1` for conformance findings and exit `2` for usage or configuration errors, matching standard linter conventions. This differs from [`recontent inspect`](/cli/inspect), where exit `2` means no match.
+:::

@@ -2,6 +2,7 @@ import path from 'node:path'
 
 import ts from 'typescript'
 
+import { compareCodepoints } from '../patterns/spec/model.js'
 import { Analysis, resolveAlias } from './analysis.js'
 import { InheritedProps } from './model.js'
 import { declarationOf, isExternal, literalValues, packageOf } from './type-text.js'
@@ -26,28 +27,47 @@ function ancestorsOf(
   checker: ts.TypeChecker,
   symbol: ts.Symbol,
   cache?: Map<ts.Symbol, Set<ts.Symbol>>,
-  seen = new Set<ts.Symbol>(),
+  visiting = new Set<ts.Symbol>(),
 ): Set<ts.Symbol> {
-  if (seen.size === 0 && cache?.has(symbol)) {
-    return cache.get(symbol)!
+  const cached = cache?.get(symbol)
+
+  if (cached) {
+    return cached
   }
 
+  if (visiting.has(symbol)) {
+    return new Set()
+  }
+
+  visiting.add(symbol)
+  const result = new Set<ts.Symbol>()
   const declared = checker.getDeclaredTypeOfSymbol(symbol)
 
   if (declared.isClassOrInterface()) {
     for (const base of checker.getBaseTypes(declared)) {
-      if (base.symbol && !seen.has(base.symbol)) {
-        seen.add(base.symbol)
-        ancestorsOf(checker, base.symbol, undefined, seen)
+      if (!base.symbol) {
+        continue
+      }
+
+      result.add(base.symbol)
+
+      for (const ancestor of ancestorsOf(checker, base.symbol, cache, visiting)) {
+        result.add(ancestor)
       }
     }
   }
 
+  visiting.delete(symbol)
+
   if (cache) {
-    cache.set(symbol, seen)
+    cache.set(symbol, result)
   }
 
-  return seen
+  return result
+}
+
+function compareOrigins(a: Pick<Origin, 'name' | 'package'>, b: Pick<Origin, 'name' | 'package'>) {
+  return compareCodepoints(a.name, b.name) || compareCodepoints(a.package ?? '', b.package ?? '')
 }
 
 /**
@@ -88,28 +108,46 @@ export function groupInherited(analysis: Analysis, symbols: ts.Symbol[]): Inheri
     }
   }
 
-  const all = [...origins.values()]
-  const ancestors = new Map(
-    all.map((origin) => [
-      origin,
-      origin.symbol ? ancestorsOf(checker, origin.symbol, analysis.ancestorsCache) : new Set(),
-    ]),
-  )
-  const baseOrigins = new Set<Origin>()
+  const all = [...origins.values()].toSorted(compareOrigins)
+  const ancestors = new Map<Origin, Set<ts.Symbol>>()
+  const strictAncestorSymbols = new Set<ts.Symbol>()
 
   for (const origin of all) {
-    if (
-      origin.symbol &&
-      all.some((other) => other !== origin && ancestors.get(other)!.has(origin.symbol!))
-    ) {
-      baseOrigins.add(origin)
+    const set = origin.symbol
+      ? ancestorsOf(checker, origin.symbol, analysis.ancestorsCache)
+      : new Set<ts.Symbol>()
+    ancestors.set(origin, set)
+
+    for (const ancestorSym of set) {
+      if (ancestorSym !== origin.symbol) {
+        strictAncestorSymbols.add(ancestorSym)
+      }
     }
   }
 
-  const roots = all.filter((origin) => !baseOrigins.has(origin))
+  const roots: Origin[] = []
+  const baseOrigins: Origin[] = []
+
+  for (const origin of all) {
+    if (origin.symbol && strictAncestorSymbols.has(origin.symbol)) {
+      baseOrigins.push(origin)
+    } else {
+      roots.push(origin)
+    }
+  }
+
+  const rootByAncestor = new Map<ts.Symbol, Origin>()
+
+  for (const root of roots) {
+    for (const ancestorSym of ancestors.get(root)!) {
+      if (!rootByAncestor.has(ancestorSym)) {
+        rootByAncestor.set(ancestorSym, root)
+      }
+    }
+  }
 
   for (const origin of baseOrigins) {
-    const root = roots.find((candidate) => ancestors.get(candidate)!.has(origin.symbol!))
+    const root = origin.symbol ? rootByAncestor.get(origin.symbol) : undefined
 
     if (root) {
       root.props.push(...origin.props)
@@ -118,13 +156,11 @@ export function groupInherited(analysis: Analysis, symbols: ts.Symbol[]): Inheri
     }
   }
 
-  return roots
-    .map(({ name, package: pkg, props }) => ({
-      name,
-      ...(pkg ? { package: pkg } : {}),
-      props: props.toSorted((a, b) => a.localeCompare(b)),
-    }))
-    .toSorted((a, b) => a.name.localeCompare(b.name))
+  return roots.toSorted(compareOrigins).map(({ name, package: pkg, props }) => ({
+    name,
+    ...(pkg ? { package: pkg } : {}),
+    props: props.toSorted((a, b) => a.localeCompare(b)),
+  }))
 }
 
 /** Library wrappers that keep the keys of their first argument as they are, or narrow them. */
@@ -135,6 +171,8 @@ const TRANSPARENT = new Set([
   'PropsWithoutRef',
   'PropsWithChildren',
   'PropsWithRef',
+  'ComponentPropsWithoutRef',
+  'ComponentPropsWithRef',
   'Omit',
 ])
 
@@ -214,9 +252,15 @@ function pickedKeysForType(analysis: Analysis, rootType: ts.Type): Set<string> {
       } else if (TRANSPARENT.has(symbol.name) && args[0]) {
         fromNode(args[0])
       }
-    } else if (!seen.has(symbol)) {
-      seen.add(symbol)
-      fromDeclarations(symbol)
+    } else {
+      if (!seen.has(symbol)) {
+        seen.add(symbol)
+        fromDeclarations(symbol)
+      }
+
+      for (const arg of node.typeArguments ?? []) {
+        fromNode(arg)
+      }
     }
   }
 
@@ -240,11 +284,22 @@ function pickedKeysForType(analysis: Analysis, rootType: ts.Type): Set<string> {
       } else {
         // The alias hides what it is made of, so read it as written.
         fromDeclarations(alias)
+
+        for (const arg of type.aliasTypeArguments ?? []) {
+          fromType(arg)
+        }
       }
     } else if (type.isUnionOrIntersection()) {
       type.types.forEach(fromType)
     } else if (type.symbol && !isLibrary(type.symbol)) {
       fromDeclarations(type.symbol)
+
+      if (
+        type.flags & ts.TypeFlags.Object &&
+        (type as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference
+      ) {
+        checker.getTypeArguments(type as ts.TypeReference).forEach(fromType)
+      }
     }
   }
 

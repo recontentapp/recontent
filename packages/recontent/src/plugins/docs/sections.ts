@@ -1,8 +1,13 @@
 import {
   formatAnatomySummary,
+  hasOwnedAnatomyChildren,
   propCount,
+  resolveEffectiveAnatomyOwnedSeverity,
+  resolveEffectiveAnatomySeverity,
+  resolveEffectiveRuleSeverity,
   ComponentInfo,
   GuideInfo,
+  PatternSeverityOverride,
   PatternSpec,
   PropInfo,
   DocToken,
@@ -262,7 +267,11 @@ export function patternCardHtml(pattern: PatternSpec): string {
   return `<a class="comp-card" href="#${id}" data-goto="${id}"><strong><span class="comp-name">${escapeHtml(pattern.name)}</span>${statusBadge}</strong>${pattern.description ? `<span>${escapeHtml(pattern.description)}</span>` : ''}</a>`
 }
 
-export function patternHtml(pattern: PatternSpec, knownComponents: ReadonlySet<string>): string {
+export function patternHtml(
+  pattern: PatternSpec,
+  knownComponents: ReadonlySet<string>,
+  overrides?: Readonly<Record<string, PatternSeverityOverride>>,
+): string {
   const id = patternId(pattern.id)
   const crumb = `<a class="crumb" href="#patterns-overview" data-goto="patterns-overview">Patterns</a>${pattern.category ? ` / ${escapeHtml(pattern.category)}` : ''}`
   const statusBadge =
@@ -274,15 +283,35 @@ export function patternHtml(pattern: PatternSpec, knownComponents: ReadonlySet<s
     ...(pattern.category ? [`<span class="tag">${escapeHtml(pattern.category)}</span>`] : []),
   ]
 
+  let anatomyEnforcementNote = ''
+
+  if (pattern.anatomy) {
+    const effectiveAnatomy = resolveEffectiveAnatomySeverity(pattern, overrides)
+    const hasOwned = hasOwnedAnatomyChildren(pattern.anatomy)
+    const effectiveOwned = hasOwned
+      ? resolveEffectiveAnatomyOwnedSeverity(pattern, overrides)
+      : 'off'
+
+    if (
+      effectiveAnatomy !== 'off' &&
+      effectiveOwned !== 'off' &&
+      effectiveOwned !== effectiveAnatomy
+    ) {
+      anatomyEnforcementNote = `Enforced as <code>${escapeHtml(effectiveAnatomy)}</code> (owned children as <code>${escapeHtml(effectiveOwned)}</code>).`
+    } else if (effectiveAnatomy !== 'off') {
+      anatomyEnforcementNote = `Enforced as <code>${escapeHtml(effectiveAnatomy)}</code>.`
+    } else if (effectiveOwned !== 'off') {
+      anatomyEnforcementNote = `Descriptive anatomy; owned children enforced as <code>${escapeHtml(effectiveOwned)}</code>.`
+    } else {
+      anatomyEnforcementNote = 'Descriptive only (not enforced).'
+    }
+  }
+
   const anatomySection = pattern.anatomy
     ? `<div class="comp-section">
     <h4>Anatomy</h4>
     <pre><code>${escapeHtml(formatAnatomySummary(pattern.anatomy))}</code></pre>
-    <p class="lead">${
-      pattern.anatomy.severity && pattern.anatomy.severity !== 'off'
-        ? `Enforced as <code>${escapeHtml(pattern.anatomy.severity)}</code>.`
-        : 'Descriptive only (not enforced).'
-    }</p>
+    <p class="lead">${anatomyEnforcementNote}</p>
   </div>`
     : ''
 
@@ -314,17 +343,29 @@ export function patternHtml(pattern: PatternSpec, knownComponents: ReadonlySet<s
   </div>`
       : ''
 
+  const activeRules = pattern.rules
+    .map((rule) => ({
+      rule,
+      effectiveSeverity: resolveEffectiveRuleSeverity(
+        overrides,
+        pattern.id,
+        rule.id,
+        rule.severity,
+      ),
+    }))
+    .filter((entry) => entry.effectiveSeverity !== 'off')
+
   const rulesSection =
-    pattern.rules.length > 0
+    activeRules.length > 0
       ? `<div class="comp-section">
     <h4>Rules</h4>
     <div class="list"><table class="props rules">
       <thead><tr><th>Rule</th><th>Severity</th><th>Message</th><th>Suggestion</th></tr></thead>
-      <tbody>${pattern.rules
+      <tbody>${activeRules
         .map(
-          (rule) => `<tr>
+          ({ rule, effectiveSeverity }) => `<tr>
         <td><code>${escapeHtml(rule.id)}</code></td>
-        <td><span class="${rule.severity === 'error' ? 'capsule' : 'pill'}">${escapeHtml(rule.severity)}</span></td>
+        <td><span class="${effectiveSeverity === 'error' ? 'capsule' : 'pill'}">${escapeHtml(effectiveSeverity)}</span></td>
         <td>${escapeHtml(rule.message)}</td>
         <td>${rule.suggestion ? escapeHtml(rule.suggestion) : ''}</td>
       </tr>`,

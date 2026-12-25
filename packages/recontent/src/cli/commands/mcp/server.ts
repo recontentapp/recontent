@@ -179,7 +179,7 @@ const checkUiInputSchema = z
       .min(1)
       .optional()
       .describe(
-        'Workspace-relative file or directory paths to check on disk using the full import graph.',
+        'Workspace-relative file or directory paths to check on disk (resolves local helper imports within the selected paths and workspace, without reverse-caller expansion across unrelated files).',
       ),
     pattern: z
       .array(z.string().min(1))

@@ -23,6 +23,11 @@ import {
 import { MAX_RELATED_LOCS, extractFileFromSourceLoc, nodeLabel } from './findings.js'
 import { SlotCallerScope, hasUnknownSubtree } from './tree-queries.js'
 
+export type AnatomyBranchCacheEntry = {
+  unkeyed?: CompositionNode[][]
+  byAnatomy?: WeakMap<object, CompositionNode[][]>
+}
+
 export type CompiledAnatomyNode = {
   raw: PatternNode
   selector: CompiledSelector
@@ -355,89 +360,123 @@ export function expandListBranches(
   excludePropSlots = false,
   unwrapMatcher?: NameMatcher,
   stopUnwrap?: (node: CompositionNode) => boolean,
+  nodeCache = new WeakMap<CompositionNode, CompositionNode[][]>(),
 ): CompositionNode[][] {
-  let acc: CompositionNode[][] = [[]]
-
-  function appendItem(item: CompositionNode): void {
-    if (excludePropSlots && item.propSlot !== undefined) {
-      return
+  function mergeExpansions(
+    acc: CompositionNode[][],
+    expansions: readonly CompositionNode[][],
+  ): CompositionNode[][] {
+    if (expansions.length === 0) {
+      return acc
     }
 
-    if (item.kind === 'branch') {
-      const branchExpansions: CompositionNode[][] = []
-      let sawEmpty = false
+    if (expansions.length === 1) {
+      const single = expansions[0]
 
-      for (const branch of item.branches) {
-        const sub = expandListBranches(
-          branch,
-          depth,
-          transparentComponents,
-          transparentHtmlTags,
-          excludePropSlots,
-          unwrapMatcher,
-          stopUnwrap,
-        )
+      if (single.length > 0) {
+        for (let i = 0; i < acc.length; i++) {
+          for (let j = 0; j < single.length; j++) {
+            acc[i].push(single[j])
+          }
+        }
+      }
 
-        for (let i = 0; i < sub.length; i++) {
-          if (sub[i].length === 0) {
-            if (sawEmpty) {
-              continue
+      return acc
+    }
+
+    const next: CompositionNode[][] = []
+
+    for (const prefix of acc) {
+      for (const suffix of expansions) {
+        next.push(suffix.length > 0 ? [...prefix, ...suffix] : [...prefix])
+
+        if (next.length >= MAX_BRANCH_COMBINATIONS) {
+          return next
+        }
+      }
+    }
+
+    return next
+  }
+
+  function expandList(items: readonly CompositionNode[]): CompositionNode[][] {
+    let acc: CompositionNode[][] = [[]]
+
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]
+
+      if (excludePropSlots && item.propSlot !== undefined) {
+        continue
+      }
+
+      if (item.kind === 'branch') {
+        let branchExpansions = nodeCache.get(item)
+
+        if (branchExpansions === undefined) {
+          branchExpansions = []
+          let sawEmpty = false
+
+          for (const branch of item.branches) {
+            const sub = expandList(branch)
+
+            for (let j = 0; j < sub.length; j++) {
+              if (sub[j].length === 0) {
+                if (sawEmpty) {
+                  continue
+                }
+
+                sawEmpty = true
+              }
+
+              branchExpansions.push(sub[j])
+
+              if (branchExpansions.length >= MAX_BRANCH_COMBINATIONS) {
+                break
+              }
             }
 
-            sawEmpty = true
+            if (branchExpansions.length >= MAX_BRANCH_COMBINATIONS) {
+              break
+            }
           }
 
-          branchExpansions.push(sub[i])
+          nodeCache.set(item, branchExpansions)
         }
+
+        acc = mergeExpansions(acc, branchExpansions)
+        continue
       }
 
-      if (branchExpansions.length === 0) {
-        return
-      }
+      const shouldUnwrap =
+        depth === 'semantic'
+          ? isTransparentNode(item, transparentComponents, transparentHtmlTags) ||
+            (matchesComponentNameMatcher(item, unwrapMatcher) && !stopUnwrap?.(item))
+          : isAlwaysTransparentNode(item)
 
-      const next: CompositionNode[][] = []
+      if (shouldUnwrap) {
+        if (item.children.length > 0) {
+          let unwrapped = nodeCache.get(item)
 
-      for (const prefix of acc) {
-        for (const suffix of branchExpansions) {
-          next.push(suffix.length > 0 ? [...prefix, ...suffix] : [...prefix])
-
-          if (next.length >= MAX_BRANCH_COMBINATIONS) {
-            acc = next
-
-            return
+          if (unwrapped === undefined) {
+            unwrapped = expandList(item.children)
+            nodeCache.set(item, unwrapped)
           }
+
+          acc = mergeExpansions(acc, unwrapped)
         }
+
+        continue
       }
 
-      acc = next
-
-      return
-    }
-
-    const shouldUnwrap =
-      depth === 'semantic'
-        ? isTransparentNode(item, transparentComponents, transparentHtmlTags) ||
-          (matchesComponentNameMatcher(item, unwrapMatcher) && !stopUnwrap?.(item))
-        : isAlwaysTransparentNode(item)
-
-    if (shouldUnwrap) {
-      for (let i = 0; i < item.children.length; i++) {
-        appendItem(item.children[i])
+      for (let j = 0; j < acc.length; j++) {
+        acc[j].push(item)
       }
-
-      return
     }
 
-    for (let i = 0; i < acc.length; i++) {
-      acc[i].push(item)
-    }
+    return acc
   }
 
-  for (let i = 0; i < list.length; i++) {
-    appendItem(list[i])
-  }
-
-  return acc
+  return expandList(list)
 }
 
 function expandDescendantMatchesByBranch(options: {
@@ -452,58 +491,86 @@ function expandDescendantMatchesByBranch(options: {
     inProp !== undefined
       ? root.children.filter((c) => c.propSlot !== undefined && inProp.has(c.propSlot))
       : root.children.filter((c) => c.propSlot === undefined)
+  const nodeCache = new WeakMap<CompositionNode, CompositionNode[][]>()
 
-  function walkList(list: readonly CompositionNode[]): CompositionNode[][] {
-    let acc: CompositionNode[][] = [[]]
+  function mergeExpansions(
+    acc: CompositionNode[][],
+    expansions: readonly CompositionNode[][],
+  ): CompositionNode[][] {
+    if (expansions.length === 0) {
+      return acc
+    }
 
-    function appendItem(item: CompositionNode): void {
-      if (item.kind === 'branch') {
-        const branchExpansions: CompositionNode[][] = []
-        let sawEmpty = false
+    if (expansions.length === 1) {
+      const single = expansions[0]
 
-        for (const branch of item.branches) {
-          const sub = walkList(branch)
+      if (single.length > 0) {
+        for (let i = 0; i < acc.length; i++) {
+          for (let j = 0; j < single.length; j++) {
+            acc[i].push(single[j])
+          }
+        }
+      }
 
-          for (let i = 0; i < sub.length; i++) {
-            if (sub[i].length === 0) {
-              if (sawEmpty) {
-                continue
-              }
+      return acc
+    }
 
-              sawEmpty = true
+    const next: CompositionNode[][] = []
+
+    for (const prefix of acc) {
+      for (const suffix of expansions) {
+        next.push(suffix.length > 0 ? [...prefix, ...suffix] : [...prefix])
+
+        if (next.length >= MAX_BRANCH_COMBINATIONS) {
+          return next
+        }
+      }
+    }
+
+    return next
+  }
+
+  function expandItem(item: CompositionNode): CompositionNode[][] {
+    const cached = nodeCache.get(item)
+
+    if (cached !== undefined) {
+      return cached
+    }
+
+    let result: CompositionNode[][]
+
+    if (item.kind === 'branch') {
+      const branchExpansions: CompositionNode[][] = []
+      let sawEmpty = false
+
+      for (const branch of item.branches) {
+        const sub = walkList(branch)
+
+        for (let i = 0; i < sub.length; i++) {
+          if (sub[i].length === 0) {
+            if (sawEmpty) {
+              continue
             }
 
-            branchExpansions.push(sub[i])
+            sawEmpty = true
+          }
+
+          branchExpansions.push(sub[i])
+
+          if (branchExpansions.length >= MAX_BRANCH_COMBINATIONS) {
+            break
           }
         }
 
-        if (branchExpansions.length === 0) {
-          return
+        if (branchExpansions.length >= MAX_BRANCH_COMBINATIONS) {
+          break
         }
-
-        const next: CompositionNode[][] = []
-
-        for (const prefix of acc) {
-          for (const suffix of branchExpansions) {
-            next.push(suffix.length > 0 ? [...prefix, ...suffix] : [...prefix])
-
-            if (next.length >= MAX_BRANCH_COMBINATIONS) {
-              acc = next
-
-              return
-            }
-          }
-        }
-
-        acc = next
-
-        return
       }
 
-      if (childSpec.stopAt && matchesCompiledSelector(item, childSpec.stopAt)) {
-        return
-      }
-
+      result = branchExpansions.length > 0 ? branchExpansions : [[]]
+    } else if (childSpec.stopAt && matchesCompiledSelector(item, childSpec.stopAt)) {
+      result = [[]]
+    } else {
       const selfMatches = matchesCompiledSelector(item, childSpec.selector)
 
       // Stop descending into boundary components or nested instances of the same anatomy root
@@ -512,30 +579,45 @@ function expandDescendantMatchesByBranch(options: {
         matchesComponentNameMatcher(item, boundaryMatcher) ||
         matchesCompiledSelector(item, rootSelector)
       ) {
+        result = selfMatches ? [[item]] : [[]]
+      } else if (item.children.length === 0) {
+        result = selfMatches ? [[item]] : [[]]
+      } else {
+        const sub = walkList(item.children)
+
         if (selfMatches) {
-          for (let i = 0; i < acc.length; i++) {
-            acc[i].push(item)
-          }
-        }
-
-        return
-      }
-
-      if (selfMatches) {
-        for (let i = 0; i < acc.length; i++) {
-          acc[i].push(item)
-        }
-      }
-
-      if (item.children.length > 0) {
-        for (let i = 0; i < item.children.length; i++) {
-          appendItem(item.children[i])
+          result = sub.map((seq) => [item, ...seq])
+        } else {
+          result = sub
         }
       }
     }
 
+    nodeCache.set(item, result)
+
+    return result
+  }
+
+  function walkList(list: readonly CompositionNode[]): CompositionNode[][] {
+    let acc: CompositionNode[][] = [[]]
+
     for (let i = 0; i < list.length; i++) {
-      appendItem(list[i])
+      const item = list[i]
+
+      if (item.kind !== 'branch' && item.children.length === 0) {
+        if (
+          !(childSpec.stopAt && matchesCompiledSelector(item, childSpec.stopAt)) &&
+          matchesCompiledSelector(item, childSpec.selector)
+        ) {
+          for (let j = 0; j < acc.length; j++) {
+            acc[j].push(item)
+          }
+        }
+
+        continue
+      }
+
+      acc = mergeExpansions(acc, expandItem(item))
     }
 
     return acc
@@ -583,7 +665,7 @@ export function evaluateAnatomy(options: {
   transparentComponents: NameMatcher
   transparentHtmlTags: ReadonlySet<string>
   unwrapMatcher?: NameMatcher
-  anatomyBranchCache: WeakMap<CompositionNode, CompositionNode[][]>
+  anatomyBranchCache: WeakMap<CompositionNode, AnatomyBranchCacheEntry>
 }): { matched: boolean; violations: AnatomyViolation[]; skippedMissing: number } {
   const {
     node,
@@ -663,52 +745,64 @@ export function evaluateAnatomy(options: {
       true,
     )
 
-    outer: for (let i = 0; i < defaultImmediateBranches.length; i++) {
-      const immBranch = defaultImmediateBranches[i]
+    if (allDefaultSlotsImmediate) {
+      for (let i = 0; i < defaultImmediateBranches.length; i++) {
+        branchPairs.push({
+          projected: defaultImmediateBranches[i],
+          immediate: defaultImmediateBranches[i],
+        })
+      }
+    } else {
+      outer: for (let i = 0; i < defaultImmediateBranches.length; i++) {
+        const immBranch = defaultImmediateBranches[i]
 
-      if (needsMixedOrderPositions) {
-        const positioned = expandImmediateToSemanticWithPositions(
-          immBranch,
-          transparentComponents,
-          transparentHtmlTags,
-          unwrapMatcher,
-          stopDefaultUnwrap,
-        )
+        if (needsMixedOrderPositions) {
+          const positioned = expandImmediateToSemanticWithPositions(
+            immBranch,
+            transparentComponents,
+            transparentHtmlTags,
+            unwrapMatcher,
+            stopDefaultUnwrap,
+          )
 
-        for (let j = 0; j < positioned.length; j++) {
-          branchPairs.push({
-            projected: positioned[j].projected,
-            immediate: immBranch,
-            projectedPos: positioned[j].projectedPos,
-            immediatePos: positioned[j].immediatePos,
-          })
+          for (let j = 0; j < positioned.length; j++) {
+            branchPairs.push({
+              projected: positioned[j].projected,
+              immediate: immBranch,
+              projectedPos: positioned[j].projectedPos,
+              immediatePos: positioned[j].immediatePos,
+            })
 
-          if (branchPairs.length >= MAX_BRANCH_COMBINATIONS) {
-            break outer
+            if (branchPairs.length >= MAX_BRANCH_COMBINATIONS) {
+              break outer
+            }
           }
-        }
-      } else {
-        const semBranches = expandListBranches(
-          immBranch,
-          'semantic',
-          transparentComponents,
-          transparentHtmlTags,
-          true,
-          unwrapMatcher,
-          stopDefaultUnwrap,
-        )
+        } else {
+          const semBranches = expandListBranches(
+            immBranch,
+            'semantic',
+            transparentComponents,
+            transparentHtmlTags,
+            true,
+            unwrapMatcher,
+            stopDefaultUnwrap,
+          )
 
-        for (let j = 0; j < semBranches.length; j++) {
-          branchPairs.push({ projected: semBranches[j], immediate: immBranch })
+          for (let j = 0; j < semBranches.length; j++) {
+            branchPairs.push({ projected: semBranches[j], immediate: immBranch })
 
-          if (branchPairs.length >= MAX_BRANCH_COMBINATIONS) {
-            break outer
+            if (branchPairs.length >= MAX_BRANCH_COMBINATIONS) {
+              break outer
+            }
           }
         }
       }
     }
   } else {
-    let defaultSemanticBranches = unwrapMatcher ? undefined : anatomyBranchCache.get(node)
+    let cacheEntry = anatomyBranchCache.get(node)
+    let defaultSemanticBranches = unwrapMatcher
+      ? cacheEntry?.byAnatomy?.get(anatomy)
+      : cacheEntry?.unkeyed
 
     if (!defaultSemanticBranches) {
       defaultSemanticBranches = expandListBranches(
@@ -721,8 +815,16 @@ export function evaluateAnatomy(options: {
         stopDefaultUnwrap,
       )
 
-      if (!unwrapMatcher) {
-        anatomyBranchCache.set(node, defaultSemanticBranches)
+      if (!cacheEntry) {
+        cacheEntry = {}
+        anatomyBranchCache.set(node, cacheEntry)
+      }
+
+      if (unwrapMatcher) {
+        cacheEntry.byAnatomy ??= new WeakMap()
+        cacheEntry.byAnatomy.set(anatomy, defaultSemanticBranches)
+      } else {
+        cacheEntry.unkeyed = defaultSemanticBranches
       }
     }
 
@@ -812,7 +914,9 @@ export function evaluateAnatomy(options: {
         boundaryMatcher,
         includeNestedScopes: false,
         ...(childSpec.depth === 'descendant' ? { descendIntoAllDs: true } : {}),
-        ...(childSpec.inProp !== undefined ? { inProp: childSpec.inProp } : {}),
+        ...(childSpec.inProp !== undefined
+          ? { inProp: childSpec.inProp }
+          : { excludePropSlots: true }),
         transparentComponents,
         transparentHtmlTags,
         ...(unwrapMatcher ? { unwrapMatcher } : {}),
@@ -837,7 +941,9 @@ export function evaluateAnatomy(options: {
       boundaryMatcher,
       includeNestedScopes: false,
       ...(childSpec.depth === 'descendant' ? { descendIntoAllDs: true } : {}),
-      ...(childSpec.inProp !== undefined ? { inProp: childSpec.inProp } : {}),
+      ...(childSpec.inProp !== undefined
+        ? { inProp: childSpec.inProp }
+        : { excludePropSlots: true }),
       transparentComponents,
       transparentHtmlTags,
       ...(unwrapMatcher ? { unwrapMatcher } : {}),
@@ -1236,8 +1342,60 @@ export function evaluateAnatomy(options: {
     }
 
     if (anatomy.strictSlots && matchedNodesSet) {
-      const unexpectedNodes = projected.filter(
-        (n) => !matchedNodesSet.has(n) && !descendantMatchedNodes?.has(n),
+      let coveredByMatchedImmediate: Set<CompositionNode> | undefined
+
+      if (hasImmediateDefaultSlot && !allDefaultSlotsImmediate) {
+        function collectCoveredSemantic(
+          items: readonly CompositionNode[],
+          out: Set<CompositionNode>,
+        ): void {
+          for (let i = 0; i < items.length; i++) {
+            const child = items[i]
+
+            if (child.propSlot !== undefined) {
+              continue
+            }
+
+            if (child.kind === 'branch') {
+              for (let b = 0; b < child.branches.length; b++) {
+                collectCoveredSemantic(child.branches[b], out)
+              }
+
+              continue
+            }
+
+            const unwrapped =
+              isTransparentNode(child, transparentComponents, transparentHtmlTags) ||
+              (matchesComponentNameMatcher(child, unwrapMatcher) && !stopDefaultUnwrap?.(child))
+
+            if (unwrapped) {
+              collectCoveredSemantic(child.children, out)
+            } else {
+              out.add(child)
+            }
+          }
+        }
+
+        for (let i = 0; i < immediateCandidates.length; i++) {
+          const imm = immediateCandidates[i]
+
+          if (
+            matchedNodesSet.has(imm) &&
+            (isTransparentNode(imm, transparentComponents, transparentHtmlTags) ||
+              (matchesComponentNameMatcher(imm, unwrapMatcher) && !stopDefaultUnwrap?.(imm)))
+          ) {
+            coveredByMatchedImmediate ??= new Set()
+            collectCoveredSemantic(imm.children, coveredByMatchedImmediate)
+          }
+        }
+      }
+
+      const strictCandidates = allDefaultSlotsImmediate ? immediateCandidates : projected
+      const unexpectedNodes = strictCandidates.filter(
+        (n) =>
+          !matchedNodesSet.has(n) &&
+          !descendantMatchedNodes?.has(n) &&
+          !coveredByMatchedImmediate?.has(n),
       )
 
       if (unexpectedNodes.length > 0) {
@@ -1267,7 +1425,7 @@ export function evaluateAnatomy(options: {
           ...(relatedLocations.length > 0 ? { relatedLocations } : {}),
           slotCallerScope: {
             root: node,
-            depth: 'semantic',
+            depth: allDefaultSlotsImmediate ? 'immediate' : 'semantic',
             excludePropSlots: true,
             ...(boundaryMatcher ? { boundaryMatcher } : {}),
             whenSelector: anatomy.selector,

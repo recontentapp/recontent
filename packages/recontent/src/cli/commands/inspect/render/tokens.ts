@@ -202,5 +202,3 @@ export function renderTokens(
 
   return lines.join('\n')
 }
-
-/** The first sentence, else as many whole words as fit, with an ellipsis when something was cut. */

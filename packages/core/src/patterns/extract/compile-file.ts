@@ -1,4 +1,4 @@
-import { parseSync } from 'oxc-parser'
+import { type ParseResult, parseSync } from 'oxc-parser'
 
 import {
   parseIgnoreDirectivesFromComments,
@@ -68,6 +68,7 @@ export function compileFile(options: {
   allowBareKnownComponents: boolean
   isLazyBarrel?: boolean
   onFileScan?: (filePath: string, scan: FileImportScan) => void
+  preparsed?: ParseResult
 }): { fileIndex: FileIndex; directives: IgnoreDirective[] } | null {
   const {
     filePath,
@@ -83,9 +84,11 @@ export function compileFile(options: {
     allowBareKnownComponents,
     isLazyBarrel = false,
     onFileScan,
+    preparsed,
   } = options
 
-  const parsed = parseSync(filePath, code, { lang: langForFile(filePath), sourceType: 'module' })
+  const parsed =
+    preparsed ?? parseSync(filePath, code, { lang: langForFile(filePath), sourceType: 'module' })
 
   if (onFileScan) {
     onFileScan(filePath, scanModuleRecord(filePath, code, parsed.module))
@@ -319,7 +322,11 @@ export function compileFile(options: {
     }
 
     const nextInsideDataContainer =
-      insideDataContainer || nodeType === 'ObjectExpression' || nodeType === 'ArrayExpression'
+      insideDataContainer ||
+      nodeType === 'ObjectExpression' ||
+      nodeType === 'ArrayExpression' ||
+      nodeType === 'MethodDefinition' ||
+      nodeType === 'PropertyDefinition'
 
     walkAstChildren(
       node,

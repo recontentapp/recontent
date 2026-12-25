@@ -46,7 +46,7 @@ function compileTsconfigPaths(paths: Record<string, string[]>): CompiledTsconfig
     }
   }
 
-  wildcards.sort((a, b) => b.prefix.length - a.prefix.length)
+  wildcards.sort((a, b) => b.minLen - a.minLen || b.prefix.length - a.prefix.length)
 
   return { exact, wildcards }
 }

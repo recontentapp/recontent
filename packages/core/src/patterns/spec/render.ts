@@ -1,7 +1,13 @@
 import { escapeText, inlineCode } from '../../markdown.js'
 import {
+  resolveEffectiveAnatomySeverity,
+  resolveEffectiveRuleSeverity,
+} from '../evaluate/rule-index.js'
+import {
   type NodeSelector,
   type PatternNode,
+  type PatternRule,
+  type PatternSeverityOverride,
   type PatternSpec,
   type PropConstraint,
   patternNodeSelector,
@@ -28,6 +34,22 @@ function formatConstraintCompact(constraint: PropConstraint): string {
 
   if ('present' in constraint) {
     return 'present'
+  }
+
+  if ('object' in constraint) {
+    const entries = Object.entries(constraint.object)
+      .map(([k, v]) => `${k}:${formatConstraintCompact(v)}`)
+      .join(',')
+
+    return `{${entries}}`
+  }
+
+  if ('every' in constraint) {
+    return `every(${formatConstraintCompact(constraint.every)})`
+  }
+
+  if ('some' in constraint) {
+    return `some(${formatConstraintCompact(constraint.some)})`
   }
 
   return 'required'
@@ -157,7 +179,10 @@ export function formatAnatomySummary(node: PatternNode): string {
   return formatAnatomyNode(node, true)
 }
 
-export function renderPatternMarkdown(pattern: PatternSpec): string {
+export function renderPatternMarkdown(
+  pattern: PatternSpec,
+  overrides?: Readonly<Record<string, PatternSeverityOverride>>,
+): string {
   const lines: string[] = [`## ${escapeText(pattern.name)} (${inlineCode(pattern.id)})`, '']
 
   if (pattern.category) {
@@ -193,9 +218,10 @@ export function renderPatternMarkdown(pattern: PatternSpec): string {
   }
 
   if (pattern.anatomy) {
+    const effectiveAnatomySeverity = resolveEffectiveAnatomySeverity(pattern, overrides)
     const enforceNote =
-      pattern.anatomy.severity && pattern.anatomy.severity !== 'off'
-        ? ` _(enforced as ${pattern.anatomy.severity})_`
+      effectiveAnatomySeverity !== 'off'
+        ? ` _(enforced as ${effectiveAnatomySeverity})_`
         : ' _(not enforced)_'
     lines.push(
       '',
@@ -205,13 +231,23 @@ export function renderPatternMarkdown(pattern: PatternSpec): string {
     )
   }
 
-  if (pattern.rules.length > 0) {
+  const activeRules = pattern.rules
+    .map((rule) => ({
+      rule,
+      severity: resolveEffectiveRuleSeverity(overrides, pattern.id, rule.id, rule.severity),
+    }))
+    .filter(
+      (entry): entry is { rule: PatternRule; severity: 'info' | 'warning' | 'error' } =>
+        entry.severity !== 'off',
+    )
+
+  if (activeRules.length > 0) {
     lines.push('', '### Rules', '')
 
-    for (const rule of pattern.rules) {
+    for (const { rule, severity } of activeRules) {
       const suggestion = rule.suggestion ? ` _Suggestion:_ ${escapeText(rule.suggestion)}` : ''
       lines.push(
-        `- **[${rule.severity}]** ${inlineCode(rule.id)}: ${escapeText(rule.message)}${suggestion}`,
+        `- **[${severity}]** ${inlineCode(rule.id)}: ${escapeText(rule.message)}${suggestion}`,
       )
     }
   }

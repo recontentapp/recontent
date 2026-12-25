@@ -590,6 +590,7 @@ function executeInspectInternal(
           format,
           summary: target.ids.length === 0,
           hints,
+          overrides: loaded.snapshot.patternConfig?.overrides,
         }),
       )
     }

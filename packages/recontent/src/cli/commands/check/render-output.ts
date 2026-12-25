@@ -8,6 +8,7 @@ import { plural } from '../../utils/format.js'
 import { safeRealpath } from '../../utils/paths.js'
 import { CheckOptions } from './affected-scope.js'
 import {
+  CHECK_SCHEMA_VERSION,
   CheckPhaseTimings,
   CheckStatsPayload,
   formatSarifReport,
@@ -102,6 +103,8 @@ export function renderCheckOutput(params: {
 
   if (options.format === 'json') {
     const jsonPayload = {
+      schemaVersion: CHECK_SCHEMA_VERSION,
+      kind: 'check',
       ...displayReport,
       ...(fileCount === 0 ? { dsCoveragePct: null } : {}),
       ...(validationErrors.length > 0 ? { validationErrors } : {}),

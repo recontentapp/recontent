@@ -88,7 +88,7 @@ function buildGitScopePathspecs(
     return []
   }
 
-  const specs = new Set<string>([relAnchor])
+  const specs = new Set<string>([`:(literal)${relAnchor}`])
 
   if (extraAbsPaths) {
     for (const rawAbs of extraAbsPaths) {
@@ -103,7 +103,7 @@ function buildGitScopePathspecs(
         rel !== relAnchor &&
         !rel.startsWith(`${relAnchor}/`)
       ) {
-        specs.add(rel)
+        specs.add(`:(literal)${rel}`)
       }
     }
   }

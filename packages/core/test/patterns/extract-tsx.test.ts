@@ -2579,4 +2579,522 @@ describe('TSX/JSX composition extraction, wrappers, slots & imports', () => {
     expect(report.coverageBreakdown.custom).toBe(0)
     expect(report.coverageBreakdown.ds).toBeGreaterThanOrEqual(11)
   })
+
+  test('guard analysis handles BigInt/RegExp literals, multiple !== guards, and preserves sibling order across intervening guards', () => {
+    const tree = extractCompositionTreeFromTsx({
+      files: {
+        'Guards.tsx': `
+          import { Button, Badge, Alert } from 'design-system'
+          export function BigAndRegex({ n, r }: { n: bigint; r: RegExp }) {
+            return (
+              <div>
+                {n === 1n && <Button>One</Button>}
+                {n === 2n && <Button>Two</Button>}
+                {r === /foo/i && <Badge>Foo</Badge>}
+                {r === /bar/g && <Badge>Bar</Badge>}
+                {1n && <Alert />}
+              </div>
+            )
+          }
+          export function MultiNeq({ x }: { x: string }) {
+            return (
+              <section>
+                {x === 'a' && <Button variant="primary">A</Button>}
+                {x === 'b' && <Button variant="primary">B</Button>}
+                {x !== 'a' && x !== 'b' && <Button variant="primary">Other</Button>}
+              </section>
+            )
+          }
+          export function Intervening({ a, b }: { a: boolean; b: boolean }) {
+            return (
+              <main>
+                {a && <Button>A1</Button>}
+                {b && <Badge>B1</Badge>}
+                {!a && <Alert />}
+              </main>
+            )
+          }
+        `,
+      },
+    })
+
+    // 1. BigInt & RegExp guards don't crash and keep distinct eq branches
+    const div = tree.find((n) => n.kind === 'html' && n.tag === 'div')
+    expect(div?.kind).toBe('html')
+
+    if (div?.kind !== 'html') {
+      throw new Error('expected div')
+    }
+
+    const branches = div.children.filter((c) => c.kind === 'branch')
+    expect(branches).toHaveLength(3)
+    // r === /foo/i and r === /bar/g must stay separate branches (not collide under "{}")
+    expect(branches[1].kind === 'branch' && branches[1].branches).toHaveLength(3)
+
+    // 2. Multi !== guard: <Other /> must NOT be merged into x === 'b' branch
+    const singlePrimary = definePattern({
+      id: 'single-primary-section',
+      rules: [
+        {
+          id: 'max-one-primary',
+          severity: 'error',
+          when: 'section',
+          assert: {
+            kind: 'maxDescendants',
+            match: { component: 'Button', props: { variant: 'primary' } },
+            max: 1,
+          },
+          message: 'Only 1 primary button per branch.',
+        },
+      ],
+    })
+    const report = evaluatePatterns({ tree, patterns: [singlePrimary] })
+    expect(report.findings).toHaveLength(0)
+
+    // 3. Intervening unrelated guard prevents reordering Alert before Badge
+    const main = tree.find((n) => n.kind === 'html' && n.tag === 'main')
+    expect(main?.kind).toBe('html')
+
+    if (main?.kind !== 'html') {
+      throw new Error('expected main')
+    }
+
+    expect(main.children).toHaveLength(3)
+    const firstComponents = main.children.map((c) =>
+      c.kind === 'branch' && c.branches[0][0]?.kind === 'ds' ? c.branches[0][0].component : null,
+    )
+    expect(firstComponents).toEqual(['Button', 'Badge', 'Alert'])
+  })
+
+  test('expression compilation: same-file compound metadata, chained Object.assign + memo alias, var/let dedupe, param shadowing, mixed text/JSX, attr override, and helper call args', () => {
+    const tree = extractCompositionTreeFromTsx({
+      files: {
+        'Compounds.tsx': `
+          import { memo } from 'react'
+          import { Modal as BaseModal, Button, Badge } from 'design-system'
+          function LocalModal({ children }: { children?: any }) {
+            return <div>{children}</div>
+          }
+          const SameFileCompound = Object.assign(LocalModal, { Action: Button })
+          const Step1 = Object.assign(BaseModal, { Action: Button })
+          const Step2 = Object.assign(Step1, { Tag: Badge })
+          export const WrappedModal = memo(Step2)
+          export function SameFileUse() {
+            return (
+              <SameFileCompound>
+                <SameFileCompound.Action variant="primary" style={{ color: '#ff0000' }}>
+                  Save
+                </SameFileCompound.Action>
+              </SameFileCompound>
+            )
+          }
+        `,
+        'Page.tsx': `
+          import { Button, Spinner, Card, Row } from 'design-system'
+          import { WrappedModal } from './Compounds'
+          const cfg = { bad: true }
+
+          export function Page({ cfg: shadowedCfg, cond, isLoading, dyn }: any) {
+            var vBtn = <Button>V</Button>
+            let lBtn = null
+            if (cond) {
+              lBtn = <Button>L</Button>
+            }
+            const renderRow = (action: any) => <Row>{action}</Row>
+            return (
+              <div>
+                <WrappedModal>
+                  <WrappedModal.Action variant="secondary">Act</WrappedModal.Action>
+                  <WrappedModal.Tag />
+                </WrappedModal>
+                <section>{vBtn}</section>
+                <article>{lBtn}</article>
+                <Button config={shadowedCfg}>{isLoading ? <Spinner /> : 'Save'}</Button>
+                <Card footer={<Badge />} footer="plain" />
+                <Card footer={<Badge />} footer={dyn} />
+                {renderRow(<Button variant="ghost">ArgBtn</Button>)}
+              </div>
+            )
+          }
+          function Badge() { return <Spinner /> }
+        `,
+      },
+    })
+
+    const flatNodes: CompositionNode[] = []
+    function walk(nodes: readonly CompositionNode[]): void {
+      for (const n of nodes) {
+        flatNodes.push(n)
+
+        if (n.kind === 'branch') {
+          for (const b of n.branches) {
+            walk(b)
+          }
+        } else {
+          walk(n.children)
+        }
+      }
+    }
+
+    walk(tree)
+
+    // Same-file compound local-def resolving to DS Button retains props, styles, and textSample
+    const saveAction = flatNodes.find(
+      (n) =>
+        n.kind === 'ds' &&
+        n.component === 'Button' &&
+        n.textSample === 'Save' &&
+        n.props?.variant === 'primary',
+    )
+    expect(saveAction?.kind === 'ds' && saveAction.inlineStyleProperties).toContain('color')
+
+    // Chained Object.assign + memo alias preserves both Action (from Step1) and Tag (from Step2)
+    expect(
+      flatNodes.some(
+        (n) => n.kind === 'ds' && n.component === 'Button' && n.props?.variant === 'secondary',
+      ),
+    ).toBe(true)
+    expect(flatNodes.some((n) => n.kind === 'ds' && n.component === 'Badge')).toBe(true)
+
+    // var initializer is not duplicated into a 2-branch node
+    const section = flatNodes.find((n) => n.kind === 'html' && n.tag === 'section')
+    expect(section?.kind === 'html' && section.children).toHaveLength(1)
+    expect(section?.kind === 'html' && section.children[0].kind).toBe('ds')
+
+    // nested let reassignment is not duplicated (only 2 branches: [<Button>, []])
+    const article = flatNodes.find((n) => n.kind === 'html' && n.tag === 'article')
+    const articleBranch = article?.kind === 'html' ? article.children[0] : undefined
+    expect(articleBranch?.kind === 'branch' && articleBranch.branches).toHaveLength(2)
+
+    // Shadowed parameter does not inherit top-level `const cfg = { bad: true }`, and mixed ternary records text
+    const saveBtn = flatNodes.find(
+      (n) =>
+        n.kind === 'ds' &&
+        n.component === 'Button' &&
+        n.presentProps?.includes('config') &&
+        n.hasTextChildren,
+    )
+    expect(saveBtn?.kind === 'ds' && saveBtn.textSample).toBe('Save')
+    expect(saveBtn?.kind === 'ds' && saveBtn.structuredProps?.config).toBeUndefined()
+
+    // Overridden JSX attributes (`footer={<Badge />} footer="plain"` / `footer={dyn}`) drop <Badge />
+    const cards = flatNodes.filter((n) => n.kind === 'ds' && n.component === 'Card')
+    expect(cards).toHaveLength(2)
+    expect(cards.every((c) => c.kind === 'ds' && c.children.length === 0)).toBe(true)
+
+    // Local render helper call preserves JSX passed in call arguments
+    expect(
+      flatNodes.some(
+        (n) => n.kind === 'ds' && n.component === 'Button' && n.props?.variant === 'ghost',
+      ),
+    ).toBe(true)
+  })
+
+  test('non-JSX barrel detection covers const aliases, typed/generic/nested wrappers, two-step exports, and parenthesized defaults', () => {
+    expect(isBarrelModuleSource("import { A } from './A'\nexport const B = A\n")).toBe(true)
+    expect(
+      isBarrelModuleSource(
+        "import { memo, type FC } from 'react'\nimport { RawBtn } from './RawBtn'\nexport const Btn: FC<{ onClick: () => void }> = memo(RawBtn)\n",
+      ),
+    ).toBe(true)
+    expect(
+      isBarrelModuleSource(
+        "import React from 'react'\nimport { RawBtn } from './RawBtn'\nexport const Btn = React.forwardRef<HTMLButtonElement, { a: string }>(RawBtn)\n",
+      ),
+    ).toBe(true)
+    expect(
+      isBarrelModuleSource(
+        "import { memo, forwardRef } from 'react'\nimport { RawBtn } from './RawBtn'\nexport const Btn = memo(forwardRef(RawBtn))\n",
+      ),
+    ).toBe(true)
+
+    const twoStepNamed = scanFileImports(
+      'barrel.ts',
+      "import { Modal, Header } from './Modal'\nconst Compound = Object.assign(Modal, { Header })\nexport { Compound }\n",
+    )
+    expect(twoStepNamed.isBarrel).toBe(true)
+    expect(twoStepNamed.barrelReexports).toEqual({ './Modal': ['Compound'] })
+
+    const twoStepDefault = scanFileImports(
+      'barrel.ts',
+      "import { memo } from 'react'\nimport { RawBtn } from './RawBtn'\nconst M = memo(RawBtn)\nexport default M\n",
+    )
+    expect(twoStepDefault.isBarrel).toBe(true)
+    expect(twoStepDefault.barrelReexports).toEqual({ './RawBtn': ['default'] })
+
+    expect(
+      isBarrelModuleSource("import { RawBtn } from './RawBtn'\nexport default (RawBtn)\n"),
+    ).toBe(true)
+    expect(
+      isBarrelModuleSource(
+        "import { memo } from 'react'\nimport { RawBtn } from './RawBtn'\nexport default (memo<Props>(RawBtn))\n",
+      ),
+    ).toBe(true)
+
+    // Non-barrel utilities must remain false
+    expect(
+      isBarrelModuleSource("import { helper } from './helper'\nexport const val = helper(1)\n"),
+    ).toBe(false)
+    expect(
+      isBarrelModuleSource(
+        "import { RawBtn } from './RawBtn'\nexport const fn = (x: any) => RawBtn\n",
+      ),
+    ).toBe(false)
+  })
+
+  test('helper inlining: suppresses JSX defaults on non-JSX props, preserves slot JSX on budget cutoff, bounds DAG blowup, and lets text override spread children', () => {
+    // 1. Suppress JSX default prop when caller passes null/string/dynamic, and let text override spread children
+    const tree = extractCompositionTreeFromTsx({
+      files: {
+        'App.tsx': `
+          import { Button, Badge, Card } from 'design-system'
+          function Box({ header = <Badge>Default</Badge> }: { header?: any }) {
+            return <Card>{header}</Card>
+          }
+          function TextOverrideWrapper(props: any) {
+            return <Button {...props}>Override</Button>
+          }
+          export function Page({ dyn }: { dyn: string }) {
+            return (
+              <div>
+                <Box />
+                <Box header={undefined} />
+                <Box header={null} />
+                <Box header="Title" />
+                <Box header={dyn} />
+                <TextOverrideWrapper>
+                  <Badge>ShouldBeOverridden</Badge>
+                </TextOverrideWrapper>
+              </div>
+            )
+          }
+        `,
+      },
+    })
+
+    const root = tree.find((n) => n.kind === 'html' && n.tag === 'div')
+    expect(root?.kind).toBe('html')
+
+    if (root?.kind !== 'html') {
+      throw new Error('expected div')
+    }
+
+    const boxCards = root.children
+      .filter((c) => c.kind === 'custom' && c.name === 'Box')
+      .map((c) => (c.kind === 'custom' ? c.children[0] : undefined))
+    expect(boxCards).toHaveLength(5)
+    // <Box /> and <Box header={undefined} /> instantiate <Badge>; null, string, dynamic suppress it
+    expect(boxCards[0]?.kind === 'ds' && boxCards[0].children).toHaveLength(1)
+    expect(boxCards[1]?.kind === 'ds' && boxCards[1].children).toHaveLength(1)
+    expect(boxCards[2]?.kind === 'ds' && boxCards[2].children).toHaveLength(0)
+    expect(boxCards[3]?.kind === 'ds' && boxCards[3].children).toHaveLength(0)
+    expect(boxCards[4]?.kind === 'ds' && boxCards[4].children).toHaveLength(0)
+
+    // <Button {...props}>Override</Button> does NOT pull in <Badge> from props.children
+    const overrideWrapper = root.children.find(
+      (c) => c.kind === 'custom' && c.name === 'TextOverrideWrapper',
+    )
+    const overrideBtn = overrideWrapper?.kind === 'custom' ? overrideWrapper.children[0] : undefined
+    expect(overrideBtn?.kind === 'ds' && overrideBtn.textSample).toBe('Override')
+    expect(overrideBtn?.kind === 'ds' && overrideBtn.children).toHaveLength(0)
+
+    // 2. Exponential DAG blowup through duplicating wrappers is stopped by maxInlinedNodes
+    const dagRes = extractCompositionFromFiles({
+      maxInlineDepth: 20,
+      maxInlinedNodes: 200,
+      files: {
+        'Dag.tsx': `
+          import { Button } from 'design-system'
+          function Dup({ cond, children }: any) {
+            return cond ? <div>{children}</div> : <span>{children}</span>
+          }
+          export function Page({ c }: any) {
+            return (
+              <Dup cond={c}><Dup cond={c}><Dup cond={c}><Dup cond={c}>
+                <Dup cond={c}><Dup cond={c}><Dup cond={c}><Dup cond={c}>
+                  <Dup cond={c}><Dup cond={c}><Button>Leaf</Button></Dup></Dup>
+                </Dup></Dup></Dup></Dup>
+              </Dup></Dup></Dup></Dup>
+            )
+          }
+        `,
+      },
+    })
+    expect(dagRes.diagnostics.inlineBudgetExceeded).toBe(true)
+
+    // 3. Budget cutoff during consumeSlot preserves caller slot JSX as unconsumed root
+    const cutoffRes = extractCompositionFromFiles({
+      maxInlinedNodes: 1,
+      files: {
+        'Cutoff.tsx': `
+          import { Button } from 'design-system'
+          function Wrap({ slot }: any) {
+            return <div><span /><p>{slot}</p></div>
+          }
+          export function Page() {
+            return <Wrap slot={<Button variant="primary">Preserved</Button>} />
+          }
+        `,
+      },
+    })
+    const allTexts: string[] = []
+    function collectText(nodes: readonly CompositionNode[]): void {
+      for (const n of nodes) {
+        if (n.kind === 'ds' && n.textSample) {
+          allTexts.push(n.textSample)
+        }
+
+        if (n.kind === 'branch') {
+          for (const b of n.branches) {
+            collectText(b)
+          }
+        } else {
+          collectText(n.children)
+        }
+      }
+    }
+
+    collectText(cutoffRes.tree)
+    expect(allTexts).toContain('Preserved')
+  })
+
+  test('DS identity, import resolution, class/labeled AST handling, cache boundaries, and single-read extraction', () => {
+    // 1. Root barrel '.'/'..' matching dsEntryFiles: ['index.ts'], longest-prefix dsSpecifiers,
+    // relative DsComponentImport.specifier scoping, matchedKnownSourceFile with empty knownDsComponents,
+    // and dsImportRoots without prefix when catalog is empty
+    const rootRes = extractCompositionFromFiles({
+      files: {
+        'App.tsx': `
+          import { Button } from '.'
+          export const A = () => <Button />
+        `,
+        'src/Sub.tsx': `
+          import { Button } from '..'
+          export const B = () => <Button />
+        `,
+      },
+      dsEntryFiles: ['index.ts'],
+    })
+    expect(rootRes.tree.filter((n) => n.kind === 'ds' && n.component === 'Button')).toHaveLength(2)
+
+    const prefixRes = extractCompositionFromFiles({
+      files: {
+        'App.tsx': `
+          import { Button } from '@acme/ui/Button'
+          export const A = () => <Button />
+        `,
+      },
+      dsSpecifiers: ['@acme', '@acme/ui'],
+      knownDsComponents: ['Button'],
+    })
+    expect(prefixRes.tree[0]?.kind === 'ds' && prefixRes.tree[0].component).toBe('Button')
+
+    const relSpecRes = extractCompositionFromFiles({
+      files: {
+        'src/features/Button.tsx': 'export const Button = () => <button />',
+        'src/features/Page.tsx': `
+          import { Button } from './Button'
+          import { Button as DsBtn, HelperComp } from '../ds/Button'
+          export const Page = () => <div><Button /><DsBtn /><HelperComp /></div>
+        `,
+      },
+      dsComponentImports: [
+        { component: 'Button', specifier: './Button', sourceFilePath: 'src/ds/Button.tsx' },
+      ],
+    })
+    const pageDiv = relSpecRes.tree.find((n) => n.kind === 'html' && n.tag === 'div')
+    expect(pageDiv?.kind).toBe('html')
+
+    if (pageDiv?.kind !== 'html') {
+      throw new Error('expected page div')
+    }
+
+    // Local ./Button inlined as custom (not hijacked by relative specifier), DsBtn is DS, HelperComp is opaque custom
+    expect(pageDiv.children[0].kind).toBe('custom')
+    expect(pageDiv.children[1].kind === 'ds' && pageDiv.children[1].component).toBe('Button')
+    expect(pageDiv.children[2].kind).toBe('custom')
+
+    const rootNoPrefixRes = extractCompositionFromFiles({
+      files: {
+        'src/App.tsx': `
+          import { Button } from './ds/Button'
+          export const A = () => <Button />
+        `,
+      },
+      dsImportRoots: [{ root: 'src/ds' }],
+    })
+    expect(rootNoPrefixRes.tree[0]?.kind === 'ds' && rootNoPrefixRes.tree[0].component).toBe(
+      'Button',
+    )
+
+    // 2. LabeledStatement var, static render ignored, non-render class method marked unknownAncestor
+    const classRes = extractCompositionFromFiles({
+      files: {
+        'ClassComp.tsx': `
+          import { Dialog, Button } from 'design-system'
+          export class MyModal {
+            static render() { return <span /> }
+            renderFooter() { return <Dialog.Footer><Button>Ok</Button></Dialog.Footer> }
+            render() {
+              lbl: { var inner = <Dialog>{this.renderFooter()}</Dialog>; break lbl }
+              return inner
+            }
+          }
+        `,
+      },
+    })
+    expect(classRes.tree.some((n) => n.kind === 'ds' && n.component === 'Dialog')).toBe(true)
+    const sweptFooter = classRes.tree.find(
+      (n) => n.kind === 'ds' && n.component === 'Dialog.Footer',
+    )
+    expect(sweptFooter?.unknownAncestor).toBe(true)
+
+    // 3. Cache: importedSymbols: undefined + barrelReexports round-trip & anchorRoot outside gitRoot
+    const dir = makeTempDir()
+    const repoDir = path.join(dir, 'repo')
+    const outsideDir = path.join(dir, 'outside')
+    fs.mkdirSync(path.join(repoDir, '.git'), { recursive: true })
+    fs.mkdirSync(path.join(outsideDir, 'src'), { recursive: true })
+    fs.writeFileSync(
+      path.join(outsideDir, 'src/barrel.ts'),
+      "import * as NS from './a'\nexport { NS }\n",
+    )
+
+    const cache1 = loadImportEdgeCache(outsideDir, { gitRoot: repoDir })
+    const scan1 = cache1.getScan('src/barrel.ts')
+    expect(scan1?.importedSymbols).toBeUndefined()
+    expect(scan1?.barrelReexports).toEqual({ './a': ['NS'] })
+    cache1.save()
+
+    const rawCache = JSON.parse(
+      fs.readFileSync(path.join(outsideDir, '.recontent', 'import-edges.json'), 'utf8'),
+    )
+    expect(rawCache.gitHead).toBeUndefined()
+
+    const cache2 = loadImportEdgeCache(outsideDir, { gitRoot: repoDir })
+    const scan2 = cache2.getScan('src/barrel.ts')
+    expect(scan2?.importedSymbols).toBeUndefined()
+    expect(scan2?.barrelReexports).toEqual({ './a': ['NS'] })
+
+    // 4. Single-read avoidance for lazy barrels and cold --affected files
+    const readCounts = new Map<string, number>()
+    const sourceMap: Record<string, string> = {
+      'src/App.tsx': "import { Btn } from './barrel'\nexport const App = () => <Btn />\n",
+      'src/barrel.ts': "export { Button as Btn } from 'design-system'\n",
+    }
+    function readFile(p: string): string {
+      readCounts.set(p, (readCounts.get(p) ?? 0) + 1)
+
+      return sourceMap[p]
+    }
+
+    extractCompositionFromFiles({
+      filePaths: ['src/App.tsx'],
+      existingLocalFiles: new Set(['src/barrel.ts']),
+      readFile,
+      affectedSeeds: new Set(['src/App.tsx']),
+    })
+    expect(readCounts.get('src/App.tsx')).toBe(1)
+    expect(readCounts.get('src/barrel.ts')).toBe(1)
+  })
 })

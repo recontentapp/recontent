@@ -8,6 +8,7 @@ import {
   findImplementation,
   hasJsDoc,
   implementationDefaults,
+  ImplementationNode,
   locate,
   ResolvedImplementation,
   symbolOfDeclaration,
@@ -259,20 +260,20 @@ export function describeMembers(
 
     if (own.length > 1) {
       uniqueOwn = []
+      const seenReq = new Map<ts.Type, Set<ts.Declaration | ts.Symbol>>()
+      const seenOpt = new Map<ts.Type, Set<ts.Declaration | ts.Symbol>>()
 
       for (const item of own) {
-        const itemDecl = declarationOf(item.symbol)
-        const itemOpt = !!(item.symbol.flags & ts.SymbolFlags.Optional)
-        const dup = uniqueOwn.some(
-          (prev) =>
-            prev.type === item.type &&
-            !!(prev.symbol.flags & ts.SymbolFlags.Optional) === itemOpt &&
-            (itemDecl !== undefined
-              ? declarationOf(prev.symbol) === itemDecl
-              : prev.symbol === item.symbol),
-        )
+        const key: ts.Declaration | ts.Symbol = declarationOf(item.symbol) ?? item.symbol
+        const seenMap = item.symbol.flags & ts.SymbolFlags.Optional ? seenOpt : seenReq
+        let keys = seenMap.get(item.type)
 
-        if (!dup) {
+        if (!keys) {
+          keys = new Set([key])
+          seenMap.set(item.type, keys)
+          uniqueOwn.push(item)
+        } else if (!keys.has(key)) {
+          keys.add(key)
           uniqueOwn.push(item)
         }
       }
@@ -327,10 +328,49 @@ export function describeMembers(
   return { props, inherits: groupInherited(analysis, inherited) }
 }
 
+function unwrapInlineImplementation(node: ts.Node | undefined): ImplementationNode | undefined {
+  let current = node
+
+  while (current) {
+    if (
+      ts.isFunctionDeclaration(current) ||
+      ts.isFunctionExpression(current) ||
+      ts.isArrowFunction(current) ||
+      ts.isMethodDeclaration(current) ||
+      ts.isClassLike(current)
+    ) {
+      return current
+    }
+
+    if (
+      ts.isVariableDeclaration(current) ||
+      ts.isPropertyAssignment(current) ||
+      ts.isPropertyDeclaration(current)
+    ) {
+      current = current.initializer
+    } else if (ts.isExportAssignment(current)) {
+      current = current.expression
+    } else if (
+      ts.isParenthesizedExpression(current) ||
+      ts.isAsExpression(current) ||
+      ts.isSatisfiesExpression(current) ||
+      ts.isTypeAssertionExpression(current) ||
+      ts.isNonNullExpression(current)
+    ) {
+      current = current.expression
+    } else {
+      return undefined
+    }
+  }
+
+  return undefined
+}
+
 function resolveComponentTarget(
   analysis: Analysis,
   candidate: Candidate,
   root: string,
+  needImpl = true,
 ): {
   located: ts.Declaration
   impl: ResolvedImplementation | undefined
@@ -346,9 +386,24 @@ function resolveComponentTarget(
     throw new Error(`Cannot find the declaration of ${candidate.name}.`)
   }
 
-  const impl = findImplementation(analysis, located)
   const locatedFile = located.getSourceFile()
   const locatedPath = path.relative(root, locatedFile.fileName).split(path.sep).join('/')
+  const directImpl = unwrapInlineImplementation(located)
+
+  if (directImpl) {
+    // Direct function/arrow/class declaration in `locatedFile`: already validated by `findComponents`
+    // and guaranteed not to point at a different implementation file.
+    return {
+      located,
+      impl: needImpl
+        ? { node: directImpl, symbol: symbolOfDeclaration(checker, directImpl) }
+        : undefined,
+      implInProject: false,
+      sourceFilePath: locatedPath,
+    }
+  }
+
+  const impl = findImplementation(analysis, located)
   const implFile = impl?.node.getSourceFile()
   const implPath =
     implFile && !isExternal(analysis, implFile) && !implFile.isDeclarationFile
@@ -401,7 +456,7 @@ export function describeComponent(
   const propsTypes = collectCandidatePropsTypes(checker, matches, located)
 
   const defaults = new Map([
-    ...defaultPropsDefaults(checker, type, impl?.node),
+    ...defaultPropsDefaults(checker, type, impl?.node, symbol, impl?.symbol, located),
     ...implementationDefaults(impl?.node),
   ])
   const { props, inherits } = describeMembers(
@@ -459,7 +514,7 @@ export function describeComponentForCheck(
   checkedPropNames: ReadonlySet<string> | undefined,
 ): ComponentInfo {
   const { checker } = analysis
-  const { located, sourceFilePath } = resolveComponentTarget(analysis, candidate, root)
+  const { located, sourceFilePath } = resolveComponentTarget(analysis, candidate, root, false)
 
   if (!checkedPropNames || checkedPropNames.size === 0) {
     return {
@@ -525,18 +580,18 @@ export function describeComponentForCheck(
 
     if (rawOwnTypes.length > 1) {
       ownTypes = []
+      const seenByType = new Map<ts.Type, Set<ts.Declaration | ts.Symbol>>()
 
       for (const item of rawOwnTypes) {
-        const itemDecl = declarationOf(item.symbol)
-        const dup = ownTypes.some(
-          (prev) =>
-            prev.type === item.type &&
-            (itemDecl !== undefined
-              ? declarationOf(prev.symbol) === itemDecl
-              : prev.symbol === item.symbol),
-        )
+        const key: ts.Declaration | ts.Symbol = declarationOf(item.symbol) ?? item.symbol
+        let keys = seenByType.get(item.type)
 
-        if (!dup) {
+        if (!keys) {
+          keys = new Set([key])
+          seenByType.set(item.type, keys)
+          ownTypes.push(item)
+        } else if (!keys.has(key)) {
+          keys.add(key)
           ownTypes.push(item)
         }
       }

@@ -6,8 +6,10 @@ import { registerBuildCommand } from './commands/build/command.js'
 import { registerCheckCommand } from './commands/check/command.js'
 import { formatCheckErrorJson } from './commands/check/index.js'
 import { registerDiffCommand } from './commands/diff/command.js'
+import { formatDiffError } from './commands/diff/format.js'
 import { registerInitCommand } from './commands/init/command.js'
 import { registerInspectCommand } from './commands/inspect/command.js'
+import { renderErrors as formatInspectErrorJson } from './commands/inspect/render/index.js'
 import { registerMcpCommand } from './commands/mcp/command.js'
 import { createCliContext } from './context.js'
 import { renderCliHeader } from './utils/banner.js'
@@ -84,7 +86,7 @@ function handleFatalCliError(error: unknown): void {
     const message = error instanceof Error ? error.message : String(error)
     cli.reportFatalError(error)
 
-    if (isCheckJsonFormat(argv)) {
+    if (isJsonFormat(argv)) {
       process.stdout.write(`${formatCheckErrorJson(message)}\n`)
     }
 
@@ -99,14 +101,14 @@ function handleFatalCliError(error: unknown): void {
 
 process.on('unhandledRejection', handleFatalCliError)
 
-function isCheckSubcommand(args: readonly string[]): boolean {
+function getSubcommandName(args: readonly string[]): string | undefined {
   const valueFlags = new Set(['-c', '--config', '--cwd', '--log-level'])
 
   for (let i = 2; i < args.length; i++) {
     const token = args[i]
 
     if (token === '--') {
-      return false
+      return undefined
     }
 
     if (valueFlags.has(token)) {
@@ -118,13 +120,17 @@ function isCheckSubcommand(args: readonly string[]): boolean {
       continue
     }
 
-    return token === 'check'
+    return token
   }
 
-  return false
+  return undefined
 }
 
-function isCheckJsonFormat(args: readonly string[]): boolean {
+function isCheckSubcommand(args: readonly string[]): boolean {
+  return getSubcommandName(args) === 'check'
+}
+
+function isJsonFormat(args: readonly string[]): boolean {
   let format: string | undefined
 
   for (let i = 2; i < args.length; i++) {
@@ -149,15 +155,27 @@ program.parseAsync(argv).catch((error: unknown) => {
     // Commander already wrote the message (or help/version output) to the
     // right stream; its exit code is 0 for help/version. For `check`, usage
     // errors exit 2 so callers can distinguish them from exit 1 (violations found).
-    if (error.exitCode !== 0 && isCheckSubcommand(argv)) {
-      if (isCheckJsonFormat(argv)) {
-        const message = error.message.replace(/^error:\s*/, '')
-        process.stdout.write(`${formatCheckErrorJson(message)}\n`)
+    if (error.exitCode !== 0) {
+      const subcommand = getSubcommandName(argv)
+      const message = error.message.replace(/^error:\s*/, '')
+
+      if (subcommand === 'check') {
+        if (isJsonFormat(argv)) {
+          process.stdout.write(`${formatCheckErrorJson(message)}\n`)
+        }
+
+        process.exitCode = 2
+
+        return
       }
 
-      process.exitCode = 2
-
-      return
+      if (isJsonFormat(argv)) {
+        if (subcommand === 'diff') {
+          process.stdout.write(`${formatDiffError(message)}\n`)
+        } else if (subcommand === 'inspect') {
+          process.stdout.write(`${formatInspectErrorJson([{ message }])}\n`)
+        }
+      }
     }
 
     process.exitCode = error.exitCode

@@ -1181,5 +1181,328 @@ describe('F. JSDoc', () => {
         fs.rmSync(tempRoot, { recursive: true, force: true })
       }
     }, 60_000)
+
+    test('tsconfig glob matching skips dot-dirs, scopes node_modules per include pattern, skips minified module .d.ts, and handles trailing slash src/*/', () => {
+      const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'recontent-tsconfig-glob-'))
+
+      try {
+        fs.mkdirSync(path.join(tempRoot, 'src/nested'), { recursive: true })
+        fs.mkdirSync(path.join(tempRoot, '.next/types'), { recursive: true })
+        fs.mkdirSync(path.join(tempRoot, '.storybook'), { recursive: true })
+        fs.mkdirSync(path.join(tempRoot, 'node_modules/@acme/types'), { recursive: true })
+        fs.mkdirSync(path.join(tempRoot, 'node_modules/other-pkg'), { recursive: true })
+
+        fs.writeFileSync(
+          path.join(tempRoot, '.next/types/next-ambient.d.ts'),
+          'type NextAmbient = { hidden?: boolean }\n',
+        )
+        fs.writeFileSync(
+          path.join(tempRoot, '.storybook/sb-ambient.d.ts'),
+          'type StorybookAmbient = { story?: boolean }\n',
+        )
+        fs.writeFileSync(
+          path.join(tempRoot, 'node_modules/@acme/types/global.d.ts'),
+          'type AcmeGlobal = { acmeId?: string }\n',
+        )
+        fs.writeFileSync(
+          path.join(tempRoot, 'node_modules/other-pkg/leaked.d.ts'),
+          'type LeakedGlobal = { leaked?: string }\n',
+        )
+        fs.writeFileSync(
+          path.join(tempRoot, 'src/Minified.module.css.d.ts'),
+          'declare const s: { readonly root: string }; export default s\n',
+        )
+        fs.writeFileSync(
+          path.join(tempRoot, 'src/index.tsx'),
+          [
+            "import type { ReactNode } from 'react'",
+            'export function Card(_props: AcmeGlobal & { label: string }): ReactNode { return null }',
+          ].join('\n'),
+        )
+        fs.writeFileSync(
+          path.join(tempRoot, 'src/nested/deep.tsx'),
+          "import type { ReactNode } from 'react'\nexport function Deep(): ReactNode { return null }\n",
+        )
+        fs.writeFileSync(
+          path.join(tempRoot, 'tsconfig.json'),
+          JSON.stringify({
+            compilerOptions: {
+              jsx: 'react-jsx',
+              module: 'ESNext',
+              moduleResolution: 'Bundler',
+              strict: true,
+              typeRoots: [path.resolve(root, '../../..', 'node_modules/@types')],
+            },
+            include: ['.', 'node_modules/@acme/types/global.d.ts'],
+          }),
+        )
+
+        const result = introspect({
+          config: { entry: 'src/index.tsx', importPath: '@acme/ui' },
+          root: tempRoot,
+          logger,
+        })
+
+        expect(result.files).toContain(path.join(tempRoot, 'node_modules/@acme/types/global.d.ts'))
+        expect(result.files).not.toContain(
+          path.join(tempRoot, 'node_modules/other-pkg/leaked.d.ts'),
+        )
+        expect(result.files).not.toContain(path.join(tempRoot, '.next/types/next-ambient.d.ts'))
+        expect(result.files).not.toContain(path.join(tempRoot, '.storybook/sb-ambient.d.ts'))
+        expect(result.files).not.toContain(path.join(tempRoot, 'src/Minified.module.css.d.ts'))
+        const card = result.components.find((c) => c.name === 'Card')!
+        expect(card.props.map((p) => p.name)).toEqual(['label'])
+        expect(card.inherits).toEqual([
+          { name: 'AcmeGlobal', package: '@acme/types', props: ['acmeId'] },
+        ])
+
+        // Trailing slash `src/*/` matches direct files in `src/` only, not `src/nested/deep.tsx`.
+        fs.writeFileSync(
+          path.join(tempRoot, 'tsconfig.slash.json'),
+          JSON.stringify({
+            compilerOptions: {
+              jsx: 'react-jsx',
+              module: 'ESNext',
+              moduleResolution: 'Bundler',
+              strict: true,
+              typeRoots: [path.resolve(root, '../../..', 'node_modules/@types')],
+            },
+            include: ['src/*/'],
+          }),
+        )
+
+        const directOk = introspect({
+          config: {
+            entry: 'src/index.tsx',
+            tsconfig: 'tsconfig.slash.json',
+            importPath: '@acme/ui',
+          },
+          root: tempRoot,
+          logger,
+        })
+        expect(directOk.components.map((c) => c.name)).toEqual(['Card'])
+
+        expect(() =>
+          introspect({
+            config: {
+              entry: 'src/nested/deep.tsx',
+              tsconfig: 'tsconfig.slash.json',
+              importPath: '@acme/ui',
+            },
+            root: tempRoot,
+            logger,
+          }),
+        ).toThrow(/nested[\\/]deep\.tsx" is not included by/)
+      } finally {
+        fs.rmSync(tempRoot, { recursive: true, force: true })
+      }
+    }, 60_000)
+
+    test('tracks relative stylesheets separately in styleFiles without busting TS introspection cache', async () => {
+      const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'recontent-style-cache-'))
+
+      try {
+        fs.mkdirSync(path.join(tempRoot, 'src'), { recursive: true })
+        const buttonCss = path.join(tempRoot, 'src/Button.css')
+        const themeScss = path.join(tempRoot, 'src/Theme.scss')
+        fs.writeFileSync(buttonCss, '.btn { color: red; }\n')
+        fs.writeFileSync(themeScss, '$accent: blue;\n')
+        fs.writeFileSync(
+          path.join(tempRoot, 'src/index.tsx'),
+          [
+            "import type { ReactNode } from 'react'",
+            "import './Button.css'",
+            "import './Theme.scss?inline'",
+            'export function Button(_props: { label: string }): ReactNode { return null }',
+          ].join('\n'),
+        )
+        fs.writeFileSync(
+          path.join(tempRoot, 'tsconfig.json'),
+          JSON.stringify({
+            compilerOptions: {
+              jsx: 'react-jsx',
+              module: 'ESNext',
+              moduleResolution: 'Bundler',
+              strict: true,
+              typeRoots: [path.resolve(root, '../../..', 'node_modules/@types')],
+            },
+          }),
+        )
+
+        const direct = introspect({
+          config: { entry: 'src/index.tsx', importPath: '@acme/ui' },
+          root: tempRoot,
+          logger,
+        })
+        expect(direct.files).not.toContain(buttonCss)
+        expect(direct.files).not.toContain(themeScss)
+        expect(direct.styleFiles?.toSorted()).toEqual([buttonCss, themeScss].toSorted())
+
+        const project = {
+          root: tempRoot,
+          configPath: path.join(tempRoot, 'recontent.config.ts'),
+          logger,
+          config: defineConfig({
+            introspection: { entry: 'src/index.tsx', importPath: '@acme/ui' },
+          }),
+        }
+        const cache = { version: 'style-cache-test' }
+
+        const cold = await loadIntrospection(project, { cache })
+        expect(cold.cached).toBe(false)
+        expect(cold.styleFiles?.toSorted()).toEqual([buttonCss, themeScss].toSorted())
+
+        // Editing a stylesheet must not bust the TypeScript introspection cache.
+        fs.writeFileSync(buttonCss, '.btn { color: green; padding: 8px; }\n')
+        const warm = await loadIntrospection(project, { cache })
+        expect(warm.cached).toBe(true)
+        expect(warm.program).toBeUndefined()
+        expect(warm.styleFiles?.toSorted()).toEqual([buttonCss, themeScss].toSorted())
+      } finally {
+        fs.rmSync(tempRoot, { recursive: true, force: true })
+      }
+    }, 60_000)
+
+    test('handles FC null/string defaults, function defaultProps, property-access locate, partial generic instantiation, anonymous refs, union null/undefined formatting, Pick helpers, primitive-union helpers, and optional subcomponents', () => {
+      const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'recontent-edge-cases-'))
+
+      try {
+        fs.mkdirSync(path.join(tempRoot, 'src'), { recursive: true })
+        fs.writeFileSync(
+          path.join(tempRoot, 'src/internal.tsx'),
+          [
+            "import type { ReactNode } from 'react'",
+            'function Stepper({ step = 1 }: { step?: number }): ReactNode { return null }',
+            'export const Internal = { Stepper }',
+          ].join('\n'),
+        )
+        fs.writeFileSync(
+          path.join(tempRoot, 'src/index.tsx'),
+          [
+            "import type { ComponentPropsWithoutRef, FC, ReactElement, ReactNode } from 'react'",
+            "import { Internal } from './internal'",
+            '',
+            "export const Placeholder: FC<{ label?: string }> = ({ label = 'hi' }) => null",
+            "export const TextOnly: FC<{ text?: string }> = ({ text = 'ok' }) => text",
+            '',
+            "export function FnDefaults(_props: { size?: 'sm' | 'md'; 'aria-label'?: string; config?: { a: number } }): ReactNode { return null }",
+            'FnDefaults.defaultProps = {',
+            "  size: 'md',",
+            "  'aria-label': 'Close',",
+            '  config: {',
+            '    a: 1,',
+            '  },',
+            '}',
+            '',
+            'export const Wizard = Object.assign(',
+            '  function Wizard(_props: { open?: boolean }): ReactNode { return null },',
+            '  { Stepper: Internal.Stepper },',
+            ')',
+            '',
+            'export interface ItemRef { id: string }',
+            'interface BasePicker<TKind, TValue> {',
+            '  onChange: (kind: TKind, value: TValue) => void',
+            '  meta: { kind: TKind; item: ItemRef }',
+            '}',
+            "interface PickerProps<TValue> extends BasePicker<'date' | 'time', TValue> {}",
+            'export function Picker<TValue>(_props: PickerProps<TValue>): ReactNode { return null }',
+            '',
+            'type Box = { value: string | null }',
+            'export function NullableBox(_props: {',
+            '  box: Box | null',
+            '  leading?: undefined | string',
+            '  middle?: string | undefined | null',
+            '}): ReactNode { return null }',
+            '',
+            "type WithAria<T> = T & { 'aria-label'?: string }",
+            "type PickedButtonProps = WithAria<Pick<ComponentPropsWithoutRef<'button'>, 'disabled'>>",
+            'export function PickedButton(_props: PickedButtonProps): ReactNode { return null }',
+            '',
+            "export function RenderIcon(name: 'check' | 'close'): ReactElement { return <span data-name={name} /> }",
+            'export function FormatValue(v: string | number): ReactElement { return <span>{v}</span> }',
+            '',
+            'const DeepStep: FC<{ step: number }> = () => null',
+            'const OptHeader: FC<{ title?: string }> & { Stepper: typeof DeepStep } = Object.assign(',
+            '  ((_props: { title?: string }) => null) as FC<{ title?: string }>,',
+            '  { Stepper: DeepStep },',
+            ')',
+            'export const OptModal: FC<{ open?: boolean }> & { Header?: typeof OptHeader } = Object.assign(',
+            '  ((_props: { open?: boolean }) => null) as FC<{ open?: boolean }>,',
+            '  { Header: OptHeader },',
+            ')',
+          ].join('\n'),
+        )
+        fs.writeFileSync(
+          path.join(tempRoot, 'tsconfig.json'),
+          JSON.stringify({
+            compilerOptions: {
+              jsx: 'react-jsx',
+              module: 'ESNext',
+              moduleResolution: 'Bundler',
+              strict: true,
+              typeRoots: [path.resolve(root, '../../..', 'node_modules/@types')],
+            },
+          }),
+        )
+
+        const result = introspect({
+          config: { entry: 'src/index.tsx', importPath: '@acme/ui' },
+          root: tempRoot,
+          logger,
+        })
+        const map = new Map(result.components.map((c) => [c.name, c]))
+
+        // FC returning null or string preserves destructuring defaults.
+        expect(map.get('Placeholder')?.props.find((p) => p.name === 'label')?.defaultValue).toBe(
+          "'hi'",
+        )
+        expect(map.get('TextOnly')?.props.find((p) => p.name === 'text')?.defaultValue).toBe("'ok'")
+
+        // Function component defaultProps supports string-literal keys and one-line formatting.
+        const fnDefaults = map.get('FnDefaults')!
+        expect(fnDefaults.props.find((p) => p.name === 'size')?.defaultValue).toBe("'md'")
+        expect(fnDefaults.props.find((p) => p.name === 'aria-label')?.defaultValue).toBe("'Close'")
+        expect(fnDefaults.props.find((p) => p.name === 'config')?.defaultValue).toBe('{ a: 1, }')
+
+        // PropertyAccessExpression locate (`{ Stepper: Internal.Stepper }`) resolves sourceFilePath & default.
+        expect(map.get('Wizard.Stepper')?.sourceFilePath).toBe('src/internal.tsx')
+        expect(map.get('Wizard.Stepper')?.props.find((p) => p.name === 'step')?.defaultValue).toBe(
+          '1',
+        )
+
+        // Partial generic instantiation instantiates `TKind` while keeping `TValue`, and keeps anonymous-object refs.
+        const picker = map.get('Picker')!
+        const onChangeType = picker.props.find((p) => p.name === 'onChange')?.type ?? ''
+        expect(onChangeType).not.toContain('TKind')
+        expect(onChangeType).toContain('"date"')
+        expect(onChangeType).toContain('"time"')
+        expect(onChangeType).toContain('value: TValue')
+        expect(picker.props.find((p) => p.name === 'meta')?.references).toEqual(['ItemRef'])
+        expect(result.types.some((t) => t.id === 'ItemRef')).toBe(true)
+
+        // Top-level nullability in resolvedText + clean undefined stripping.
+        const nullableBox = map.get('NullableBox')!
+        expect(nullableBox.props.find((p) => p.name === 'box')?.resolved).toBe(
+          '{ value: string | null; } | null',
+        )
+        expect(nullableBox.props.find((p) => p.name === 'leading')?.type).toBe('string')
+        expect(nullableBox.props.find((p) => p.name === 'middle')?.type).toBe('string | null')
+
+        // Project helper alias wrapping Pick<ComponentPropsWithoutRef<...>> promotes picked keys.
+        const pickedButton = map.get('PickedButton')!
+        expect(pickedButton.props.map((p) => p.name)).toEqual(['aria-label', 'disabled'])
+
+        // Primitive-union parameter helpers are not misclassified as React components.
+        expect(map.has('RenderIcon')).toBe(false)
+        expect(map.has('FormatValue')).toBe(false)
+
+        // Optional subcomponents (`Header?: typeof OptHeader`) still expose nested subcomponents.
+        expect(map.has('OptModal')).toBe(true)
+        expect(map.has('OptModal.Header')).toBe(true)
+        expect(map.has('OptModal.Header.Stepper')).toBe(true)
+      } finally {
+        fs.rmSync(tempRoot, { recursive: true, force: true })
+      }
+    }, 60_000)
   })
 })

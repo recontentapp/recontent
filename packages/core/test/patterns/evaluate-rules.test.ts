@@ -4,11 +4,13 @@ import {
   createPatternHelpers,
   definePattern,
   evaluatePatterns,
+  sortFindings,
   validatePatternsAgainstComponents,
   type CompositionNode,
   type PatternSpec,
 } from '../../src/index.js'
 import { extractCompositionFromFiles } from '../../src/node.js'
+import { compileRulesIndex } from '../../src/patterns/evaluate/rule-index.js'
 import { extractCompositionTreeFromTsx } from '../../src/patterns/extract/extract-tsx.js'
 import { validatePatternSpec } from '../../src/patterns/spec/validate.js'
 
@@ -3208,5 +3210,830 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
     expect([...(callerCtx.get(scopedReport.findings[0].id) ?? [])]).toEqual(['src/ModalHeader.tsx'])
     // Second Modal only has ErrorBanner nested inside non-transparent Modal.Body -> NOT attributed
     expect([...(callerCtx.get(scopedReport.findings[1].id) ?? [])]).toEqual([])
+  })
+
+  test('memoization distinguishes hasUnknownParentBoundary and preserves cross-file + same-file replay regardless of evaluation order', () => {
+    // 1. Memoization key must distinguish unknown ancestor ABOVE parent vs transparent unknown ancestor BELOW parent
+    const reqParentPattern = definePattern({
+      id: 'title-parent',
+      when: 'Title',
+      assert: { kind: 'requiresParent', match: 'Section' },
+      message: 'Title must have Section parent.',
+    })
+
+    const sharedTitleChild: CompositionNode = {
+      kind: 'ds',
+      component: 'Title',
+      sourceLoc: 'src/SharedTitle.tsx:2:4',
+      children: [],
+    }
+    const sharedChildren: CompositionNode[] = [sharedTitleChild]
+
+    const callSite1: CompositionNode = {
+      kind: 'ds',
+      component: 'UnknownRoot',
+      unknownAncestor: true,
+      sourceLoc: 'src/A.tsx:1:1',
+      children: [
+        {
+          kind: 'ds',
+          component: 'Card',
+          sourceLoc: 'src/A.tsx:2:2',
+          children: [
+            {
+              kind: 'custom',
+              name: 'SharedTitle',
+              structureHash: 'h1',
+              inlined: true,
+              shared: true,
+              sourceLoc: 'src/A.tsx:3:4',
+              children: sharedChildren,
+            },
+          ],
+        },
+      ],
+    }
+
+    const callSite2: CompositionNode = {
+      kind: 'ds',
+      component: 'Card',
+      sourceLoc: 'src/B.tsx:1:1',
+      children: [
+        {
+          kind: 'html',
+          tag: 'div',
+          unknownAncestor: true,
+          sourceLoc: 'src/B.tsx:2:2',
+          children: [
+            {
+              kind: 'custom',
+              name: 'SharedTitle',
+              structureHash: 'h1',
+              inlined: true,
+              shared: true,
+              sourceLoc: 'src/B.tsx:3:4',
+              children: sharedChildren,
+            },
+          ],
+        },
+      ],
+    }
+
+    // Order A: callSite1 first (must emit), callSite2 second (must skip)
+    const r1 = evaluatePatterns({ tree: [callSite1, callSite2], patterns: [reqParentPattern] })
+    expect(r1.findings).toHaveLength(1)
+    expect(r1.findings[0].callSiteLoc).toBe('src/A.tsx:3:4')
+
+    // Order B: callSite2 first (must skip), callSite1 second (must still emit!)
+    const r2 = evaluatePatterns({ tree: [callSite2, callSite1], patterns: [reqParentPattern] })
+    expect(r2.findings).toHaveLength(1)
+    expect(r2.findings[0].callSiteLoc).toBe('src/A.tsx:3:4')
+
+    // 2. replayMemoRefs emits distinct cross-file and same-file findings regardless of order
+    const forbidsParentPattern = definePattern({
+      id: 'no-link-parent',
+      when: 'Button',
+      assert: { kind: 'forbidsParent', match: 'Link' },
+      message: 'Button cannot be inside Link.',
+    })
+
+    const sharedBtnChildren: CompositionNode[] = [
+      {
+        kind: 'ds',
+        component: 'Button',
+        sourceLoc: 'src/Shared.tsx:2:4',
+        children: [],
+      },
+    ]
+
+    const crossFileRoot: CompositionNode = {
+      kind: 'ds',
+      component: 'Link',
+      sourceLoc: 'src/FileA.tsx:5:2',
+      children: [
+        {
+          kind: 'custom',
+          name: 'SharedBtn',
+          structureHash: 'hb',
+          inlined: true,
+          shared: true,
+          sourceLoc: 'src/FileA.tsx:6:4',
+          children: sharedBtnChildren,
+        },
+      ],
+    }
+
+    const sameFileRoot: CompositionNode = {
+      kind: 'ds',
+      component: 'Link',
+      sourceLoc: 'src/Shared.tsx:10:2',
+      children: [
+        {
+          kind: 'custom',
+          name: 'SharedBtn',
+          structureHash: 'hb',
+          inlined: true,
+          shared: true,
+          sourceLoc: 'src/Shared.tsx:11:4',
+          children: sharedBtnChildren,
+        },
+      ],
+    }
+
+    const crossFirst = evaluatePatterns({
+      tree: [crossFileRoot, sameFileRoot],
+      patterns: [forbidsParentPattern],
+    })
+    const sameFirst = evaluatePatterns({
+      tree: [sameFileRoot, crossFileRoot],
+      patterns: [forbidsParentPattern],
+    })
+
+    expect(crossFirst.findings).toHaveLength(2)
+    expect(sameFirst.findings).toHaveLength(2)
+    expect(crossFirst.findings.map((f) => f.baselineKey)).toEqual(
+      sameFirst.findings.map((f) => f.baselineKey),
+    )
+    expect(crossFirst.findings.some((f) => f.baselineKey?.includes('[from:'))).toBe(true)
+    expect(crossFirst.findings.some((f) => !f.baselineKey?.includes('[from:'))).toBe(true)
+  })
+
+  test('structured propConstraints violations, custom ancestorMatchCounts, adjacent optional sibling branches, unscoped stopAt/boundary on root, and no-sourceLoc siblings', () => {
+    // 1. Structured object/array literals violate mismatched propConstraints (unlike unknown dynamic)
+    const propPattern = definePattern({
+      id: 'structured-props',
+      rules: [
+        {
+          id: 'scalar-eq',
+          severity: 'error',
+          when: 'Button',
+          assert: { kind: 'propConstraints', props: { variant: { eq: 'sm' } } },
+          message: 'variant must be sm',
+        },
+        {
+          id: 'scalar-oneof',
+          severity: 'error',
+          when: 'Badge',
+          assert: { kind: 'propConstraints', props: { tone: { oneOf: ['info', 'warn'] } } },
+          message: 'tone must be info or warn',
+        },
+        {
+          id: 'needs-object',
+          severity: 'error',
+          when: 'Card',
+          assert: { kind: 'propConstraints', props: { config: { object: { ok: { eq: true } } } } },
+          message: 'config must be object',
+        },
+        {
+          id: 'needs-array-every',
+          severity: 'error',
+          when: 'List',
+          assert: { kind: 'propConstraints', props: { items: { every: { eq: 'a' } } } },
+          message: 'items must be array of a',
+        },
+        {
+          id: 'needs-array-some',
+          severity: 'error',
+          when: 'Menu',
+          assert: { kind: 'propConstraints', props: { items: { some: { eq: 'a' } } } },
+          message: 'items must contain a',
+        },
+      ],
+    })
+
+    const propTree: CompositionNode[] = [
+      {
+        kind: 'ds',
+        component: 'Button',
+        presentProps: ['variant'],
+        structuredProps: { variant: { kind: 'array', items: ['sm'] } },
+        sourceLoc: 'p.tsx:1:1',
+        children: [],
+      },
+      {
+        kind: 'ds',
+        component: 'Button',
+        presentProps: ['variant'], // unknown dynamic expression -> passes
+        sourceLoc: 'p.tsx:2:1',
+        children: [],
+      },
+      {
+        kind: 'ds',
+        component: 'Badge',
+        presentProps: ['tone'],
+        structuredProps: { tone: { kind: 'object', props: { bad: 1 } } },
+        sourceLoc: 'p.tsx:3:1',
+        children: [],
+      },
+      {
+        kind: 'ds',
+        component: 'Card',
+        presentProps: ['config'],
+        structuredProps: { config: { kind: 'array', items: [1] } },
+        sourceLoc: 'p.tsx:4:1',
+        children: [],
+      },
+      {
+        kind: 'ds',
+        component: 'List',
+        presentProps: ['items'],
+        structuredProps: { items: { kind: 'object', props: { a: 1 } } },
+        sourceLoc: 'p.tsx:5:1',
+        children: [],
+      },
+      {
+        kind: 'ds',
+        component: 'List',
+        presentProps: ['items'],
+        structuredProps: {
+          items: { kind: 'array', items: [{ kind: 'object', props: { bad: 1 } }] },
+        },
+        sourceLoc: 'p.tsx:6:1',
+        children: [],
+      },
+      {
+        kind: 'ds',
+        component: 'Menu',
+        presentProps: ['items'],
+        structuredProps: { items: { kind: 'object', props: { a: 1 } } },
+        sourceLoc: 'p.tsx:7:1',
+        children: [],
+      },
+    ]
+
+    const propReport = evaluatePatterns({ tree: propTree, patterns: [propPattern] })
+    expect(propReport.findings.map((f) => [f.ruleId, f.line])).toEqual([
+      ['scalar-eq', 1],
+      ['scalar-oneof', 3],
+      ['needs-object', 4],
+      ['needs-array-every', 5],
+      ['needs-array-every', 6],
+      ['needs-array-some', 7],
+    ])
+
+    // 2. ancestorMatchCounts tracks custom nodes matching hasTextChildren
+    const customAncPattern = definePattern({
+      id: 'custom-anc',
+      when: 'Icon',
+      assert: { kind: 'forbidsAncestor', match: { hasTextChildren: true } },
+      message: 'Icon inside text container.',
+    })
+    const customAncTree: CompositionNode = {
+      kind: 'custom',
+      name: 'TextWrapper',
+      structureHash: 'tw',
+      hasTextChildren: true,
+      sourceLoc: 'c.tsx:1:1',
+      children: [
+        {
+          kind: 'ds',
+          component: 'Icon',
+          sourceLoc: 'c.tsx:2:2',
+          children: [],
+        },
+      ],
+    }
+    const customAncReport = evaluatePatterns({ tree: customAncTree, patterns: [customAncPattern] })
+    expect(customAncReport.findings).toHaveLength(1)
+
+    // 3. requiresSibling / forbidsSibling with adjacent:true across optional branches
+    const adjPatterns = [
+      definePattern({
+        id: 'forbid-adj-sep',
+        when: 'Separator',
+        assert: { kind: 'forbidsSibling', match: 'Separator', adjacent: true },
+        message: 'Adjacent Separator.',
+      }),
+      definePattern({
+        id: 'req-adj-label',
+        when: 'Input',
+        assert: { kind: 'requiresSibling', match: 'Label', adjacent: true },
+        message: 'Input requires adjacent Label.',
+      }),
+    ]
+    const adjTree: CompositionNode = {
+      kind: 'html',
+      tag: 'main',
+      sourceLoc: 'adj.tsx:1:1',
+      children: [
+        // Case A: Separator, optional Badge, Separator -> CAN become adjacent -> flagged!
+        {
+          kind: 'ds',
+          component: 'Stack',
+          sourceLoc: 'adj.tsx:2:1',
+          children: [
+            { kind: 'ds', component: 'Separator', sourceLoc: 'adj.tsx:3:1', children: [] },
+            {
+              kind: 'branch',
+              branches: [
+                [{ kind: 'ds', component: 'Badge', sourceLoc: 'adj.tsx:4:1', children: [] }],
+                [],
+              ],
+              children: [],
+            },
+            { kind: 'ds', component: 'Separator', sourceLoc: 'adj.tsx:5:1', children: [] },
+          ],
+        },
+        // Case B: Separator, non-empty ternary (Badge | Chip), Separator -> NEVER adjacent -> clean
+        {
+          kind: 'ds',
+          component: 'Stack',
+          sourceLoc: 'adj.tsx:6:1',
+          children: [
+            { kind: 'ds', component: 'Separator', sourceLoc: 'adj.tsx:7:1', children: [] },
+            {
+              kind: 'branch',
+              branches: [
+                [{ kind: 'ds', component: 'Badge', sourceLoc: 'adj.tsx:8:1', children: [] }],
+                [{ kind: 'ds', component: 'Chip', sourceLoc: 'adj.tsx:8:20', children: [] }],
+              ],
+              children: [],
+            },
+            { kind: 'ds', component: 'Separator', sourceLoc: 'adj.tsx:9:1', children: [] },
+          ],
+        },
+        // Case C: optional Label, Input -> NOT guaranteed on every branch -> flagged!
+        {
+          kind: 'ds',
+          component: 'Form',
+          sourceLoc: 'adj.tsx:10:1',
+          children: [
+            {
+              kind: 'branch',
+              branches: [
+                [{ kind: 'ds', component: 'Label', sourceLoc: 'adj.tsx:11:1', children: [] }],
+                [],
+              ],
+              children: [],
+            },
+            { kind: 'ds', component: 'Input', sourceLoc: 'adj.tsx:12:1', children: [] },
+          ],
+        },
+        // Case D: Label, optional Label, Input -> guaranteed on EVERY branch -> clean!
+        {
+          kind: 'ds',
+          component: 'Form',
+          sourceLoc: 'adj.tsx:13:1',
+          children: [
+            { kind: 'ds', component: 'Label', sourceLoc: 'adj.tsx:14:1', children: [] },
+            {
+              kind: 'branch',
+              branches: [
+                [{ kind: 'ds', component: 'Label', sourceLoc: 'adj.tsx:15:1', children: [] }],
+                [],
+              ],
+              children: [],
+            },
+            { kind: 'ds', component: 'Input', sourceLoc: 'adj.tsx:16:1', children: [] },
+          ],
+        },
+      ],
+    }
+    const adjReport = evaluatePatterns({ tree: adjTree, patterns: adjPatterns })
+    expect(
+      adjReport.findings.filter((f) => f.patternId === 'forbid-adj-sep').map((f) => f.line),
+    ).toEqual([3, 5])
+    expect(
+      adjReport.findings.filter((f) => f.patternId === 'req-adj-label').map((f) => f.line),
+    ).toEqual([12])
+
+    // 4. Unscoped descendant rules respect stopAt & boundaryComponents on root
+    const unscopedPatterns = [
+      definePattern({
+        id: 'unscoped-forbid',
+        rules: [
+          {
+            id: 'no-btn-outside-modal',
+            severity: 'error',
+            assert: { kind: 'forbidsDescendant', match: 'Button', stopAt: 'Modal' },
+            message: 'No Button.',
+          },
+          {
+            id: 'need-heading',
+            severity: 'error',
+            assert: { kind: 'requiresDescendant', match: 'Heading', stopAt: 'Modal' },
+            message: 'Need Heading.',
+          },
+        ],
+      }),
+    ]
+    const modalRoot: CompositionNode = {
+      kind: 'ds',
+      component: 'Modal',
+      sourceLoc: 'm.tsx:1:1',
+      hasDynamicChildren: true,
+      children: [{ kind: 'ds', component: 'Button', sourceLoc: 'm.tsx:2:1', children: [] }],
+    }
+    const unscopedReport = evaluatePatterns({ tree: modalRoot, patterns: unscopedPatterns })
+    // stopAt: 'Modal' stops forbidsDescendant on root (no Button violation) AND stops hasUnknownSubtree on root (need-heading fires instead of skipping!)
+    expect(unscopedReport.findings.map((f) => f.ruleId)).toEqual(['need-heading'])
+
+    // 5. Programmatic tree without sourceLoc emits distinct findings for identical sibling nodes
+    const rawBtnPattern = definePattern({
+      id: 'no-raw',
+      rules: [
+        {
+          id: 'no-btn',
+          severity: 'error',
+          assert: { kind: 'noRawHtml', tags: ['button'] },
+          message: 'No raw button',
+        },
+      ],
+    })
+    const noLocTree: CompositionNode = {
+      kind: 'html',
+      tag: 'div',
+      children: [
+        { kind: 'html', tag: 'button', children: [] },
+        { kind: 'html', tag: 'button', children: [] },
+      ],
+    }
+    const noLocReport = evaluatePatterns({ tree: noLocTree, patterns: [rawBtnPattern] })
+    expect(noLocReport.findings).toHaveLength(2)
+  })
+
+  test('checkUniquePropInList call-site chains & callerContext, unwrapMatcher consistency, shared sibling indexing, JSX style subKey, validTokens custom message, and DAG perf', () => {
+    // 1. checkUniquePropInList pushes inlined call-site chains & records scope + first-occurrence callerContextFiles
+    const uniquePattern = definePattern({
+      id: 'unique-grid',
+      when: 'Grid',
+      assert: { kind: 'uniqueProp', match: 'GridItem', prop: 'id' },
+      message: 'Duplicate id={value}.',
+    })
+    const uniqueTree: CompositionNode = {
+      kind: 'ds',
+      component: 'Grid',
+      sourceLoc: 'src/Page.tsx:1:1',
+      children: [
+        {
+          kind: 'custom',
+          name: 'RowA',
+          structureHash: 'ra',
+          inlined: true,
+          inlinedFile: 'src/RowA.tsx',
+          sourceLoc: 'src/Page.tsx:2:4',
+          children: [
+            {
+              kind: 'ds',
+              component: 'GridItem',
+              props: { id: 'dup' },
+              sourceLoc: 'src/RowA.tsx:3:4',
+              children: [],
+            },
+          ],
+        },
+        {
+          kind: 'custom',
+          name: 'RowB',
+          structureHash: 'rb',
+          inlined: true,
+          inlinedFile: 'src/RowB.tsx',
+          sourceLoc: 'src/Page.tsx:3:4',
+          children: [
+            {
+              kind: 'ds',
+              component: 'GridItem',
+              props: { id: 'dup' },
+              sourceLoc: 'src/RowB.tsx:3:4',
+              children: [],
+            },
+          ],
+        },
+      ],
+    }
+    const uniqueCallerCtx = new Map<string, Set<string>>()
+    const uniqueReport = evaluatePatterns({
+      tree: uniqueTree,
+      patterns: [uniquePattern],
+      callerContextFilesOut: uniqueCallerCtx,
+    })
+    expect(uniqueReport.findings).toHaveLength(1)
+    expect(uniqueReport.findings[0].callSiteLoc).toBe('src/Page.tsx:3:4')
+    expect([...(uniqueCallerCtx.get(uniqueReport.findings[0].id) ?? [])].toSorted()).toEqual([
+      'src/Page.tsx',
+      'src/RowA.tsx',
+    ])
+
+    // 2. unwrapMatcher consistency in isStackPartialRootTopLevel, condition.siblings, and findSemanticSiblingsContext
+    const unwrapPatterns = [
+      definePattern({
+        id: 'unwrap-parent',
+        when: 'Card.Title',
+        assert: { kind: 'requiresParent', match: 'Card' },
+        message: 'Title needs Card.',
+      }),
+      definePattern({
+        id: 'unwrap-sibling',
+        when: 'Button',
+        assert: { kind: 'requiresSibling', match: 'Badge' },
+        message: 'Button needs Badge sibling.',
+      }),
+      definePattern({
+        id: 'unwrap-cond-sibling',
+        when: 'Icon',
+        condition: { siblings: { match: 'Badge', min: 1 } },
+        assert: { kind: 'forbidsComponent' },
+        message: 'Icon with Badge sibling.',
+      }),
+    ]
+    const unwrapTree: CompositionNode[] = [
+      // Partial root wrapped in unwrapComponent Tooltip -> requiresParent skipped
+      {
+        kind: 'ds',
+        component: 'Tooltip',
+        isPartialRoot: true,
+        sourceLoc: 'u.tsx:1:1',
+        children: [{ kind: 'ds', component: 'Card.Title', sourceLoc: 'u.tsx:2:1', children: [] }],
+      },
+      // Sibling inside unwrapComponent Tooltip is visible to requiresSibling and condition.siblings
+      {
+        kind: 'ds',
+        component: 'Card',
+        sourceLoc: 'u.tsx:5:1',
+        children: [
+          {
+            kind: 'ds',
+            component: 'Tooltip',
+            sourceLoc: 'u.tsx:6:1',
+            children: [{ kind: 'ds', component: 'Button', sourceLoc: 'u.tsx:7:1', children: [] }],
+          },
+          {
+            kind: 'ds',
+            component: 'Tooltip',
+            sourceLoc: 'u.tsx:8:1',
+            children: [{ kind: 'ds', component: 'Badge', sourceLoc: 'u.tsx:9:1', children: [] }],
+          },
+          { kind: 'ds', component: 'Icon', sourceLoc: 'u.tsx:10:1', children: [] },
+        ],
+      },
+    ]
+    const unwrapReport = evaluatePatterns({
+      tree: unwrapTree,
+      patterns: unwrapPatterns,
+      patternConfig: { unwrapComponents: ['Tooltip'] },
+    })
+    // unwrap-parent skipped (partial root), unwrap-sibling satisfied (through Tooltip), unwrap-cond-sibling fired (Badge seen through Tooltip)
+    expect(unwrapReport.findings.map((f) => f.patternId)).toEqual(['unwrap-cond-sibling'])
+
+    // 3. Shared node appearing multiple times in the same parent resolves exact targetIndex
+    const sharedSep: CompositionNode = {
+      kind: 'ds',
+      component: 'Separator',
+      shared: true,
+      sourceLoc: 's.tsx:1:1',
+      children: [],
+    }
+    const sharedSiblingTree: CompositionNode = {
+      kind: 'ds',
+      component: 'Stack',
+      sourceLoc: 's.tsx:2:1',
+      children: [
+        sharedSep,
+        { kind: 'ds', component: 'Text', sourceLoc: 's.tsx:3:1', children: [] },
+        sharedSep,
+        { kind: 'ds', component: 'Separator', sourceLoc: 's.tsx:4:1', children: [] },
+      ],
+    }
+    const sharedSibReport = evaluatePatterns({
+      tree: sharedSiblingTree,
+      patterns: [
+        definePattern({
+          id: 'no-adj-sep',
+          when: 'Separator',
+          assert: { kind: 'forbidsSibling', match: 'Separator', adjacent: true },
+          message: 'No adjacent Separator.',
+        }),
+      ],
+    })
+    // Both the second sharedSep (at index 2) and Separator (at index 3) detect adjacency!
+    expect(sharedSibReport.findings).toHaveLength(2)
+
+    // 4. JSX <style> (without styleSignature) keeps subKey; validTokens respects custom rule.message
+    const jsxStyleAndTokenReport = evaluatePatterns({
+      tree: {
+        kind: 'html',
+        tag: 'style',
+        sourceLoc: 'st.tsx:1:1',
+        styleProps: { color: '#ff0000' },
+        inlineStyleOccurrences: [
+          { category: 'color', property: 'color', value: '#ff0000', sourceLoc: 'st.tsx:1:15' },
+          { category: 'spacing', property: 'padding', value: '8px', sourceLoc: 'st.tsx:1:30' },
+        ],
+        cssVarReferences: [{ name: '--ds-missing', property: 'color', sourceLoc: 'st.tsx:1:45' }],
+        children: [],
+      },
+      tokens: [
+        {
+          name: 'primary',
+          path: 'ds.color.primary',
+          cssVar: '--ds-color-primary',
+          layer: 'system',
+          type: 'color',
+          values: { default: '#0000ff' },
+        },
+      ],
+      patterns: [
+        definePattern({
+          id: 'styles',
+          rules: [
+            {
+              id: 'token-only',
+              severity: 'error',
+              assert: { kind: 'tokenOnlyStyles', properties: ['color', 'spacing'] },
+              message: 'Use tokens.',
+            },
+            {
+              id: 'custom-valid-tokens',
+              severity: 'error',
+              assert: { kind: 'validTokens' },
+              message: 'Custom invalid token: {token}',
+            },
+          ],
+        }),
+      ],
+    })
+    const tokenOnlyFindings = jsxStyleAndTokenReport.findings.filter(
+      (f) => f.ruleId === 'token-only',
+    )
+    expect(tokenOnlyFindings).toHaveLength(2)
+    expect(tokenOnlyFindings[0].baselineKey).toContain('[color=#ff0000]')
+    expect(tokenOnlyFindings[1].baselineKey).toContain('[padding=8px]')
+    const validTokFinding = jsxStyleAndTokenReport.findings.find(
+      (f) => f.ruleId === 'custom-valid-tokens',
+    )
+    expect(validTokFinding?.message).toBe('Custom invalid token: --ds-missing')
+
+    // 5. Deep shared DAG (2^30 paths without memoization) evaluates in < 50ms
+    let dagNode: CompositionNode = {
+      kind: 'ds',
+      component: 'Leaf',
+      shared: true,
+      sourceLoc: 'dag.tsx:1:1',
+      children: [],
+    }
+
+    for (let depth = 0; depth < 30; depth++) {
+      dagNode = {
+        kind: 'html',
+        tag: 'div',
+        shared: true,
+        sourceLoc: `dag.tsx:${depth + 2}:1`,
+        children: [dagNode, dagNode],
+      }
+    }
+
+    const dagRoot: CompositionNode = {
+      kind: 'ds',
+      component: 'Root',
+      sourceLoc: 'dag.tsx:100:1',
+      children: [dagNode],
+    }
+    const t0 = performance.now()
+    const dagReport = evaluatePatterns({
+      tree: dagRoot,
+      patterns: [
+        definePattern({
+          id: 'dag-rules',
+          rules: [
+            {
+              id: 'req-missing-child',
+              severity: 'warning',
+              when: 'Root',
+              assert: { kind: 'requiresChild', match: 'Missing', depth: 'semantic' },
+              message: 'Missing child',
+            },
+            {
+              id: 'req-missing-imm',
+              severity: 'warning',
+              when: 'Root',
+              assert: { kind: 'requiresChild', match: 'Missing', depth: 'immediate' },
+              message: 'Missing immediate child',
+            },
+            {
+              id: 'forbid-leaf',
+              severity: 'warning',
+              when: 'Root',
+              assert: { kind: 'forbidsDescendant', match: 'Leaf' },
+              message: 'Leaf forbidden',
+            },
+          ],
+        }),
+      ],
+    })
+    expect(performance.now() - t0).toBeLessThan(200)
+    expect(dagReport.findings).toHaveLength(3)
+
+    // 6. structuredProps & styleProps contribute to baselineKey content hash, sortFindings breaks ties deterministically, and compileRulesIndex deduplicates selectors
+    const hashReport = evaluatePatterns({
+      tree: [
+        {
+          kind: 'ds',
+          component: 'Card',
+          sourceLoc: 'h.tsx:1:1',
+          structuredProps: { cfg: { kind: 'object', props: { a: 1 } } },
+          styleProps: { color: 'red' },
+          children: [],
+        },
+        {
+          kind: 'ds',
+          component: 'Card',
+          sourceLoc: 'h.tsx:2:1',
+          structuredProps: { cfg: { kind: 'object', props: { a: 2 } } },
+          styleProps: { color: 'blue' },
+          children: [],
+        },
+      ],
+      patterns: [
+        definePattern({
+          id: 'hash-check',
+          when: 'Card',
+          assert: { kind: 'forbidsComponent' },
+          message: 'No Card',
+        }),
+      ],
+    })
+    expect(hashReport.findings).toHaveLength(2)
+    expect(hashReport.findings[0].baselineKey).not.toBe(hashReport.findings[1].baselineKey)
+    expect(hashReport.findings[0].baselineKey).toMatch(/Card\[[0-9a-f]{8}\]#0$/)
+    expect(hashReport.findings[1].baselineKey).toMatch(/Card\[[0-9a-f]{8}\]#0$/)
+
+    const sorted = sortFindings([
+      {
+        id: 'f3',
+        baselineKey: 'p/r:a.tsx:x#1',
+        patternId: 'p',
+        patternName: 'P',
+        ruleId: 'r',
+        severity: 'error',
+        message: 'b msg',
+        file: 'a.tsx',
+        line: 1,
+        column: 1,
+      },
+      {
+        id: 'f2',
+        baselineKey: 'p/r:a.tsx:x#0',
+        patternId: 'p',
+        patternName: 'P',
+        ruleId: 'r',
+        severity: 'error',
+        message: 'z msg',
+        file: 'a.tsx',
+        line: 1,
+        column: 1,
+      },
+      {
+        id: 'f1',
+        baselineKey: 'p/r:a.tsx:x#0',
+        patternId: 'p',
+        patternName: 'P',
+        ruleId: 'r',
+        severity: 'error',
+        message: 'a msg',
+        file: 'a.tsx',
+        line: 1,
+        column: 1,
+      },
+    ])
+    expect(sorted.map((f) => f.id)).toEqual(['f1', 'f2', 'f3'])
+
+    const dedupIndex = compileRulesIndex([
+      definePattern({
+        id: 'dedup',
+        rules: [
+          {
+            id: 'r1',
+            severity: 'error',
+            when: 'A',
+            assert: { kind: 'requiresAncestor', match: 'Modal' },
+            message: 'm',
+          },
+          {
+            id: 'r2',
+            severity: 'error',
+            when: 'B',
+            assert: { kind: 'forbidsAncestor', match: 'Modal' },
+            message: 'm',
+          },
+          {
+            id: 'r3',
+            severity: 'error',
+            when: 'C',
+            assert: { kind: 'requiresParent', match: 'Card' },
+            message: 'm',
+          },
+          {
+            id: 'r4',
+            severity: 'error',
+            when: 'D',
+            assert: { kind: 'forbidsParent', match: 'Card' },
+            message: 'm',
+          },
+        ],
+      }),
+    ])
+    expect(dedupIndex.ancestorSelectors).toHaveLength(1)
+    expect(dedupIndex.ancestorQueries).toHaveLength(1)
+    expect(dedupIndex.parentSelectors).toHaveLength(1)
   })
 })

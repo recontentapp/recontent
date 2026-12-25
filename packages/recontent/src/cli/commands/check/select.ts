@@ -4,6 +4,9 @@ import {
   PatternSpec,
   closestMatches,
   hasOwnedAnatomyChildren,
+  resolveEffectiveAnatomyOwnedSeverity,
+  resolveEffectiveAnatomySeverity,
+  resolveEffectiveRuleSeverity,
 } from '@recontentapp/core'
 
 import type { CheckOptions } from './index.js'
@@ -84,13 +87,18 @@ function isAnatomyEnforced(
     return false
   }
 
-  if (pattern.anatomy.severity && pattern.anatomy.severity !== 'off') {
-    return true
+  return resolveEffectiveAnatomySeverity(pattern, overrides) !== 'off'
+}
+
+function isAnatomyOwnedEnforced(
+  pattern: PatternSpec,
+  overrides?: Readonly<Record<string, PatternSeverityOverride>>,
+): boolean {
+  if (!pattern.anatomy || !hasOwnedAnatomyChildren(pattern.anatomy)) {
+    return false
   }
 
-  const ruleKey = `${pattern.id}/anatomy`
-
-  return Boolean(overrides && Object.hasOwn(overrides, ruleKey) && overrides[ruleKey] !== 'off')
+  return resolveEffectiveAnatomyOwnedSeverity(pattern, overrides) !== 'off'
 }
 
 function stripOwnedByParent(node: PatternNode): PatternNode {
@@ -120,15 +128,17 @@ export function collectRuleIdsFromPatterns(
         ids.add('anatomy')
       }
 
-      if (hasOwnedAnatomyChildren(p.anatomy)) {
+      if (isAnatomyOwnedEnforced(p, overrides)) {
         ids.add(`${p.id}/anatomy-owned`)
         ids.add('anatomy-owned')
       }
     }
 
     for (const r of p.rules) {
-      ids.add(`${p.id}/${r.id}`)
-      ids.add(r.id)
+      if (resolveEffectiveRuleSeverity(overrides, p.id, r.id, r.severity) !== 'off') {
+        ids.add(`${p.id}/${r.id}`)
+        ids.add(r.id)
+      }
     }
   }
 
@@ -193,11 +203,12 @@ export function filterPatternsBySelection(
           isAnatomyEnforced(p, overrides) &&
           (wantedRules.has('anatomy') || wantedRules.has(`${p.id}/anatomy`))
         const keepAnatomyOwned =
-          p.anatomy !== undefined &&
-          hasOwnedAnatomyChildren(p.anatomy) &&
+          isAnatomyOwnedEnforced(p, overrides) &&
           (wantedRules.has('anatomy-owned') || wantedRules.has(`${p.id}/anatomy-owned`))
         const filteredRules = p.rules.filter(
-          (r) => wantedRules.has(r.id) || wantedRules.has(`${p.id}/${r.id}`),
+          (r) =>
+            resolveEffectiveRuleSeverity(overrides, p.id, r.id, r.severity) !== 'off' &&
+            (wantedRules.has(r.id) || wantedRules.has(`${p.id}/${r.id}`)),
         )
 
         if (!keepAnatomy && !keepAnatomyOwned && filteredRules.length === 0) {
@@ -212,14 +223,14 @@ export function filterPatternsBySelection(
         } else if (keepAnatomy && anatomy) {
           nextAnatomy = stripOwnedByParent(anatomy)
         } else if (keepAnatomyOwned && anatomy) {
+          const effectiveOwned = resolveEffectiveAnatomyOwnedSeverity(p, overrides)
           nextAnatomy = { ...anatomy, severity: 'off' }
 
           const anatomyKey = `${p.id}/anatomy`
-
-          if (overrides && Object.hasOwn(overrides, anatomyKey)) {
-            nextOverrides ??= { ...overrides }
-            nextOverrides[anatomyKey] = 'off'
-          }
+          const ownedKey = `${p.id}/anatomy-owned`
+          nextOverrides ??= overrides ? { ...overrides } : {}
+          nextOverrides[anatomyKey] = 'off'
+          nextOverrides[ownedKey] = effectiveOwned
         }
 
         return {
@@ -253,13 +264,15 @@ export function buildRuleScopePredicate(
         activeLabels.add(`${pattern.id}/anatomy`)
       }
 
-      if (hasOwnedAnatomyChildren(pattern.anatomy)) {
+      if (isAnatomyOwnedEnforced(pattern, overrides)) {
         activeLabels.add(`${pattern.id}/anatomy-owned`)
       }
     }
 
     for (const rule of pattern.rules) {
-      activeLabels.add(`${pattern.id}/${rule.id}`)
+      if (resolveEffectiveRuleSeverity(overrides, pattern.id, rule.id, rule.severity) !== 'off') {
+        activeLabels.add(`${pattern.id}/${rule.id}`)
+      }
     }
   }
 

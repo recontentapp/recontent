@@ -30,6 +30,7 @@ export type IrInstantiator = {
 
 type EvalSlotContext = {
   slots: ReadonlyMap<string, CompositionNode[]>
+  providedProps?: ReadonlySet<string>
   consumed: Set<string>
   propDefaults?: ReadonlyMap<string, IrNode[]>
   destructuredProps?: ReadonlySet<string>
@@ -73,6 +74,7 @@ export function createIrInstantiator(options: {
     | { kind: 'ds'; component: string }
 
   const exportTargetMemo = new Map<string, ResolvedExportTarget | null>()
+  let exportCycleHits = 0
 
   function resolveExportTarget(
     filePath: string,
@@ -83,6 +85,8 @@ export function createIrInstantiator(options: {
     const cacheKey = `${filePath}\0${exportName}\0${subPath ?? ''}`
 
     if (seen?.has(cacheKey)) {
+      exportCycleHits += 1
+
       return undefined
     }
 
@@ -93,11 +97,20 @@ export function createIrInstantiator(options: {
     }
 
     const activeSeen = seen ?? new Set<string>()
+    const prevCycleHits = exportCycleHits
     activeSeen.add(cacheKey)
-    const result = resolveExportTargetUncached(filePath, exportName, subPath, activeSeen)
+    let result: ResolvedExportTarget | undefined
 
-    if (!seen) {
-      exportTargetMemo.set(cacheKey, result ?? null)
+    try {
+      result = resolveExportTargetUncached(filePath, exportName, subPath, activeSeen)
+    } finally {
+      activeSeen.delete(cacheKey)
+    }
+
+    if (result !== undefined) {
+      exportTargetMemo.set(cacheKey, result)
+    } else if (exportCycleHits === prevCycleHits || !seen) {
+      exportTargetMemo.set(cacheKey, null)
     }
 
     return result
@@ -163,6 +176,18 @@ export function createIrInstantiator(options: {
       }
     }
 
+    const dsCanonical = fileIndex.dsNamed.get(ref.name)
+
+    if (dsCanonical) {
+      return { kind: 'ds', component: dsCanonical }
+    }
+
+    const imp = fileIndex.localImports.get(ref.name)
+
+    if (imp) {
+      return resolveExportTarget(imp.file, imp.exportName, undefined, seen)
+    }
+
     return undefined
   }
 
@@ -175,55 +200,62 @@ export function createIrInstantiator(options: {
     const cmKey = `cm\0${fileIndex.filePath}\0${localName}\0${subPath}`
 
     if (seen.has(cmKey)) {
+      exportCycleHits += 1
+
       return undefined
     }
 
-    seen.add(cmKey)
     const members = fileIndex.compoundMembers?.get(localName)
 
     if (!members) {
       return undefined
     }
 
-    if (members.props.size > 0) {
-      const exact = members.props.get(subPath)
+    seen.add(cmKey)
 
-      if (exact) {
-        const resolved = resolveCompoundRef(fileIndex, exact, undefined, seen)
+    try {
+      if (members.props.size > 0) {
+        const exact = members.props.get(subPath)
 
-        if (resolved) {
-          return resolved
-        }
-      }
-
-      let dotIdx = subPath.lastIndexOf('.')
-
-      while (dotIdx > 0) {
-        const prefix = subPath.slice(0, dotIdx)
-        const tail = subPath.slice(dotIdx + 1)
-        const propRef = members.props.get(prefix)
-
-        if (propRef) {
-          const resolved = resolveCompoundRef(fileIndex, propRef, tail, seen)
+        if (exact) {
+          const resolved = resolveCompoundRef(fileIndex, exact, undefined, seen)
 
           if (resolved) {
             return resolved
           }
         }
 
-        dotIdx = subPath.lastIndexOf('.', dotIdx - 1)
+        let dotIdx = subPath.lastIndexOf('.')
+
+        while (dotIdx > 0) {
+          const prefix = subPath.slice(0, dotIdx)
+          const tail = subPath.slice(dotIdx + 1)
+          const propRef = members.props.get(prefix)
+
+          if (propRef) {
+            const resolved = resolveCompoundRef(fileIndex, propRef, tail, seen)
+
+            if (resolved) {
+              return resolved
+            }
+          }
+
+          dotIdx = subPath.lastIndexOf('.', dotIdx - 1)
+        }
       }
-    }
 
-    for (let i = members.spreads.length - 1; i >= 0; i--) {
-      const resolved = resolveCompoundRef(fileIndex, members.spreads[i], subPath, seen)
+      for (let i = members.spreads.length - 1; i >= 0; i--) {
+        const resolved = resolveCompoundRef(fileIndex, members.spreads[i], subPath, seen)
 
-      if (resolved) {
-        return resolved
+        if (resolved) {
+          return resolved
+        }
       }
-    }
 
-    return undefined
+      return undefined
+    } finally {
+      seen.delete(cmKey)
+    }
   }
 
   function resolveExportTargetUncached(
@@ -364,12 +396,56 @@ export function createIrInstantiator(options: {
     return resolveExportTarget(target.file, target.exportName, target.subPath)
   }
 
+  const nodeWeightCache = new WeakMap<CompositionNode, number>()
+
+  function getNodeSubtreeWeight(node: CompositionNode): number {
+    const cached = nodeWeightCache.get(node)
+
+    if (cached !== undefined) {
+      return cached
+    }
+
+    let weight = 1
+
+    if (node.kind === 'branch') {
+      for (let i = 0; i < node.branches.length; i++) {
+        const b = node.branches[i]
+
+        for (let j = 0; j < b.length; j++) {
+          weight += getNodeSubtreeWeight(b[j])
+
+          if (weight > maxInlinedNodes) {
+            weight = maxInlinedNodes + 1
+            break
+          }
+        }
+
+        if (weight > maxInlinedNodes) {
+          break
+        }
+      }
+    } else {
+      for (let i = 0; i < node.children.length; i++) {
+        weight += getNodeSubtreeWeight(node.children[i])
+
+        if (weight > maxInlinedNodes) {
+          weight = maxInlinedNodes + 1
+          break
+        }
+      }
+    }
+
+    nodeWeightCache.set(node, weight)
+
+    return weight
+  }
+
   function chargeInlinedNodes(depth: number, count = 1): boolean {
     if (depth <= 0) {
       return true
     }
 
-    if (inlinedNodeCount >= maxInlinedNodes) {
+    if (inlinedNodeCount >= maxInlinedNodes || inlinedNodeCount + count > maxInlinedNodes) {
       inlineBudgetExceeded = true
       budgetCutOffEvents += 1
 
@@ -393,17 +469,37 @@ export function createIrInstantiator(options: {
     }
 
     if (evalCtx.slots.has(propName)) {
-      evalCtx.consumed.add(propName)
       const slotNodes = evalCtx.slots.get(propName)!
+      const alreadyConsumed = evalCtx.consumed.has(propName)
+      let charge = slotNodes.length
 
-      if (!chargeInlinedNodes(depth, slotNodes.length)) {
+      if (alreadyConsumed) {
+        charge = 0
+
+        for (let i = 0; i < slotNodes.length; i++) {
+          charge += getNodeSubtreeWeight(slotNodes[i])
+
+          if (charge > maxInlinedNodes) {
+            break
+          }
+        }
+      }
+
+      if (!chargeInlinedNodes(depth, charge)) {
         return []
       }
 
+      evalCtx.consumed.add(propName)
+
       return slotNodes.map((n) => ({
         ...n,
+        ...(alreadyConsumed && n.kind !== 'branch' ? { shared: true } : {}),
         slotSkipCallSites: (n.slotSkipCallSites ?? 0) + 1,
       }))
+    }
+
+    if (evalCtx.providedProps?.has(propName)) {
+      return []
     }
 
     const defaultIr = evalCtx.propDefaults?.get(propName)
@@ -422,6 +518,45 @@ export function createIrInstantiator(options: {
     }
 
     return []
+  }
+
+  function collectForwardedProvidedProps(
+    spreadSources: readonly ('props' | 'rest')[] | undefined,
+    explicitAttrNames: readonly string[] | undefined,
+    hasExplicitBodyChildren: boolean,
+    evalCtx: EvalSlotContext | undefined,
+  ): Set<string> | undefined {
+    if (
+      !evalCtx?.providedProps ||
+      evalCtx.providedProps.size === 0 ||
+      !spreadSources ||
+      spreadSources.length === 0
+    ) {
+      return undefined
+    }
+
+    const explicitSet = explicitAttrNames ? new Set(explicitAttrNames) : undefined
+    const forwarded = new Set<string>()
+
+    for (const source of spreadSources) {
+      for (const key of evalCtx.providedProps) {
+        if (source === 'rest' && evalCtx.destructuredProps?.has(key)) {
+          continue
+        }
+
+        if (explicitSet?.has(key)) {
+          continue
+        }
+
+        if (key === 'children' && hasExplicitBodyChildren) {
+          continue
+        }
+
+        forwarded.add(key)
+      }
+    }
+
+    return forwarded.size > 0 ? forwarded : undefined
   }
 
   function collectForwardedSlots(
@@ -536,6 +671,7 @@ export function createIrInstantiator(options: {
   function combineSlotAndBodyChildren(
     mergedSlots: ReadonlyMap<string, CompositionNode[]>,
     bodyChildren: CompositionNode[],
+    hasExplicitBodyChildren = bodyChildren.length > 0,
   ): CompositionNode[] {
     if (mergedSlots.size === 0) {
       return bodyChildren
@@ -544,7 +680,7 @@ export function createIrInstantiator(options: {
     const propJsxChildren: CompositionNode[] = []
 
     for (const [key, nodes] of mergedSlots) {
-      if (key === 'children' && bodyChildren.length > 0) {
+      if (key === 'children' && hasExplicitBodyChildren) {
         continue
       }
 
@@ -684,10 +820,11 @@ export function createIrInstantiator(options: {
           evalCtx,
         )
         const hasDynamicChildren = Boolean(ir.hasDynamicChildren) || dynamicFromEmptySlot
+        const hasExplicitBodyChildren = bodyChildren.length > 0 || Boolean(ir.hasTextChildren)
         const forwardedSlots = collectForwardedSlots(
           ir.spreadSources,
           ir.explicitAttrNames,
-          bodyChildren.length > 0,
+          hasExplicitBodyChildren,
           evalCtx,
           fileIndex,
           depth,
@@ -701,7 +838,11 @@ export function createIrInstantiator(options: {
           activeStack,
           evalCtx,
         )
-        const allChildren = combineSlotAndBodyChildren(mergedSlots, bodyChildren)
+        const allChildren = combineSlotAndBodyChildren(
+          mergedSlots,
+          bodyChildren,
+          hasExplicitBodyChildren,
+        )
 
         chargeInlinedNodes(depth, 1)
 
@@ -726,10 +867,11 @@ export function createIrInstantiator(options: {
           evalCtx,
         )
         const hasDynamicChildren = Boolean(ir.hasDynamicChildren) || dynamicFromEmptySlot
+        const hasExplicitBodyChildren = bodyChildren.length > 0 || Boolean(ir.hasTextChildren)
         const forwardedSlots = collectForwardedSlots(
           ir.spreadSources,
           ir.explicitAttrNames,
-          bodyChildren.length > 0,
+          hasExplicitBodyChildren,
           evalCtx,
           fileIndex,
           depth,
@@ -747,7 +889,11 @@ export function createIrInstantiator(options: {
         const resolvedTarget = resolveLocalTarget(fileIndex, ir.target)
 
         if (resolvedTarget?.kind === 'ds') {
-          const allChildren = combineSlotAndBodyChildren(mergedSlots, bodyChildren)
+          const allChildren = combineSlotAndBodyChildren(
+            mergedSlots,
+            bodyChildren,
+            hasExplicitBodyChildren,
+          )
           chargeInlinedNodes(depth, 1)
           const built = buildCompositionElement({
             elementKind: 'ds',
@@ -779,6 +925,34 @@ export function createIrInstantiator(options: {
 
               if (bodyChildren.length > 0) {
                 childSlots.set('children', bodyChildren)
+              } else if (ir.hasTextChildren) {
+                childSlots.delete('children')
+              }
+
+              const forwardedProvided = collectForwardedProvidedProps(
+                ir.spreadSources,
+                ir.explicitAttrNames,
+                hasExplicitBodyChildren,
+                evalCtx,
+              )
+              const childProvidedProps =
+                forwardedProvided ||
+                (ir.definedAttrNames && ir.definedAttrNames.length > 0) ||
+                ir.hasTextChildren ||
+                hasDynamicChildren
+                  ? new Set<string>(forwardedProvided)
+                  : undefined
+
+              if (childProvidedProps) {
+                if (ir.definedAttrNames) {
+                  for (const attrName of ir.definedAttrNames) {
+                    childProvidedProps.add(attrName)
+                  }
+                }
+
+                if (ir.hasTextChildren || hasDynamicChildren) {
+                  childProvidedProps.add('children')
+                }
               }
 
               const remainingDepth = maxInlineDepth - depth
@@ -791,6 +965,19 @@ export function createIrInstantiator(options: {
                 } else if (resolvedTarget.def.usedSlots) {
                   for (const slotKey of childSlots.keys()) {
                     if (resolvedTarget.def.usedSlots.has(slotKey)) {
+                      usesAnySlot = true
+                      break
+                    }
+                  }
+                }
+              }
+
+              if (!usesAnySlot && childProvidedProps && childProvidedProps.size > 0) {
+                if (resolvedTarget.def.forwardsSpreadSlots) {
+                  usesAnySlot = true
+                } else if (resolvedTarget.def.propDefaults) {
+                  for (const propKey of childProvidedProps) {
+                    if (resolvedTarget.def.propDefaults.has(propKey)) {
                       usesAnySlot = true
                       break
                     }
@@ -837,6 +1024,7 @@ export function createIrInstantiator(options: {
                 const prevBudgetCutOff = budgetCutOffEvents
                 const targetCtx: EvalSlotContext = {
                   slots: childSlots,
+                  ...(childProvidedProps ? { providedProps: childProvidedProps } : {}),
                   consumed: consumedSlots,
                   propDefaults: resolvedTarget.def.propDefaults,
                   destructuredProps: resolvedTarget.def.destructuredProps,
@@ -907,7 +1095,11 @@ export function createIrInstantiator(options: {
           }
         }
 
-        const allChildren = combineSlotAndBodyChildren(mergedSlots, bodyChildren)
+        const allChildren = combineSlotAndBodyChildren(
+          mergedSlots,
+          bodyChildren,
+          hasExplicitBodyChildren,
+        )
         chargeInlinedNodes(depth, 1)
         const built = buildCompositionElement({
           elementKind: 'opaque-custom',

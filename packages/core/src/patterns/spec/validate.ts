@@ -68,8 +68,8 @@ function isNonEmptyStringOrStringArray(value: unknown): boolean {
   )
 }
 
-function isNonNegativeNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+function isNonNegativeInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0
 }
 
 function validateOptionalStringArray(value: unknown, fieldPath: string): string | undefined {
@@ -87,9 +87,20 @@ function validateOptionalStringArray(value: unknown, fieldPath: string): string 
 const PROP_CONSTRAINT_OPERATORS_LIST =
   '{ eq }, { oneOf }, { required: true }, { present: true }, { absent: true }, { not }, { object }, { every }, or { some }'
 
-function validatePropConstraint(value: unknown, fieldPath: string): string | undefined {
+const SCALAR_PROP_CONSTRAINT_OPERATORS_LIST =
+  '{ eq }, { oneOf }, { required: true }, { present: true }, { absent: true }, or { not }'
+
+function validatePropConstraint(
+  value: unknown,
+  fieldPath: string,
+  allowStructured = true,
+): string | undefined {
+  const operatorsList = allowStructured
+    ? PROP_CONSTRAINT_OPERATORS_LIST
+    : SCALAR_PROP_CONSTRAINT_OPERATORS_LIST
+
   if (!isRecord(value)) {
-    return `${fieldPath}: expected prop constraint object (${PROP_CONSTRAINT_OPERATORS_LIST}), got ${formatValueForDiagnostic(value)}.`
+    return `${fieldPath}: expected prop constraint object (${operatorsList}), got ${formatValueForDiagnostic(value)}.`
   }
 
   const keys = Object.keys(value)
@@ -154,24 +165,37 @@ function validatePropConstraint(value: unknown, fieldPath: string): string | und
   }
 
   if ('object' in value) {
-    return validatePropsRecord(value.object, `${fieldPath}.object`, true)
+    if (!allowStructured) {
+      return `${fieldPath}: structured constraints ("object", "every", "some") are not supported in style selectors; expected one of ${SCALAR_PROP_CONSTRAINT_OPERATORS_LIST}.`
+    }
+
+    return validatePropsRecord(value.object, `${fieldPath}.object`, true, true)
   }
 
   if ('every' in value) {
-    return validatePropConstraint(value.every, `${fieldPath}.every`)
+    if (!allowStructured) {
+      return `${fieldPath}: structured constraints ("object", "every", "some") are not supported in style selectors; expected one of ${SCALAR_PROP_CONSTRAINT_OPERATORS_LIST}.`
+    }
+
+    return validatePropConstraint(value.every, `${fieldPath}.every`, true)
   }
 
   if ('some' in value) {
-    return validatePropConstraint(value.some, `${fieldPath}.some`)
+    if (!allowStructured) {
+      return `${fieldPath}: structured constraints ("object", "every", "some") are not supported in style selectors; expected one of ${SCALAR_PROP_CONSTRAINT_OPERATORS_LIST}.`
+    }
+
+    return validatePropConstraint(value.some, `${fieldPath}.some`, true)
   }
 
-  return `${fieldPath}: expected one of ${PROP_CONSTRAINT_OPERATORS_LIST}.`
+  return `${fieldPath}: expected one of ${operatorsList}.`
 }
 
 function validatePropsRecord(
   value: unknown,
   fieldPath: string,
   requireNonEmpty: boolean,
+  allowStructured = true,
 ): string | undefined {
   if (!isRecord(value)) {
     return `${fieldPath}: expected an object of prop constraints, got ${formatValueForDiagnostic(value)}.`
@@ -184,7 +208,7 @@ function validatePropsRecord(
   }
 
   for (const [propName, constraint] of entries) {
-    const err = validatePropConstraint(constraint, `${fieldPath}.${propName}`)
+    const err = validatePropConstraint(constraint, `${fieldPath}.${propName}`, allowStructured)
 
     if (err) {
       return err
@@ -215,8 +239,18 @@ function validateNodeSelector(value: unknown, fieldPath: string): string | undef
     return `${fieldPath}: selector cannot specify both "component" and "htmlTag".`
   }
 
-  if (value.component !== undefined && !isNonEmptyStringOrStringArray(value.component)) {
-    return `${fieldPath}.component: expected non-empty string or string[], got ${formatValueForDiagnostic(value.component)}.`
+  if (value.component !== undefined) {
+    if (!isNonEmptyStringOrStringArray(value.component)) {
+      return `${fieldPath}.component: expected non-empty string or string[], got ${formatValueForDiagnostic(value.component)}.`
+    }
+
+    const components = Array.isArray(value.component) ? value.component : [value.component]
+
+    for (const comp of components) {
+      if ((comp as string).trim() === '.*') {
+        return `${fieldPath}.component: wildcard ".*" must have a non-empty component prefix (e.g. "Modal.*").`
+      }
+    }
   }
 
   if (value.htmlTag !== undefined && !isNonEmptyStringOrStringArray(value.htmlTag)) {
@@ -224,7 +258,7 @@ function validateNodeSelector(value: unknown, fieldPath: string): string | undef
   }
 
   if (value.props !== undefined) {
-    const propsErr = validatePropsRecord(value.props, `${fieldPath}.props`, true)
+    const propsErr = validatePropsRecord(value.props, `${fieldPath}.props`, true, true)
 
     if (propsErr) {
       return propsErr
@@ -232,7 +266,7 @@ function validateNodeSelector(value: unknown, fieldPath: string): string | undef
   }
 
   if (value.style !== undefined) {
-    const styleErr = validatePropsRecord(value.style, `${fieldPath}.style`, true)
+    const styleErr = validatePropsRecord(value.style, `${fieldPath}.style`, true, false)
 
     if (styleErr) {
       return styleErr
@@ -279,12 +313,12 @@ function validateCountConditionRange(value: unknown, fieldPath: string): string 
     return `${fieldPath}: expected at least one of "min" or "max".`
   }
 
-  if (value.min !== undefined && !isNonNegativeNumber(value.min)) {
-    return `${fieldPath}.min: expected non-negative number, got ${formatValueForDiagnostic(value.min)}.`
+  if (value.min !== undefined && !isNonNegativeInteger(value.min)) {
+    return `${fieldPath}.min: expected non-negative integer, got ${formatValueForDiagnostic(value.min)}.`
   }
 
-  if (value.max !== undefined && !isNonNegativeNumber(value.max)) {
-    return `${fieldPath}.max: expected non-negative number, got ${formatValueForDiagnostic(value.max)}.`
+  if (value.max !== undefined && !isNonNegativeInteger(value.max)) {
+    return `${fieldPath}.max: expected non-negative integer, got ${formatValueForDiagnostic(value.max)}.`
   }
 
   if (value.min !== undefined && value.max !== undefined && value.min > value.max) {
@@ -454,8 +488,8 @@ function validateRuleAssertion(
         return matchErr
       }
 
-      if (!isNonNegativeNumber(assert.max)) {
-        return `${ctx} (${prefix}.assert.max): expected non-negative number, got ${formatValueForDiagnostic(assert.max)}.`
+      if (!isNonNegativeInteger(assert.max)) {
+        return `${ctx} (${prefix}.assert.max): expected non-negative integer, got ${formatValueForDiagnostic(assert.max)}.`
       }
 
       return validateDescendantAssertionFields(assert, ctx, prefix)
@@ -467,8 +501,8 @@ function validateRuleAssertion(
         return matchErr
       }
 
-      if (!isNonNegativeNumber(assert.min)) {
-        return `${ctx} (${prefix}.assert.min): expected non-negative number, got ${formatValueForDiagnostic(assert.min)}.`
+      if (!isNonNegativeInteger(assert.min)) {
+        return `${ctx} (${prefix}.assert.min): expected non-negative integer, got ${formatValueForDiagnostic(assert.min)}.`
       }
 
       return validateDescendantAssertionFields(assert, ctx, prefix)
@@ -697,12 +731,16 @@ function validateCardinality(value: unknown, fieldPath: string): string | undefi
   }
 
   if (isRecord(value)) {
-    if (value.min !== undefined && !isNonNegativeNumber(value.min)) {
-      return `${fieldPath}.min: expected non-negative number, got ${formatValueForDiagnostic(value.min)}.`
+    if (value.min === undefined && value.max === undefined) {
+      return `${fieldPath}: expected at least one of "min" or "max".`
     }
 
-    if (value.max !== undefined && !isNonNegativeNumber(value.max)) {
-      return `${fieldPath}.max: expected non-negative number, got ${formatValueForDiagnostic(value.max)}.`
+    if (value.min !== undefined && !isNonNegativeInteger(value.min)) {
+      return `${fieldPath}.min: expected non-negative integer, got ${formatValueForDiagnostic(value.min)}.`
+    }
+
+    if (value.max !== undefined && !isNonNegativeInteger(value.max)) {
+      return `${fieldPath}.max: expected non-negative integer, got ${formatValueForDiagnostic(value.max)}.`
     }
 
     if (value.min !== undefined && value.max !== undefined && value.min > value.max) {
@@ -828,6 +866,86 @@ function validatePatternNode(value: unknown, fieldPath: string, isRoot = true): 
   return undefined
 }
 
+function hasOwnedByParentChild(node: unknown): boolean {
+  if (!isRecord(node) || !Array.isArray(node.children)) {
+    return false
+  }
+
+  for (const child of node.children) {
+    if (isRecord(child) && (child.ownedByParent === true || hasOwnedByParentChild(child))) {
+      return true
+    }
+  }
+
+  return false
+}
+
+const PATTERN_CONFIG_STRING_ARRAY_FIELDS = [
+  'ignorePatterns',
+  'dsExcludedDirs',
+  'dsExcludedFiles',
+  'transparentComponents',
+  'unwrapComponents',
+  'boundaryComponents',
+  'transparentHtmlTags',
+  'interactiveHtmlTags',
+  'nonVisualComponents',
+] as const
+
+const FORBIDDEN_OVERRIDE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
+const VALID_OVERRIDE_SEVERITIES = new Set(['off', 'info', 'warning', 'error'])
+
+export function validatePatternConfig(
+  value: unknown,
+  fieldPath = 'patternConfig',
+): string | undefined {
+  if (!isRecord(value)) {
+    return `${fieldPath}: expected an object, got ${formatValueForDiagnostic(value)}.`
+  }
+
+  for (const field of PATTERN_CONFIG_STRING_ARRAY_FIELDS) {
+    const val = value[field]
+
+    if (val === undefined) {
+      continue
+    }
+
+    if (
+      !Array.isArray(val) ||
+      Array.from(val).some((item) => typeof item !== 'string' || item.trim() === '')
+    ) {
+      return `${fieldPath}.${field}: expected array of non-empty strings, got ${formatValueForDiagnostic(val)}.`
+    }
+  }
+
+  for (const numField of ['maxInlineDepth', 'maxInlinedNodes'] as const) {
+    const val = value[numField]
+
+    if (val !== undefined && (typeof val !== 'number' || !Number.isInteger(val) || val < 1)) {
+      return `${fieldPath}.${numField}: expected positive integer, got ${formatValueForDiagnostic(val)}.`
+    }
+  }
+
+  if (value.overrides !== undefined) {
+    if (!isRecord(value.overrides)) {
+      return `${fieldPath}.overrides: expected an object mapping pattern or rule IDs to "off" | "info" | "warning" | "error", got ${formatValueForDiagnostic(value.overrides)}.`
+    }
+
+    for (const [key, val] of Object.entries(value.overrides)) {
+      if (key.trim() === '' || FORBIDDEN_OVERRIDE_KEYS.has(key)) {
+        return `${fieldPath}.overrides: invalid override key ${JSON.stringify(key)}.`
+      }
+
+      if (typeof val !== 'string' || !VALID_OVERRIDE_SEVERITIES.has(val)) {
+        return `${fieldPath}.overrides[${JSON.stringify(key)}]: expected "off", "info", "warning", or "error", got ${formatValueForDiagnostic(val)}.`
+      }
+    }
+  }
+
+  return undefined
+}
+
 /**
  * Validates an unknown value as a `PatternSpec`, returning a human-readable
  * diagnostic naming the failing field and value, or `undefined` when valid.
@@ -909,6 +1027,10 @@ export function validatePatternSpec(value: unknown): string | undefined {
     return `rules: expected an array, got ${formatValueForDiagnostic(value.rules)}.`
   }
 
+  const hasAnatomy = value.anatomy !== undefined
+  const hasOwnedChildren = hasAnatomy && hasOwnedByParentChild(value.anatomy)
+  const seenRuleIds = new Set<string>()
+
   for (let i = 0; i < value.rules.length; i++) {
     const rule = value.rules[i]
     const prefix = `rules[${i}]`
@@ -931,6 +1053,20 @@ export function validatePatternSpec(value: unknown): string | undefined {
 
     if (!isValidPatternId(rule.id)) {
       return `${prefix}.id: expected kebab-case string, got ${formatValueForDiagnostic(rule.id)}.`
+    }
+
+    if (seenRuleIds.has(rule.id)) {
+      return `Duplicate rule id "${rule.id}" in pattern "${value.id}".`
+    }
+
+    seenRuleIds.add(rule.id)
+
+    if (hasAnatomy && rule.id === 'anatomy') {
+      return `${prefix}.id: rule id "anatomy" is reserved when the pattern defines an "anatomy".`
+    }
+
+    if (hasOwnedChildren && rule.id === 'anatomy-owned') {
+      return `${prefix}.id: rule id "anatomy-owned" is reserved when the pattern anatomy defines "ownedByParent" children.`
     }
 
     if (rule.severity !== 'info' && rule.severity !== 'warning' && rule.severity !== 'error') {
@@ -1012,6 +1148,12 @@ export function isValidPatternSpec(value: unknown): value is PatternSpec {
  * from a normalized `patterns` config. Pure, synchronous, and browser-safe.
  */
 export function resolvePatterns(config: NormalizedPatternsConfig): ResolvedPatterns {
+  const configErr = validatePatternConfig(config, 'patterns')
+
+  if (configErr !== undefined) {
+    throw new Error(`Invalid patterns config: ${configErr}`)
+  }
+
   const patterns: PatternSpec[] = []
   const byId = new Set<string>()
 
@@ -1027,16 +1169,6 @@ export function resolvePatterns(config: NormalizedPatternsConfig): ResolvedPatte
 
     if (byId.has(valid.id)) {
       throw new Error(`Duplicate pattern id "${valid.id}".`)
-    }
-
-    const seenRules = new Set<string>()
-
-    for (const rule of valid.rules) {
-      if (seenRules.has(rule.id)) {
-        throw new Error(`Duplicate rule id "${rule.id}" in pattern "${valid.id}".`)
-      }
-
-      seenRules.add(rule.id)
     }
 
     byId.add(valid.id)

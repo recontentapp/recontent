@@ -41,6 +41,8 @@ export type Components = {
   warnings: IntrospectionWarning[]
   /** Files whose change should trigger a rebuild. */
   watch: string[]
+  /** Relative stylesheets imported by introspected project source files (excluded from TS cache invalidation). */
+  styleFiles?: string[]
   /** Pass back as `oldProgram`. Absent when the cache answered. */
   program?: ts.Program
   /** True when loaded from disk cache, false when freshly introspected. */
@@ -93,6 +95,7 @@ export async function loadIntrospection(
       introspection: cachedFull.introspection,
       warnings: cachedFull.warnings,
       watch: watchableFiles(entryPaths, cachedFull.files),
+      ...(cachedFull.styleFiles ? { styleFiles: cachedFull.styleFiles } : {}),
       cached: true,
     }
   }
@@ -140,6 +143,7 @@ export async function loadIntrospection(
       introspection: cachedCheck.introspection,
       warnings: cachedCheck.warnings,
       watch: watchableFiles(entryPaths, cachedCheck.files),
+      ...(cachedCheck.styleFiles ? { styleFiles: cachedCheck.styleFiles } : {}),
       cached: true,
     }
   }
@@ -169,6 +173,7 @@ export async function loadIntrospection(
         warnings,
         files: result.files,
         missingFiles: result.missingFiles,
+        ...(result.styleFiles ? { styleFiles: result.styleFiles } : {}),
         // Not the config's own: `.recontent` and the plugins' output are created there after this is stamped.
         directories: [...new Set(watch.map((file) => path.dirname(file)))].filter(
           (directory) => directory !== root,
@@ -182,6 +187,7 @@ export async function loadIntrospection(
     introspection: { components: result.components, types: result.types },
     warnings,
     watch,
+    ...(result.styleFiles ? { styleFiles: result.styleFiles } : {}),
     program: result.program,
     cached: false,
   }

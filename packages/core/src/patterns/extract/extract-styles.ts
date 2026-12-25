@@ -170,7 +170,6 @@ const CSS_NAMED_COLORS = new Set([
 
 const COLOR_FUNC_OR_HEX_RE =
   /(?:#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color)\s*\()/i
-const CSS_URL_CALL_RE = /\burl\s*\([^)]*\)/gi
 const CSS_WORD_TOKEN_RE = /[a-zA-Z0-9_-]+/g
 const NON_ZERO_LEN_RE = /(?:^|[\s,(/])-?(?:[1-9]\d*(?:\.\d+)?|0?\.\d+)(?:px|rem|em)\b/i
 const NON_ZERO_NUM_RE = /^-?(?:[1-9]\d*(?:\.\d+)?|0?\.\d+)$/
@@ -301,13 +300,98 @@ function stripCssVarCalls(val: string): string {
   return out
 }
 
+function stripCssUrlCalls(val: string): string {
+  if (!/url\s*\(/i.test(val)) {
+    return val
+  }
+
+  let out = ''
+  let chunkStart = 0
+  let i = 0
+
+  while (i < val.length) {
+    if (
+      (i === 0 || !isCssIdentCode(val.charCodeAt(i - 1))) &&
+      val.slice(i, i + 3).toLowerCase() === 'url'
+    ) {
+      let j = i + 3
+
+      while (j < val.length && /\s/.test(val[j])) {
+        j++
+      }
+
+      if (val[j] === '(') {
+        let depth = 1
+        j++
+
+        while (j < val.length && depth > 0) {
+          const ch = val[j]
+
+          if (ch === '\\') {
+            j += 2
+            continue
+          }
+
+          if (ch === '"' || ch === "'") {
+            const quote = ch
+            j++
+
+            while (j < val.length) {
+              if (val[j] === '\\') {
+                j += 2
+                continue
+              }
+
+              if (val[j] === quote) {
+                j++
+                break
+              }
+
+              j++
+            }
+
+            continue
+          }
+
+          if (ch === '(') {
+            depth++
+          } else if (ch === ')') {
+            depth--
+          }
+
+          j++
+        }
+
+        out += val.slice(chunkStart, i)
+        out += ' '
+        i = j
+        chunkStart = i
+        continue
+      }
+    }
+
+    i++
+  }
+
+  if (chunkStart === 0) {
+    return val
+  }
+
+  if (chunkStart < val.length) {
+    out += val.slice(chunkStart)
+  }
+
+  return out
+}
+
 function hasHardcodedColor(stripped: string): boolean {
   if (!stripped) {
     return false
   }
 
-  // Strip `url(...)` contents so file paths like `url(/images/red.png)` aren't tokenized as named colors.
-  const withoutUrls = stripped.includes('(') ? stripped.replaceAll(CSS_URL_CALL_RE, ' ') : stripped
+  // Strip `url(...)` contents (including nested parens/quoted strings) so file paths like
+  // `url(/images/photo(1)/red.png)` aren't tokenized as named colors.
+  const withoutUrls = stripped.includes('(') ? stripCssUrlCalls(stripped) : stripped
 
   if (COLOR_FUNC_OR_HEX_RE.test(withoutUrls)) {
     return true
@@ -457,19 +541,12 @@ function extractStaticStyleLiterals(node: AstNode | null | undefined): (string |
   }
 
   if (expr.type === 'ConditionalExpression') {
-    const leftNullish = isNullishLiteral(expr.consequent)
-    const leftLits = leftNullish ? [] : extractStaticStyleLiterals(expr.consequent)
-
-    if (!leftNullish && leftLits.length === 0) {
-      return []
-    }
-
-    const rightNullish = isNullishLiteral(expr.alternate)
-    const rightLits = rightNullish ? [] : extractStaticStyleLiterals(expr.alternate)
-
-    if (!rightNullish && rightLits.length === 0) {
-      return []
-    }
+    const leftLits = isNullishLiteral(expr.consequent)
+      ? []
+      : extractStaticStyleLiterals(expr.consequent)
+    const rightLits = isNullishLiteral(expr.alternate)
+      ? []
+      : extractStaticStyleLiterals(expr.alternate)
 
     return [...leftLits, ...rightLits]
   }
@@ -590,8 +667,12 @@ export function detectStyleMetaFromStyleExpr(
         continue
       }
 
-      if (!isConditionalBranch && lits.length === 1) {
-        styleProps[key] = lits[0]
+      if (!isConditionalBranch) {
+        const directLit = getStaticLiteral(prop.value)
+
+        if (typeof directLit === 'string' || typeof directLit === 'number') {
+          styleProps[key] = directLit
+        }
       }
 
       const sourceLoc = formatLoc(filePath, lineStarts, prop.start ?? prop.value?.start ?? 0)
@@ -641,6 +722,72 @@ export function extractCssNodes(filePath: string, css: string): CompositionNode[
       }
 
       i++
+      continue
+    }
+
+    // Skip `@font-face { ... }` blocks so font-family / font-weight declarations aren't flagged.
+    if (css[i] === '@') {
+      const atStart = i + 1
+      let atEnd = atStart
+
+      while (atEnd < len && isCssIdentCode(css.charCodeAt(atEnd))) {
+        atEnd++
+      }
+
+      if (css.slice(atStart, atEnd).toLowerCase() === 'font-face') {
+        let j = atEnd
+
+        while (j < len && css[j] !== '{' && css[j] !== ';') {
+          if (css[j] === '/' && css[j + 1] === '*') {
+            const end = css.indexOf('*/', j + 2)
+            j = end === -1 ? len : end + 2
+            continue
+          }
+
+          j++
+        }
+
+        if (j < len && css[j] === '{') {
+          let braceDepth = 1
+          j++
+
+          while (j < len && braceDepth > 0) {
+            if (css[j] === '/' && css[j + 1] === '*') {
+              const end = css.indexOf('*/', j + 2)
+              j = end === -1 ? len : end + 2
+              continue
+            }
+
+            if (css[j] === '"' || css[j] === "'") {
+              const q = css[j++]
+
+              while (j < len && css[j] !== q) {
+                if (css[j] === '\\') {
+                  j++
+                }
+
+                j++
+              }
+
+              j++
+              continue
+            }
+
+            if (css[j] === '{') {
+              braceDepth++
+            } else if (css[j] === '}') {
+              braceDepth--
+            }
+
+            j++
+          }
+
+          i = j
+          continue
+        }
+      }
+
+      i = atEnd
       continue
     }
 

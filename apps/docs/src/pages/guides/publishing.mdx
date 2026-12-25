@@ -11,7 +11,7 @@ An app installing `@acme/design-system` from npm does not have your `recontent.c
 
 ### 1. Write the snapshot
 
-Add the [`inspect()` plugin](/plugins/inspect). It writes `recontent.json` with your tokens, themes, and—when you configure [`introspection`](/guides/introspecting-components)—your components and types:
+Add the [`inspect()` plugin](/plugins/inspect). It writes `recontent.json` with your tokens, themes, and—when configured—your components, types, guides, and composition patterns:
 
 ```ts twoslash
 // [!include ~/snippets/inspect.config.ts]
@@ -43,16 +43,32 @@ recontent diff origin/main --fail-on-breaking
 
 ## If you consume one
 
-Install the design system package, then inspect it with `--from`:
+Install the design system package, then inspect or verify your UI with `--from`:
 
 ```bash
 recontent inspect --from @acme/design-system            # overview
 recontent inspect components Button --from @acme/design-system
+recontent inspect patterns --from @acme/design-system
 recontent inspect tokens system.color --from @acme/design-system --format json
+recontent check --from @acme/design-system              # verify app UI against published patterns
+```
+
+To customize rule severities, add app-specific patterns, or configure `ignorePatterns`, create a local `recontent.config.ts` with [`extends`](/config#extends):
+
+```ts [recontent.config.ts]
+import { defineConfig, definePatterns } from 'recontent'
+
+export default defineConfig({
+  extends: '@acme/design-system',
+  patterns: definePatterns({
+    overrides: { 'raw-html-guardrails/token-only-styles': 'error' },
+    ignorePatterns: ['src/legacy/**'],
+  }),
+})
 ```
 
 The output matches inspecting the design system's config file, except the overview shows the package name (`@acme/design-system@1.4.0`) instead of a config path. Recontent reads everything from the snapshot without executing code or building a TypeScript program.
 
 Run `recontent init --from @acme/design-system --skill` (or add `--mcp <client>` / `--agents-md`) to configure coding agents for the published snapshot automatically. See [Coding with agents](/guides/agents) and [`recontent init`](/cli/init).
 
-Snapshots include components only when the design system configures `introspection`. See the [reference](/cli/inspect#headless-design-system-consumers) for how `--from` resolves a package or file.
+Snapshots include components, guides, and patterns only when the design system configures them. See the [reference](/cli/inspect#headless-design-system-consumers) for how `--from` resolves a package or file.

@@ -9,6 +9,7 @@ import {
   PatternSpec,
 } from '../spec/model.js'
 import { CompiledSelector, NameMatcher } from '../spec/selector.js'
+import { AnatomyBranchCacheEntry } from './anatomy.js'
 import { extractFileFromSourceLoc } from './findings.js'
 import { CompiledRule, RuleIndex } from './rule-index.js'
 import { TokenMatcher } from './token-matcher.js'
@@ -21,6 +22,7 @@ export type CrossFileReplaySeed = {
   baseGroupKey?: string
   baseFingerprintRuleId: string
   basePathKey: string
+  hasExternalCondition?: boolean
 }
 
 export type ContextualFindingRef = {
@@ -29,9 +31,12 @@ export type ContextualFindingRef = {
   innerPath: string[]
   upwardCallerDependent: boolean
   selfContained?: boolean
+  originCrossFile?: boolean
   offendingLookup?: OffendingLookup
   replaySeed?: CrossFileReplaySeed
 }
+
+export type { AnatomyBranchCacheEntry }
 
 type MemoBucket = {
   firstKey: string
@@ -88,8 +93,10 @@ export type EvalContext = {
   isNonVisualComponent: NameMatcher
   boundaryMatcher?: NameMatcher
   unwrapMatcher?: NameMatcher
-  anatomyBranchCache: WeakMap<CompositionNode, CompositionNode[][]>
+  anatomyBranchCache: WeakMap<CompositionNode, AnatomyBranchCacheEntry>
   siblingCountCache: WeakMap<readonly CompositionNode[], Map<CompiledSelector, number>>
+  nodeContentHashCache: WeakMap<CompositionNode, string>
+  replaySeedsByFinding: WeakMap<ConformanceFinding, CrossFileReplaySeed>
   countedNodes: WeakSet<CompositionNode>
   inlinedChildrenMemo: WeakMap<readonly CompositionNode[], MemoBucket>
   sharedNodeMemo: WeakMap<CompositionNode, MemoBucket>
@@ -109,6 +116,7 @@ export type EvalContext = {
   boundaryCount: number
   ancestors: CompositionNode[]
   activeBranches: Map<CompositionNode, number>
+  activeChildIndices: Map<readonly CompositionNode[], number>
   callSiteStack: string[]
   frameStack: MemoFrame[]
   pathSegments: string[]

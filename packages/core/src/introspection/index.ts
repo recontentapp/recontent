@@ -28,8 +28,16 @@ export type IntrospectionResult = {
   warnings: IntrospectionWarning[]
   /** Pass back as `oldProgram` on the next run to reuse unchanged source files. */
   program: ts.Program
-  /** Absolute paths of everything the result was computed from: every source file of the program, dependencies' declarations included, and the tsconfig files. */
+  /**
+   * Absolute paths of every file the TypeScript introspection result was computed from:
+   * program source files (dependencies' declarations included), tsconfig files, entry
+   * `package.json` files, and readable JSDoc doc files (`@example`/`@usage`/`@stories`).
+   * Relative stylesheets are tracked separately in `styleFiles` so CSS edits do not
+   * invalidate TypeScript introspection caches.
+   */
   files: string[]
+  /** Absolute paths of relative stylesheets imported by project source files (query suffixes stripped). */
+  styleFiles?: string[]
   /** Absolute paths of referenced doc files that did not exist during this run (for cache invalidation). */
   missingFiles?: string[]
 }
@@ -287,10 +295,10 @@ export function introspect(options: {
         stmt.moduleSpecifier &&
         ts.isStringLiteral(stmt.moduleSpecifier)
       ) {
-        const spec = stmt.moduleSpecifier.text
+        const specPath = stmt.moduleSpecifier.text.split('?', 1)[0]
 
-        if (RELATIVE_STYLESHEET_RE.test(spec)) {
-          const cssPath = path.resolve(fileDir, spec)
+        if (RELATIVE_STYLESHEET_RE.test(specPath)) {
+          const cssPath = path.resolve(fileDir, specPath)
 
           if (ts.sys.fileExists(cssPath)) {
             styleFiles.push(cssPath)
@@ -320,12 +328,12 @@ export function introspect(options: {
   const allFiles = [
     ...new Set([
       ...files,
-      ...styleFiles,
       ...configFiles.map((file) => path.resolve(file)),
       ...packageJsons,
       ...analysis.docFiles,
     ]),
   ]
+  const uniqueStyleFiles = [...new Set(styleFiles)]
 
   return {
     components,
@@ -333,6 +341,7 @@ export function introspect(options: {
     warnings: analysis.warnings,
     program,
     files: allFiles,
+    ...(uniqueStyleFiles.length > 0 ? { styleFiles: uniqueStyleFiles } : {}),
     ...(analysis.missingDocFiles && analysis.missingDocFiles.size > 0
       ? { missingFiles: [...analysis.missingDocFiles] }
       : {}),

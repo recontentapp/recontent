@@ -61,8 +61,8 @@ Running `recontent init` with no action flags in an interactive terminal launche
 
 Generated skills and instruction blocks never mix CLI and MCP workflows:
 
-- Passing `--mcp <client>` selects **MCP mode**: `init` writes the client JSON configs and tailors `--skill`, `--agents-md`, and `--claude-md` to the `recontent` MCP tools.
-- Omitting `--mcp` selects **CLI mode**: `init` tailors `--skill`, `--agents-md`, and `--claude-md` to `recontent inspect` (appending `--from <package|file>` in consumer mode, or `-c <path>` when you pass a custom config path).
+- Passing `--mcp <client>` selects **MCP mode**: `init` writes the client JSON configs and tailors `--skill`, `--agents-md`, and `--claude-md` to the `recontent` MCP tools (including `list_patterns`, `get_patterns`, and `check_ui`).
+- Omitting `--mcp` selects **CLI mode**: `init` tailors `--skill`, `--agents-md`, and `--claude-md` to `recontent inspect` and `recontent check --affected`. In consumer mode it appends `--from <package|file>`, or `-c <path>` for a custom config path.
 
 Re-running `recontent init` updates managed blocks in `AGENTS.md` / `CLAUDE.md` in place and merges only the `"recontent"` server entry into existing MCP JSON files without disturbing other servers.
 

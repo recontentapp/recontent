@@ -230,8 +230,14 @@ export class TokenMatcher {
   private readonly dimensionTokens: IndexedDimensionToken[] = []
   private readonly dimensionByCategory = new Map<InlineStyleProperty, IndexedDimensionToken[]>()
   private readonly uncategorizedDimensions: IndexedDimensionToken[] = []
-  private readonly colorMatchCache = new Map<string, TokenMatch | null>()
-  private readonly dimensionMatchCache = new Map<string, TokenMatch | null>()
+  private readonly rawColorMatchCache = new Map<
+    string,
+    { token: DocToken; exact: boolean } | null
+  >()
+  private readonly rawDimensionMatchCache = new Map<
+    string,
+    { token: DocToken; exact: boolean } | null
+  >()
   private readonly unknownSuggestionsCache = new Map<string, string[]>()
   private readonly normalizedPrefixesCache = new WeakMap<readonly string[], string[]>()
 
@@ -415,82 +421,78 @@ export class TokenMatcher {
       return undefined
     }
 
-    const cacheKey = `${context}\0${rawValue}`
-    const cached = this.colorMatchCache.get(cacheKey)
+    let raw = this.rawColorMatchCache.get(rawValue)
 
-    if (cached !== undefined) {
-      return cached ?? undefined
-    }
+    if (raw === undefined) {
+      const extracted = extractColorFromCssValue(rawValue)
 
-    const extracted = extractColorFromCssValue(rawValue)
+      if (!extracted) {
+        this.rawColorMatchCache.set(rawValue, null)
 
-    if (!extracted) {
-      this.colorMatchCache.set(cacheKey, null)
-
-      return undefined
-    }
-
-    const target = parsedColorToOklab(extracted.parsed)
-
-    if (!target) {
-      this.colorMatchCache.set(cacheKey, null)
-
-      return undefined
-    }
-
-    let bestExact: IndexedColorToken | undefined
-    let bestNear: { entry: IndexedColorToken; dist: number } | undefined
-
-    for (const entry of this.colorTokens) {
-      if (Math.abs(entry.alpha - target.alpha) > 0.01) {
-        continue
+        return undefined
       }
 
-      const dist = Math.hypot(
-        entry.lab[0] - target.lab[0],
-        entry.lab[1] - target.lab[1],
-        entry.lab[2] - target.lab[2],
-      )
+      const target = parsedColorToOklab(extracted.parsed)
 
-      if (dist <= EXACT_COLOR_EPSILON) {
-        if (
-          !bestExact ||
-          entry.layerRank < bestExact.layerRank ||
-          (entry.layerRank === bestExact.layerRank && entry.token.path < bestExact.token.path)
-        ) {
-          bestExact = entry
+      if (!target) {
+        this.rawColorMatchCache.set(rawValue, null)
+
+        return undefined
+      }
+
+      let bestExact: IndexedColorToken | undefined
+      let bestNear: { entry: IndexedColorToken; dist: number } | undefined
+
+      for (const entry of this.colorTokens) {
+        if (Math.abs(entry.alpha - target.alpha) > 0.01) {
+          continue
         }
-      } else if (dist <= MAX_COLOR_DELTA_E) {
-        if (
-          !bestNear ||
-          dist < bestNear.dist - 1e-5 ||
-          (Math.abs(dist - bestNear.dist) <= 1e-5 &&
-            (entry.layerRank < bestNear.entry.layerRank ||
-              (entry.layerRank === bestNear.entry.layerRank &&
-                entry.token.path < bestNear.entry.token.path)))
-        ) {
-          bestNear = { entry, dist }
+
+        const dist = Math.hypot(
+          entry.lab[0] - target.lab[0],
+          entry.lab[1] - target.lab[1],
+          entry.lab[2] - target.lab[2],
+        )
+
+        if (dist <= EXACT_COLOR_EPSILON) {
+          if (
+            !bestExact ||
+            entry.layerRank < bestExact.layerRank ||
+            (entry.layerRank === bestExact.layerRank && entry.token.path < bestExact.token.path)
+          ) {
+            bestExact = entry
+          }
+        } else if (dist <= MAX_COLOR_DELTA_E) {
+          if (
+            !bestNear ||
+            dist < bestNear.dist - 1e-5 ||
+            (Math.abs(dist - bestNear.dist) <= 1e-5 &&
+              (entry.layerRank < bestNear.entry.layerRank ||
+                (entry.layerRank === bestNear.entry.layerRank &&
+                  entry.token.path < bestNear.entry.token.path)))
+          ) {
+            bestNear = { entry, dist }
+          }
         }
       }
+
+      const winner = bestExact ?? bestNear?.entry
+      raw = winner
+        ? { token: winner.token, exact: bestExact !== undefined && extracted.standalone }
+        : null
+      this.rawColorMatchCache.set(rawValue, raw)
     }
 
-    const winner = bestExact ?? bestNear?.entry
-
-    if (!winner) {
-      this.colorMatchCache.set(cacheKey, null)
-
+    if (!raw) {
       return undefined
     }
 
-    const result: TokenMatch = {
-      token: winner.token,
-      exact: bestExact !== undefined && extracted.standalone,
-      syntax: formatTokenUsage(winner.token, context),
-      cssUsage: `var(${winner.token.cssVar})`,
+    return {
+      token: raw.token,
+      exact: raw.exact,
+      syntax: formatTokenUsage(raw.token, context),
+      cssUsage: `var(${raw.token.cssVar})`,
     }
-    this.colorMatchCache.set(cacheKey, result)
-
-    return result
   }
 
   /** Finds the exact or nearest DS dimension token for a CSS length literal. */
@@ -503,87 +505,86 @@ export class TokenMatcher {
       return undefined
     }
 
-    const cacheKey = `${context}\0${category}\0${rawValue}`
-    const cached = this.dimensionMatchCache.get(cacheKey)
+    const cacheKey = `${category}\0${rawValue}`
+    let raw = this.rawDimensionMatchCache.get(cacheKey)
 
-    if (cached !== undefined) {
-      return cached ?? undefined
-    }
+    if (raw === undefined) {
+      const extracted = extractDimensionFromCssValue(rawValue)
 
-    const extracted = extractDimensionFromCssValue(rawValue)
+      if (!extracted) {
+        this.rawDimensionMatchCache.set(cacheKey, null)
 
-    if (!extracted) {
-      this.dimensionMatchCache.set(cacheKey, null)
+        return undefined
+      }
 
-      return undefined
-    }
+      // Do not parse unitless numbers (e.g. `fontWeight: 400`, `lineHeight: 1.5`) as px for typography.
+      const targetPx = parseDimensionPx(extracted.dim, category === 'typography')
 
-    // Do not parse unitless numbers (e.g. `fontWeight: 400`, `lineHeight: 1.5`) as px for typography.
-    const targetPx = parseDimensionPx(extracted.dim, category === 'typography')
+      if (targetPx === null) {
+        this.rawDimensionMatchCache.set(cacheKey, null)
 
-    if (targetPx === null) {
-      this.dimensionMatchCache.set(cacheKey, null)
+        return undefined
+      }
 
-      return undefined
-    }
+      const categoryMatches = this.dimensionByCategory.get(category)
+      const candidates =
+        categoryMatches && categoryMatches.length > 0
+          ? categoryMatches
+          : this.uncategorizedDimensions
 
-    const categoryMatches = this.dimensionByCategory.get(category)
-    const candidates =
-      categoryMatches && categoryMatches.length > 0 ? categoryMatches : this.uncategorizedDimensions
+      if (candidates.length === 0) {
+        this.rawDimensionMatchCache.set(cacheKey, null)
 
-    if (candidates.length === 0) {
-      this.dimensionMatchCache.set(cacheKey, null)
+        return undefined
+      }
 
-      return undefined
-    }
+      let bestExact: IndexedDimensionToken | undefined
+      let bestNear: { entry: IndexedDimensionToken; diff: number } | undefined
+      // Require exact matches for intentional 0px resets and 1px/2px hairlines.
+      const maxDiff = Math.abs(targetPx) <= 2 ? 0 : Math.max(2, Math.abs(targetPx) * 0.15)
 
-    let bestExact: IndexedDimensionToken | undefined
-    let bestNear: { entry: IndexedDimensionToken; diff: number } | undefined
-    // Require exact matches for intentional 0px resets and 1px/2px hairlines.
-    const maxDiff = Math.abs(targetPx) <= 2 ? 0 : Math.max(2, Math.abs(targetPx) * 0.15)
+      for (const entry of candidates) {
+        const diff = Math.abs(entry.px - targetPx)
 
-    for (const entry of candidates) {
-      const diff = Math.abs(entry.px - targetPx)
-
-      if (diff <= EXACT_DIM_EPSILON_PX) {
-        if (
-          !bestExact ||
-          entry.layerRank < bestExact.layerRank ||
-          (entry.layerRank === bestExact.layerRank && entry.token.path < bestExact.token.path)
-        ) {
-          bestExact = entry
-        }
-      } else if (maxDiff > 0 && diff <= maxDiff) {
-        if (
-          !bestNear ||
-          diff < bestNear.diff - 1e-5 ||
-          (Math.abs(diff - bestNear.diff) <= 1e-5 &&
-            (entry.layerRank < bestNear.entry.layerRank ||
-              (entry.layerRank === bestNear.entry.layerRank &&
-                entry.token.path < bestNear.entry.token.path)))
-        ) {
-          bestNear = { entry, diff }
+        if (diff <= EXACT_DIM_EPSILON_PX) {
+          if (
+            !bestExact ||
+            entry.layerRank < bestExact.layerRank ||
+            (entry.layerRank === bestExact.layerRank && entry.token.path < bestExact.token.path)
+          ) {
+            bestExact = entry
+          }
+        } else if (maxDiff > 0 && diff <= maxDiff) {
+          if (
+            !bestNear ||
+            diff < bestNear.diff - 1e-5 ||
+            (Math.abs(diff - bestNear.diff) <= 1e-5 &&
+              (entry.layerRank < bestNear.entry.layerRank ||
+                (entry.layerRank === bestNear.entry.layerRank &&
+                  entry.token.path < bestNear.entry.token.path)))
+          ) {
+            bestNear = { entry, diff }
+          }
         }
       }
+
+      const winner = bestExact ?? bestNear?.entry
+      raw = winner
+        ? { token: winner.token, exact: bestExact !== undefined && extracted.standalone }
+        : null
+      this.rawDimensionMatchCache.set(cacheKey, raw)
     }
 
-    const winner = bestExact ?? bestNear?.entry
-
-    if (!winner) {
-      this.dimensionMatchCache.set(cacheKey, null)
-
+    if (!raw) {
       return undefined
     }
 
-    const result: TokenMatch = {
-      token: winner.token,
-      exact: bestExact !== undefined && extracted.standalone,
-      syntax: formatTokenUsage(winner.token, context),
-      cssUsage: `var(${winner.token.cssVar})`,
+    return {
+      token: raw.token,
+      exact: raw.exact,
+      syntax: formatTokenUsage(raw.token, context),
+      cssUsage: `var(${raw.token.cssVar})`,
     }
-    this.dimensionMatchCache.set(cacheKey, result)
-
-    return result
   }
 
   /** Matches a hardcoded inline/CSS style occurrence to the best DS token (if any). */

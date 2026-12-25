@@ -2,7 +2,12 @@ import { groupGuidesByCategory, GuideInfo } from './guides/model.js'
 import { groupByCategory } from './introspection/markdown.js'
 import { ComponentInfo } from './introspection/model.js'
 import { code, escapeText, inlineCode } from './markdown.js'
-import { PatternSpec } from './patterns/spec/model.js'
+import {
+  resolveEffectiveAnatomyOwnedSeverity,
+  resolveEffectiveAnatomySeverity,
+  resolveEffectiveRuleSeverity,
+} from './patterns/evaluate/rule-index.js'
+import { PatternRule, PatternSeverityOverride, PatternSpec } from './patterns/spec/model.js'
 import { formatAnatomySummary } from './patterns/spec/render.js'
 import { OutputFile, PluginContext, ThemeUsage } from './plugins/types.js'
 import { serializeValueCss } from './serialize/values.js'
@@ -668,6 +673,7 @@ function guidance(
 function patternLines(
   patterns: readonly PatternSpec[],
   options: { packageName?: string },
+  overrides?: Readonly<Record<string, PatternSeverityOverride>>,
 ): string[] {
   const active = patterns.filter((p) => p.status === 'recommended' || p.status === 'required')
 
@@ -678,6 +684,28 @@ function patternLines(
   const lines: string[] = []
 
   for (const pattern of active) {
+    const patternOverride =
+      overrides && Object.hasOwn(overrides, pattern.id) ? overrides[pattern.id] : undefined
+    const effectiveAnatomySeverity = resolveEffectiveAnatomySeverity(pattern, overrides)
+    const effectiveOwnedSeverity = resolveEffectiveAnatomyOwnedSeverity(pattern, overrides)
+    const activeRules = pattern.rules
+      .map((rule) => ({
+        rule,
+        severity: resolveEffectiveRuleSeverity(overrides, pattern.id, rule.id, rule.severity),
+      }))
+      .filter(
+        (entry): entry is { rule: PatternRule; severity: 'info' | 'warning' | 'error' } =>
+          entry.severity !== 'off',
+      )
+    const skipAnatomy =
+      patternOverride === 'off' &&
+      effectiveAnatomySeverity === 'off' &&
+      effectiveOwnedSeverity === 'off'
+
+    if (patternOverride === 'off' && activeRules.length === 0 && skipAnatomy) {
+      continue
+    }
+
     const meta = [
       code(pattern.id),
       ...(pattern.category ? [`_${pattern.category}_`] : []),
@@ -686,7 +714,7 @@ function patternLines(
     const desc = pattern.description ? `: ${escapeText(pattern.description)}` : ''
     lines.push(`- **${escapeText(pattern.name)}** (${meta})${desc}`)
 
-    if (pattern.anatomy) {
+    if (pattern.anatomy && !skipAnatomy) {
       lines.push(`  - Anatomy: ${inlineCode(formatAnatomySummary(pattern.anatomy))}`)
     }
 
@@ -696,12 +724,16 @@ function patternLines(
       )
     }
 
-    if (pattern.rules.length > 0) {
-      const ruleSummaries = pattern.rules
-        .map((r) => `[${r.severity}] ${escapeText(r.message)}`)
+    if (activeRules.length > 0) {
+      const ruleSummaries = activeRules
+        .map(({ rule, severity }) => `[${severity}] ${escapeText(rule.message)}`)
         .join('; ')
       lines.push(`  - Rules: ${ruleSummaries}`)
     }
+  }
+
+  if (lines.length === 0) {
+    return []
   }
 
   const from = fromArgument(options)
@@ -752,7 +784,10 @@ export function generateDesignMdFiles(
 
   add('Themes', themeTable(items, ctx.themes, ctx.annotations?.themes))
   add('Components', componentLines(components, options).join('\n'))
-  add('Composition Patterns & Rules', patternLines(patterns, options).join('\n'))
+  add(
+    'Composition Patterns & Rules',
+    patternLines(patterns, options, ctx.patternConfig?.overrides).join('\n'),
+  )
   add('Guides', guideLines(guides, options).join('\n'))
   add("Do's and Don'ts", guidance(ctx, items, components, guides, patterns, options).join('\n'))
 
@@ -857,7 +892,10 @@ export function renderDesignMdFromSnapshot(
   }
 
   add('Components', componentLines(components, options).join('\n'))
-  add('Composition Patterns & Rules', patternLines(patterns, options).join('\n'))
+  add(
+    'Composition Patterns & Rules',
+    patternLines(patterns, options, snapshot.patternConfig?.overrides).join('\n'),
+  )
   add('Guides', guideLines(guides, options).join('\n'))
 
   const guidanceLines = [

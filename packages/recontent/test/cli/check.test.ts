@@ -391,6 +391,7 @@ export default defineConfig({
     )
     expect(pruneRes.status).toBe(0)
     expect(JSON.parse(pruneRes.stdout)).toEqual({
+      schemaVersion: '1',
       kind: 'baseline-pruned',
       baseline: 'baseline.json',
       removedCount: 1,
@@ -655,9 +656,8 @@ export default defineConfig({
     }
     fs.writeFileSync(path.join(dir, 'dup-recontent.json'), JSON.stringify(dupSnapshot, null, 2))
     const dupRes = runCli(['check', 'src', '--from', 'dup-recontent.json'], { cwd: dir })
-    expect(dupRes.status).toBe(1)
-    expect(dupRes.stderr).toContain('error: Duplicate rule id "dup-rule"')
-    expect(dupRes.stdout).toContain('pattern validation error')
+    expect(dupRes.status).toBe(2)
+    expect(dupRes.stderr).toContain('is not a recontent snapshot')
   })
 
   test('handles fan15 DAG without OOM and reports inlining budget warning on stderr and JSON', () => {
@@ -926,6 +926,7 @@ export default defineConfig({
     })
     expect(jsonMissingErr.status).toBe(2)
     expect(JSON.parse(jsonMissingErr.stdout)).toEqual({
+      schemaVersion: '1',
       kind: 'error',
       errors: [{ message: expect.stringContaining('nonexistent.tsx') }],
     })
@@ -935,6 +936,7 @@ export default defineConfig({
     })
     expect(jsonBadMaxWarn.status).toBe(2)
     expect(JSON.parse(jsonBadMaxWarn.stdout)).toEqual({
+      schemaVersion: '1',
       kind: 'error',
       errors: [{ message: expect.stringContaining('--max-warnings') }],
     })
@@ -1986,6 +1988,7 @@ export default definePattern({
     )
     expect(bothAffected.status).toBe(2)
     expect(JSON.parse(bothAffected.stdout)).toEqual({
+      schemaVersion: '1',
       kind: 'error',
       errors: [{ message: expect.stringContaining('--affected-files') }],
     })
@@ -2049,6 +2052,7 @@ export default definePattern({
       expect(res.status).toBe(2)
       expect(res.stderr).toContain('error:')
       expect(JSON.parse(res.stdout)).toEqual({
+        schemaVersion: '1',
         kind: 'error',
         errors: [{ message: expect.any(String) }],
       })
@@ -3049,9 +3053,10 @@ export function Page() {
       ['check', '--from', snapPath, '--rule', 'dialog/anatomy-owned', '--format', 'sarif'],
       { cwd: appDir },
     )
-    expect(ownedRes.status).toBe(0)
+    expect(ownedRes.status).toBe(1)
     const ownedSarif = JSON.parse(ownedRes.stdout)
     expect(ownedSarif.runs[0].results).toHaveLength(1)
+    expect(ownedSarif.runs[0].results[0].level).toBe('error')
     expect(ownedSarif.runs[0].results[0].ruleId).toBe('dialog/anatomy-owned')
     expect(ownedSarif.runs[0].tool.driver.rules[0].shortDescription.text).toContain(
       'Owned subcomponents of "Dialog"',
@@ -3388,5 +3393,144 @@ export function Page() {
       '= path: ~Wrapper[0]>Box[0]>~ChildTable[0]>DataGrid[0]',
     )
     expect(JSON.parse(patternDirtyRes.stdout).findings).toHaveLength(1)
+  })
+
+  test('check JSON envelope, anatomy-owned --rule severity, overrides, extends token merge, and Commander JSON errors', () => {
+    const dir = makeScratchDir('check-envelope-and-overrides')
+    fs.mkdirSync(path.join(dir, 'app'), { recursive: true })
+
+    // Upstream snapshot with a token and an error-severity anatomy with owned child
+    const upstreamSnapshot = {
+      schemaVersion: '7',
+      kind: 'snapshot',
+      themes: [],
+      tokens: [
+        {
+          layer: 'system',
+          path: 'system.color.brand',
+          name: 'brand',
+          type: 'color',
+          cssVar: '--system-color-brand',
+          values: { default: '#2563eb' },
+        },
+      ],
+      components: [
+        {
+          name: 'Dialog',
+          import: "import { Dialog } from '@acme/ds'",
+          sourceFilePath: 'src/Dialog.tsx',
+          documented: true,
+          props: [],
+          inherits: [],
+          references: [],
+        },
+        {
+          name: 'Dialog.Footer',
+          import: "import { Dialog } from '@acme/ds'",
+          sourceFilePath: 'src/Dialog.tsx',
+          documented: true,
+          props: [],
+          inherits: [],
+          references: [],
+        },
+        {
+          name: 'Card',
+          import: "import { Card } from '@acme/ds'",
+          sourceFilePath: 'src/Card.tsx',
+          documented: true,
+          props: [],
+          inherits: [],
+          references: [],
+        },
+      ],
+      types: [],
+      patterns: [
+        {
+          schemaVersion: '1',
+          id: 'dialog-owned',
+          name: 'Dialog Owned',
+          status: 'required',
+          relatedComponents: ['Dialog', 'Dialog.Footer'],
+          anatomy: {
+            slot: 'root',
+            component: 'Dialog',
+            severity: 'error',
+            children: [
+              { slot: 'footer', component: 'Dialog.Footer', cardinality: '1', ownedByParent: true },
+            ],
+          },
+          rules: [
+            {
+              id: 'valid-tokens',
+              severity: 'error',
+              assert: { kind: 'validTokens' },
+              message: 'Use valid tokens.',
+            },
+          ],
+        },
+      ],
+    }
+    fs.writeFileSync(path.join(dir, 'upstream.json'), JSON.stringify(upstreamSnapshot, null, 2))
+    fs.writeFileSync(
+      path.join(dir, 'recontent.config.ts'),
+      [
+        "import { defineConfig, defineSystemTokens, tokens } from 'recontent'",
+        'const system = defineSystemTokens({ color: { localAccent: tokens.color("#111111") } })',
+        'export default defineConfig({',
+        '  extends: "./upstream.json",',
+        '  tokens: { system },',
+        '})',
+      ].join('\n'),
+    )
+    fs.writeFileSync(
+      path.join(dir, 'app/OrphanFooter.tsx'),
+      [
+        "import { Card, Dialog } from '@acme/ds'",
+        'export const OrphanFooter = () => <Card><Dialog.Footer style={{ color: "var(--system-color-brand)" }} /></Card>',
+      ].join('\n'),
+    )
+
+    // 1. JSON envelope carries schemaVersion + kind: "check", and extended token --system-color-brand is recognized alongside local tokens
+    const jsonRes = runCli(['check', '--format', 'json'], { cwd: dir })
+    expect(jsonRes.status).toBe(1)
+    const parsed = JSON.parse(jsonRes.stdout)
+    expect(parsed.schemaVersion).toBe('1')
+    expect(parsed.kind).toBe('check')
+    expect(parsed.findings.some((f: { ruleId: string }) => f.ruleId === 'valid-tokens')).toBe(false)
+
+    // 2. --rule dialog-owned/anatomy-owned preserves error severity (does not downgrade to warning)
+    const ownedRes = runCli(['check', '--rule', 'dialog-owned/anatomy-owned', '--format', 'json'], {
+      cwd: dir,
+    })
+    expect(ownedRes.status).toBe(1)
+    const ownedJson = JSON.parse(ownedRes.stdout)
+    expect(ownedJson.counts.error).toBe(1)
+    expect(ownedJson.findings[0].severity).toBe('error')
+
+    // 3. Overriding dialog-owned/anatomy to off excludes it from --rule selection
+    fs.writeFileSync(
+      path.join(dir, 'recontent.config.ts'),
+      [
+        "import { defineConfig } from 'recontent'",
+        'export default defineConfig({',
+        '  extends: "./upstream.json",',
+        '  patterns: { overrides: { "dialog-owned/anatomy": "off" } },',
+        '})',
+      ].join('\n'),
+    )
+    const offRuleRes = runCli(['check', '--rule', 'dialog-owned/anatomy'], { cwd: dir })
+    expect(offRuleRes.status).toBe(2)
+    expect(offRuleRes.stderr).toContain('unknown rule')
+
+    // 4. Commander parse errors with --format json emit structured JSON for inspect/diff too
+    const inspectCmdErr = runCli(
+      ['inspect', '--format', 'json', '--from', 'upstream.json', '-c', 'recontent.config.ts'],
+      { cwd: dir },
+    )
+    expect(inspectCmdErr.status).toBe(1)
+    expect(JSON.parse(inspectCmdErr.stdout)).toMatchObject({
+      kind: 'error',
+      errors: [{ message: expect.stringContaining('cannot be used with') }],
+    })
   })
 })

@@ -14,6 +14,30 @@ export type ChildItem = {
   sourceLoc?: string
 }
 
+function serializeLiteralNode(node: AstNode): string | undefined {
+  if (typeof node.value === 'bigint') {
+    return `${node.value}n`
+  }
+
+  if (typeof node.bigint === 'string') {
+    return `${node.bigint}n`
+  }
+
+  if (node.value instanceof RegExp) {
+    return `regex:${node.value.toString()}`
+  }
+
+  if (node.regex && typeof node.regex === 'object') {
+    return `regex:/${String(node.regex.pattern ?? '')}/${String(node.regex.flags ?? '')}`
+  }
+
+  try {
+    return JSON.stringify(node.value)
+  } catch {
+    return undefined
+  }
+}
+
 function serializePureExpr(rawNode: AstNode | null | undefined): string | undefined {
   const node = unwrapExpression(rawNode)
 
@@ -29,7 +53,9 @@ function serializePureExpr(rawNode: AstNode | null | undefined): string | undefi
       return 'this'
     }
     case 'Literal': {
-      return `lit:${JSON.stringify(node.value)}`
+      const lit = serializeLiteralNode(node)
+
+      return lit !== undefined ? `lit:${lit}` : undefined
     }
     case 'MemberExpression': {
       const obj = serializePureExpr(node.object)
@@ -89,7 +115,7 @@ function serializeGuardLiteral(rawNode: AstNode | null | undefined): string | un
   }
 
   if (node.type === 'Literal') {
-    return JSON.stringify(node.value)
+    return serializeLiteralNode(node)
   }
 
   if (node.type === 'Identifier' && node.name === 'undefined') {
@@ -99,10 +125,19 @@ function serializeGuardLiteral(rawNode: AstNode | null | undefined): string | un
   if (
     node.type === 'UnaryExpression' &&
     node.operator === '-' &&
-    node.argument?.type === 'Literal' &&
-    typeof node.argument.value === 'number'
+    node.argument?.type === 'Literal'
   ) {
-    return JSON.stringify(-node.argument.value)
+    if (typeof node.argument.value === 'number') {
+      return JSON.stringify(-node.argument.value)
+    }
+
+    if (typeof node.argument.value === 'bigint') {
+      return `-${node.argument.value}n`
+    }
+
+    if (typeof node.argument.bigint === 'string') {
+      return `-${node.argument.bigint}n`
+    }
   }
 
   return undefined
@@ -206,10 +241,79 @@ export function makeBranchIr(branches: IrNode[][], sourceLoc?: string): IrNode {
   }
 }
 
+type ItemExprConstraint = {
+  idx: number
+  boolNegated?: boolean
+  eqValue?: string
+  neqValues?: Set<string>
+}
+
+function isContiguousGroup(
+  sortedIndices: readonly number[],
+  omitted: ReadonlySet<number>,
+): boolean {
+  if (sortedIndices.length < 2) {
+    return false
+  }
+
+  const indexSet = new Set(sortedIndices)
+  const first = sortedIndices[0]
+  const last = sortedIndices.at(-1)!
+
+  for (let k = first + 1; k < last; k++) {
+    if (!indexSet.has(k) && !omitted.has(k)) {
+      return false
+    }
+  }
+
+  return true
+}
+
+function splitContiguousEntries<T extends { idx: number }>(
+  entries: readonly T[],
+  omitted: ReadonlySet<number>,
+): T[][] {
+  if (entries.length < 2) {
+    return []
+  }
+
+  const groups: T[][] = []
+  let current: T[] = [entries[0]]
+
+  for (let i = 1; i < entries.length; i++) {
+    const prevIdx = entries[i - 1].idx
+    const nextIdx = entries[i].idx
+    let gapHasActive = false
+
+    for (let k = prevIdx + 1; k < nextIdx; k++) {
+      if (!omitted.has(k)) {
+        gapHasActive = true
+        break
+      }
+    }
+
+    if (gapHasActive) {
+      if (current.length >= 2) {
+        groups.push(current)
+      }
+
+      current = [entries[i]]
+    } else {
+      current.push(entries[i])
+    }
+  }
+
+  if (current.length >= 2) {
+    groups.push(current)
+  }
+
+  return groups
+}
+
 function mergeGuardBucket(
   indices: readonly number[],
   items: readonly ChildItem[],
-  splitExprKey: string,
+  isDischarged: (guard: GuardInfo) => boolean,
 ): IrNode[] {
   if (indices.length === 0) {
     return []
@@ -217,7 +321,7 @@ function mergeGuardBucket(
 
   if (indices.length === 1) {
     const item = items[indices[0]]
-    const remaining = item.guards?.filter((g) => g.exprKey !== splitExprKey)
+    const remaining = item.guards?.filter((g) => !isDischarged(g))
 
     if ((remaining && remaining.length > 0) || item.hasUnknownGuard) {
       return [makeBranchIr([item.nodes, []], item.sourceLoc)]
@@ -228,7 +332,7 @@ function mergeGuardBucket(
 
   const hasExtra = indices.some(
     (idx) =>
-      (items[idx].guards?.some((g) => g.exprKey !== splitExprKey) ?? false) ||
+      (items[idx].guards?.some((g) => !isDischarged(g)) ?? false) ||
       items[idx].hasUnknownGuard === true,
   )
 
@@ -238,7 +342,7 @@ function mergeGuardBucket(
 
   const subItems: ChildItem[] = indices.map((idx) => {
     const item = items[idx]
-    const remaining = item.guards?.filter((g) => g.exprKey !== splitExprKey)
+    const remaining = item.guards?.filter((g) => !isDischarged(g))
 
     return (remaining && remaining.length > 0) || item.hasUnknownGuard
       ? {
@@ -255,29 +359,74 @@ function mergeGuardBucket(
 }
 
 function mergeMutuallyExclusiveGuardRun(items: readonly ChildItem[]): IrNode[] {
-  const byExprKey = new Map<string, { idx: number; guard: GuardInfo }[]>()
+  const byExprKey = new Map<string, ItemExprConstraint[]>()
 
   for (let i = 0; i < items.length; i++) {
     const item = items[i]
 
-    if (item.isAndGuard && item.guards && item.guards.length > 0) {
-      const seenKeysForItem = new Set<string>()
+    if (!item.isAndGuard || !item.guards || item.guards.length === 0) {
+      continue
+    }
 
-      for (const guard of item.guards) {
-        if (seenKeysForItem.has(guard.exprKey)) {
-          continue
-        }
+    const perKey = new Map<
+      string,
+      { boolPos: boolean; boolNeg: boolean; eqVals: Set<string>; neqVals: Set<string> }
+    >()
 
-        seenKeysForItem.add(guard.exprKey)
-        let entries = byExprKey.get(guard.exprKey)
+    for (const guard of item.guards) {
+      let acc = perKey.get(guard.exprKey)
 
-        if (!entries) {
-          entries = []
-          byExprKey.set(guard.exprKey, entries)
-        }
-
-        entries.push({ idx: i, guard })
+      if (!acc) {
+        acc = { boolPos: false, boolNeg: false, eqVals: new Set(), neqVals: new Set() }
+        perKey.set(guard.exprKey, acc)
       }
+
+      if (guard.kind === 'bool') {
+        if (guard.negated) {
+          acc.boolNeg = true
+        } else {
+          acc.boolPos = true
+        }
+      } else if (guard.kind === 'eq') {
+        acc.eqVals.add(guard.valueKey)
+      } else {
+        acc.neqVals.add(guard.valueKey)
+      }
+    }
+
+    for (const [exprKey, acc] of perKey) {
+      const constraint: ItemExprConstraint = { idx: i }
+
+      if (acc.boolPos !== acc.boolNeg) {
+        constraint.boolNegated = acc.boolNeg
+      }
+
+      if (acc.eqVals.size === 1) {
+        const [eqVal] = acc.eqVals
+
+        if (!acc.neqVals.has(eqVal)) {
+          constraint.eqValue = eqVal
+        }
+      } else if (acc.eqVals.size === 0 && acc.neqVals.size > 0) {
+        constraint.neqValues = acc.neqVals
+      }
+
+      if (
+        constraint.boolNegated === undefined &&
+        constraint.eqValue === undefined &&
+        constraint.neqValues === undefined
+      ) {
+        continue
+      }
+
+      let entries = byExprKey.get(exprKey)
+
+      if (!entries) {
+        entries = []
+        byExprKey.set(exprKey, entries)
+      }
+
+      entries.push(constraint)
     }
   }
 
@@ -291,119 +440,142 @@ function mergeMutuallyExclusiveGuardRun(items: readonly ChildItem[]): IrNode[] {
       continue
     }
 
-    // Case A: bool(false) + bool(true)
-    const posIndices: number[] = []
-    const negIndices: number[] = []
+    const chunks = splitContiguousEntries(entries, omitted)
 
-    for (const { idx, guard: g } of entries) {
-      if (g.kind === 'bool') {
-        if (g.negated) {
-          negIndices.push(idx)
-        } else {
-          posIndices.push(idx)
-        }
-      }
-    }
+    for (const chunk of chunks) {
+      // Case A: bool(false) + bool(true)
+      const posIndices: number[] = []
+      const negIndices: number[] = []
 
-    if (posIndices.length > 0 && negIndices.length > 0) {
-      const allBool = [...posIndices, ...negIndices].toSorted((a, b) => a - b)
-      const firstIdx = allBool[0]
-      const posNodes = mergeGuardBucket(posIndices, items, exprKey)
-      const negNodes = mergeGuardBucket(negIndices, items, exprKey)
-      replaced.set(firstIdx, makeBranchIr([posNodes, negNodes], items[firstIdx].sourceLoc))
-
-      for (let k = 1; k < allBool.length; k++) {
-        omitted.add(allBool[k])
-      }
-
-      continue
-    }
-
-    // Case B & C: eq / neq guards
-    const eqByVal = new Map<string, number[]>()
-    const neqByVal = new Map<string, number[]>()
-
-    for (const { idx, guard: g } of entries) {
-      if (g.kind === 'eq') {
-        let list = eqByVal.get(g.valueKey)
-
-        if (!list) {
-          list = []
-          eqByVal.set(g.valueKey, list)
-        }
-
-        list.push(idx)
-      } else if (g.kind === 'neq') {
-        let list = neqByVal.get(g.valueKey)
-
-        if (!list) {
-          list = []
-          neqByVal.set(g.valueKey, list)
-        }
-
-        list.push(idx)
-      }
-    }
-
-    // Case B: eq(v) + neq(v) for a single valueKey
-    if (eqByVal.size === 1 && neqByVal.size === 1) {
-      const [valKey, eqIdxList] = [...eqByVal.entries()][0]
-      const neqIdxList = neqByVal.get(valKey)
-
-      if (neqIdxList) {
-        const all = [...eqIdxList, ...neqIdxList].toSorted((a, b) => a - b)
-        const firstIdx = all[0]
-        const eqNodes = mergeGuardBucket(eqIdxList, items, exprKey)
-        const neqNodes = mergeGuardBucket(neqIdxList, items, exprKey)
-        replaced.set(firstIdx, makeBranchIr([eqNodes, neqNodes], items[firstIdx].sourceLoc))
-
-        for (let k = 1; k < all.length; k++) {
-          omitted.add(all[k])
-        }
-
-        continue
-      }
-    }
-
-    // Case C: 2+ distinct eq valueKeys (also folding in any `neq(v)` guards on the same exprKey)
-    if (eqByVal.size >= 2) {
-      const allNeq = [...neqByVal.values()].flat()
-      const allIndices = [...eqByVal.values(), ...neqByVal.values()]
-        .flat()
-        .toSorted((a, b) => a - b)
-      const firstIdx = allIndices[0]
-      const branches: IrNode[][] = []
-
-      for (const [eqVal, idxList] of eqByVal) {
-        const matchingNeq: number[] = []
-
-        for (const [neqVal, neqList] of neqByVal) {
-          if (neqVal !== eqVal) {
-            matchingNeq.push(...neqList)
+      for (const entry of chunk) {
+        if (entry.boolNegated !== undefined) {
+          if (entry.boolNegated) {
+            negIndices.push(entry.idx)
+          } else {
+            posIndices.push(entry.idx)
           }
         }
-
-        const combined =
-          matchingNeq.length > 0 ? [...idxList, ...matchingNeq].toSorted((a, b) => a - b) : idxList
-        branches.push(mergeGuardBucket(combined, items, exprKey))
       }
 
-      if (allNeq.length > 0) {
-        branches.push(
-          mergeGuardBucket(
-            allNeq.toSorted((a, b) => a - b),
-            items,
-            exprKey,
-          ),
+      if (posIndices.length > 0 && negIndices.length > 0) {
+        const allBool = [...posIndices, ...negIndices].toSorted((a, b) => a - b)
+
+        if (isContiguousGroup(allBool, omitted)) {
+          const firstIdx = allBool[0]
+
+          function isDischarged(g: GuardInfo): boolean {
+            return g.exprKey === exprKey && g.kind === 'bool'
+          }
+
+          const posNodes = mergeGuardBucket(posIndices, items, isDischarged)
+          const negNodes = mergeGuardBucket(negIndices, items, isDischarged)
+          replaced.set(firstIdx, makeBranchIr([posNodes, negNodes], items[firstIdx].sourceLoc))
+
+          for (let k = 1; k < allBool.length; k++) {
+            omitted.add(allBool[k])
+          }
+
+          continue
+        }
+      }
+
+      // Case B & C: eq / neq guards
+      const eqByVal = new Map<string, number[]>()
+      const neqEntries: { idx: number; neqValues: Set<string> }[] = []
+
+      for (const entry of chunk) {
+        if (entry.eqValue !== undefined) {
+          let list = eqByVal.get(entry.eqValue)
+
+          if (!list) {
+            list = []
+            eqByVal.set(entry.eqValue, list)
+          }
+
+          list.push(entry.idx)
+        } else if (entry.neqValues !== undefined) {
+          neqEntries.push({ idx: entry.idx, neqValues: entry.neqValues })
+        }
+      }
+
+      // Case B: eq(v) + neq guards that exclude v
+      if (eqByVal.size === 1 && neqEntries.length > 0) {
+        const [valKey, eqIdxList] = [...eqByVal.entries()][0]
+        const neqIdxList = neqEntries.filter((e) => e.neqValues.has(valKey)).map((e) => e.idx)
+
+        if (neqIdxList.length > 0) {
+          const all = [...eqIdxList, ...neqIdxList].toSorted((a, b) => a - b)
+
+          if (isContiguousGroup(all, omitted)) {
+            const firstIdx = all[0]
+            const eqNodes = mergeGuardBucket(
+              eqIdxList,
+              items,
+              (g) => g.exprKey === exprKey && (g.kind === 'eq' || g.kind === 'neq'),
+            )
+            const neqNodes = mergeGuardBucket(
+              neqIdxList,
+              items,
+              (g) => g.exprKey === exprKey && g.kind === 'neq' && g.valueKey === valKey,
+            )
+            replaced.set(firstIdx, makeBranchIr([eqNodes, neqNodes], items[firstIdx].sourceLoc))
+
+            for (let k = 1; k < all.length; k++) {
+              omitted.add(all[k])
+            }
+
+            continue
+          }
+        }
+      }
+
+      // Case C: 2+ distinct eq valueKeys (also folding in any `neq` guards on the same exprKey)
+      if (eqByVal.size >= 2) {
+        const allNeqIndices = neqEntries.map((e) => e.idx)
+        const allIndices = [...[...eqByVal.values()].flat(), ...allNeqIndices].toSorted(
+          (a, b) => a - b,
         )
-      } else {
-        branches.push([])
-      }
 
-      replaced.set(firstIdx, makeBranchIr(branches, items[firstIdx].sourceLoc))
+        if (!isContiguousGroup(allIndices, omitted)) {
+          continue
+        }
 
-      for (let k = 1; k < allIndices.length; k++) {
-        omitted.add(allIndices[k])
+        const firstIdx = allIndices[0]
+        const eqValSet = new Set(eqByVal.keys())
+        const branches: IrNode[][] = []
+
+        for (const [eqVal, idxList] of eqByVal) {
+          const matchingNeq = neqEntries.filter((e) => !e.neqValues.has(eqVal)).map((e) => e.idx)
+          const combined =
+            matchingNeq.length > 0
+              ? [...idxList, ...matchingNeq].toSorted((a, b) => a - b)
+              : idxList
+          branches.push(
+            mergeGuardBucket(
+              combined,
+              items,
+              (g) => g.exprKey === exprKey && (g.kind === 'eq' || g.kind === 'neq'),
+            ),
+          )
+        }
+
+        if (allNeqIndices.length > 0) {
+          branches.push(
+            mergeGuardBucket(
+              allNeqIndices.toSorted((a, b) => a - b),
+              items,
+              (g) => g.exprKey === exprKey && g.kind === 'neq' && eqValSet.has(g.valueKey),
+            ),
+          )
+        } else {
+          branches.push([])
+        }
+
+        replaced.set(firstIdx, makeBranchIr(branches, items[firstIdx].sourceLoc))
+
+        for (let k = 1; k < allIndices.length; k++) {
+          omitted.add(allIndices[k])
+        }
       }
     }
   }

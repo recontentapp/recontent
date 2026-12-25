@@ -53,13 +53,21 @@ function visitChildrenList(
 ): void {
   const labelOrdinals = new Map<string, number>()
   const hasMultiple = children.length > 1
+  const prevIdx = ctx.activeChildIndices.get(children)
 
   for (let i = 0; i < children.length; i++) {
+    ctx.activeChildIndices.set(children, i)
     const child = children[i]
     const label = pathSegmentLabel(child)
     const ordinal = labelOrdinals.get(label) ?? 0
     labelOrdinals.set(label, ordinal + 1)
     visitNode(ctx, child, ordinal, hasMultiple || parentHasExternalSiblings)
+  }
+
+  if (prevIdx !== undefined) {
+    ctx.activeChildIndices.set(children, prevIdx)
+  } else {
+    ctx.activeChildIndices.delete(children)
   }
 }
 
@@ -328,35 +336,37 @@ function visitNode(
 
     let matchedAncIndices: number[] | undefined
 
-    if (ctx.ruleIndex.ancestorSelectors.length > 0 && node.kind !== 'custom') {
-      const candidateBuckets =
-        node.kind === 'ds'
-          ? ctx.ruleIndex.ancestorByComponent.get(node.component)
-          : ctx.ruleIndex.ancestorByHtmlTag.get(node.tag)
+    if (ctx.ruleIndex.ancestorSelectors.length > 0) {
+      if (node.kind === 'ds' || node.kind === 'html') {
+        const candidateBuckets =
+          node.kind === 'ds'
+            ? ctx.ruleIndex.ancestorByComponent.get(node.component)
+            : ctx.ruleIndex.ancestorByHtmlTag.get(node.tag)
 
-      if (candidateBuckets) {
-        for (let j = 0; j < candidateBuckets.length; j++) {
-          const idx = candidateBuckets[j]
-
-          if (matchesCompiledSelector(node, ctx.ruleIndex.ancestorSelectors[idx])) {
-            ctx.ancestorMatchCounts[idx] += 1
-            matchedAncIndices ??= []
-            matchedAncIndices.push(idx)
-          }
-        }
-      }
-
-      if (node.kind === 'ds') {
-        const rootAncBuckets = ctx.ruleIndex.ancestorWildcardByRoot.get(dsRootName!)
-
-        if (rootAncBuckets) {
-          for (let j = 0; j < rootAncBuckets.length; j++) {
-            const idx = rootAncBuckets[j]
+        if (candidateBuckets) {
+          for (let j = 0; j < candidateBuckets.length; j++) {
+            const idx = candidateBuckets[j]
 
             if (matchesCompiledSelector(node, ctx.ruleIndex.ancestorSelectors[idx])) {
               ctx.ancestorMatchCounts[idx] += 1
               matchedAncIndices ??= []
               matchedAncIndices.push(idx)
+            }
+          }
+        }
+
+        if (node.kind === 'ds') {
+          const rootAncBuckets = ctx.ruleIndex.ancestorWildcardByRoot.get(dsRootName!)
+
+          if (rootAncBuckets) {
+            for (let j = 0; j < rootAncBuckets.length; j++) {
+              const idx = rootAncBuckets[j]
+
+              if (matchesCompiledSelector(node, ctx.ruleIndex.ancestorSelectors[idx])) {
+                ctx.ancestorMatchCounts[idx] += 1
+                matchedAncIndices ??= []
+                matchedAncIndices.push(idx)
+              }
             }
           }
         }
@@ -516,6 +526,8 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
         : undefined,
     anatomyBranchCache: new WeakMap(),
     siblingCountCache: new WeakMap(),
+    nodeContentHashCache: new WeakMap(),
+    replaySeedsByFinding: new WeakMap(),
     countedNodes: new WeakSet(),
     inlinedChildrenMemo: new WeakMap(),
     sharedNodeMemo: new WeakMap(),
@@ -541,6 +553,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
     boundaryCount: 0,
     ancestors: [],
     activeBranches: new Map(),
+    activeChildIndices: new Map(),
     callSiteStack: [],
     frameStack: [],
     pathSegments: [],
@@ -548,6 +561,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
   }
 
   const rootOrdinals = new Map<string, number>()
+  const fileRootSeen = new Map<string, number>()
 
   for (let i = 0; i < roots.length; i++) {
     const root = roots[i]
@@ -556,9 +570,20 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
     const ordinalKey = `${rootFile}:${label}`
     const ordinal = rootOrdinals.get(ordinalKey) ?? 0
     rootOrdinals.set(ordinalKey, ordinal + 1)
-    const hasFileExternalSiblings = (rootsByFile.get(rootFile)?.length ?? 1) > 1
+    const fileRoots = rootsByFile.get(rootFile)
+    const fileIdx = fileRootSeen.get(rootFile) ?? 0
+    fileRootSeen.set(rootFile, fileIdx + 1)
+    ctx.activeChildIndices.set(roots, i)
+
+    if (fileRoots) {
+      ctx.activeChildIndices.set(fileRoots, fileIdx)
+    }
+
+    const hasFileExternalSiblings = (fileRoots?.length ?? 1) > 1
     visitNode(ctx, root, ordinal, hasFileExternalSiblings)
   }
+
+  ctx.activeChildIndices.clear()
 
   // Evaluate root-level (unscoped) siblingOrder and uniqueProp rules grouped per file.
   if (ruleIndex.rootSiblingOrderRules.length > 0 || ruleIndex.rootUniquePropRules.length > 0) {
@@ -601,6 +626,7 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
             compiled.rule.assert.prop,
             false,
             false,
+            syntheticRoot,
           )
           recordRulePatternNodeOutcome(ctx, compiled.pattern, syntheticRoot, !violated)
         }

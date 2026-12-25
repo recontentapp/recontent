@@ -22,6 +22,7 @@ export {
   colorLuminance,
   fitOklchToSrgb,
   relativeLuminance,
+  toOklab,
   toOklch,
   toSrgb,
   toSrgbHex,
@@ -125,8 +126,17 @@ export {
   resolveEffectiveAnatomySeverity,
   resolveEffectiveRuleSeverity,
 } from './patterns/evaluate/rule-index.js'
-export { resolvePatterns } from './patterns/spec/validate.js'
 export {
+  isValidPatternSpec,
+  resolvePatterns,
+  validatePatternSpec,
+} from './patterns/spec/validate.js'
+export {
+  DEFAULT_INTERACTIVE_HTML_TAGS,
+  DEFAULT_NON_VISUAL_COMPONENTS,
+  DEFAULT_TRANSPARENT_HTML_TAGS,
+  INLINE_STYLE_PROPERTIES,
+  PATTERN_ASSERTION_KINDS,
   PATTERN_CATEGORIES,
   PATTERN_STATUSES,
   patternNodeSelector,
@@ -138,6 +148,9 @@ export {
   type ConformanceReport,
   type CoverageBreakdown,
   type CssVarReference,
+  type ExtractedArrayProp,
+  type ExtractedObjectProp,
+  type ExtractedPropValue,
   type FindingFix,
   type InlineStyleOccurrence,
   type InlineStyleProperty,

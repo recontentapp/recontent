@@ -1,7 +1,9 @@
 // Edge- and browser-safe glob compiler (zero node:* imports).
 
+const MAX_BRACE_DEPTH = 10
+
 function escapeRegexChar(ch: string): string {
-  return /[.+^$|()]/.test(ch) ? `\\${ch}` : ch
+  return /[.+^$|()\\{}\]]/.test(ch) ? `\\${ch}` : ch
 }
 
 function findMatchingBrace(
@@ -54,7 +56,7 @@ function findMatchingBrace(
   return undefined
 }
 
-function globSegmentToRegex(pattern: string): string {
+function globSegmentToRegex(pattern: string, braceDepth = 0): string {
   let out = ''
   let i = 0
   const len = pattern.length
@@ -63,18 +65,24 @@ function globSegmentToRegex(pattern: string): string {
     const ch = pattern[i]
 
     if (ch === '*') {
-      if (pattern[i + 1] === '*') {
-        const atSegmentStart = i === 0 || pattern[i - 1] === '/'
+      const atSegmentStart = i === 0 || pattern[i - 1] === '/'
+      const starStart = i
 
-        // Consume any extra consecutive `*`
-        while (pattern[i + 1] === '*') {
-          i++
-        }
+      // Consume any consecutive `*`
+      while (pattern[i + 1] === '*') {
+        i++
+      }
 
-        if (atSegmentStart && pattern[i + 1] === '/') {
+      const starCount = i - starStart + 1
+      const atSegmentEnd = i + 1 === len || pattern[i + 1] === '/'
+
+      if (starCount >= 2 && atSegmentStart && atSegmentEnd) {
+        if (pattern[i + 1] === '/') {
           // `**/` at segment start matches zero or more directories.
           // Collapse consecutive `**/` segments to prevent catastrophic backtracking.
           i += 2
+
+          let trailingGlobstar = false
 
           while (pattern[i] === '*' && pattern[i + 1] === '*') {
             let j = i + 1
@@ -85,32 +93,46 @@ function globSegmentToRegex(pattern: string): string {
 
             if (pattern[j + 1] === '/') {
               i = j + 2
+            } else if (j + 1 === len) {
+              i = len
+              trailingGlobstar = true
+              break
             } else {
               break
             }
           }
 
-          out += '(?:.*/)?'
+          out += trailingGlobstar ? '.*' : '(?:.*/)?'
           continue
         }
 
-        // Trailing `**` or mid-segment `**`
+        // Full-segment `**` at end of pattern
         out += '.*'
         i++
         continue
       }
 
+      // Single `*`, adjacent `*` (`***`), or `**` inside a segment (`a**b`)
+      // simplify to a single segment-local `[^/]*`.
       out += '[^/]*'
       i++
       continue
     }
 
     if (ch === '/') {
-      if (pattern[i + 1] === '*' && pattern[i + 2] === '*' && i + 3 === len) {
-        // Trailing `/**` matches optional nested paths
-        out += '(?:/.*)?'
-        i += 3
-        continue
+      if (pattern[i + 1] === '*' && pattern[i + 2] === '*') {
+        let j = i + 2
+
+        while (pattern[j + 1] === '*') {
+          j++
+        }
+
+        if (j + 1 === len) {
+          // Trailing `/**` matches optional nested paths
+          out += '(?:/.*)?'
+          i = len
+          continue
+        }
       }
 
       out += '/'
@@ -133,8 +155,10 @@ function globSegmentToRegex(pattern: string): string {
         if (rawInner.length > 0 && !rawInner.includes('/')) {
           let inner = rawInner
           let validClass = true
+          let isNegated = false
 
           if (inner.startsWith('!') || inner.startsWith('^')) {
+            isNegated = true
             const rest = inner.slice(1)
 
             if (rest.length === 0) {
@@ -149,7 +173,7 @@ function globSegmentToRegex(pattern: string): string {
             try {
               // Validate character class (e.g., reject reversed ranges like [z-a]).
               const _re = new RegExp(`[${inner}]`)
-              out += _re.source
+              out += !isNegated && _re.test('/') ? `(?!\\/)${_re.source}` : _re.source
               i = close + 1
               continue
             } catch {
@@ -165,10 +189,10 @@ function globSegmentToRegex(pattern: string): string {
     }
 
     if (ch === '{') {
-      const brace = findMatchingBrace(pattern, i)
+      const brace = braceDepth < MAX_BRACE_DEPTH ? findMatchingBrace(pattern, i) : undefined
 
-      if (brace) {
-        const parts = brace.parts.map((part) => globSegmentToRegex(part))
+      if (brace && brace.parts.length > 1) {
+        const parts = brace.parts.map((part) => globSegmentToRegex(part, braceDepth + 1))
         out += `(?:${parts.join('|')})`
         i = brace.close + 1
         continue
@@ -186,6 +210,29 @@ function globSegmentToRegex(pattern: string): string {
   return out
 }
 
+function compileBranch(
+  branch: string,
+  explicitAnchored: boolean | undefined,
+  braceDepth: number,
+): string {
+  if (explicitAnchored === undefined && branch.startsWith('{') && braceDepth < MAX_BRACE_DEPTH) {
+    const brace = findMatchingBrace(branch, 0)
+
+    if (brace?.close === branch.length - 1 && brace.parts.length > 1) {
+      const compiledParts = brace.parts.map((part) =>
+        compileBranch(part, undefined, braceDepth + 1),
+      )
+
+      return `(?:${compiledParts.join('|')})`
+    }
+  }
+
+  const anchored = explicitAnchored ?? branch.includes('/')
+  const body = globSegmentToRegex(branch, braceDepth)
+
+  return anchored ? `^${body}$` : `(?:^|/)${body}$`
+}
+
 /**
  * Compiles a glob pattern into a `RegExp`.
  * Supports `*`, `**`, `?`, `[...]` character classes, and `{a,b}` brace groups.
@@ -194,10 +241,8 @@ function globSegmentToRegex(pattern: string): string {
  */
 export function compileGlob(pattern: string, options?: { anchored?: boolean }): RegExp {
   const normalized = pattern.replaceAll('\\', '/').replace(/^\.\//, '')
-  const anchored = options?.anchored ?? normalized.includes('/')
-  const body = globSegmentToRegex(normalized)
 
-  return new RegExp(anchored ? `^${body}$` : `(?:^|/)${body}$`)
+  return new RegExp(compileBranch(normalized, options?.anchored, 0))
 }
 
 export function matchesGlobList(filePath: string, matchers: readonly RegExp[]): boolean {

@@ -27,7 +27,9 @@ import {
 ```ts
 interface RecontentPlugin {
   name: string
-  dependsOn?: ('tokens' | 'introspection' | 'introspection?' | 'guides' | 'guides?')[]
+  dependsOn?: (
+    'tokens' | 'introspection' | 'introspection?' | 'guides' | 'guides?' | 'patterns' | 'patterns?'
+  )[]
   enforce?: 'pre' | 'post'
   annotate?(ctx: PluginAnnotationContext): PluginAnnotation
   buildStart?(ctx: PluginContext): void | Promise<void>
@@ -40,7 +42,7 @@ interface RecontentPlugin {
 | Member       | Description                                                                                                                                                       |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `name`       | Required namespaced identifier (for example `"acme:a11y-contrast"`). Appears in logs, diagnostics, and collisions.                                                |
-| `dependsOn`  | Optional dependencies beyond tokens: `"introspection"`, `"introspection?"`, `"guides"`, or `"guides?"`. See below.                                                |
+| `dependsOn`  | Optional dependencies beyond tokens: `"introspection"`, `"introspection?"`, `"guides"`, `"guides?"`, `"patterns"`, or `"patterns?"`. See below.                   |
 | `enforce`    | `"pre"` runs before default plugins; `"post"` runs after. Plugins keep their array order within each group.                                                       |
 | `annotate`   | Pure, synchronous metadata (`cssPrefix`, per-token usage syntax, theme activation, notes) read by `inspect`, `mcp`, `docs()`, `designMD()`, and `recontent.json`. |
 | `buildStart` | Runs first, once per build, for every plugin.                                                                                                                     |
@@ -51,26 +53,28 @@ interface RecontentPlugin {
 Rules for `dependsOn`:
 
 - Every plugin receives tokens automatically (`"tokens"` is a no-op).
-- `"introspection"` / `"guides"` require [`introspection`](/config#introspection) / [`guides`](/config#guides) in the config file; omitting it causes a config error naming the plugin.
-- `"introspection?"` / `"guides?"` supply `ctx.components` / `ctx.guides` when available and pass `undefined` otherwise (used by `docs()`, `designMD()`, and `inspect()`).
-- If introspection or guide loading fails, only plugins declaring that dependency fail with that error; all other plugins still run.
+- `"introspection"` / `"guides"` / `"patterns"` require [`introspection`](/config#introspection) / [`guides`](/config#guides) / [`patterns`](/config#patterns) (or `extends`) in the config file; omitting one causes a config error naming the plugin.
+- `"introspection?"` / `"guides?"` / `"patterns?"` supply `ctx.components` / `ctx.guides` / `ctx.patterns` when available and pass `undefined` otherwise (used by `docs()`, `designMD()`, and `inspect()`).
+- If introspection, guide loading, or pattern resolution fails, only plugins declaring that dependency fail with that error; all other plugins still run.
 
 Every hook can return a `Promise`. Recontent runs each phase across all plugins before starting the next: `buildStart`, `validate`, `generate`, file writes, then `buildEnd`. If any hook throws, the build exits with code `1`. Recontent skips `buildEnd` under `recontent build --check`, after validation errors, or when `generate` throws.
 
 ## PluginContext
 
-| Field          | Type                              | Description                                                                                                                               |
-| -------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `registry`     | `Map<string, TokenEntry>`         | Every token keyed by its dotted path (`"system.color.accent"`).                                                                           |
-| `groups`       | `Map<string, TokenGroupMetadata>` | Metadata for groups wrapped with `tokens.group(...)`, keyed by dotted path.                                                               |
-| `themes`       | `ThemeAxis[]`                     | Orthogonal theme axes ordered by `resolutionOrder` (`{ name, default, description?, contexts }`).                                         |
-| `root`         | `string`                          | Absolute path of the directory containing the config file.                                                                                |
-| `logger`       | `Logger`                          | `info`, `warn`, `error`, and `debug` methods writing to stderr.                                                                           |
-| `annotations`  | `ResolvedAnnotations`             | Aggregated `annotate()` metadata (`cssPrefix`, `tokens`, `themes`, `notes`) from all configured plugins.                                  |
-| `addWatchFile` | `(fileOrDir: string) => void`     | Register an external file or directory to trigger rebuilds under `recontent build --watch`.                                               |
-| `components`   | `ComponentInfo[] \| undefined`    | Project [components](#componentinfo). Present only when the plugin declares `"introspection"` or `"introspection?"` and it is configured. |
-| `types`        | `TypeInfo[] \| undefined`         | Project [types](#typeinfo) referenced by component props. Present whenever `components` is present.                                       |
-| `guides`       | `GuideInfo[] \| undefined`        | Free-form [guides](#guideinfo). Present only when the plugin declares `"guides"` or `"guides?"` and `guides` is configured.               |
+| Field           | Type                              | Description                                                                                                                                |
+| --------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `registry`      | `Map<string, TokenEntry>`         | Every token keyed by its dotted path (`"system.color.accent"`).                                                                            |
+| `groups`        | `Map<string, TokenGroupMetadata>` | Metadata for groups wrapped with `tokens.group(...)`, keyed by dotted path.                                                                |
+| `themes`        | `ThemeAxis[]`                     | Orthogonal theme axes ordered by `resolutionOrder` (`{ name, default, description?, contexts }`).                                          |
+| `root`          | `string`                          | Absolute path of the directory containing the config file.                                                                                 |
+| `logger`        | `Logger`                          | `info`, `warn`, `error`, and `debug` methods writing to stderr.                                                                            |
+| `annotations`   | `ResolvedAnnotations`             | Aggregated `annotate()` metadata (`cssPrefix`, `tokens`, `themes`, `notes`) from all configured plugins.                                   |
+| `addWatchFile`  | `(fileOrDir: string) => void`     | Register an external file or directory to trigger rebuilds under `recontent build --watch`.                                                |
+| `components`    | `ComponentInfo[] \| undefined`    | Project [components](#componentinfo). Present only when the plugin declares `"introspection"` or `"introspection?"` and it is configured.  |
+| `types`         | `TypeInfo[] \| undefined`         | Project [types](#typeinfo) referenced by component props. Present whenever `components` is present.                                        |
+| `guides`        | `GuideInfo[] \| undefined`        | Free-form [guides](#guideinfo). Present only when the plugin declares `"guides"` or `"guides?"` and `guides` is configured.                |
+| `patterns`      | `PatternSpec[] \| undefined`      | Resolved composition [patterns](/guides/patterns). Present only when the plugin declares `"patterns"` or `"patterns?"` and patterns exist. |
+| `patternConfig` | `PatternConfig \| undefined`      | Resolved pattern settings (`overrides`, `ignorePatterns`, wrapper lists, budgets). Present whenever `patterns` is present.                 |
 
 A `TokenEntry` describes one token:
 
@@ -323,6 +327,7 @@ type PluginDiagnostic = {
   path?: string[] // the token, when the diagnostic is token-scoped
   component?: string // component (or Component.prop), when component-scoped
   guide?: string // guide ID, when guide-scoped
+  pattern?: string // pattern ID, when pattern-scoped
 }
 ```
 

@@ -334,8 +334,13 @@ export function matchesCompiledSelector(
       nodeProps && Object.hasOwn(nodeProps, selector.singlePropKey)
         ? nodeProps[selector.singlePropKey]
         : undefined
-    const isDynamic = node.presentProps?.includes(selector.singlePropKey) ?? false
-    const structuredVal = node.structuredProps?.[selector.singlePropKey]
+    const structured = node.structuredProps
+    const structuredVal =
+      structured && Object.hasOwn(structured, selector.singlePropKey)
+        ? structured[selector.singlePropKey]
+        : undefined
+    const isDynamic =
+      (node.presentProps?.includes(selector.singlePropKey) ?? false) || structuredVal !== undefined
 
     if (
       !matchesPropConstraint(
@@ -361,9 +366,11 @@ export function matchesCompiledSelector(
     for (let i = 0; i < selector.propEntries.length; i++) {
       const [propName, constraint] = selector.propEntries[i]
       const val = nodeProps && Object.hasOwn(nodeProps, propName) ? nodeProps[propName] : undefined
-      const isDynamic = present?.includes(propName) ?? false
+      const structuredVal =
+        structured && Object.hasOwn(structured, propName) ? structured[propName] : undefined
+      const isDynamic = (present?.includes(propName) ?? false) || structuredVal !== undefined
 
-      if (!matchesPropConstraint(val, isDynamic, constraint, structured?.[propName], hasSpread)) {
+      if (!matchesPropConstraint(val, isDynamic, constraint, structuredVal, hasSpread)) {
         return false
       }
     }
@@ -375,13 +382,14 @@ export function matchesCompiledSelector(
     }
 
     const styleProps = node.styleProps
+    const hasSpread = Boolean(node.hasSpreadProps)
 
     for (let i = 0; i < selector.styleEntries.length; i++) {
       const [styleKey, constraint] = selector.styleEntries[i]
       const val =
         styleProps && Object.hasOwn(styleProps, styleKey) ? styleProps[styleKey] : undefined
 
-      if (!matchesPropConstraint(val, false, constraint)) {
+      if (!matchesPropConstraint(val, false, constraint, undefined, hasSpread)) {
         return false
       }
     }

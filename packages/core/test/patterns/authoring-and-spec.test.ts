@@ -5,28 +5,40 @@ import path from 'node:path'
 import { afterAll, describe, expect, test } from '@jest/globals'
 
 import {
+  DEFAULT_INTERACTIVE_HTML_TAGS,
+  DEFAULT_NON_VISUAL_COMPONENTS,
+  DEFAULT_TRANSPARENT_HTML_TAGS,
+  INLINE_STYLE_PROPERTIES,
+  PATTERN_ASSERTION_KINDS,
   closestMatches,
   collectPatternPropRequirements,
   compileGlob,
   createPatternHelpers,
   definePattern,
   formatAnatomySummary,
+  isValidPatternSpec,
+  mergeExtendedSnapshot,
   renderDesignMdFromSnapshot,
   renderPatternMarkdown,
   resolvePatterns,
   searchSnapshot,
   selectComponents,
   selectPatterns,
+  toOklab,
+  validatePatternSpec,
   validatePatternsAgainstComponents,
   validateSnapshot,
   type ComponentInfo,
   type CompositionNode,
+  type ExtractedArrayProp,
+  type ExtractedObjectProp,
+  type ExtractedPropValue,
+  type PluginDiagnostic,
   type Snapshot,
 } from '../../src/index.js'
 import { compileTsConfigGlob } from '../../src/introspection/tsconfig-match.js'
 import { extractCompositionFromFiles } from '../../src/node.js'
 import { matchesSelector } from '../../src/patterns/spec/selector.js'
-import { validatePatternSpec } from '../../src/patterns/spec/validate.js'
 
 // Fake DS module type for strongly-typed authoring tests (zero @types/react dependency)
 type FakeDS = {
@@ -355,13 +367,14 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
     expect(md).toContain('`Modal > Modal.Header|Modal.Header.Stepper`')
     expect(md).not.toContain('Modal.Header\\|Modal.Header.Stepper')
 
-    // Bug #10: duplicate unknown component diagnostics are deduplicated
+    // Bug #10: duplicate unknown component diagnostics are deduplicated within the same scope/rule
+    // while distinct scopes (anatomy vs rule, or r1 vs r2) are preserved
     const dupPattern = definePattern({
       id: 'dup-check',
       name: 'Dup Check',
       category: 'overlay',
       status: 'recommended',
-      description: 'References MissingComp twice',
+      description: 'References MissingComp across anatomy and rules',
       anatomy: { component: 'MissingComp' },
       rules: [
         {
@@ -370,6 +383,13 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
           when: { component: 'MissingComp' },
           assert: { kind: 'requiresChild', match: { component: 'MissingComp' } },
           message: 'x',
+        },
+        {
+          id: 'r2',
+          severity: 'warning',
+          when: { component: 'MissingComp' },
+          assert: { kind: 'forbidsComponent' },
+          message: 'y',
         },
       ],
     })
@@ -388,7 +408,7 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
       boundaryComponents: ['Modal', 'Modal.*', 'CustomPortal'],
     })
     const missingCompDiags = diags.filter((d) => d.message.includes('MissingComp'))
-    expect(missingCompDiags).toHaveLength(1)
+    expect(missingCompDiags.map((d) => d.ruleId)).toEqual([undefined, 'r1', 'r2'])
     expect(diags.some((d) => d.message.includes('Unknown boundary component "Modal"'))).toBe(true)
     expect(diags.some((d) => d.message.includes('CustomPortal'))).toBe(false)
   })
@@ -1640,5 +1660,509 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
     expect(summary).toBe(
       'Dialog > Dialog.Header + Dialog.Subtitle? + Dialog.Body+ + (Dialog.Footer > Button[secondary|ghost] + Button[destructive])',
     )
+  })
+
+  test('formatAnatomySummary formats structured constraints and renderPatternMarkdown/DESIGN.md respect overrides', () => {
+    const structuredPattern = definePattern({
+      id: 'structured-card',
+      name: 'Structured Card',
+      status: 'recommended',
+      anatomy: {
+        component: 'Card',
+        severity: 'warning',
+        children: [
+          {
+            component: 'Alert',
+            props: {
+              action: { object: { asChild: true, label: { required: true } } },
+              tags: { every: { not: 'deprecated' } },
+              items: { some: { object: { role: 'radio' } } },
+            },
+          },
+        ],
+      },
+      rules: [
+        {
+          id: 'rule-keep',
+          severity: 'warning',
+          when: 'Card',
+          assert: { kind: 'forbidsDescendant', match: 'Modal' },
+          message: 'Do not nest Modal in Card.',
+        },
+        {
+          id: 'rule-drop',
+          severity: 'error',
+          when: 'Card',
+          assert: { kind: 'forbidsDescendant', match: 'Drawer' },
+          message: 'Do not nest Drawer in Card.',
+        },
+      ],
+    })
+
+    expect(formatAnatomySummary(structuredPattern.anatomy!)).toBe(
+      'Card > Alert[action:{asChild:true,label:required}, tags:every(!deprecated), items:some({role:radio})]',
+    )
+
+    const overrides = {
+      'structured-card/anatomy': 'error' as const,
+      'structured-card/rule-keep': 'error' as const,
+      'structured-card/rule-drop': 'off' as const,
+    }
+    const md = renderPatternMarkdown(structuredPattern, overrides)
+    expect(md).toContain('_(enforced as error)_')
+    expect(md).toContain('- **[error]** `rule-keep`:')
+    expect(md).not.toContain('rule-drop')
+
+    const disabledPattern = definePattern({
+      id: 'disabled-pattern',
+      name: 'Disabled Pattern',
+      status: 'required',
+      rules: [
+        {
+          id: 'r1',
+          severity: 'error',
+          assert: { kind: 'noRawHtml', tags: ['button'] },
+          message: 'No raw button.',
+        },
+      ],
+    })
+
+    const snap: Snapshot = {
+      schemaVersion: '7',
+      kind: 'snapshot',
+      themes: [],
+      tokens: [],
+      patterns: [structuredPattern, disabledPattern],
+      patternConfig: {
+        overrides: {
+          ...overrides,
+          'disabled-pattern': 'off',
+        },
+      },
+    }
+    const designMd = renderDesignMdFromSnapshot(snap, { title: 'Test DS' })
+    expect(designMd).toContain('Structured Card')
+    expect(designMd).toContain('[error] Do not nest Modal in Card.')
+    expect(designMd).not.toContain('Do not nest Drawer in Card.')
+    expect(designMd).not.toContain('Disabled Pattern')
+  })
+
+  test('compileGlob handles per-branch anchoring, literal single braces, slash-spanning char classes, mid-segment **, and brace depth guard', () => {
+    const mixed = compileGlob('{*.test.tsx,src/legacy/**}')
+    expect(mixed.test('Button.test.tsx')).toBe(true)
+    expect(mixed.test('src/components/Button.test.tsx')).toBe(true)
+    expect(mixed.test('src/legacy/Old.tsx')).toBe(true)
+    expect(mixed.test('other/src/legacy/Old.tsx')).toBe(false)
+
+    const nestedTop = compileGlob('{*.test.tsx,{*.spec.tsx,src/legacy/**}}')
+    expect(nestedTop.test('a/b/foo.spec.tsx')).toBe(true)
+    expect(nestedTop.test('src/legacy/a.tsx')).toBe(true)
+    expect(nestedTop.test('x/src/legacy/a.tsx')).toBe(false)
+
+    // Literal single-item braces are preserved, not stripped
+    const singleBrace = compileGlob('src/{id}/page.tsx')
+    expect(singleBrace.test('src/{id}/page.tsx')).toBe(true)
+    expect(singleBrace.test('src/id/page.tsx')).toBe(false)
+    const quantBrace = compileGlob('file{2}.tsx')
+    expect(quantBrace.test('file{2}.tsx')).toBe(true)
+    expect(quantBrace.test('filee.tsx')).toBe(false)
+
+    // Positive char class spanning '/' ([.-0]) must never match '/'
+    const slashRange = compileGlob('src/[.-0].ts')
+    expect(slashRange.test('src/..ts')).toBe(true)
+    expect(slashRange.test('src/0.ts')).toBe(true)
+    expect(slashRange.test('src//.ts')).toBe(false)
+
+    // Mid-segment ** and adjacent * stay within a single path segment
+    const midStar = compileGlob('src/a**b.tsx')
+    expect(midStar.test('src/axb.tsx')).toBe(true)
+    expect(midStar.test('src/a/b.tsx')).toBe(false)
+    const tripleStar = compileGlob('src/a***b.tsx')
+    expect(tripleStar.test('src/axb.tsx')).toBe(true)
+    expect(tripleStar.test('src/a/b.tsx')).toBe(false)
+
+    // Deeply nested braces hit recursion guard safely
+    const deep = `${'{a,'.repeat(20)}x${'}'.repeat(20)}`
+    expect(() => compileGlob(deep)).not.toThrow()
+  })
+
+  test('validation parity: multi-operator preservation, union ObjectConstraintInput, anyOf outer component, reserved/duplicate rules, integers, degenerate wildcard, style constraints, and patternConfig', () => {
+    // Multi-operator constraints are not silently stripped during definePattern normalization
+    for (const badConstraint of [
+      { not: ['a'], eq: 'b' },
+      { object: { a: 1 }, required: true },
+      { every: 'a', eq: 'b' },
+      { some: 'a', required: true },
+    ]) {
+      const p = definePattern({
+        id: 'multi-op',
+        when: { component: 'Button', props: { variant: badConstraint as never } },
+        assert: { kind: 'forbidsComponent' },
+      })
+      expect(validatePatternSpec(p)).toMatch(/exactly one operator/)
+    }
+
+    // Union-of-objects prop typing + outer component propagation into anyOf
+    type UnionDS = {
+      Button: (props: {
+        variant?: 'primary' | 'secondary'
+        action?: { kind: 'link'; href: string } | { kind: 'button'; tone: 'danger' | 'neutral' }
+      }) => unknown
+    }
+    const { definePattern: defineUnion } = createPatternHelpers<UnionDS>()
+    const unionSpec = defineUnion({
+      id: 'union-and-anyof',
+      when: {
+        component: 'Button',
+        anyOf: [
+          { props: { variant: 'primary' } },
+          { props: { action: { object: { kind: 'link', href: { required: true } } } } },
+          { props: { action: { object: { tone: 'danger' } } } },
+        ],
+      },
+      assert: { kind: 'forbidsComponent' },
+    })
+    expect(validatePatternSpec(unionSpec)).toBeUndefined()
+
+    defineUnion({
+      id: 'union-and-anyof-errors',
+      when: {
+        component: 'Button',
+        anyOf: [
+          // @ts-expect-error invalid variant propagated from outer component 'Button'
+          { props: { variant: 'rainbow' } },
+          // @ts-expect-error unknown prop propagated from outer component 'Button'
+          { props: { bogusProp: true } },
+          // @ts-expect-error invalid union object property value
+          { props: { action: { object: { tone: 'invalid' } } } },
+        ],
+      },
+      assert: { kind: 'forbidsComponent' },
+    })
+
+    // validatePatternSpec rejects duplicate rule IDs and reserved anatomy/anatomy-owned IDs
+    const dupRules = definePattern({
+      id: 'dup-rules',
+      rules: [
+        { id: 'same-id', assert: { kind: 'noRawHtml', tags: ['button'] } },
+        { id: 'same-id', assert: { kind: 'noRawHtml', tags: ['input'] } },
+      ],
+    })
+    expect(validatePatternSpec(dupRules)).toMatch(/Duplicate rule id "same-id"/)
+
+    const reservedAnatomy = definePattern({
+      id: 'reserved-anatomy',
+      anatomy: { component: 'Dialog' },
+      rules: [{ id: 'anatomy', assert: { kind: 'noRawHtml', tags: ['button'] } }],
+    })
+    expect(validatePatternSpec(reservedAnatomy)).toMatch(/rule id "anatomy" is reserved/)
+
+    const reservedOwned = definePattern({
+      id: 'reserved-owned',
+      anatomy: {
+        component: 'Dialog',
+        children: [{ component: 'Dialog.Header', ownedByParent: true }],
+      },
+      rules: [{ id: 'anatomy-owned', assert: { kind: 'noRawHtml', tags: ['button'] } }],
+    })
+    expect(validatePatternSpec(reservedOwned)).toMatch(/rule id "anatomy-owned" is reserved/)
+
+    // Non-integer bounds, empty cardinality {}, degenerate wildcard ".*", structured style constraints
+    expect(
+      validatePatternSpec(
+        definePattern({
+          id: 'float-max',
+          when: 'Dialog',
+          assert: { kind: 'maxDescendants', match: 'Button', max: 1.5 },
+        }),
+      ),
+    ).toMatch(/expected non-negative integer/)
+    expect(
+      validatePatternSpec(
+        definePattern({
+          id: 'float-min',
+          when: 'Dialog',
+          assert: { kind: 'minDescendants', match: 'Button', min: 0.5 },
+        }),
+      ),
+    ).toMatch(/expected non-negative integer/)
+    expect(
+      validatePatternSpec(
+        definePattern({
+          id: 'empty-card',
+          anatomy: { component: 'Dialog', children: [{ component: 'Button', cardinality: {} }] },
+        }),
+      ),
+    ).toMatch(/expected at least one of "min" or "max"/)
+    expect(
+      validatePatternSpec(
+        definePattern({
+          id: 'float-card',
+          anatomy: {
+            component: 'Dialog',
+            children: [{ component: 'Button', cardinality: { min: 1.2 } }],
+          },
+        }),
+      ),
+    ).toMatch(/expected non-negative integer/)
+    expect(
+      validatePatternSpec(
+        definePattern({
+          id: 'degenerate-wildcard',
+          when: '.*',
+          assert: { kind: 'forbidsComponent' },
+        }),
+      ),
+    ).toMatch(/wildcard "\.\*" must have a non-empty component prefix/)
+    expect(
+      validatePatternSpec(
+        definePattern({
+          id: 'structured-style',
+          when: { htmlTag: 'div', style: { color: { object: { a: '1' } } } },
+          assert: { kind: 'forbidsComponent' },
+        }),
+      ),
+    ).toMatch(/not supported in style selectors/)
+
+    // Consistent patternConfig validation across resolvePatterns and validateSnapshot
+    const emptySnap: Snapshot = { schemaVersion: '7', kind: 'snapshot', themes: [], tokens: [] }
+    const badConfigs = [
+      { maxInlineDepth: 1.5 },
+      { maxInlinedNodes: 0 },
+      { transparentComponents: [''] },
+      { overrides: JSON.parse('{"__proto__":"off"}') },
+      { overrides: { constructor: 'off' } },
+      { overrides: { prototype: 'error' } },
+      { overrides: { 'my-pat': 'invalid' as never } },
+    ]
+
+    for (const badCfg of badConfigs) {
+      expect(() =>
+        resolvePatterns({ patterns: [], ...(badCfg as Record<string, unknown>) }),
+      ).toThrow(/Invalid patterns config/)
+      expect(() => validateSnapshot({ ...emptySnap, patternConfig: badCfg }, 'test.json')).toThrow(
+        /not a recontent snapshot/,
+      )
+    }
+  })
+
+  test('mergeExtendedSnapshot merges tokens, themes, guides, and notes instead of dropping extended entries', () => {
+    const extended: Snapshot = {
+      schemaVersion: '7',
+      kind: 'snapshot',
+      themes: [
+        { name: 'mode', default: 'light', description: 'Color mode', contexts: ['dark'] },
+        { name: 'density', default: 'cozy', contexts: ['compact'] },
+      ],
+      tokens: [
+        {
+          layer: 'system',
+          path: 'system.colors.primary',
+          name: 'primary',
+          type: 'color',
+          cssVar: '--system-colors-primary',
+          values: { default: '#0000ff' },
+        },
+        {
+          layer: 'system',
+          path: 'system.colors.secondary',
+          name: 'secondary',
+          type: 'color',
+          cssVar: '--system-colors-secondary',
+          values: { default: '#00ff00' },
+        },
+      ],
+      guides: [
+        { id: 'forms', title: 'Forms', sourceFilePath: 'guides/forms.md', content: 'Base forms' },
+        {
+          id: 'layout',
+          title: 'Layout',
+          sourceFilePath: 'guides/layout.md',
+          content: 'Base layout',
+        },
+      ],
+      notes: ['Use tokens', 'Shared note'],
+    }
+    const local: Snapshot = {
+      schemaVersion: '7',
+      kind: 'snapshot',
+      themes: [{ name: 'mode', default: 'light', contexts: ['high-contrast'] }],
+      tokens: [
+        {
+          layer: 'system',
+          path: 'system.colors.primary',
+          name: 'primary',
+          type: 'color',
+          cssVar: '--system-colors-primary',
+          values: { default: '#ff0000' },
+        },
+        {
+          layer: 'system',
+          path: 'system.colors.brand',
+          name: 'brand',
+          type: 'color',
+          cssVar: '--system-colors-brand',
+          values: { default: '#123456' },
+        },
+      ],
+      guides: [
+        { id: 'forms', title: 'Local Forms', sourceFilePath: 'guides/forms.md', content: 'Local' },
+        { id: 'charts', title: 'Charts', sourceFilePath: 'guides/charts.md', content: 'Charts' },
+      ],
+      notes: ['Shared note', 'Local note'],
+    }
+
+    const merged = mergeExtendedSnapshot(local, extended)
+    expect(merged.tokens.map((t) => [t.path, t.values.default])).toEqual([
+      ['system.colors.brand', '#123456'],
+      ['system.colors.primary', '#ff0000'],
+      ['system.colors.secondary', '#00ff00'],
+    ])
+    expect(merged.themes).toEqual([
+      {
+        name: 'mode',
+        default: 'light',
+        description: 'Color mode',
+        contexts: ['dark', 'high-contrast'],
+      },
+      { name: 'density', default: 'cozy', contexts: ['compact'] },
+    ])
+    expect(merged.guides?.map((g) => [g.id, g.title])).toEqual([
+      ['charts', 'Charts'],
+      ['layout', 'Layout'],
+      ['forms', 'Local Forms'],
+    ])
+    expect(merged.notes).toEqual(['Use tokens', 'Shared note', 'Local note'])
+  })
+
+  test('cross-check respects outer component with anyOf in stopAt and transparent HTML tags in requiresChild', () => {
+    const p = definePattern({
+      id: 'cross-check-edge',
+      anatomy: {
+        component: 'Modal',
+        children: [
+          { htmlTag: 'div', children: [{ component: 'Modal.Footer' }] },
+          { htmlTag: 'button', children: [{ component: 'Modal.Close' }] },
+        ],
+      },
+      rules: [
+        {
+          id: 'stop-at-outer-mismatch',
+          when: 'Modal',
+          assert: {
+            kind: 'forbidsDescendant',
+            match: 'Dialog',
+            stopAt: { component: 'Popover', anyOf: [{ component: 'Dialog' }] },
+          },
+        },
+        {
+          id: 'stop-at-outer-match',
+          when: 'Modal',
+          assert: {
+            kind: 'forbidsDescendant',
+            match: 'Popover',
+            stopAt: {
+              component: 'Popover',
+              anyOf: [{ component: 'Dialog' }, { component: 'Popover' }],
+            },
+          },
+        },
+        {
+          id: 'requires-footer-through-div',
+          when: 'Modal',
+          assert: { kind: 'requiresChild', match: 'Modal.Footer' },
+        },
+        {
+          id: 'requires-close-through-button',
+          when: 'Modal',
+          assert: { kind: 'requiresChild', match: 'Modal.Close' },
+        },
+      ],
+    })
+
+    const diags = validatePatternsAgainstComponents({ patterns: [p] })
+    expect(diags.map((d) => d.ruleId)).toEqual([
+      'stop-at-outer-match',
+      'requires-close-through-button',
+    ])
+
+    // Overriding transparentHtmlTags to [] makes <div> non-transparent -> warns on requires-footer-through-div
+    const strictDiags = validatePatternsAgainstComponents({
+      patterns: [p],
+      transparentHtmlTags: [],
+    })
+    expect(strictDiags.map((d) => d.ruleId)).toContain('requires-footer-through-div')
+  })
+
+  test('selector uses Object.hasOwn for structuredProps, treats structuredProps as dynamic, and passes hasSpreadProps to style constraints', () => {
+    const objNode: CompositionNode = {
+      kind: 'ds',
+      component: 'Alert',
+      structuredProps: { action: { kind: 'object', props: { label: 'Go' } } },
+      children: [],
+    }
+    // Prototype properties on structuredProps must not match
+    expect(
+      matchesSelector(objNode, {
+        component: 'Alert',
+        props: { constructor: { present: true } } as Record<string, { present: true }>,
+      }),
+    ).toBe(false)
+    expect(
+      matchesSelector(objNode, {
+        component: 'Alert',
+        props: { toString: { object: { x: { eq: 'y' } } } },
+      }),
+    ).toBe(false)
+    // Own structured prop is treated as present/required/non-absent/dynamic
+    expect(
+      matchesSelector(objNode, { component: 'Alert', props: { action: { present: true } } }),
+    ).toBe(true)
+    expect(
+      matchesSelector(objNode, { component: 'Alert', props: { action: { required: true } } }),
+    ).toBe(true)
+    expect(
+      matchesSelector(objNode, { component: 'Alert', props: { action: { absent: true } } }),
+    ).toBe(false)
+    expect(
+      matchesSelector(objNode, { component: 'Alert', props: { action: { not: 'foo' } } }),
+    ).toBe(false)
+
+    // hasSpreadProps is respected by style constraints
+    const spreadDiv: CompositionNode = {
+      kind: 'html',
+      tag: 'div',
+      hasSpreadProps: true,
+      children: [],
+    }
+    expect(
+      matchesSelector(spreadDiv, { htmlTag: 'div', style: { overflow: { absent: true } } }),
+    ).toBe(false)
+    expect(
+      matchesSelector(spreadDiv, { htmlTag: 'div', style: { overflow: { not: 'hidden' } } }),
+    ).toBe(false)
+  })
+
+  test('core public exports, deterministic closestMatches tie-breaking, and PluginDiagnostic.pattern', () => {
+    expect(isValidPatternSpec(definePattern({ id: 'ok', assert: { kind: 'validTokens' } }))).toBe(
+      true,
+    )
+    expect(PATTERN_ASSERTION_KINDS).toContain('propConstraints')
+    expect(INLINE_STYLE_PROPERTIES).toContain('color')
+    expect(DEFAULT_TRANSPARENT_HTML_TAGS).toContain('div')
+    expect(DEFAULT_INTERACTIVE_HTML_TAGS).toContain('button')
+    expect(DEFAULT_NON_VISUAL_COMPONENTS).toContain('Suspense')
+    expect(toOklab('srgb', [1, 1, 1])[0]).toBeCloseTo(1, 3)
+
+    // Codepoint tie-breaking puts uppercase 'B' (66) before lowercase 'a' (97)
+    expect(closestMatches('x', ['a', 'B'])).toEqual(['B', 'a'])
+
+    // Type-only assertions for exported types
+    const _obj: ExtractedObjectProp = { kind: 'object', props: { a: '1' } }
+    const _arr: ExtractedArrayProp = { kind: 'array', items: [_obj] }
+    const _val: ExtractedPropValue = _arr
+    const _diag: PluginDiagnostic = { severity: 'warning', message: 'm', pattern: 'p/r' }
+    expect(_val.kind).toBe('array')
+    expect(_diag.pattern).toBe('p/r')
   })
 })

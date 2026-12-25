@@ -2,6 +2,7 @@ import {
   ComponentInfo,
   DocToken,
   GuideInfo,
+  PatternSeverityOverride,
   PatternSpec,
   SCHEMA_VERSION,
   SnapshotThemeAxis,
@@ -11,7 +12,10 @@ import {
   code,
   escapeText,
   formatAnatomySummary,
+  hasOwnedAnatomyChildren,
   inlineCode,
+  resolveEffectiveAnatomyOwnedSeverity,
+  resolveEffectiveAnatomySeverity,
 } from '@recontentapp/core'
 
 import { plural } from '../../../utils/format.js'
@@ -216,10 +220,26 @@ export function shorten(text: string, max = 100): string {
   return `${head.replace(/[,;:\s]+$/, '')}…`
 }
 
-export function patternLine(pattern: PatternSpec): string {
-  const anatomy = pattern.anatomy
-    ? ` · ${inlineCode(formatAnatomySummary(pattern.anatomy))}${pattern.anatomy.severity && pattern.anatomy.severity !== 'off' ? '' : ' (not enforced)'}`
-    : ''
+export function patternLine(
+  pattern: PatternSpec,
+  overrides?: Readonly<Record<string, PatternSeverityOverride>>,
+): string {
+  let anatomy = ''
+
+  if (pattern.anatomy) {
+    const effectiveAnatomy = resolveEffectiveAnatomySeverity(pattern, overrides)
+    const effectiveOwned = hasOwnedAnatomyChildren(pattern.anatomy)
+      ? resolveEffectiveAnatomyOwnedSeverity(pattern, overrides)
+      : 'off'
+    const suffix =
+      effectiveAnatomy !== 'off'
+        ? ''
+        : effectiveOwned !== 'off'
+          ? ' (owned children enforced)'
+          : ' (not enforced)'
+    anatomy = ` · ${inlineCode(formatAnatomySummary(pattern.anatomy))}${suffix}`
+  }
+
   const ruleCount = plural(pattern.rules.length, 'rule')
   const meta = [...(pattern.category ? [pattern.category] : []), pattern.status, ruleCount].join(
     ', ',

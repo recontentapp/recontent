@@ -8,7 +8,7 @@ export function registerDiffCommand(program: Command, cli: CliContext): void {
   program
     .command('diff [rev]')
     .description(
-      "Compare the config's tokens and, when introspection is configured, components and types against a previous git revision (default HEAD)",
+      "Compare the config's tokens, components, types, and composition patterns against a previous git revision (default HEAD)",
     )
     .addHelpText(
       'after',
@@ -17,7 +17,7 @@ export function registerDiffCommand(program: Command, cli: CliContext): void {
     )
     .option(
       '--fail-on-breaking',
-      'Exit with code 1 on a breaking change: tokens or themes removed, tokens renamed or retyped, components or types removed, props removed, made required or narrowed',
+      'Exit with code 1 on a breaking change: tokens or themes removed, tokens renamed or retyped, components or types removed, props removed/made required/narrowed, or error-level pattern rules added/modified',
     )
     .addOption(
       new Option('--format <format>', 'Output format').choices(DIFF_FORMATS).default('markdown'),

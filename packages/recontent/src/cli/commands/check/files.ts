@@ -262,8 +262,7 @@ export function collectCheckFiles(options: {
 
   const hasDefaultExcluded =
     (defaultExcludedFiles?.size ?? 0) > 0 || (defaultExcludedDirs?.size ?? 0) > 0
-  const hasNegatedConfigOrCli = configAndCliRules.some((r) => r.negated)
-  const dirPruneExcludedDirs = hasNegatedConfigOrCli ? undefined : defaultExcludedDirs
+  const dirPruneExcludedDirs = defaultExcludedDirs
   const fullConfigAndCliMatcher = compileIgnoreMatcher(configAndCliRules)
   const visitedDirs = new Set<string>()
 

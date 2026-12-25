@@ -213,16 +213,24 @@ export function createIntrospectionProgram(options: {
 
   // A solution-style tsconfig (`files: []` plus references) would otherwise
   // be silently applied with none of the options its project files set.
-  const includedSet = new Set(parsed.fileNames.map((name) => path.resolve(name)))
+  const caseSensitive = ts.sys.useCaseSensitiveFileNames
+  function toPathKey(filePath: string) {
+    return caseSensitive ? filePath : filePath.toLowerCase()
+  }
 
-  for (const name of includedSet) {
-    if (/\.d\.[cm]?ts$/i.test(name)) {
-      ambientDtsFiles.add(name)
+  const includedSet = new Set<string>()
+
+  for (const name of parsed.fileNames) {
+    const resolved = path.resolve(name)
+    includedSet.add(toPathKey(resolved))
+
+    if (/\.d\.[cm]?ts$/i.test(resolved)) {
+      ambientDtsFiles.add(resolved)
     }
   }
 
   for (const entry of entries) {
-    if (!includedSet.has(entry)) {
+    if (!includedSet.has(toPathKey(entry))) {
       throw new Error(
         `introspection.entry "${entry}" is not included by "${tsconfigPath}". Set introspection.tsconfig to the tsconfig that covers it.`,
       )

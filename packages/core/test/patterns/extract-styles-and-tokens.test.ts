@@ -897,4 +897,82 @@ describe('Style extraction, Tailwind arbitrary values & token matching', () => {
     // Local non-DS CSS variable is ignored
     expect(report.findings.find((f) => f.styleValue === '--local-custom-var')).toBeUndefined()
   })
+
+  test('conditional style literals, unconditional styleProps, @font-face skipping, and nested parens in url()', () => {
+    const files: Record<string, string> = {
+      'App.tsx': `
+        export function App({ active, hidden, dyn }: { active: boolean; hidden: boolean; dyn: string }) {
+          return (
+            <div>
+              <span style={{ color: active ? '#ef4444' : dyn, backgroundColor: active ? 'var(--system-colors-error)' : dyn }} />
+              <p style={{ display: hidden ? 'none' : undefined, opacity: hidden && 0.5, position: 'relative' }} />
+            </div>
+          )
+        }
+      `,
+      'styles.css': `
+        @font-face {
+          font-family: 'Inter';
+          font-weight: 400;
+          src: url('/fonts/inter(1).woff2') format('woff2');
+        }
+        .ok-url { background: url(/images/photo(1)/red.png); }
+        .bad-url { background: url(/images/photo(1)/img.png) #ef4444; }
+        .bad-font { font-family: 'Arial'; }
+      `,
+    }
+
+    const tree = extractCompositionTreeFromTsx({ files })
+    const rootDiv = tree.find((n) => n.kind === 'html' && n.tag === 'div')
+    expect(rootDiv?.kind).toBe('html')
+
+    if (rootDiv?.kind !== 'html') {
+      throw new Error('expected div')
+    }
+
+    const span = rootDiv.children.find((n) => n.kind === 'html' && n.tag === 'span')
+    expect(span?.kind).toBe('html')
+
+    if (span?.kind !== 'html') {
+      throw new Error('expected span')
+    }
+
+    // Static literal and CSS var extracted even when the other ternary branch is dynamic
+    expect(span.inlineStyleProperties).toContain('color')
+    expect(span.cssVarReferences?.map((r) => r.name)).toContain('--system-colors-error')
+    // Conditional properties must NOT be recorded as unconditional styleProps
+    expect(span.styleProps).toBeUndefined()
+
+    const para = rootDiv.children.find((n) => n.kind === 'html' && n.tag === 'p')
+    expect(para?.kind).toBe('html')
+
+    if (para?.kind !== 'html') {
+      throw new Error('expected p')
+    }
+
+    expect(para.styleProps).toEqual({ position: 'relative' })
+
+    const tokenPattern = definePattern({
+      id: 'css-checks',
+      rules: [
+        {
+          id: 'tokens',
+          severity: 'warning',
+          assert: {
+            kind: 'tokenOnlyStyles',
+            properties: ['color', 'background', 'typography'],
+          },
+          message: 'Use tokens',
+        },
+      ],
+    })
+
+    const report = evaluatePatterns({ tree, patterns: [tokenPattern], tokens: sampleTokens })
+    const cssFindings = report.findings.filter((f) => f.file === 'styles.css')
+    // Only .bad-url (#ef4444) and .bad-font ('Arial') fire; @font-face and .ok-url are ignored
+    expect(cssFindings.map((f) => `${f.styleProperty}:${f.styleValue}`)).toEqual([
+      'background:url(/images/photo(1)/img.png) #ef4444',
+      "font-family:'Arial'",
+    ])
+  })
 })

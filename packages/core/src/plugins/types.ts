@@ -69,6 +69,8 @@ export type PluginDiagnostic = {
   component?: string
   /** Guide ID, when guide-scoped. */
   guide?: string
+  /** Pattern ID (or `patternId/ruleId`), when pattern-scoped. */
+  pattern?: string
 }
 
 export type PluginAnnotationContext = {

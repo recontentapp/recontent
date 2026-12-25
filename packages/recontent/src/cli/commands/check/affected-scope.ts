@@ -374,15 +374,27 @@ export async function loadCheckSource(params: {
     patternConfig = merged.patternConfig
     configIgnorePatterns = patternConfig?.ignorePatterns ?? []
 
+    let localTokens: DocToken[] | undefined
+
     if (project.config.registry.size > 0) {
       try {
         const annotations = collectPluginAnnotations(project.config, project.root)
-        tokens = createSnapshot(project.config, undefined, undefined, annotations).tokens
+        localTokens = createSnapshot(project.config, undefined, undefined, annotations).tokens
       } catch {
-        tokens = createSnapshot(project.config).tokens
+        localTokens = createSnapshot(project.config).tokens
       }
-    } else if (extended?.snapshot.tokens) {
-      tokens = extended.snapshot.tokens
+    }
+
+    if (extended?.snapshot.tokens && localTokens) {
+      const mergedTokens = new Map(extended.snapshot.tokens.map((t) => [t.path, t]))
+
+      for (const token of localTokens) {
+        mergedTokens.set(token.path, token)
+      }
+
+      tokens = [...mergedTokens.values()]
+    } else {
+      tokens = localTokens ?? extended?.snapshot.tokens
     }
 
     if (allLoadedPatterns.length === 0) {
@@ -475,7 +487,7 @@ export async function loadCheckSource(params: {
         introspectionMs = Date.now() - introStart
         introspectionCached = introspected.cached
         localComponents = introspected.introspection.components
-        introspectedWatch = introspected.watch
+        introspectedWatch = [...introspected.watch, ...(introspected.styleFiles ?? [])]
         components = mergeComponentsByName(components, localComponents)
       } catch (error) {
         const msg = `could not load introspection for component validation: ${error instanceof Error ? error.message : String(error)}`

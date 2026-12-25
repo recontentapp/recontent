@@ -100,6 +100,8 @@ export type IrNode =
       target: IrLocalTarget
       spreadSources?: ('props' | 'rest')[]
       explicitAttrNames?: string[]
+      /** Explicit attributes passed with a non-`undefined` value (used to suppress JSX prop defaults). */
+      definedAttrNames?: string[]
       jsxProps?: IrJsxProp[]
       bodyChildren: IrNode[]
       unknownAncestor?: boolean

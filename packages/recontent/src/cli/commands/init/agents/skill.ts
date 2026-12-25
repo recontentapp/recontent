@@ -153,8 +153,10 @@ export function renderProjectSkill(options: {
       '',
       '## Error recovery',
       '',
-      '- **Exit code 2** (unknown name or path): stderr includes `"Did you mean"` suggestions — retry with the suggested name.',
-      '- **Exit code 1** (broken config, snapshot, or introspection): report the error to the user; do not retry blindly.',
+      '- **`recontent inspect` exit code 2** (unknown name or path): stderr includes `"Did you mean"` suggestions — retry with the suggested name.',
+      '- **`recontent inspect` exit code 1** (broken config, snapshot, or introspection): report the error to the user; do not retry blindly.',
+      '- **`recontent check` exit code 1** (conformance violations found): inspect the reported diagnostics, fix the UI code, and re-run `recontent check --affected`.',
+      '- **`recontent check` exit code 2** (usage, config, snapshot, or git error): report the error to the user; do not retry blindly.',
     )
   } else {
     lines.push(

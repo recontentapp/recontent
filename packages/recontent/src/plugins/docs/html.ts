@@ -229,7 +229,7 @@ ${model.components
         <p class="sub">${model.patterns.length} pattern${model.patterns.length === 1 ? '' : 's'}</p>
         <div class="comp-grid">${model.patterns.map(patternCardHtml).join('')}</div>
       </div>
-${model.patterns.map((p) => patternHtml(p, knownComponents)).join('\n')}
+${model.patterns.map((p) => patternHtml(p, knownComponents, model.patternOverrides)).join('\n')}
     </main>
   </div>
 </div>`

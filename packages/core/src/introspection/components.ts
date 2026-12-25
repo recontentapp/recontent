@@ -65,6 +65,9 @@ const NON_PROPS_PRIMITIVE_FLAGS =
   ts.TypeFlags.BigIntLike |
   ts.TypeFlags.ESSymbolLike
 
+const NON_PROPS_PRIMITIVE_OR_NULLISH_FLAGS =
+  NON_PROPS_PRIMITIVE_FLAGS | ts.TypeFlags.Undefined | ts.TypeFlags.Null | ts.TypeFlags.Void
+
 function hasValidPropsParameter(checker: ts.TypeChecker, signature: ts.Signature): boolean {
   if (signature.parameters.length > 2) {
     return false
@@ -83,19 +86,12 @@ function hasValidPropsParameter(checker: ts.TypeChecker, signature: ts.Signature
     return false
   }
 
-  // Only invoke `getNonNullableType` when a union actually mixes nullish and primitive members
-  // (e.g. `count?: number` or `flag?: boolean`), avoiding expensive type normalization on large
-  // component props unions/intersections.
+  // Reject primitive/nullish-only unions like `'check' | 'close'`, `string | number`, or `count?: number`.
   if (
     rawType.isUnion() &&
-    rawType.types.some((m) => (m.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Null)) !== 0) &&
-    rawType.types.some((m) => (m.flags & NON_PROPS_PRIMITIVE_FLAGS) !== 0)
+    rawType.types.every((m) => (m.flags & NON_PROPS_PRIMITIVE_OR_NULLISH_FLAGS) !== 0)
   ) {
-    const paramType = checker.getNonNullableType(rawType)
-
-    if (paramType.flags & NON_PROPS_PRIMITIVE_FLAGS) {
-      return false
-    }
+    return false
   }
 
   return true
@@ -206,10 +202,17 @@ export function componentSignatures(analysis: Analysis, type: ts.Type): Match[] 
 }
 
 function isObjectLike(checker: ts.TypeChecker, type: ts.Type): boolean {
-  return constituents(type).every(
-    (member) =>
-      (member.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) !== 0 &&
-      !checker.isArrayType(member),
+  const nonUndefined = constituents(type).filter(
+    (member) => (member.flags & ts.TypeFlags.Undefined) === 0,
+  )
+
+  return (
+    nonUndefined.length > 0 &&
+    nonUndefined.every(
+      (member) =>
+        (member.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) !== 0 &&
+        !checker.isArrayType(member),
+    )
   )
 }
 
@@ -298,7 +301,12 @@ export function findComponents(
     const parentDeclaration =
       symbol.valueDeclaration ?? symbol.declarations?.[0] ?? fallbackDeclaration
 
-    for (const member of checker.getPropertiesOfType(type)) {
+    const memberContainer =
+      type.isUnion() && type.types.some((m) => (m.flags & ts.TypeFlags.Undefined) !== 0)
+        ? checker.getNonNullableType(type)
+        : type
+
+    for (const member of checker.getPropertiesOfType(memberContainer)) {
       if (PASCAL_CASE.test(member.name)) {
         visit(`${name}.${member.name}`, member, depth + 1, nextSeen, parentDeclaration)
       }

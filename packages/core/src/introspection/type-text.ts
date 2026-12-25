@@ -58,6 +58,73 @@ export function declarationOf(symbol: ts.Symbol): ts.Declaration | undefined {
   return symbol.valueDeclaration ?? symbol.declarations?.[0]
 }
 
+/** Splits a TypeScript type string on top-level `|` union separators (ignoring nested brackets/strings). */
+function splitTopLevelUnion(text: string): string[] {
+  const parts: string[] = []
+  let paren = 0
+  let bracket = 0
+  let brace = 0
+  let angle = 0
+  let start = 0
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+
+    if (ch === "'" || ch === '"' || ch === '`') {
+      const quote = ch
+      i++
+
+      while (i < text.length && text[i] !== quote) {
+        if (text[i] === '\\') {
+          i++
+        }
+
+        i++
+      }
+
+      continue
+    }
+
+    if (ch === '(') {
+      paren++
+    } else if (ch === ')' && paren > 0) {
+      paren--
+    } else if (ch === '[') {
+      bracket++
+    } else if (ch === ']' && bracket > 0) {
+      bracket--
+    } else if (ch === '{') {
+      brace++
+    } else if (ch === '}' && brace > 0) {
+      brace--
+    } else if (ch === '<') {
+      angle++
+    } else if (ch === '>' && text[i - 1] !== '=' && angle > 0) {
+      angle--
+    } else if (ch === '|' && paren === 0 && bracket === 0 && brace === 0 && angle === 0) {
+      parts.push(text.slice(start, i).trim())
+      start = i + 1
+    }
+  }
+
+  parts.push(text.slice(start).trim())
+
+  return parts.filter((part) => part.length > 0)
+}
+
+/** Strips top-level `undefined` members from a union type string (preserving `null` and nested `undefined`). */
+function stripUndefinedText(text: string): string {
+  const parts = splitTopLevelUnion(text)
+
+  if (parts.length <= 1 || !parts.includes('undefined')) {
+    return text
+  }
+
+  const kept = parts.filter((part) => part !== 'undefined')
+
+  return kept.length > 0 ? kept.join(' | ') : text
+}
+
 /** Strips only `undefined` from a type (preserving `| null`). */
 function stripUndefined(_checker: ts.TypeChecker, type: ts.Type): ts.Type {
   if (!type.isUnion()) {
@@ -77,25 +144,29 @@ function stripUndefined(_checker: ts.TypeChecker, type: ts.Type): ts.Type {
   return type
 }
 
-/** True when `node` references a type parameter that has been instantiated away in `instantiated`. */
-export function hasInstantiatedTypeParam(
-  checker: ts.TypeChecker,
-  node: ts.TypeNode,
-  instantiated: ts.Type,
-): boolean {
-  let hasTypeParamRef = false
-  function visit(n: ts.Node): void {
-    if (hasTypeParamRef) {
-      return
-    }
+const typeParamRefsCache = new WeakMap<ts.TypeChecker, WeakMap<ts.TypeNode, ReadonlySet<string>>>()
 
+function referencedTypeParams(checker: ts.TypeChecker, node: ts.TypeNode): ReadonlySet<string> {
+  let byNode = typeParamRefsCache.get(checker)
+
+  if (!byNode) {
+    byNode = new WeakMap()
+    typeParamRefsCache.set(checker, byNode)
+  }
+
+  const cached = byNode.get(node)
+
+  if (cached) {
+    return cached
+  }
+
+  const params = new Set<string>()
+  function visit(n: ts.Node): void {
     if (ts.isTypeReferenceNode(n) && ts.isIdentifier(n.typeName)) {
       const sym = checker.getSymbolAtLocation(n.typeName)
 
       if (sym && (sym.flags & ts.SymbolFlags.TypeParameter) !== 0) {
-        hasTypeParamRef = true
-
-        return
+        params.add(sym.name)
       }
     }
 
@@ -103,48 +174,105 @@ export function hasInstantiatedTypeParam(
   }
 
   visit(node)
+  byNode.set(node, params)
 
-  if (!hasTypeParamRef) {
-    return false
+  return params
+}
+
+function collectPresentTypeParams(
+  checker: ts.TypeChecker,
+  t: ts.Type,
+  present: Set<string>,
+  seen = new Set<ts.Type>(),
+): void {
+  if (seen.has(t)) {
+    return
   }
 
-  // If the instantiated type still mentions the same type parameter, it wasn't instantiated (e.g. generic component).
-  function containsTypeParam(t: ts.Type, seen = new Set<ts.Type>()): boolean {
-    if (seen.has(t)) {
-      return false
+  seen.add(t)
+
+  if (t.flags & ts.TypeFlags.TypeParameter) {
+    if (t.symbol) {
+      present.add(t.symbol.name)
     }
 
-    seen.add(t)
+    return
+  }
 
-    if (t.flags & ts.TypeFlags.TypeParameter) {
-      return true
+  if (t.aliasTypeArguments) {
+    for (const arg of t.aliasTypeArguments) {
+      collectPresentTypeParams(checker, arg, present, seen)
+    }
+  }
+
+  if (t.isUnionOrIntersection()) {
+    for (const m of t.types) {
+      collectPresentTypeParams(checker, m, present, seen)
     }
 
-    if (t.isUnionOrIntersection()) {
-      return t.types.some((m) => containsTypeParam(m, seen))
+    return
+  }
+
+  if (t.flags & ts.TypeFlags.Index) {
+    collectPresentTypeParams(checker, (t as ts.IndexType).type, present, seen)
+  }
+
+  if (t.flags & ts.TypeFlags.IndexedAccess) {
+    const indexed = t as ts.IndexedAccessType
+    collectPresentTypeParams(checker, indexed.objectType, present, seen)
+    collectPresentTypeParams(checker, indexed.indexType, present, seen)
+  }
+
+  if (t.flags & ts.TypeFlags.Object) {
+    const objectFlags = (t as ts.ObjectType).objectFlags
+
+    if (objectFlags & ts.ObjectFlags.Reference) {
+      for (const a of checker.getTypeArguments(t as ts.TypeReference)) {
+        collectPresentTypeParams(checker, a, present, seen)
+      }
     }
 
     if (
-      t.flags & ts.TypeFlags.Object &&
-      (t as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference
+      objectFlags & ts.ObjectFlags.Anonymous &&
+      !((t.symbol?.flags ?? 0) & ts.SymbolFlags.Module)
     ) {
-      return checker.getTypeArguments(t as ts.TypeReference).some((a) => containsTypeParam(a, seen))
-    }
-
-    for (const sig of t.getCallSignatures()) {
-      if (sig.getParameters().some((p) => containsTypeParam(checker.getTypeOfSymbol(p), seen))) {
-        return true
-      }
-
-      if (containsTypeParam(sig.getReturnType(), seen)) {
-        return true
+      for (const prop of checker.getPropertiesOfType(t)) {
+        collectPresentTypeParams(checker, checker.getTypeOfSymbol(prop), present, seen)
       }
     }
+  }
 
+  for (const sig of t.getCallSignatures()) {
+    for (const p of sig.getParameters()) {
+      collectPresentTypeParams(checker, checker.getTypeOfSymbol(p), present, seen)
+    }
+
+    collectPresentTypeParams(checker, sig.getReturnType(), present, seen)
+  }
+}
+
+/** True when `node` references any type parameter that has been instantiated away in `instantiated`. */
+export function hasInstantiatedTypeParam(
+  checker: ts.TypeChecker,
+  node: ts.TypeNode,
+  instantiated: ts.Type,
+): boolean {
+  const referenced = referencedTypeParams(checker, node)
+
+  if (referenced.size === 0) {
     return false
   }
 
-  return !containsTypeParam(instantiated)
+  const present = new Set<string>()
+  collectPresentTypeParams(checker, instantiated, present)
+
+  for (const name of referenced) {
+    if (!present.has(name)) {
+      return true
+    }
+  }
+
+  return false
 }
 
 /** The type as written on the property, not a method's return type. */
@@ -182,8 +310,8 @@ export function typeText(
           ts.TypeFormatFlags.NoTruncation,
         )
 
-  // `foo?: T | undefined` (explicit under exactOptionalPropertyTypes) reads as `T`.
-  return optional ? text.replace(/ \| undefined$/, '') : text
+  // `foo?: T | undefined` (or `undefined | T`, `string | undefined | null`) reads without `undefined`.
+  return optional ? stripUndefinedText(text) : text
 }
 
 function containsIndexedAccess(node: ts.Node): boolean {
@@ -217,17 +345,17 @@ export function resolvedText(
     return undefined
   }
 
-  let text = checker
-    .typeToString(
+  let text = stripUndefinedText(
+    checker.typeToString(
       projectAlias || !type.aliasSymbol ? nonNull : type,
       declarationOf(symbol),
       projectAlias
         ? ts.TypeFormatFlags.NoTruncation | ts.TypeFormatFlags.InTypeAlias
         : ts.TypeFormatFlags.NoTruncation,
-    )
-    .replace(/ \| undefined$/, '')
+    ),
+  )
 
-  if (hasNull && !/\bnull\b/.test(text)) {
+  if (hasNull && !splitTopLevelUnion(text).includes('null')) {
     text = `${text} | null`
   }
 

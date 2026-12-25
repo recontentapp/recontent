@@ -47,7 +47,8 @@ export function isStackPartialRootTopLevel(ctx: EvalContext): boolean {
 
     if (
       !isSingleChildInlinedWrapper &&
-      !isTransparentNode(anc, ctx.transparentComponents, ctx.transparentHtmlTags)
+      !isTransparentNode(anc, ctx.transparentComponents, ctx.transparentHtmlTags) &&
+      !matchesComponentNameMatcher(anc, ctx.unwrapMatcher)
     ) {
       return false
     }
@@ -132,14 +133,13 @@ export function findParentNode(
   return findParentNodeWithIndex(ctx, depth, match)?.node
 }
 
-export function hasUnknownParentBoundary(
+export function hasUnknownAncestorBeforeParent(
   ctx: EvalContext,
-  node: CompositionNode,
   depth: ChildMatchDepth,
   match?: CompiledSelector,
 ): boolean {
-  if (node.unknownAncestor === true) {
-    return true
+  if (ctx.unknownAncestorDepth === 0) {
+    return false
   }
 
   for (let i = ctx.ancestors.length - 1; i >= 0; i--) {
@@ -163,6 +163,19 @@ export function hasUnknownParentBoundary(
   return false
 }
 
+export function hasUnknownParentBoundary(
+  ctx: EvalContext,
+  node: CompositionNode,
+  depth: ChildMatchDepth,
+  match?: CompiledSelector,
+): boolean {
+  if (node.unknownAncestor === true) {
+    return true
+  }
+
+  return hasUnknownAncestorBeforeParent(ctx, depth, match)
+}
+
 export const MUTUALLY_EXCLUSIVE_BRANCH_HINT =
   'If these conditional branches are mutually exclusive at runtime, rewrite them as a ternary or guard the second branch with the negation of the first.'
 
@@ -177,37 +190,44 @@ export function countIndependentOptionalMatchingBranches(options: {
 }): number {
   const { root, match, whenSelector, stopAt, boundaryMatcher, includeNestedScopes, inProp } =
     options
-  let optionalBranchCount = 0
+  const containsCache = new WeakMap<CompositionNode, boolean>()
+  const walkCache = new WeakMap<CompositionNode, number>()
 
-  function subtreeContainsMatch(nodes: readonly CompositionNode[]): boolean {
+  function nodeContainsMatch(child: CompositionNode): boolean {
+    const cached = containsCache.get(child)
+
+    if (cached !== undefined) {
+      return cached
+    }
+
+    let res = false
+
+    if (child.kind === 'branch') {
+      res = child.branches.some((b) => listContainsMatch(b))
+    } else if (stopAt && matchesCompiledSelector(child, stopAt)) {
+      res = false
+    } else if (matchesCompiledSelector(child, match)) {
+      res = true
+    } else if (matchesComponentNameMatcher(child, boundaryMatcher)) {
+      res = false
+    } else if (
+      !includeNestedScopes &&
+      whenSelector &&
+      matchesCompiledSelector(child, whenSelector)
+    ) {
+      res = false
+    } else if (child.children.length > 0) {
+      res = listContainsMatch(child.children)
+    }
+
+    containsCache.set(child, res)
+
+    return res
+  }
+
+  function listContainsMatch(nodes: readonly CompositionNode[]): boolean {
     for (let i = 0; i < nodes.length; i++) {
-      const child = nodes[i]
-
-      if (child.kind === 'branch') {
-        if (child.branches.some((b) => subtreeContainsMatch(b))) {
-          return true
-        }
-
-        continue
-      }
-
-      if (stopAt && matchesCompiledSelector(child, stopAt)) {
-        continue
-      }
-
-      if (matchesCompiledSelector(child, match)) {
-        return true
-      }
-
-      if (matchesComponentNameMatcher(child, boundaryMatcher)) {
-        continue
-      }
-
-      if (!includeNestedScopes && whenSelector && matchesCompiledSelector(child, whenSelector)) {
-        continue
-      }
-
-      if (child.children.length > 0 && subtreeContainsMatch(child.children)) {
+      if (nodeContainsMatch(nodes[i])) {
         return true
       }
     }
@@ -215,8 +235,46 @@ export function countIndependentOptionalMatchingBranches(options: {
     return false
   }
 
-  function walk(nodes: readonly CompositionNode[], checkPropFilter: boolean): void {
-    for (let i = 0; i < nodes.length && optionalBranchCount < 2; i++) {
+  function countNode(child: CompositionNode): number {
+    const cached = walkCache.get(child)
+
+    if (cached !== undefined) {
+      return cached
+    }
+
+    let res = 0
+
+    if (child.kind === 'branch') {
+      const hasEmptyBranch = child.branches.some((b) => b.length === 0)
+
+      if (hasEmptyBranch && child.branches.some((b) => b.length > 0 && listContainsMatch(b))) {
+        res = 1
+      } else {
+        for (let b = 0; b < child.branches.length && res < 2; b++) {
+          res += countList(child.branches[b], false)
+        }
+
+        if (res > 2) {
+          res = 2
+        }
+      }
+    } else if (
+      !isStopped(child, stopAt, boundaryMatcher) &&
+      (includeNestedScopes || !whenSelector || !matchesCompiledSelector(child, whenSelector)) &&
+      child.children.length > 0
+    ) {
+      res = countList(child.children, false)
+    }
+
+    walkCache.set(child, res)
+
+    return res
+  }
+
+  function countList(nodes: readonly CompositionNode[], checkPropFilter: boolean): number {
+    let total = 0
+
+    for (let i = 0; i < nodes.length && total < 2; i++) {
       const child = nodes[i]
 
       if (
@@ -227,41 +285,13 @@ export function countIndependentOptionalMatchingBranches(options: {
         continue
       }
 
-      if (child.kind === 'branch') {
-        const hasEmptyBranch = child.branches.some((b) => b.length === 0)
-
-        if (hasEmptyBranch && child.branches.some((b) => b.length > 0 && subtreeContainsMatch(b))) {
-          optionalBranchCount += 1
-
-          if (optionalBranchCount >= 2) {
-            return
-          }
-        } else {
-          for (let b = 0; b < child.branches.length && optionalBranchCount < 2; b++) {
-            walk(child.branches[b], false)
-          }
-        }
-
-        continue
-      }
-
-      if (isStopped(child, stopAt, boundaryMatcher)) {
-        continue
-      }
-
-      if (!includeNestedScopes && whenSelector && matchesCompiledSelector(child, whenSelector)) {
-        continue
-      }
-
-      if (child.children.length > 0) {
-        walk(child.children, false)
-      }
+      total += countNode(child)
     }
+
+    return total > 2 ? 2 : total
   }
 
-  walk(root.children, inProp !== undefined)
-
-  return optionalBranchCount
+  return countList(root.children, inProp !== undefined)
 }
 
 export function evalScopedAncestor(
@@ -404,14 +434,20 @@ export function matchesCondition(
         roots: ctx.roots,
         rootsByFile: ctx.rootsByFile,
         activeBranches: ctx.activeBranches,
+        activeChildIndices: ctx.activeChildIndices,
         transparentComponents: ctx.transparentComponents,
         transparentHtmlTags: ctx.transparentHtmlTags,
+        unwrapMatcher: ctx.unwrapMatcher,
+        stopUnwrapMatch: match,
       })
       count = countSemanticMatchesInList(
         siblings,
         match,
         ctx.transparentComponents,
         ctx.transparentHtmlTags,
+        undefined,
+        undefined,
+        ctx.unwrapMatcher,
       )
     } else {
       let bySelector = ctx.siblingCountCache.get(parentChildren)
@@ -431,6 +467,9 @@ export function matchesCondition(
           match,
           ctx.transparentComponents,
           ctx.transparentHtmlTags,
+          undefined,
+          undefined,
+          ctx.unwrapMatcher,
         )
         bySelector.set(match, count)
       }
@@ -507,6 +546,10 @@ export function isPropConstraintViolated(
       return false
     }
 
+    if (structuredVal !== undefined) {
+      return true
+    }
+
     if (val === undefined && !isDynamic && !hasSpread) {
       return constraintRequiresPresence(constraint)
     }
@@ -542,6 +585,12 @@ export function isPropConstraintViolated(
           return true
         }
       }
+
+      return false
+    }
+
+    if (structuredVal !== undefined) {
+      return true
     }
 
     return false
@@ -577,6 +626,10 @@ export function isPropConstraintViolated(
       return !structuredVal.hasSpread && !hasDynamicItem
     }
 
+    if (structuredVal !== undefined) {
+      return true
+    }
+
     if (val === undefined && !isDynamic && !hasSpread) {
       return true
     }
@@ -591,20 +644,27 @@ export function isPropConstraintViolated(
   if ('required' in constraint) {
     const isEmptyString = typeof val === 'string' && val.trim() === ''
 
-    return isEmptyString || (val === undefined && !isDynamic && !hasSpread)
+    return (
+      isEmptyString ||
+      (val === undefined && !isDynamic && structuredVal === undefined && !hasSpread)
+    )
   }
 
   if ('present' in constraint) {
-    return val === undefined && !isDynamic && !hasSpread
+    return val === undefined && !isDynamic && structuredVal === undefined && !hasSpread
   }
 
   if ('absent' in constraint) {
-    return val !== undefined || isDynamic
+    return val !== undefined || isDynamic || structuredVal !== undefined
   }
 
   if ('eq' in constraint || 'oneOf' in constraint) {
     if (val !== undefined) {
       return !matchesPropConstraint(val, false, constraint)
+    }
+
+    if (structuredVal !== undefined) {
+      return true
     }
 
     return !isDynamic && !hasSpread

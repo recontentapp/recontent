@@ -5,7 +5,7 @@ description: 'Serve the design system to coding agents over the Model Context Pr
 
 # mcp
 
-`recontent mcp` starts a stdio [MCP](https://modelcontextprotocol.io) server that exposes tokens, components, and types to MCP hosts such as Cursor and Claude.
+`recontent mcp` starts a stdio [MCP](https://modelcontextprotocol.io) server that exposes tokens, components, types, guides, composition patterns, and UI conformance checks to MCP hosts such as Cursor and Claude.
 
 ```bash
 recontent mcp [--no-cache]
@@ -76,15 +76,18 @@ The server exposes read-only tools that return compact markdown. Hosts can appro
 | `get_design_system_overview` | none                                                 | Themes (with runtime activation syntax), plugin notes, active/deprecated token totals and per-layer counts, component names with documentation coverage, and active and deprecated type names. |
 | `get_tokens`                 | `paths?`, `layer?`, `type?`, `theme?`, `deprecated?` | Token groups when called with no filters, or active tokens with prefixed CSS variables, consumer usage syntax, values, and deprecated tokens separated below.                                  |
 | `list_components`            | `category?`, `deprecated?`, `undocumented?`          | Active components grouped by category (prop counts, status tags, descriptions), with deprecated components separated below.                                                                    |
-| `get_components`             | `names` (required), `props?`                         | Import, usage notes, examples, active props table, deprecated props list, and referenced types.                                                                                                |
+| `get_components`             | `names` (required), `props?`                         | Import, usage notes, examples, active props table, deprecated props list, referenced types, and related patterns.                                                                              |
 | `get_component_types`        | `names?`, `deprecated?`                              | Summary list of active and deprecated project types, or full definitions for the requested type names.                                                                                         |
 | `list_guides`                | `category?`, `deprecated?`                           | Active free-form documentation guides grouped by category, with deprecated guides separated below.                                                                                             |
 | `get_guides`                 | `ids` (required)                                     | Full Markdown content and metadata for one or more guides by ID or path prefix.                                                                                                                |
-| `search_design_system`       | `queries` (required), `scope?`                       | Substring search across tokens, components, types, and guides, with deprecated matches separated per section.                                                                                  |
+| `list_patterns`              | `category?`, `component?`, `status?`                 | Composition patterns with category, status, rule count, description, and anatomy summary.                                                                                                      |
+| `get_patterns`               | `ids` (required)                                     | Full Markdown definition (anatomy, guidance, related components, and rules) for one or more patterns.                                                                                          |
+| `check_ui`                   | `files?` or `paths?`, `pattern?`, `rule?`            | Run static UI conformance checks on in-memory source strings (`files`) or workspace-relative disk paths (`paths`), returning diagnostics and fix hints.                                        |
+| `search_design_system`       | `queries` (required), `scope?`                       | Substring search across tokens, components, types, guides, and patterns, with deprecated matches separated per section.                                                                        |
 
 Deprecated items appear in separate `Deprecated (do not use)` sections with replacement guidance. Pass exact token `paths` or `deprecated: true` to `get_tokens`, or `props` to `get_components`, for full deprecated rows. Pass exact `names` to `get_components` for deprecated component details, or to `get_component_types` for full type definitions including deprecated members.
 
-When `--from` reads a snapshot without components or guides, the server omits the corresponding tools.
+When `--from` reads a snapshot without components, guides, or patterns, the server omits the corresponding tools. `check_ui` rejects any disk path or symlink escaping the workspace root.
 
 A lookup that matches nothing returns a tool error with the closest names, for example `Did you mean`. The agent retries with the suggestion. Invalid arguments return a tool error that names the problem.
 

@@ -82,7 +82,7 @@ function isBaselineKeyInScope(
   const offenderFiles = extractBaselineOffenderFiles(key)
 
   if (offenderFiles.length > 0) {
-    return isInScope(baselineKeyFile(key)) || offenderFiles.some((f) => isInScope(f))
+    return isInScope(baselineKeyFile(key)) && offenderFiles.every((f) => isInScope(f))
   }
 
   return isInScope(baselineKeyFile(key))

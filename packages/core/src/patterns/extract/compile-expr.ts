@@ -101,6 +101,8 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
     visitedJsxStarts,
   } = exprCtx
 
+  const EMPTY_LOCAL_BINDINGS: ReadonlySet<string> = new Set()
+
   function resolveTag(tagName: string, localBindings: ReadonlySet<string>) {
     return resolveTagIdentity(exprCtx, tagName, localBindings)
   }
@@ -274,7 +276,7 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
 
           if (!init || isNullishLiteral(init)) {
             entry.hasEmptyInitOrAssign = true
-          } else {
+          } else if (!entry.exprs.includes(init)) {
             entry.exprs.push(init)
           }
         }
@@ -288,8 +290,33 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
     const returnBranches: IrNode[][] = []
     let hasEmptyReturn = false
     let branchLocOffset = fnNode.start ?? 0
+    const blockCtxByNode = new Map<AstNode, LocalJsxVarContext | undefined>()
 
-    function collectNestedAssignments(
+    function recordAssignmentInScope(
+      expr: AstNode | null | undefined,
+      scopeCtx: LocalJsxVarContext | undefined,
+    ): void {
+      if (
+        expr?.type === 'AssignmentExpression' &&
+        expr.operator === '=' &&
+        expr.left?.type === 'Identifier'
+      ) {
+        const entry = findVarEntry(expr.left.name, scopeCtx)
+
+        if (entry) {
+          const rhs = unwrapExpression(expr.right)
+
+          if (!rhs || isNullishLiteral(rhs)) {
+            entry.hasEmptyInitOrAssign = true
+          } else if (!unwrapRenderHelperFn(rhs) && !entry.exprs.includes(rhs)) {
+            entry.exprs.push(rhs)
+          }
+        }
+      }
+    }
+
+    // Single O(N) lexical pass to build block scopes and record each assignment once
+    function populateScopes(
       stmt: AstNode | null | undefined,
       scopeCtx: LocalJsxVarContext | undefined,
     ): void {
@@ -297,37 +324,70 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
         return
       }
 
-      walkStatements(stmt, (inner) => {
-        if (inner.type === 'FunctionDeclaration' || inner.type === 'ClassDeclaration') {
-          return false
+      if (stmt.type === 'FunctionDeclaration' || stmt.type === 'ClassDeclaration') {
+        return
+      }
+
+      if (stmt.type === 'BlockStatement') {
+        const stmts: readonly AstNode[] = stmt.body ?? []
+        const nextCtx = collectBlockLocalJsxVars(stmts, scopeCtx)
+        blockCtxByNode.set(stmt, nextCtx)
+
+        for (const s of stmts) {
+          populateScopes(s, nextCtx)
         }
 
-        if (inner.type === 'ExpressionStatement') {
-          const expr = unwrapExpression(inner.expression)
+        return
+      }
 
-          if (
-            expr?.type === 'AssignmentExpression' &&
-            expr.operator === '=' &&
-            expr.left?.type === 'Identifier'
-          ) {
-            const entry = findVarEntry(expr.left.name, scopeCtx)
+      if (stmt.type === 'ExpressionStatement') {
+        recordAssignmentInScope(unwrapExpression(stmt.expression), scopeCtx)
 
-            if (entry) {
-              const rhs = unwrapExpression(expr.right)
+        return
+      }
 
-              if (!rhs || isNullishLiteral(rhs)) {
-                entry.hasEmptyInitOrAssign = true
-              } else if (!unwrapRenderHelperFn(rhs) && !entry.exprs.includes(rhs)) {
-                entry.exprs.push(rhs)
-              }
-            }
+      if (stmt.type === 'IfStatement') {
+        populateScopes(stmt.consequent, scopeCtx)
+        populateScopes(stmt.alternate, scopeCtx)
+      } else if (stmt.type === 'SwitchStatement') {
+        for (const c of stmt.cases ?? []) {
+          const caseStmts: readonly AstNode[] = c.consequent ?? []
+          const caseCtx = collectBlockLocalJsxVars(caseStmts, scopeCtx)
+          blockCtxByNode.set(c, caseCtx)
+
+          for (const s of caseStmts) {
+            populateScopes(s, caseCtx)
           }
+        }
+      } else if (stmt.type === 'TryStatement') {
+        populateScopes(stmt.block, scopeCtx)
+        populateScopes(stmt.handler?.body, scopeCtx)
+        populateScopes(stmt.finalizer, scopeCtx)
+      } else if (
+        stmt.type === 'ForStatement' ||
+        stmt.type === 'ForInStatement' ||
+        stmt.type === 'ForOfStatement'
+      ) {
+        const varDecl =
+          stmt.init?.type === 'VariableDeclaration' && stmt.init.kind !== 'var'
+            ? stmt.init
+            : stmt.left?.type === 'VariableDeclaration' && stmt.left.kind !== 'var'
+              ? stmt.left
+              : undefined
+        const loopCtx = varDecl ? collectBlockLocalJsxVars([varDecl], scopeCtx) : scopeCtx
 
-          return false
+        if (varDecl) {
+          blockCtxByNode.set(stmt, loopCtx)
         }
 
-        return undefined
-      })
+        populateScopes(stmt.body, loopCtx)
+      } else if (
+        stmt.type === 'LabeledStatement' ||
+        stmt.type === 'WhileStatement' ||
+        stmt.type === 'DoWhileStatement'
+      ) {
+        populateScopes(stmt.body, scopeCtx)
+      }
     }
 
     function walkScopedStmt(
@@ -344,19 +404,7 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
 
       if (stmt.type === 'BlockStatement') {
         const stmts: readonly AstNode[] = stmt.body ?? []
-        const nextCtx = collectBlockLocalJsxVars(stmts, hoistedVars, hoistedHelpers, scopeCtx)
-
-        // Ensure assignments inside nested `if`/`else`/loops update `let` vars declared in this block
-        for (const s of stmts) {
-          if (
-            s &&
-            s.type !== 'VariableDeclaration' &&
-            s.type !== 'ExpressionStatement' &&
-            s.type !== 'ReturnStatement'
-          ) {
-            collectNestedAssignments(s, nextCtx)
-          }
-        }
+        const nextCtx = blockCtxByNode.get(stmt) ?? scopeCtx
 
         for (const s of stmts) {
           walkScopedStmt(s, nextCtx)
@@ -391,7 +439,7 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
       } else if (stmt.type === 'SwitchStatement') {
         for (const c of stmt.cases ?? []) {
           const caseStmts: readonly AstNode[] = c.consequent ?? []
-          const caseCtx = collectBlockLocalJsxVars(caseStmts, hoistedVars, hoistedHelpers, scopeCtx)
+          const caseCtx = blockCtxByNode.get(c) ?? scopeCtx
 
           for (const s of caseStmts) {
             walkScopedStmt(s, caseCtx)
@@ -402,10 +450,14 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
         walkScopedStmt(stmt.handler?.body, scopeCtx)
         walkScopedStmt(stmt.finalizer, scopeCtx)
       } else if (
-        stmt.type === 'LabeledStatement' ||
         stmt.type === 'ForStatement' ||
         stmt.type === 'ForInStatement' ||
-        stmt.type === 'ForOfStatement' ||
+        stmt.type === 'ForOfStatement'
+      ) {
+        const loopCtx = blockCtxByNode.get(stmt) ?? scopeCtx
+        walkScopedStmt(stmt.body, loopCtx)
+      } else if (
+        stmt.type === 'LabeledStatement' ||
         stmt.type === 'WhileStatement' ||
         stmt.type === 'DoWhileStatement'
       ) {
@@ -415,6 +467,7 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
 
     const baseCtx =
       hoistedVars.size > 0 || hoistedHelpers.size > 0 ? hoistedCtx : effectiveOuterJsxVars
+    populateScopes(body, baseCtx)
     walkScopedStmt(body, baseCtx)
 
     if (returnBranches.length === 0) {
@@ -582,7 +635,34 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
         return compileFunction(calleeExpr, slotCtx, false, localJsxVars, localBindings).body
       }
 
-      // Local render helper call: `renderFooter()`
+      function compileCallArgs(args: unknown): IrNode[] {
+        if (!Array.isArray(args) || args.length === 0) {
+          return []
+        }
+
+        const argOut: IrNode[] = []
+
+        for (const rawArg of args) {
+          const unwrapped = unwrapExpression(
+            rawArg?.type === 'SpreadElement' ? rawArg.argument : rawArg,
+          )
+
+          if (
+            unwrapped?.type === 'ArrowFunctionExpression' ||
+            unwrapped?.type === 'FunctionExpression'
+          ) {
+            argOut.push(
+              ...compileFunction(unwrapped, slotCtx, false, localJsxVars, localBindings).body,
+            )
+          } else {
+            argOut.push(...compileExpression(unwrapped, localBindings, slotCtx, localJsxVars))
+          }
+        }
+
+        return argOut
+      }
+
+      // Local render helper call: `renderFooter()` or `renderRow(<Button />)`
       if (calleeExpr?.type === 'Identifier' && localJsxVars) {
         const helper = resolveLocalHelperFn(calleeExpr.name, localJsxVars)
 
@@ -596,9 +676,10 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
             localBindings,
           ).body
           helper.ownerCtx.compilingHelpers.delete(calleeExpr.name)
+          const argNodes = compileCallArgs(expr.arguments)
 
-          if (compiled.length > 0) {
-            return compiled
+          if (compiled.length > 0 || argNodes.length > 0) {
+            return [...compiled, ...argNodes]
           }
         }
       }
@@ -619,24 +700,7 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
         out.push(...compileExpression(calleeExpr.object, localBindings, slotCtx, localJsxVars))
       }
 
-      if (Array.isArray(expr.arguments)) {
-        for (const rawArg of expr.arguments) {
-          const unwrapped = unwrapExpression(
-            rawArg?.type === 'SpreadElement' ? rawArg.argument : rawArg,
-          )
-
-          if (
-            unwrapped?.type === 'ArrowFunctionExpression' ||
-            unwrapped?.type === 'FunctionExpression'
-          ) {
-            out.push(
-              ...compileFunction(unwrapped, slotCtx, false, localJsxVars, localBindings).body,
-            )
-          } else {
-            out.push(...compileExpression(unwrapped, localBindings, slotCtx, localJsxVars))
-          }
-        }
-      }
+      out.push(...compileCallArgs(expr.arguments))
 
       return out
     }
@@ -872,6 +936,57 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
     return { provablyNonJsx: false, hasText: false }
   }
 
+  function collectTextFromMixedExpr(
+    rawNode: AstNode | null | undefined,
+    textChunks: string[],
+  ): boolean {
+    const expr = unwrapExpression(rawNode)
+
+    if (!expr) {
+      return false
+    }
+
+    if (expr.type === 'ConditionalExpression') {
+      const consNonJsx = extractNonJsxText(expr.consequent, textChunks)
+      const consNested = !consNonJsx.provablyNonJsx
+        ? collectTextFromMixedExpr(expr.consequent, textChunks)
+        : false
+      const altNonJsx = extractNonJsxText(expr.alternate, textChunks)
+      const altNested = !altNonJsx.provablyNonJsx
+        ? collectTextFromMixedExpr(expr.alternate, textChunks)
+        : false
+
+      return consNonJsx.hasText || consNested || altNonJsx.hasText || altNested
+    }
+
+    if (expr.type === 'LogicalExpression') {
+      if (expr.operator === '&&') {
+        const rightNonJsx = extractNonJsxText(expr.right, textChunks)
+
+        if (rightNonJsx.provablyNonJsx) {
+          return rightNonJsx.hasText
+        }
+
+        return collectTextFromMixedExpr(expr.right, textChunks)
+      }
+
+      if (expr.operator === '||' || expr.operator === '??') {
+        const leftNonJsx = extractNonJsxText(expr.left, textChunks)
+        const leftNested = !leftNonJsx.provablyNonJsx
+          ? collectTextFromMixedExpr(expr.left, textChunks)
+          : false
+        const rightNonJsx = extractNonJsxText(expr.right, textChunks)
+        const rightNested = !rightNonJsx.provablyNonJsx
+          ? collectTextFromMixedExpr(expr.right, textChunks)
+          : false
+
+        return leftNonJsx.hasText || leftNested || rightNonJsx.hasText || rightNested
+      }
+    }
+
+    return false
+  }
+
   function compileJsxChildren(
     rawChildren: AstNode[],
     localBindings: ReadonlySet<string>,
@@ -969,6 +1084,10 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
               ...(hasUnknownGuard ? { hasUnknownGuard: true } : {}),
               sourceLoc: formatLoc(filePath, lineStarts, inner.start ?? 0),
             })
+
+            if (collectTextFromMixedExpr(inner.right, textChunks)) {
+              hasDynamicText = true
+            }
           } else {
             const nonJsx = extractNonJsxText(inner.right, textChunks)
 
@@ -986,6 +1105,10 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
 
         if (extracted.length > 0) {
           items.push({ nodes: markIrDynamicIfEmpty(extracted) })
+
+          if (collectTextFromMixedExpr(inner, textChunks)) {
+            hasDynamicText = true
+          }
         } else {
           const nonJsx = extractNonJsxText(inner, textChunks)
 
@@ -1058,6 +1181,7 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
   function extractStructuredPropValue(
     rawExpr: AstNode | null | undefined,
     depth: number,
+    localBindings: ReadonlySet<string>,
     localJsxVars?: LocalJsxVarContext,
     seenIdents?: Set<string>,
   ): ExtractedObjectProp | ExtractedArrayProp | undefined {
@@ -1078,13 +1202,15 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
 
       const entry = findVarEntry(expr.name, localJsxVars)
       let target: AstNode | undefined
+      let fromTopLevel = false
 
       if (entry) {
         if (entry.exprs.length === 1 && !entry.hasEmptyInitOrAssign) {
           target = entry.exprs[0]
         }
-      } else {
+      } else if (!localBindings.has(expr.name)) {
         target = topLevelConstExprs.get(expr.name)
+        fromTopLevel = target !== undefined
       }
 
       if (!target) {
@@ -1094,7 +1220,13 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
       const nextSeen = seenIdents ? new Set(seenIdents) : new Set<string>()
       nextSeen.add(expr.name)
 
-      return extractStructuredPropValue(target, depth + 1, localJsxVars, nextSeen)
+      return extractStructuredPropValue(
+        target,
+        depth + 1,
+        fromTopLevel ? EMPTY_LOCAL_BINDINGS : localBindings,
+        fromTopLevel ? undefined : localJsxVars,
+        nextSeen,
+      )
     }
 
     if (expr.type === 'ObjectExpression' && Array.isArray(expr.properties)) {
@@ -1138,7 +1270,13 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
           continue
         }
 
-        const nested = extractStructuredPropValue(val, depth + 1, localJsxVars, seenIdents)
+        const nested = extractStructuredPropValue(
+          val,
+          depth + 1,
+          localBindings,
+          localJsxVars,
+          seenIdents,
+        )
 
         if (nested) {
           objProps[key] = nested
@@ -1189,7 +1327,13 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
           continue
         }
 
-        const nested = extractStructuredPropValue(val, depth + 1, localJsxVars, seenIdents)
+        const nested = extractStructuredPropValue(
+          val,
+          depth + 1,
+          localBindings,
+          localJsxVars,
+          seenIdents,
+        )
         items.push(nested ?? null)
       }
 
@@ -1226,6 +1370,7 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
     let styleProps: Record<string, string | number> | undefined
     const jsxPropsByName = new Map<string, { nodes: IrNode[]; afterSpread: boolean }>()
     const explicitAttrNames: string[] = []
+    const definedAttrNamesSet = new Set<string>()
     const spreadSources: ('props' | 'rest')[] = []
     let hasSpreadProps = false
 
@@ -1240,11 +1385,13 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
       props[propName] = val
       presentPropsSet.delete(propName)
       delete structuredProps[propName]
+      jsxPropsByName.delete(propName)
     }
 
     function setDynamicProp(propName: string): void {
       delete props[propName]
       presentPropsSet.add(propName)
+      jsxPropsByName.delete(propName)
     }
 
     for (const attr of opening?.attributes ?? []) {
@@ -1294,11 +1441,14 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
       explicitAttrNames.push(propName)
 
       if (attr.value === null || attr.value === undefined) {
+        definedAttrNamesSet.add(propName)
         setStaticProp(propName, true)
         continue
       }
 
       if (attr.value.type === 'Literal') {
+        definedAttrNamesSet.add(propName)
+
         if (typeof attr.value.value === 'string') {
           setStaticProp(propName, attr.value.value)
 
@@ -1328,8 +1478,17 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
           presentPropsSet.delete(propName)
           delete structuredProps[propName]
           jsxPropsByName.delete(propName)
+
+          if (inner.type === 'Identifier' && inner.name === 'undefined') {
+            definedAttrNamesSet.delete(propName)
+          } else {
+            definedAttrNamesSet.add(propName)
+          }
+
           continue
         }
+
+        definedAttrNamesSet.add(propName)
 
         const lit = getStaticLiteral(inner)
 
@@ -1399,7 +1558,7 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
             )
           }
         } else {
-          const structured = extractStructuredPropValue(inner, 0, localJsxVars)
+          const structured = extractStructuredPropValue(inner, 0, localBindings, localJsxVars)
 
           if (structured) {
             structuredProps[propName] = structured
@@ -1465,6 +1624,7 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
           }
         }
       } else if (attr.value.type === 'JSXElement' || attr.value.type === 'JSXFragment') {
+        definedAttrNamesSet.add(propName)
         const extracted = compileExpression(attr.value, localBindings, slotCtx, localJsxVars)
 
         if (extracted.length > 0) {
@@ -1505,7 +1665,9 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
     }
 
     if (identity.kind === 'local-call') {
-      const carryElementMeta = identity.target.kind !== 'local-def'
+      const carryElementMeta =
+        identity.target.kind !== 'local-def' || identity.target.subPath !== undefined
+      const definedAttrNames = [...definedAttrNamesSet]
 
       return [
         {
@@ -1521,6 +1683,7 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
               }),
           ...(spreadSources.length > 0 ? { spreadSources } : {}),
           ...(explicitAttrNames.length > 0 ? { explicitAttrNames } : {}),
+          ...(definedAttrNames.length > 0 ? { definedAttrNames } : {}),
           ...(jsxProps.length > 0 ? { jsxProps } : {}),
           bodyChildren,
         },
@@ -1535,7 +1698,7 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
       const propJsxChildren: CompositionNode[] = []
 
       for (const [key, nodes] of jsxProps) {
-        if (key === 'children' && bodyChildren.length > 0) {
+        if (key === 'children' && (bodyChildren.length > 0 || hasTextChildren)) {
           continue
         }
 

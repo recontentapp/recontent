@@ -3,6 +3,7 @@ import { ComponentInfo, type PatternPropRequirements, PropInfo } from '../../int
 import { formatSelectorBrief } from './authoring.js'
 import {
   AncestorCondition,
+  DEFAULT_TRANSPARENT_HTML_TAGS,
   NodeSelector,
   PatternNode,
   PatternSpec,
@@ -239,14 +240,21 @@ export function validatePatternsAgainstComponents(options: {
   transparentComponents?: readonly string[]
   unwrapComponents?: readonly string[]
   boundaryComponents?: readonly string[]
+  transparentHtmlTags?: readonly string[]
 }): PatternValidationDiagnostic[] {
-  const { patterns, components, transparentComponents, unwrapComponents, boundaryComponents } =
-    options
+  const {
+    patterns,
+    components,
+    transparentComponents,
+    unwrapComponents,
+    boundaryComponents,
+    transparentHtmlTags,
+  } = options
   const diagnostics: PatternValidationDiagnostic[] = []
   const seenDiagKeys = new Set<string>()
 
   function addDiagnostic(diag: PatternValidationDiagnostic): void {
-    const key = `${diag.severity}|${diag.patternId}|${diag.message}`
+    const key = `${diag.severity}|${diag.patternId}|${diag.ruleId ?? ''}|${diag.message}`
 
     if (seenDiagKeys.has(key)) {
       return
@@ -260,6 +268,7 @@ export function validatePatternsAgainstComponents(options: {
   const passThroughNames = [...(transparentComponents ?? []), ...(unwrapComponents ?? [])]
   const isPassThroughName =
     passThroughNames.length > 0 ? compileNameMatcher(passThroughNames) : EMPTY_NAME_MATCHER
+  const transparentTags = new Set(transparentHtmlTags ?? DEFAULT_TRANSPARENT_HTML_TAGS)
 
   function anatomyNodeMatchesSelector(node: PatternNode, selector: CompiledSelector): boolean {
     const names = collectSelectorComponentNames(patternNodeSelector(node))
@@ -267,10 +276,38 @@ export function validatePatternsAgainstComponents(options: {
     return names.some((name) => selectorCanMatchComponentName(selector, name))
   }
 
-  function isAnatomyNodeTransparent(node: PatternNode): boolean {
-    const names = collectSelectorComponentNames(patternNodeSelector(node))
+  function isSelectorTransparent(selector: NodeSelector): boolean {
+    if (selector.anyOf && selector.anyOf.length > 0) {
+      if (!selector.anyOf.every((sub) => isSelectorTransparent(sub))) {
+        return false
+      }
+    }
 
-    return names.length > 0 && names.every((name) => isPassThroughName(name))
+    if (selector.component !== undefined) {
+      const names = Array.isArray(selector.component) ? selector.component : [selector.component]
+
+      if (names.length === 0 || !names.every((name) => isPassThroughName(name))) {
+        return false
+      }
+    }
+
+    if (selector.htmlTag !== undefined) {
+      const tags = Array.isArray(selector.htmlTag) ? selector.htmlTag : [selector.htmlTag]
+
+      if (tags.length === 0 || !tags.every((tag) => transparentTags.has(tag))) {
+        return false
+      }
+    }
+
+    return Boolean(
+      selector.component !== undefined ||
+      selector.htmlTag !== undefined ||
+      (selector.anyOf && selector.anyOf.length > 0),
+    )
+  }
+
+  function isAnatomyNodeTransparent(node: PatternNode): boolean {
+    return isSelectorTransparent(patternNodeSelector(node))
   }
 
   function collectAnatomyNodesMatching(
@@ -312,7 +349,13 @@ export function validatePatternsAgainstComponents(options: {
     }
 
     if (selector.anyOf) {
-      return selector.anyOf.some((sub) => selectorUnconditionallyCoversComponent(sub, name))
+      if (!selector.anyOf.some((sub) => selectorUnconditionallyCoversComponent(sub, name))) {
+        return false
+      }
+
+      if (!selector.hasComponentFilter) {
+        return true
+      }
     }
 
     if (!selector.hasComponentFilter) {
@@ -633,17 +676,7 @@ export function validatePatternsAgainstComponents(options: {
       .map((comp) => indexedByName.get(comp.name))
       .filter((info): info is IndexedComp => info !== undefined)
 
-    const allPropNames = new Set<string>()
-
-    for (const info of compInfos) {
-      for (const name of info.propMap.keys()) {
-        allPropNames.add(name)
-      }
-
-      for (const name of info.inheritedSet) {
-        allPropNames.add(name)
-      }
-    }
+    let allPropNames: Set<string> | undefined
 
     for (const [propName, constraint] of Object.entries(props)) {
       const owners = compInfos.filter(
@@ -651,6 +684,20 @@ export function validatePatternsAgainstComponents(options: {
       )
 
       if (owners.length === 0) {
+        if (!allPropNames) {
+          allPropNames = new Set<string>()
+
+          for (const info of compInfos) {
+            for (const name of info.propMap.keys()) {
+              allPropNames.add(name)
+            }
+
+            for (const name of info.inheritedSet) {
+              allPropNames.add(name)
+            }
+          }
+        }
+
         const targetLabel =
           uniqueComponents.length === 1
             ? `component "${uniqueComponents[0].name}"`

@@ -5,7 +5,7 @@ description: "Compare the config's tokens, components and types against a previo
 
 # diff
 
-`recontent diff` compares your working tree's tokens and themes against an earlier git revision. When your config file sets [`introspection`](/config#introspection), `diff` also compares component APIs and referenced prop types.
+`recontent diff` compares your working tree's tokens and themes against an earlier git revision. When your config file sets [`introspection`](/config#introspection), `diff` compares component APIs and referenced prop types. When your config sets [`patterns`](/config#patterns) or [`extends`](/config#extends), `diff` also compares composition patterns, anatomies, and rules.
 
 ```bash
 recontent diff [rev] [--fail-on-breaking] [--format <format>] [--no-cache]
@@ -48,15 +48,16 @@ Limitations:
 
 `diff` writes results to **stdout**. In `markdown` mode, it prints `Comparing <config> against <rev>` to stderr so redirecting stdout captures clean markdown only.
 
-- `markdown`: Emits `# Tokens`, `# Components`, and `# Types` sections with **Breaking**, **Added**, and **Changed** subsections (tokens also include a `diff` block, **Metadata**, and **Themes**). Empty sections omit themselves. When nothing differs, it prints `No changes between the working tree and <rev>.`
+- `markdown`: Emits `# Tokens`, `# Components`, `# Types`, and `# Patterns` sections with **Breaking**, **Added**, **Removed**, and **Changed** subsections (tokens also include a `diff` block, **Metadata**, and **Themes**). Empty sections omit themselves. When nothing differs, it prints `No changes between the working tree and <rev>.`
 - `json`: Emits one JSON object containing `schemaVersion`, `kind: "diff"`, `config`, `rev`, `breaking` (boolean), `counts`, and nested diffs:
 
-  | Field        | Contents                                                                                                                                                                            |
-  | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | `counts`     | `tokens` (`added`, `removed`, `renamed`, `retyped`, `changed`, `metadata`, `breaking`), `components` and `types` (`added`, `removed`, `changed`, `breaking`), and total `breaking`. |
-  | `tokens`     | `added`, `removed`, `renamed`, `retyped`, `changed`, `metadata`, and `themes`.                                                                                                      |
-  | `components` | `added`, `removed`, and `changed` (`{ name, changes }` per component).                                                                                                              |
-  | `types`      | Same structure for project types.                                                                                                                                                   |
+  | Field        | Contents                                                                                                                                                                                                                                    |
+  | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `counts`     | `tokens` (`added`, `removed`, `renamed`, `retyped`, `changed`, `metadata`, `breaking`), `components` and `types` (`added`, `removed`, `changed`, `breaking`), `patterns` (`added`, `removed`, `changed`, `breaking`), and total `breaking`. |
+  | `tokens`     | `added`, `removed`, `renamed`, `retyped`, `changed`, `metadata`, and `themes`.                                                                                                                                                              |
+  | `components` | `added`, `removed`, and `changed` (`{ name, changes }` per component).                                                                                                                                                                      |
+  | `types`      | Same structure for project types.                                                                                                                                                                                                           |
+  | `patterns`   | `added`, `removed`, and `changed` (`{ id, name, changes }` per pattern, resolving `extends` and `patternConfig.overrides`).                                                                                                                 |
 
   When `diff` skips components, it omits `components`, `types`, and their counts and explains why in `componentsNote`. On errors with `--format json`, `recontent diff` prints `{ schemaVersion, kind: "error", errors: [{ message }] }` to stdout.
 

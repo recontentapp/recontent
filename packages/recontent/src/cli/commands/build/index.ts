@@ -113,6 +113,7 @@ async function executeBuild(
   }
 
   // Only when a plugin consumes them, and a failure only fails those plugins.
+  let localComponents: ComponentInfo[] | undefined
   let components: ComponentInfo[] | undefined
   let types: TypeInfo[] | undefined
   let introspectionError: string | undefined
@@ -122,6 +123,7 @@ async function executeBuild(
 
     if (!introspectionDirty && state.introspection && state.introspectionKey === introspectionKey) {
       ;({ components, types } = state.introspection.introspection)
+      localComponents = components
 
       for (const warning of state.introspection.warnings) {
         logger.warn(warning.message)
@@ -135,6 +137,7 @@ async function executeBuild(
           cache: options.cache,
         })
         ;({ components, types } = loaded.introspection)
+        localComponents = components
 
         for (const warning of loaded.warnings) {
           logger.warn(warning.message)
@@ -262,12 +265,12 @@ async function executeBuild(
         patternsError = validationErrors.join('\n')
       }
 
-      if (config.introspection && components) {
+      if (config.introspection && localComponents) {
         const dsExcludes = collectDefaultDsExcludes({
           root: configDir,
           entries: config.introspection.entries,
-          components,
-          watch: state.watch,
+          components: localComponents,
+          watch: [...(state.watch ?? []), ...(state.introspection?.styleFiles ?? [])],
         })
 
         if (dsExcludes.dirs.length > 0 || dsExcludes.files.length > 0) {

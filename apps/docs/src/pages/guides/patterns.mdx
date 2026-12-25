@@ -1,0 +1,230 @@
+---
+title: 'Defining patterns'
+description: 'Author typed composition patterns, component anatomies, and static UI conformance rules in your config file.'
+---
+
+# Defining patterns
+
+Composition patterns codify how your components, props, and tokens fit together. Author them in `recontent.config.ts` (or separate pattern files) so [`recontent check`](/cli/check), [`recontent inspect patterns`](/cli/inspect), [`recontent mcp`](/cli/mcp), [`docs()`](/plugins/docs), and [`designMD()`](/plugins/design-md) all share one source of truth.
+
+```ts twoslash
+// [!include ~/snippets/patterns.config.ts]
+```
+
+## Authoring helpers
+
+Recontent exports `definePattern`, `definePatterns`, and `createPatternHelpers` from `recontent`.
+
+### Type-safe component and prop names
+
+Call `createPatternHelpers<typeof DS>()` with your component barrel's type to validate component names, prop names, and literal prop values in your editor:
+
+```ts
+import { createPatternHelpers } from 'recontent'
+
+import type * as DS from './src/components'
+
+export const { definePattern, definePatterns } = createPatternHelpers<typeof DS>()
+```
+
+When you also configure [`introspection`](/config#introspection), `recontent build` and `recontent check` cross-check every pattern against introspected components and warn on unknown components, props, or literal values.
+
+### Single-rule shorthand
+
+Use the shorthand form for a single rule without an anatomy tree:
+
+```ts
+const noNestedDialog = definePattern({
+  id: 'no-nested-dialog',
+  description: 'Do not nest a Dialog inside another Dialog.',
+  severity: 'error',
+  when: 'Dialog',
+  assert: { kind: 'forbidsDescendant', match: 'Dialog' },
+  suggestion: 'Transition steps inside one Dialog body or promote to a dedicated route.',
+})
+```
+
+Recontent generates `name` from `id`, defaults `status` to `"recommended"`, defaults `severity` to `"warning"`, and derives `relatedComponents` from selectors.
+
+### Multi-rule and anatomy patterns
+
+Combine `anatomy` and `rules` with human and agent guidance fields (`name`, `category`, `status`, `description`, `whenToUse`, `whenNotToUse`, `tags`):
+
+```ts
+const confirmDialog = definePattern({
+  id: 'destructive-confirm-dialog',
+  name: 'Destructive Confirmation Dialog',
+  category: 'overlay',
+  status: 'recommended',
+  description: 'Confirms irreversible actions affecting multiple records.',
+  whenToUse: ['Deleting workspace resources or revoking tokens.'],
+  whenNotToUse: ['Reversible single-item deletes — prefer an Undo Toast.'],
+  anatomy: {
+    slot: 'root',
+    component: 'Dialog',
+    severity: 'warning',
+    condition: {
+      descendants: { match: { component: 'Button', props: { variant: 'destructive' } }, min: 1 },
+    },
+    children: [
+      { slot: 'header', component: 'Dialog.Header', cardinality: '1', ownedByParent: true },
+      { slot: 'body', component: 'Dialog.Body', cardinality: '1', ownedByParent: true },
+      {
+        slot: 'footer',
+        component: 'Dialog.Footer',
+        cardinality: '1',
+        ownedByParent: true,
+        order: 'strict',
+        children: [
+          { slot: 'cancel', component: 'Button', props: { variant: ['secondary', 'ghost'] } },
+          { slot: 'confirm', component: 'Button', props: { variant: 'destructive' } },
+        ],
+      },
+    ],
+  },
+  rules: [
+    {
+      id: 'dialog-footer-single-primary',
+      severity: 'warning',
+      when: 'Dialog.Footer',
+      assert: {
+        kind: 'maxDescendants',
+        match: { component: 'Button', props: { variant: ['primary', 'destructive'] } },
+        max: 1,
+        stopAt: 'Popover',
+      },
+      message: 'Dialog.Footer must contain at most one primary or destructive Button.',
+    },
+  ],
+})
+```
+
+| Field      | Values                                                                                         |
+| ---------- | ---------------------------------------------------------------------------------------------- |
+| `category` | `"layout"`, `"navigation"`, `"data-display"`, `"form"`, `"feedback"`, `"overlay"`, `"action"`. |
+| `status`   | `"candidate"`, `"recommended"` (default), `"required"`, `"deprecated"`.                        |
+
+## Selectors and prop constraints
+
+Selectors match components or HTML tags in `when`, `match`, `stopAt`, and `anatomy` nodes. Pass a string (`"Button"`), a string array (`["Button", "Link"]`), or an object:
+
+| Field             | Description                                                                         |
+| ----------------- | ----------------------------------------------------------------------------------- |
+| `component`       | Exact component name or wildcard prefix (`"Dialog.*"`). Cannot pair with `htmlTag`. |
+| `htmlTag`         | Lowercase HTML tag name or array (`"button"`, `["a", "button"]`).                   |
+| `props`           | Map of prop names to `PropConstraint` values.                                       |
+| `style`           | Map of inline style properties to scalar `PropConstraint` values.                   |
+| `anyOf`           | Array of sub-selectors; at least one must match.                                    |
+| `hasChildren`     | Require (`true`) or forbid (`false`) element children.                              |
+| `hasTextChildren` | Require (`true`) or forbid (`false`) non-empty text children.                       |
+
+In `props`, a bare literal (`variant: "primary"`) expands to `{ eq: "primary" }`, and an array (`variant: ["secondary", "ghost"]`) expands to `{ oneOf: ["secondary", "ghost"] }`. All nine operators:
+
+| Operator   | Matches when                                                       |
+| ---------- | ------------------------------------------------------------------ |
+| `eq`       | The prop equals the given string, number, or boolean literal.      |
+| `oneOf`    | The prop equals one of the listed literals.                        |
+| `not`      | The prop is present with a literal outside the disallowed values.  |
+| `required` | The prop is present and not `undefined`.                           |
+| `present`  | The prop attribute appears on the element.                         |
+| `absent`   | The prop attribute does not appear on the element.                 |
+| `object`   | A static object literal satisfies nested `PropConstraint` entries. |
+| `every`    | Every element in a static array literal satisfies a constraint.    |
+| `some`     | At least one element in a static array literal matches.            |
+
+## Anatomy options
+
+An anatomy tree describes expected component slots. Omitting `severity` (or setting `severity: "off"`) keeps the anatomy descriptive for docs and agents while skipping tree enforcement during `recontent check`.
+
+| Option             | Scope | Description                                                                                             |
+| ------------------ | ----- | ------------------------------------------------------------------------------------------------------- |
+| `severity`         | Root  | `"off"` (default), `"info"`, `"warning"`, or `"error"`. Generates synthetic rule `<id>/anatomy`.        |
+| `condition`        | Root  | `RuleCondition` gating when the anatomy activates (for example destructive dialogs only).               |
+| `slot`             | Any   | Human-readable slot name shown in diagnostics.                                                          |
+| `cardinality`      | Child | `"1"` (default), `"0..1"`, `"1..*"`, `"0..*"`, or `{ min?, max? }`.                                     |
+| `depth`            | Child | `"semantic"` (default, unwraps transparent wrappers), `"immediate"`, or `"descendant"`.                 |
+| `order`            | Any   | `"any"` (default) or `"strict"` (enforces declared child order across branches).                        |
+| `strictSlots`      | Any   | Forbid unmatched default child elements inside the container.                                           |
+| `ownedByParent`    | Child | Enforce synthetic rule `<id>/anatomy-owned`, requiring the child inside its parent even outside `root`. |
+| `inProp`           | Child | Match JSX passed via named prop(s) (`inProp: "header"`) instead of default `children`.                  |
+| `allowConditional` | Child | Allow `min >= 1` slots to pass when present on at least one conditional branch.                         |
+| `stopAt`           | Child | Selector stopping recursive descendant searches for `depth: "descendant"`.                              |
+
+## Conditions and rule assertions
+
+Attach an optional `condition` to gate any rule (or root anatomy) using `ancestor`, `notAncestor`, `descendants` (`{ match, min?, max?, stopAt? }`), or `siblings` (`{ match, min?, max? }`). Rules also support file-glob `include` and `exclude`.
+
+Recontent supports 19 rule assertion kinds:
+
+| Category        | Assertion kinds                                                                   |
+| --------------- | --------------------------------------------------------------------------------- |
+| Descendants     | `maxDescendants`, `minDescendants`, `requiresDescendant`, `forbidsDescendant`     |
+| Direct children | `requiresChild`, `forbidsChild` (`depth?: "semantic" \| "immediate"`)             |
+| Ancestors       | `requiresAncestor`, `forbidsAncestor`, `requiresParent`, `forbidsParent`          |
+| Siblings        | `requiresSibling`, `forbidsSibling` (`adjacent?`), `siblingOrder`                 |
+| Uniqueness      | `uniqueProp` (`match`, `prop`)                                                    |
+| Elements/props  | `forbidsComponent` (`useInstead?`), `propConstraints` (`props`)                   |
+| Raw HTML        | `noRawHtml` (`tags: string[] \| Record<string, string>`, `useInstead?`)           |
+| Styles/tokens   | `tokenOnlyStyles` (`properties`), `validTokens` (`prefixes?`, `checkDeprecated?`) |
+
+`tokenOnlyStyles` accepts any combination of `"color"`, `"background"`, `"spacing"`, `"radius"`, `"typography"`, `"shadow"`, and `"border"`.
+
+## Pattern configuration and `extends`
+
+Pass an object to `definePatterns(...)` (or directly to `patterns` in `defineConfig`) to tune resolution, overrides, and ignores:
+
+| Option                  | Description                                                                                                  |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `patterns`              | Array of `PatternSpec` objects from `definePattern`.                                                         |
+| `overrides`             | Map of `patternId` or `patternId/ruleId` to `"off"`, `"info"`, `"warning"`, or `"error"`.                    |
+| `ignorePatterns`        | File globs to skip during `recontent check` (supports `!` negation).                                         |
+| `transparentComponents` | Layout wrappers (`"Box"`, `"Stack"`, `"Layout.*"`) unwrapped by semantic child and parent checks.            |
+| `unwrapComponents`      | Structural wrappers (for example `"Tooltip"`) unwrapped for semantic slot checks without affecting coverage. |
+| `boundaryComponents`    | Overlay or portal boundaries (`"Dialog"`, `"Popover"`) that stop ancestor and descendant traversal.          |
+| `transparentHtmlTags`   | Override built-in transparent HTML tags (`div`, `span`, `section`, …).                                       |
+| `interactiveHtmlTags`   | Override HTML tags counted as raw interactive elements in DS coverage.                                       |
+| `nonVisualComponents`   | Additional non-visual components excluded from DS coverage (appended to React built-ins).                    |
+| `maxInlineDepth`        | Max cross-file helper inlining depth (positive integer; default `8`).                                        |
+| `maxInlinedNodes`       | Global inlined node budget per run (positive integer; default `1000000`).                                    |
+
+### Extending a published design system
+
+Consuming apps can inherit tokens, themes, components, types, guides, and patterns from a published package or local snapshot with `extends`, then add app-specific rules or severity overrides:
+
+```ts [recontent.config.ts]
+import { defineConfig, definePatterns } from 'recontent'
+
+export default defineConfig({
+  extends: '@acme/ds',
+  patterns: definePatterns({
+    overrides: {
+      'raw-html-guardrails/token-only-styles': 'error',
+      'sticker-placement/card-max-two-stickers': 'off',
+    },
+    ignorePatterns: ['src/legacy/**'],
+  }),
+})
+```
+
+Local tokens, components, guides, and patterns merge on top of the extended snapshot by path or ID.
+
+## Static extraction capabilities and limits
+
+`recontent check` parses `.tsx`, `.jsx`, `.css` (including `.module.css`), and Vanilla Extract `.css.ts` files, plus lazy `.ts`/`.js` barrels:
+
+- **Cross-file helper inlining:** Follows relative imports, `tsconfig.json`/`jsconfig.json` `paths`/`baseUrl`, and barrels (`export ... from`, `export *`, `memo`, `forwardRef`, `Object.assign`) to evaluate composed trees across files.
+- **Guard analysis:** Merges contiguous mutually exclusive `&&` JSX guards (`a && <A />` with `!a && <B />`, or `x === 'a'` with `x === 'b'`) into branches to prevent false positives.
+- **Style extraction:** Checks JSX inline `style`, Tailwind arbitrary classes (`bg-[#fff]`, `p-[12px]`), `.css`, and Vanilla Extract `.css.ts` (`style`, `styleVariants`, `globalStyle`, `recipe`).
+- **Conservative skips:** When an opaque custom component, dynamic children, or spread props block static proof, Recontent skips absence and ancestor checks rather than emitting false positives.
+
+Current limitations:
+
+- SCSS, Sass, Less, and runtime CSS-in-JS libraries (`styled-components`, Emotion) do not run through style extraction.
+- `.module.css` and `.css.ts` declarations evaluate as file-level styles without linking classes to specific JSX elements.
+- `tsconfig.json` `references` (solution-style configs) and bundler-only aliases (Vite/Webpack) do not resolve during extraction.
+- Variable indirection for `style={obj}`, `className={cls}`, and `style(obj)` in `.css.ts` stays opaque.
+
+## Next
+
+- Run [`recontent check`](/guides/conformance) locally, in CI, and with coding agents.
+- Inspect patterns from the CLI with [`recontent inspect patterns`](/cli/inspect).

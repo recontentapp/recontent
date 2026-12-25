@@ -2,6 +2,7 @@ import {
   ComponentInfo,
   GuideInfo,
   Hit,
+  PatternSeverityOverride,
   PatternSpec,
   SCHEMA_VERSION,
   SearchResult,
@@ -123,9 +124,14 @@ export function renderGuides(
 
 export function renderPatterns(
   patterns: PatternSpec[],
-  options: { format: Format; summary: boolean; hints?: boolean },
+  options: {
+    format: Format
+    summary: boolean
+    hints?: boolean
+    overrides?: Readonly<Record<string, PatternSeverityOverride>>
+  },
 ): string {
-  const { format, summary, hints = true } = options
+  const { format, summary, hints = true, overrides } = options
 
   if (format === 'json') {
     return JSON.stringify(
@@ -152,25 +158,25 @@ export function renderPatterns(
 
     if (deprecated.length === 0) {
       for (const pattern of active) {
-        lines.push(patternLine(pattern))
+        lines.push(patternLine(pattern, overrides))
       }
     } else if (active.length === 0) {
       lines.push(`${plural(deprecated.length, 'deprecated pattern')} (do not use).`, '')
 
       for (const pattern of deprecated) {
-        lines.push(patternLine(pattern))
+        lines.push(patternLine(pattern, overrides))
       }
     } else {
       lines.push(`${plural(active.length, 'active pattern')}, ${deprecated.length} deprecated.`, '')
 
       for (const pattern of active) {
-        lines.push(patternLine(pattern))
+        lines.push(patternLine(pattern, overrides))
       }
 
       lines.push('', '## Deprecated (do not use)', '')
 
       for (const pattern of deprecated) {
-        lines.push(patternLine(pattern))
+        lines.push(patternLine(pattern, overrides))
       }
     }
 
@@ -179,7 +185,7 @@ export function renderPatterns(
     return withNext(lines, hints, nextHints).join('\n')
   }
 
-  const sections = patterns.map((pattern) => renderPatternMarkdown(pattern))
+  const sections = patterns.map((pattern) => renderPatternMarkdown(pattern, overrides))
 
   return withNext(sections.join('\n\n').split('\n'), hints, [{ target: 'patterns' }]).join('\n')
 }

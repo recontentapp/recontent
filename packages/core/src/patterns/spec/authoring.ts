@@ -223,16 +223,18 @@ type ObjectConstraintInput<V, Depth extends unknown[]> = Depth['length'] extends
     ? {
         readonly object: Readonly<Record<string, PropConstraintInput<unknown, [...Depth, unknown]>>>
       }
-    : [ExtractPlainObject<V>] extends [never]
-      ? never
-      : {
-          readonly object: {
-            readonly [K in keyof ExtractPlainObject<V>]?: PropConstraintInput<
-              ExtractPlainObject<V>[K],
-              [...Depth, unknown]
-            >
+    : ExtractPlainObject<V> extends infer ObjUnion
+      ? [ObjUnion] extends [never]
+        ? never
+        : {
+            readonly object: {
+              readonly [K in AllKeysOf<ObjUnion>]?: PropConstraintInput<
+                PropValueAcross<ObjUnion, K>,
+                [...Depth, unknown]
+              >
+            }
           }
-        }
+      : never
 
 type ArrayConstraintInput<V, Depth extends unknown[]> = Depth['length'] extends 3
   ? never
@@ -327,11 +329,11 @@ type ValidatePropsFor<DS, Comp, P> = P extends undefined
         : Record<string, PropConstraintInput>
       : Record<string, PropConstraintInput>
 
-type MapSelectors<DS, A extends readonly unknown[]> = {
-  readonly [I in keyof A]: ValidateSelector<DS, A[I]>
+type MapSelectors<DS, A extends readonly unknown[], OuterComp = never> = {
+  readonly [I in keyof A]: ValidateSelector<DS, A[I], OuterComp>
 }
 
-type ValidateSelector<DS, S> = S extends undefined
+type ValidateSelector<DS, S, OuterComp = never> = S extends undefined
   ? undefined
   : S extends string
     ? DSComponentName<DS>
@@ -346,12 +348,24 @@ type ValidateSelector<DS, S> = S extends undefined
             : K extends 'props'
               ? S extends { component?: infer C }
                 ? [Exclude<C, undefined>] extends [never]
-                  ? S[K]
+                  ? [OuterComp] extends [never]
+                    ? S[K]
+                    : ValidatePropsFor<DS, OuterComp, S[K]>
                   : ValidatePropsFor<DS, Exclude<C, undefined>, S[K]>
-                : S[K]
+                : [OuterComp] extends [never]
+                  ? S[K]
+                  : ValidatePropsFor<DS, OuterComp, S[K]>
               : K extends 'anyOf'
                 ? Exclude<S[K], undefined> extends readonly unknown[]
-                  ? | MapSelectors<DS, Exclude<S[K], undefined>>
+                  ? | MapSelectors<
+                        DS,
+                        Exclude<S[K], undefined>,
+                        S extends { component?: infer C }
+                          ? [Exclude<C, undefined>] extends [never]
+                            ? OuterComp
+                            : Exclude<C, undefined>
+                          : OuterComp
+                      >
                     | (undefined extends S[K] ? undefined : never)
                   : S[K]
                 : S[K]
@@ -377,7 +391,15 @@ type ValidatePatternNode<DS, N> = N extends undefined
             : N[K]
           : K extends 'anyOf'
             ? Exclude<N[K], undefined> extends readonly unknown[]
-              ? | MapSelectors<DS, Exclude<N[K], undefined>>
+              ? | MapSelectors<
+                    DS,
+                    Exclude<N[K], undefined>,
+                    N extends { component?: infer C }
+                      ? [Exclude<C, undefined>] extends [never]
+                        ? never
+                        : Exclude<C, undefined>
+                      : never
+                  >
                 | (undefined extends N[K] ? undefined : never)
               : N[K]
             : K extends 'condition'
@@ -655,7 +677,7 @@ function normalizePropConstraint(input: PropConstraintInput): PropConstraint {
     return { oneOf: [...input] }
   }
 
-  if (input && typeof input === 'object') {
+  if (input && typeof input === 'object' && Object.keys(input).length === 1) {
     if ('not' in input && Array.isArray(input.not)) {
       return { not: [...input.not] }
     }

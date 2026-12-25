@@ -16,6 +16,7 @@ import {
   baselineKeyFile,
   baselineKeyOffenderFiles,
   extractCompositionFromFiles,
+  isLazyNonJsxModule,
   loadImportEdgeCache,
   readBaseline,
 } from '@recontentapp/core/node'
@@ -55,7 +56,7 @@ function expandDirectSeedsForBarrels(
   const barrelQueue: string[] = []
 
   for (const seed of seeds) {
-    if (!isCheckableFile(seed)) {
+    if (!isCheckableFile(seed) && isLazyNonJsxModule(seed)) {
       barrelQueue.push(seed)
     }
   }
@@ -278,7 +279,7 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
 
     patterns = filtered.patterns
 
-    if (filtered.overrides && patternConfig) {
+    if (filtered.overrides) {
       effectivePatternConfig = { ...patternConfig, overrides: filtered.overrides }
     }
   }

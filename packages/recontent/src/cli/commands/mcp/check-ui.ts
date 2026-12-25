@@ -188,10 +188,9 @@ export function runCheckUiOnSnapshot(options: {
   }
 
   const patterns = filtered.patterns
-  const patternConfig =
-    filtered.overrides && snapshot.patternConfig
-      ? { ...snapshot.patternConfig, overrides: filtered.overrides }
-      : snapshot.patternConfig
+  const patternConfig = filtered.overrides
+    ? { ...snapshot.patternConfig, overrides: filtered.overrides }
+    : snapshot.patternConfig
 
   let tree
   let directives
@@ -247,6 +246,7 @@ export function runCheckUiOnSnapshot(options: {
 
       // Guard against symlinks inside a directory that point outside `canonicalAnchor`.
       const safeFilePaths: string[] = []
+      const validatedAbsPaths = new Map<string, string>()
 
       for (const relPosix of collected.filePaths) {
         const absPath = path.resolve(anchorRoot, relPosix)
@@ -263,6 +263,7 @@ export function runCheckUiOnSnapshot(options: {
         }
 
         safeFilePaths.push(relPosix)
+        validatedAbsPaths.set(relPosix, absPath)
       }
 
       fileCount = safeFilePaths.length
@@ -275,6 +276,12 @@ export function runCheckUiOnSnapshot(options: {
       const extracted = extractCompositionFromFiles({
         filePaths: safeFilePaths,
         readFile: (relPosix) => {
+          const cached = validatedAbsPaths.get(relPosix)
+
+          if (cached !== undefined) {
+            return fs.readFileSync(cached, 'utf8')
+          }
+
           const absPath = path.resolve(anchorRoot, relPosix)
 
           if (!isSameOrDescendant(safeRealpath(absPath), canonicalAnchor)) {
@@ -282,6 +289,8 @@ export function runCheckUiOnSnapshot(options: {
               `Path "${relPosix}" escapes workspace root "${displayPath(cwd, anchorRoot)}".`,
             )
           }
+
+          validatedAbsPaths.set(relPosix, absPath)
 
           return fs.readFileSync(absPath, 'utf8')
         },

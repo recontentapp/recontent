@@ -334,6 +334,8 @@ export function partitionWatchTargets(targets: readonly string[]): {
   return { files, dirs }
 }
 
+const SKIP_WATCH_DIRS = new Set(['node_modules', '.git', '.recontent', 'dist', 'storybook-static'])
+
 function expandPluginWatchDirs(dirs: Iterable<string>): Set<string> {
   const expanded = new Set<string>()
   const queue = [...dirs]
@@ -349,7 +351,11 @@ function expandPluginWatchDirs(dirs: Iterable<string>): Set<string> {
 
     try {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        if (entry.isDirectory()) {
+        if (
+          entry.isDirectory() &&
+          !entry.name.startsWith('.') &&
+          !SKIP_WATCH_DIRS.has(entry.name)
+        ) {
           queue.push(path.join(dir, entry.name))
         }
       }

@@ -160,6 +160,7 @@ export function createImportResolver(options: {
   const tsconfigDirCache = new Map<string, CachedTsconfig | null>()
   const parsedTsconfigByPath = new Map<string, CachedTsconfig | null>()
   const dirEntriesCache = new Map<string, { all: Set<string>; files: Set<string> } | null>()
+  const dirNamesCache = new Map<string, Set<string> | null>()
   const nearestNodeModulesCache = new Map<string, string>()
   const bucketKeyByRelDir = new Map<string, string>()
   const specifierCacheByDir = new Map<string, Map<string, ImportResolution>>()
@@ -191,7 +192,7 @@ export function createImportResolver(options: {
       visited.push(current)
       const nmDir = path.join(current, 'node_modules')
 
-      if (readDirEntriesCached(nmDir) !== null) {
+      if (readDirNamesCached(nmDir) !== null) {
         for (const v of visited) {
           nearestNodeModulesCache.set(v, current)
         }
@@ -211,6 +212,28 @@ export function createImportResolver(options: {
 
       current = parent
     }
+  }
+
+  function readDirNamesCached(dirPath: string): Set<string> | null {
+    let cached = dirNamesCache.get(dirPath)
+
+    if (cached === undefined) {
+      const entriesHit = dirEntriesCache.get(dirPath)
+
+      if (entriesHit !== undefined) {
+        cached = entriesHit ? entriesHit.all : null
+      } else {
+        try {
+          cached = new Set(fs.readdirSync(dirPath))
+        } catch {
+          cached = null
+        }
+      }
+
+      dirNamesCache.set(dirPath, cached)
+    }
+
+    return cached
   }
 
   function readDirEntriesCached(dirPath: string): { all: Set<string>; files: Set<string> } | null {
@@ -284,12 +307,12 @@ export function createImportResolver(options: {
 
     while (true) {
       const nmDir = path.join(current, 'node_modules')
-      const nmEntries = readDirEntriesCached(nmDir)?.all
+      const nmEntries = readDirNamesCached(nmDir)
 
       if (nmEntries) {
         if (scopeDir) {
           if (nmEntries.has(scopeDir)) {
-            const scopeEntries = readDirEntriesCached(path.join(nmDir, scopeDir))?.all
+            const scopeEntries = readDirNamesCached(path.join(nmDir, scopeDir))
 
             if (scopeEntries?.has(pkgDir)) {
               return true
@@ -322,7 +345,7 @@ export function createImportResolver(options: {
     return probeCandidate(
       basePosix,
       RESOLVE_EXTENSIONS,
-      ['.tsx', '.ts', '.mts', '.jsx', '.js'],
+      ['.tsx', '.ts', '.mts', '.jsx', '.js', '.mjs'],
       (c) => allFiles.has(c),
     )
   }
@@ -498,8 +521,12 @@ export function createImportResolver(options: {
     }
 
     // Rule 2: Resolved local file or candidate matches `dsEntryFiles` / introspected `sourceFilePath`
+    const rule2Candidates = resolvedFile
+      ? [resolvedFile, ...(candidatePosixList ?? [])]
+      : candidatePosixList
+
     if (
-      candidatePosixList?.some((c) => {
+      rule2Candidates?.some((c) => {
         const clean = stripModuleExt(c)
 
         return catalog.dsEntryBasenames.has(clean) || catalog.dsComponentDirToDefault.has(clean)

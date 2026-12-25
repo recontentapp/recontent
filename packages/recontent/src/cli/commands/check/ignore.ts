@@ -60,7 +60,10 @@ const EMPTY_MATCHER: CompiledIgnoreMatcher = {
 const UNANCHORED_REGEX_PREFIX = '(?:^|\\/)'
 
 export function parseIgnoreRule(rawLine: string, anchorDir: string): IgnoreRule | null {
-  let line = rawLine.trim().replaceAll('\\', '/')
+  // Trim leading whitespace and unescaped trailing spaces (preserve `\<space>`).
+  let line = rawLine
+    .replace(/^\s+/, '')
+    .replace(/(?<!\\)(?:\\\\)*\s+$/, (m) => m.replace(/\s+$/, ''))
 
   if (!line || line.startsWith('#')) {
     return null
@@ -72,6 +75,10 @@ export function parseIgnoreRule(rawLine: string, anchorDir: string): IgnoreRule 
     negated = true
     line = line.slice(1)
   }
+
+  // Unescape gitignore backslash escapes for leading `#`/`!` and spaces (`\#`, `\!`, `\ `),
+  // while converting remaining Windows-style path separators (`a\b`) to `/`.
+  line = line.replaceAll(/\\([#! ])/g, '$1').replaceAll('\\', '/')
 
   if (!line) {
     return null

@@ -360,7 +360,9 @@ export function renderComponents(
   }
 
   if (relatedPatterns.length > 0) {
-    sections.push(['## Patterns', '', ...relatedPatterns.map(patternLine)].join('\n'))
+    sections.push(
+      ['## Patterns', '', ...relatedPatterns.map((pattern) => patternLine(pattern))].join('\n'),
+    )
   }
 
   if (!only) {

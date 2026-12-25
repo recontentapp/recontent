@@ -1,6 +1,7 @@
 import {
   CompositionNode,
   ConformanceFinding,
+  ExtractedPropValue,
   PatternRule,
   RelatedLocation,
   compareCodepoints,
@@ -197,6 +198,46 @@ export function isElementLevelRule(rule: PatternRule): boolean {
   )
 }
 
+function serializeStructuredProp(val: ExtractedPropValue | null): string {
+  if (val === null) {
+    return 'null'
+  }
+
+  if (typeof val !== 'object') {
+    return JSON.stringify(val)
+  }
+
+  if (val.kind === 'array') {
+    const items = val.items.map(serializeStructuredProp).join(',')
+
+    return `[${items}${val.hasSpread ? ',...' : ''}]`
+  }
+
+  const entries: string[] = []
+
+  if (val.props) {
+    const keys = Object.keys(val.props).toSorted()
+
+    for (const k of keys) {
+      entries.push(`${JSON.stringify(k)}:${serializeStructuredProp(val.props[k])}`)
+    }
+  }
+
+  if (val.presentProps && val.presentProps.length > 0) {
+    const sorted = [...val.presentProps].toSorted()
+
+    for (const p of sorted) {
+      entries.push(`dp:${JSON.stringify(p)}`)
+    }
+  }
+
+  if (val.hasSpread) {
+    entries.push('...')
+  }
+
+  return `{${entries.join(',')}}`
+}
+
 export function computeNodeContentHash(node: CompositionNode): string {
   if (node.kind === 'branch') {
     return ''
@@ -218,6 +259,22 @@ export function computeNodeContentHash(node: CompositionNode): string {
 
       for (const p of sorted) {
         parts.push(`dp:${p}`)
+      }
+    }
+
+    if (node.structuredProps) {
+      const keys = Object.keys(node.structuredProps).toSorted()
+
+      for (const k of keys) {
+        parts.push(`sp:${k}=${serializeStructuredProp(node.structuredProps[k])}`)
+      }
+    }
+
+    if (node.styleProps) {
+      const keys = Object.keys(node.styleProps).toSorted()
+
+      for (const k of keys) {
+        parts.push(`sty:${k}=${JSON.stringify(node.styleProps[k])}`)
       }
     }
 
@@ -386,7 +443,18 @@ export function sortFindings(findings: readonly ConformanceFinding[]): Conforman
       return a.col - b.col
     }
 
-    return compareCodepoints(a.rule, b.rule)
+    if (a.rule !== b.rule) {
+      return compareCodepoints(a.rule, b.rule)
+    }
+
+    const bkA = a.finding.baselineKey ?? ''
+    const bkB = b.finding.baselineKey ?? ''
+
+    if (bkA !== bkB) {
+      return compareCodepoints(bkA, bkB)
+    }
+
+    return compareCodepoints(a.finding.message, b.finding.message)
   })
 
   return keyed.map((k) => k.finding)

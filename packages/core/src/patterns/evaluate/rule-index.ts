@@ -264,6 +264,67 @@ function classifySelectorForIndexing(sel: CompiledSelector): SelectorBucketClass
   return { kind: 'global' }
 }
 
+function canonicalJson(val: unknown): string {
+  if (val === null || typeof val !== 'object') {
+    return JSON.stringify(val)
+  }
+
+  if (Array.isArray(val)) {
+    return `[${val.map(canonicalJson).join(',')}]`
+  }
+
+  const entries = Object.entries(val as Record<string, unknown>)
+    .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`)
+
+  return `{${entries.join(',')}}`
+}
+
+function compiledSelectorKey(sel: CompiledSelector): string {
+  const parts: string[] = []
+
+  if (sel.hasComponentFilter) {
+    const exact = sel.exactComponents ? [...sel.exactComponents].toSorted().join(',') : ''
+    const wild = sel.wildcardPrefixes ? [...sel.wildcardPrefixes].toSorted().join(',') : ''
+    parts.push(`c:${exact}|w:${wild}`)
+  }
+
+  if (sel.hasHtmlFilter) {
+    const tags = sel.htmlTags ? [...sel.htmlTags].toSorted().join(',') : ''
+    parts.push(`h:${tags}`)
+  }
+
+  if (sel.hasChildren !== undefined) {
+    parts.push(`hc:${sel.hasChildren ? 1 : 0}`)
+  }
+
+  if (sel.hasTextChildren !== undefined) {
+    parts.push(`ht:${sel.hasTextChildren ? 1 : 0}`)
+  }
+
+  if (sel.propEntries) {
+    const props = [...sel.propEntries]
+      .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([k, v]) => `${JSON.stringify(k)}=${canonicalJson(v)}`)
+      .join(',')
+    parts.push(`p:${props}`)
+  }
+
+  if (sel.styleEntries) {
+    const styles = [...sel.styleEntries]
+      .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([k, v]) => `${JSON.stringify(k)}=${canonicalJson(v)}`)
+      .join(',')
+    parts.push(`s:${styles}`)
+  }
+
+  if (sel.anyOf) {
+    parts.push(`any:[${sel.anyOf.map(compiledSelectorKey).join(',')}]`)
+  }
+
+  return parts.join(';')
+}
+
 export function compileRulesIndex(
   patterns: readonly PatternSpec[],
   overrides?: Readonly<Record<string, PatternSeverityOverride>>,
@@ -298,11 +359,14 @@ export function compileRulesIndex(
   const globalHtmlAnatomy: { pattern: PatternSpec; compiled: CompiledAnatomyNode }[] = []
   const ancestorSelectors: CompiledSelector[] = []
   const ancestorQueries: CompiledAncestorQuery[] = []
+  const ancestorSelectorIndexByKey = new Map<string, number>()
+  const ancestorQueryIndexByKey = new Map<string, number>()
   const ancestorByComponent = new Map<string, number[]>()
   const ancestorWildcardByRoot = new Map<string, number[]>()
   const ancestorByHtmlTag = new Map<string, number[]>()
   const ancestorFallbackIndices: number[] = []
   const parentSelectors: CompiledSelector[] = []
+  const parentSelectorKeys = new Set<string>()
   let hasSiblingConditions = false
 
   function addIndexToBucket(map: Map<string, number[]>, key: string, idx: number): void {
@@ -317,8 +381,16 @@ export function compileRulesIndex(
   }
 
   function registerAncestorSelector(sel: CompiledSelector): number {
+    const key = compiledSelectorKey(sel)
+    const existing = ancestorSelectorIndexByKey.get(key)
+
+    if (existing !== undefined) {
+      return existing
+    }
+
     const idx = ancestorSelectors.length
     ancestorSelectors.push(sel)
+    ancestorSelectorIndexByKey.set(key, idx)
     const cls = classifySelectorForIndexing(sel)
 
     if (cls.kind === 'exact-components') {
@@ -360,10 +432,27 @@ export function compileRulesIndex(
 
   function registerAncestorQuery(match: CompiledSelector, stopAt?: CompiledSelector): number {
     const matchIdx = registerAncestorSelector(match)
+    const queryKey = stopAt ? `${matchIdx}|${compiledSelectorKey(stopAt)}` : `${matchIdx}|`
+    const existing = ancestorQueryIndexByKey.get(queryKey)
+
+    if (existing !== undefined) {
+      return existing
+    }
+
     const idx = ancestorQueries.length
     ancestorQueries.push({ match, matchIdx, ...(stopAt ? { stopAt } : {}) })
+    ancestorQueryIndexByKey.set(queryKey, idx)
 
     return idx
+  }
+
+  function registerParentSelector(sel: CompiledSelector): void {
+    const key = compiledSelectorKey(sel)
+
+    if (!parentSelectorKeys.has(key)) {
+      parentSelectorKeys.add(key)
+      parentSelectors.push(sel)
+    }
   }
 
   function addToBucket(map: Map<string, CompiledRule[]>, key: string, item: CompiledRule): void {
@@ -622,7 +711,7 @@ export function compileRulesIndex(
         case 'requiresParent':
         case 'forbidsParent': {
           match = compileSelector(assertion.match)
-          parentSelectors.push(match)
+          registerParentSelector(match)
           break
         }
         case 'requiresSibling':

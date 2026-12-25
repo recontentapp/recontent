@@ -7,7 +7,7 @@ export function registerMcpCommand(program: Command, cli: CliContext): void {
   program
     .command('mcp')
     .description(
-      'Start a stdio MCP server exposing the design system to coding agents (tokens, components, types and guides)',
+      'Start a stdio MCP server exposing the design system to coding agents (tokens, components, types, guides, patterns, and UI conformance checks)',
     )
     .addOption(
       new Option(
@@ -20,7 +20,7 @@ export function registerMcpCommand(program: Command, cli: CliContext): void {
       'after',
       `
 Communicates over JSON-RPC 2.0 on stdin/stdout; all logs go to stderr.
-Exposes read-only tools for browsing the overview, tokens, components, types, guides, and search.
+Exposes read-only tools for browsing the overview, tokens, components, types, guides, patterns, search, and UI conformance verification (check_ui).
 Changes to the config, its imports, the components, the guides or the snapshot are picked up without a restart.
 
 Examples:

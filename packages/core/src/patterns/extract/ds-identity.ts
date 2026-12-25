@@ -35,7 +35,7 @@ export function stripModuleExt(filePath: string): string {
     .replaceAll('\\', '/')
     .replace(/^\.\//, '')
     .replace(/(?:\.d\.[cm]?ts|\.(?:tsx|ts|jsx|js|mts|mjs|cts|cjs))$/i, '')
-    .replace(/\/index$/i, '')
+    .replace(/(?:^|\/)index$/i, '')
 }
 
 function normalizeRoot(root: string): string {
@@ -133,7 +133,9 @@ export function createDsIdentityCatalog(options: {
     knownDsComponents = [],
   } = options
 
-  const dsSpecifierList = [...new Set(dsSpecifiers.filter(Boolean))]
+  const dsSpecifierList = [...new Set(dsSpecifiers.filter(Boolean))].toSorted(
+    (a, b) => b.length - a.length,
+  )
   const dsSpecifierSet = new Set(dsSpecifierList)
   const dsEntryBasenames = new Set(dsEntryFiles.map((f) => stripModuleExt(f)))
   const knownDsSet = new Set(knownDsComponents)
@@ -147,19 +149,21 @@ export function createDsIdentityCatalog(options: {
   const exactComponentImportMap = new Map<string, string>()
   const exactImportCandidates = new Map<
     string,
-    { specifier: string; exportName: string; comps: string[] }
+    { specifier: string; exportName: string; comps: Set<string> }
   >()
   const componentSpecifiers = new Set<string>()
   // Map: stripped sourceFilePath -> all canonical component names defined in that file
+  const dsSourceBasenameToComponentsSet = new Map<string, Set<string>>()
   const dsSourceBasenameToComponents = new Map<string, string[]>()
   // Map: component directory (e.g. `ui/Button` for `ui/Button/Button.tsx`) -> default component name
   const dsComponentDirToDefault = new Map<string, string>()
+  const dsComponentDirToComponentsSet = new Map<string, Set<string>>()
   const dsComponentDirToComponents = new Map<string, string[]>()
 
   for (const item of dsComponentImports) {
     knownDsRoots.add(item.component.split('.')[0])
 
-    if (item.specifier) {
+    if (item.specifier && !item.specifier.startsWith('.')) {
       componentSpecifiers.add(item.specifier)
 
       if (item.exportName) {
@@ -167,54 +171,48 @@ export function createDsIdentityCatalog(options: {
         let entry = exactImportCandidates.get(key)
 
         if (!entry) {
-          entry = { specifier: item.specifier, exportName: item.exportName, comps: [] }
+          entry = { specifier: item.specifier, exportName: item.exportName, comps: new Set() }
           exactImportCandidates.set(key, entry)
         }
 
-        if (!entry.comps.includes(item.component)) {
-          entry.comps.push(item.component)
-        }
+        entry.comps.add(item.component)
       }
     }
 
     if (item.sourceFilePath) {
       const base = stripModuleExt(item.sourceFilePath)
       dsEntryBasenames.add(base)
-      let list = dsSourceBasenameToComponents.get(base)
+      let set = dsSourceBasenameToComponentsSet.get(base)
 
-      if (!list) {
-        list = []
-        dsSourceBasenameToComponents.set(base, list)
+      if (!set) {
+        set = new Set()
+        dsSourceBasenameToComponentsSet.set(base, set)
       }
 
-      if (!list.includes(item.component)) {
-        list.push(item.component)
-      }
+      set.add(item.component)
 
       const parentDir = path.posix.dirname(base)
       const rootName = item.component.split('.')[0]
 
       if (parentDir && parentDir !== '.' && path.posix.basename(parentDir) === rootName) {
         dsComponentDirToDefault.set(parentDir, rootName)
-        let dirList = dsComponentDirToComponents.get(parentDir)
+        let dirSet = dsComponentDirToComponentsSet.get(parentDir)
 
-        if (!dirList) {
-          dirList = []
-          dsComponentDirToComponents.set(parentDir, dirList)
+        if (!dirSet) {
+          dirSet = new Set()
+          dsComponentDirToComponentsSet.set(parentDir, dirSet)
         }
 
-        if (!dirList.includes(item.component)) {
-          dirList.push(item.component)
-        }
+        dirSet.add(item.component)
       }
     }
   }
 
   for (const [key, { specifier, exportName, comps }] of exactImportCandidates) {
-    const sorted = comps.toSorted((a, b) => a.length - b.length || compareCodepoints(a, b))
+    const sorted = [...comps].toSorted((a, b) => a.length - b.length || compareCodepoints(a, b))
 
     if (exportName !== 'default') {
-      if (sorted.includes(exportName) || sorted.every((c) => c.startsWith(`${exportName}.`))) {
+      if (comps.has(exportName) || sorted.every((c) => c.startsWith(`${exportName}.`))) {
         exactComponentImportMap.set(key, exportName)
       } else {
         exactComponentImportMap.set(key, sorted[0])
@@ -223,7 +221,7 @@ export function createDsIdentityCatalog(options: {
       const specBase = path.posix.basename(stripModuleExt(specifier))
       const hasBare = sorted.some((c) => !c.includes('.'))
 
-      if (sorted.includes(specBase)) {
+      if (comps.has(specBase)) {
         exactComponentImportMap.set(key, specBase)
       } else if (!hasBare) {
         const firstRoot = sorted[0].split('.')[0]
@@ -242,21 +240,25 @@ export function createDsIdentityCatalog(options: {
   }
 
   const hasKnownComponentCatalog =
-    knownDsSet.size > 0 || dsSourceBasenameToComponents.size > 0 || dsComponentImports.length > 0
+    knownDsSet.size > 0 || dsSourceBasenameToComponentsSet.size > 0 || dsComponentImports.length > 0
 
   const dsSourceBasenameToDefaultComponent = new Map<string, string>()
 
-  for (const [base, comps] of dsSourceBasenameToComponents) {
-    const sorted = comps.toSorted((a, b) => a.length - b.length || compareCodepoints(a, b))
+  for (const [base, comps] of dsSourceBasenameToComponentsSet) {
+    const sorted = [...comps].toSorted((a, b) => a.length - b.length || compareCodepoints(a, b))
     dsSourceBasenameToComponents.set(base, sorted)
     const baseName = path.posix.basename(base)
     const hasBare = sorted.some((c) => !c.includes('.'))
-    const defaultComp = sorted.includes(baseName)
+    const defaultComp = comps.has(baseName)
       ? baseName
       : !hasBare && sorted.some((c) => c.split('.')[0] === baseName)
         ? baseName
         : sorted[0]
     dsSourceBasenameToDefaultComponent.set(base, defaultComp)
+  }
+
+  for (const [dir, comps] of dsComponentDirToComponentsSet) {
+    dsComponentDirToComponents.set(dir, [...comps])
   }
 
   const normalizedRoots = dsImportRoots.map((r) => ({
@@ -308,14 +310,20 @@ export function createDsIdentityCatalog(options: {
         for (const candidatePosix of candidatePosixList) {
           const clean = stripModuleExt(candidatePosix)
 
-          if (isPathUnderRoot(clean, root) && matchesKnownDsPath(clean)) {
+          if (
+            isPathUnderRoot(clean, root) &&
+            (!hasKnownComponentCatalog || matchesKnownDsPath(clean))
+          ) {
             return true
           }
         }
       } else if (!cleanSpecifier.startsWith('.')) {
         const clean = stripModuleExt(cleanSpecifier)
 
-        if (isPathUnderRoot(clean, root) && matchesKnownDsPath(clean)) {
+        if (
+          isPathUnderRoot(clean, root) &&
+          (!hasKnownComponentCatalog || matchesKnownDsPath(clean))
+        ) {
           return true
         }
       }
@@ -406,11 +414,15 @@ export function createDsIdentityCatalog(options: {
       }
     }
 
-    if (knownDsSet.size > 0) {
-      if (matchedKnownSourceFile && !knownDsSet.has(importedName)) {
-        return undefined
+    if (matchedKnownSourceFile) {
+      if (knownDsSet.size > 0 && knownDsSet.has(importedName)) {
+        return importedName
       }
 
+      return undefined
+    }
+
+    if (knownDsSet.size > 0) {
       if (!knownDsSet.has(importedName) && !knownDsRoots.has(importedName)) {
         return undefined
       }

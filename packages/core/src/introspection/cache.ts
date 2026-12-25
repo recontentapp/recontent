@@ -6,7 +6,7 @@ import { Introspected } from '../snapshot/types.js'
 import { IntrospectionWarning } from './analysis.js'
 
 /** Bumped when the cache shape or introspection output semantics change. */
-const FORMAT = 12
+const FORMAT = 13
 
 type FileStamp = [path: string, mtimeMs: number, size: number]
 
@@ -19,11 +19,15 @@ type CacheFile = {
   directories: FileStamp[]
   /** Referenced doc files that did not exist when cached; creating any of them invalidates the cache. */
   missingFiles?: string[]
+  /** Relative stylesheets imported by project source files (not stamped; CSS edits do not bust TS cache). */
+  styleFiles?: string[]
   introspection: Introspected
   warnings: IntrospectionWarning[]
 }
 
-export type Cached = Pick<CacheFile, 'introspection' | 'warnings'> & { files: string[] }
+export type Cached = Pick<CacheFile, 'introspection' | 'warnings' | 'styleFiles'> & {
+  files: string[]
+}
 
 /** One file per config, so that two configs in the same directory don't evict each other. */
 function cachePath(root: string, configPath: string, suffix = ''): string {
@@ -72,6 +76,7 @@ export function readCache(
           introspection: cache.introspection,
           warnings: cache.warnings,
           files: cache.files.map(([file]) => file),
+          ...(cache.styleFiles?.length ? { styleFiles: cache.styleFiles } : {}),
         }
       : undefined
   } catch {
@@ -88,6 +93,7 @@ export function writeCache(
     files: string[]
     directories: string[]
     missingFiles?: string[]
+    styleFiles?: string[]
   },
   suffix = '',
 ): void {
@@ -107,6 +113,7 @@ export function writeCache(
       files: files as FileStamp[],
       directories: directories as FileStamp[],
       ...(result.missingFiles?.length ? { missingFiles: result.missingFiles } : {}),
+      ...(result.styleFiles?.length ? { styleFiles: result.styleFiles } : {}),
       introspection: result.introspection,
       warnings: result.warnings,
     }

@@ -313,8 +313,8 @@ describe('Baselines, import scanning & import-edge cache', () => {
     expect(applied.activeFindings).toHaveLength(1)
     expect(applied.activeFindings[0].relatedLocations?.[0].sourceLoc).toContain('src/CallerB.tsx')
 
-    // 3. Scoped baseline check on CallerB only must NOT mark CallerA's key stale,
-    //    while scoped check on CallerA after fixing CallerA DOES mark CallerA's key stale.
+    // 3. Scoped baseline checks on cross-file keys require ALL participating files
+    //    (defining file AND every offending caller) to be in scope before marking stale or pruning.
     const scopedOnB = applyBaseline(
       afterReport.findings.filter((f) =>
         f.relatedLocations?.some((r) => r.sourceLoc.startsWith('src/CallerB.tsx')),
@@ -325,10 +325,44 @@ describe('Baselines, import scanning & import-edge cache', () => {
     expect(scopedOnB.staleKeys).toEqual([])
     expect(scopedOnB.activeFindings).toHaveLength(1)
 
-    const scopedOnFixedA = applyBaseline([], baseline, {
-      isInScope: (file) => file === 'src/CallerA.tsx',
+    // Scanning only the defining file or only the caller must NOT falsely mark the cross-file key stale
+    expect(
+      applyBaseline([], baseline, {
+        isInScope: (file) => file === 'src/ErrorBanner.tsx',
+      }).staleKeys,
+    ).toEqual([])
+    expect(
+      applyBaseline([], baseline, {
+        isInScope: (file) => file === 'src/CallerA.tsx',
+      }).staleKeys,
+    ).toEqual([])
+
+    // Scanning both defining file AND caller after fixing marks the key stale
+    const scopedOnFixedBoth = applyBaseline([], baseline, {
+      isInScope: (file) => file === 'src/ErrorBanner.tsx' || file === 'src/CallerA.tsx',
     })
-    expect(scopedOnFixedA.staleKeys).toEqual([keyA])
+    expect(scopedOnFixedBoth.staleKeys).toEqual([keyA])
+
+    // Multi-offender cross-file key requires defining file + all callers to prune
+    const dir = makeTempDir()
+    const multiBaseFile = path.join(dir, 'multi-base.json')
+    const multiKey =
+      'button-stack/single-primary:src/ErrorBanner.tsx:ButtonStack#0[from:src/CallerA.tsx,src/CallerB.tsx]'
+    writeBaseline(multiBaseFile, [multiKey])
+
+    expect(
+      pruneBaseline(multiBaseFile, new Set(), {
+        isInScope: (file) => file === 'src/ErrorBanner.tsx' || file === 'src/CallerA.tsx',
+      }),
+    ).toEqual({ removedCount: 0, remainingCount: 1 })
+    expect(
+      pruneBaseline(multiBaseFile, new Set(), {
+        isInScope: (file) =>
+          file === 'src/ErrorBanner.tsx' ||
+          file === 'src/CallerA.tsx' ||
+          file === 'src/CallerB.tsx',
+      }),
+    ).toEqual({ removedCount: 1, remainingCount: 0 })
   })
 
   test('scanFileImports omits type-only edges and import-edge-cache v5 supports compact entries, warming, and git invalidation', () => {

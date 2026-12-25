@@ -211,4 +211,84 @@ describe('Inline ignore directives', () => {
     expect(res.unusedDirectiveFindings).toHaveLength(1)
     expect(res.unusedDirectiveFindings[0].message).toContain('pat/rule-unused')
   })
+
+  test('applyInlineIgnores falls back to sourceLoc file, extractCssComments supports // comments & urls, and mixed unknown+unused directives report both', () => {
+    // 1. Finding without explicit `file` field falls back to parseSourceLoc(finding.sourceLoc).file
+    const appliedNoFile = applyInlineIgnores({
+      findings: [
+        {
+          id: 'f-no-file',
+          patternId: 'raw-html',
+          patternName: 'Raw HTML',
+          ruleId: 'no-raw-button',
+          severity: 'error',
+          message: 'raw button',
+          sourceLoc: 'src/NoFile.tsx:4:3',
+        },
+      ],
+      directives: [
+        {
+          file: 'src/NoFile.tsx',
+          kind: 'next-line',
+          line: 3,
+          column: 1,
+          targetLine: 4,
+          rules: ['no-raw-button'],
+        },
+      ],
+      reportUnused: 'warning',
+    })
+    expect(appliedNoFile.suppressedCount).toBe(1)
+    expect(appliedNoFile.activeFindings).toHaveLength(0)
+    expect(appliedNoFile.unusedDirectiveFindings).toHaveLength(0)
+
+    // 2. SCSS/Less `//` comments with apostrophes don't swallow following directives, and `url(https://...)` isn't a comment
+    const scss = [
+      "// don't break on apostrophes in line comments",
+      '.bg { background: url(https://example.com/a.png); background-image: url(//cdn.example.com/b.png); }',
+      '// recontent-ignore-next-line token-only',
+      '.a { color: #ff0000; }',
+      '/* recontent-ignore-next-line valid-tokens */',
+      '.b { color: var(--ds-bad); }',
+    ].join('\n')
+    const scssComments = extractCssComments(scss)
+    expect(scssComments).toHaveLength(3)
+    const scssDirectives = parseIgnoreDirectivesFromComments('src/styles.scss', scss, scssComments)
+    expect(scssDirectives).toHaveLength(2)
+    expect(scssDirectives[0]).toMatchObject({
+      kind: 'next-line',
+      line: 3,
+      targetLine: 4,
+      rules: ['token-only'],
+    })
+    expect(scssDirectives[1]).toMatchObject({
+      kind: 'next-line',
+      line: 5,
+      targetLine: 6,
+      rules: ['valid-tokens'],
+    })
+
+    // 3. Directive with both an unknown rule ID and a valid unused rule ID reports BOTH
+    const mixed = applyInlineIgnores({
+      findings: [],
+      directives: [
+        {
+          file: 'src/Mixed.tsx',
+          kind: 'next-line',
+          line: 2,
+          column: 1,
+          targetLine: 3,
+          rules: ['typo-rule', 'no-raw-button'],
+        },
+      ],
+      knownRuleIds: new Set(['no-raw-button', 'raw-html/no-raw-button']),
+      reportUnused: 'error',
+    })
+    expect(mixed.unusedDirectiveFindings).toHaveLength(2)
+    expect(mixed.unusedDirectiveFindings[0].message).toContain('Unknown rule(s)')
+    expect(mixed.unusedDirectiveFindings[0].message).toContain('typo-rule')
+    expect(mixed.unusedDirectiveFindings[1].message).toContain('Unused')
+    expect(mixed.unusedDirectiveFindings[1].message).toContain('no-raw-button')
+    expect(mixed.unusedDirectiveFindings[1].message).not.toContain('typo-rule')
+  })
 })

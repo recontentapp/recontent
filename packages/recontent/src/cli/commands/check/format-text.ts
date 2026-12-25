@@ -713,8 +713,3 @@ export function formatSummaryReport(options: {
 
   return lines.join('\n')
 }
-
-/**
- * RFC 3986 percent-encodes each path segment of a relative POSIX URI (e.g. spaces,
- * Next.js `[id]` brackets) so SARIF `artifactLocation.uri` passes strict schema validation.
- */

@@ -30,10 +30,10 @@ Recontent loads config files with [jiti](https://github.com/unjs/jiti), so TypeS
 
 ### `tokens`
 
-|          |                                                                                    |
-| -------- | ---------------------------------------------------------------------------------- |
-| Type     | `{ ref?: TokenTree; system?: TokenTree; components?: TokenTree }`                  |
-| Required | Yes, unless you configure [`introspection`](#introspection) or [`guides`](#guides) |
+|          |                                                                                                                                     |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Type     | `{ ref?: TokenTree; system?: TokenTree; components?: TokenTree }`                                                                   |
+| Required | Yes, unless you configure [`introspection`](#introspection), [`guides`](#guides), [`patterns`](#patterns), or [`extends`](#extends) |
 
 Pass up to three token layers from [`defineReferenceTokens`, `defineSystemTokens`, and `defineComponentTokens`](/guides/defining-tokens). Every layer is optional.
 
@@ -50,9 +50,9 @@ Recontent walks each tree once:
 |          |                                                                                                                            |
 | -------- | -------------------------------------------------------------------------------------------------------------------------- |
 | Type     | `{ entry: string; importPath: ImportPathConfig; ... } \| { entries: IntrospectionEntry[] \| Record<string, string>; ... }` |
-| Required | Yes, unless you configure [`tokens`](#tokens) or [`guides`](#guides)                                                       |
+| Required | Yes, unless you configure [`tokens`](#tokens), [`guides`](#guides), [`patterns`](#patterns), or [`extends`](#extends)      |
 
-Configures React component introspection so [`recontent inspect`](/cli/inspect) and plugins read component props and transitively referenced project types (interfaces, type aliases, and enums, excluding `node_modules`). `defineConfig` throws when you omit `tokens`, `introspection`, and `guides`.
+Configures React component introspection so [`recontent inspect`](/cli/inspect), [`recontent check`](/cli/check), and plugins read component props and transitively referenced project types (interfaces, type aliases, and enums, excluding `node_modules`). `defineConfig` throws when you omit `tokens`, `introspection`, `guides`, `patterns`, and `extends`.
 
 ```ts
 export default defineConfig({
@@ -66,24 +66,24 @@ export default defineConfig({
 })
 ```
 
-| Field        | Description                                                                                                                                                                                    |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `entry`      | Single-entry shorthand. Barrel file path relative to the config file. Recontent introspects every export resolving to a React component.                                                       |
-| `entries`    | Multi-entry alternative for subpath-exported packages or multi-barrel repos: either `IntrospectionEntry[]` (`{ entry, importPath, exclude? }`) or a `{ [importPath]: entryFile }` map.         |
-| `tsconfig`   | Path to a tsconfig relative to the config file. Defaults to the nearest `tsconfig.json` above the first entry; must include every entry (for solution-style configs, use `tsconfig.app.json`). |
-| `exclude`    | Export names to skip across all entries, such as `"ThemeProvider"` or `"Dialog.Root"`.                                                                                                         |
-| `importPath` | Required with `entry`. Module specifier string (`"@acme/ds"`) or `{ root, prefix }` object describing how consumers import components. See [Import statements](#import-statements) below.      |
+| Field        | Description                                                                                                                                                                                                                                     |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `entry`      | Single-entry shorthand. Barrel file path relative to the config file. Recontent introspects every export resolving to a React component.                                                                                                        |
+| `entries`    | Multi-entry alternative for subpath-exported packages or multi-barrel repos: either `IntrospectionEntry[]` (`{ entry, importPath, exclude? }`) or a `{ [importPath]: entryFile }` map.                                                          |
+| `tsconfig`   | Path to a tsconfig relative to the config file. Defaults to the nearest `tsconfig.json` above the first entry; scopes matching to configured entries while reading ambient `.d.ts` files (for solution-style configs, use `tsconfig.app.json`). |
+| `exclude`    | Export names to skip across all entries, such as `"ThemeProvider"` or `"Dialog.Root"`.                                                                                                                                                          |
+| `importPath` | Required with `entry`. Module specifier string (`"@acme/ds"`) or `{ root, prefix }` object describing how consumers import components. See [Import statements](#import-statements) below.                                                       |
 
 See [Introspecting components](/guides/introspecting-components) for component detection rules, subcomponents, inherited props, generics, warnings, and [when the TypeScript program builds](/guides/introspecting-components#when-it-runs).
 
 #### Cache
 
-Recontent caches introspection results in `.recontent/cache-<hash>.json` next to the config file:
+Recontent caches introspection results in `.recontent/cache-<hash>.json` (full introspection) and `.recontent/cache-<hash>-check.json` (lightweight introspection for `recontent check`) next to the config file. `recontent check --affected` also stores parsed import edges in `.recontent/import-edges.json`.
 
 - `.recontent/` writes its own `.gitignore` unless one already exists, so you need no entry in your root `.gitignore`.
 - Recontent reuses the cache while the Recontent version, TypeScript version, `introspection` config, tsconfig, and all read source or declaration files remain unchanged.
 - Recontent detects new files inside directories of project source files (such as adding `button.ts` next to `button/index.ts`), not in the config directory or dependencies.
-- Pass `--no-cache` to `build`, `inspect`, or `diff` to bypass reading and writing the cache in CI or during debugging.
+- Pass `--no-cache` to `build`, `check`, `inspect`, or `diff` to bypass reading and writing caches in CI or during debugging.
 
 #### Import statements
 
@@ -113,6 +113,24 @@ Components defined outside `root` (such as re-exported library components) omit 
 | Required | No (works standalone without `tokens` or `introspection`)                   |
 
 Directories, Markdown file paths, or glob patterns relative to `recontent.config.ts` containing free-form documentation with optional YAML frontmatter (`id`, `title`, `description`, `category`, `order`, `tags`, `deprecated`). See [Writing guides](/guides/writing-guides).
+
+### `patterns`
+
+|          |                                                 |
+| -------- | ----------------------------------------------- |
+| Type     | `readonly PatternSpec[] \| PatternsConfigInput` |
+| Required | No (works standalone or alongside `extends`)    |
+
+Defines composition patterns, component anatomies, severity `overrides`, `ignorePatterns`, wrapper lists (`transparentComponents`, `unwrapComponents`, `boundaryComponents`), and inlining budgets (`maxInlineDepth`, `maxInlinedNodes`). Use `definePattern`, `definePatterns`, or `createPatternHelpers<typeof DS>()`. See [Defining patterns](/guides/patterns).
+
+### `extends`
+
+|          |          |
+| -------- | -------- |
+| Type     | `string` |
+| Required | No       |
+
+Package name (`"@acme/ds"`) or relative path (`"./vendor/recontent.json"`) pointing to a published snapshot. Recontent merges extended tokens, themes, components, types, guides, and patterns underneath your local config so consuming apps can add rules or severity overrides without copying the design system config.
 
 ### `themes`
 
@@ -242,6 +260,19 @@ TypeScript enforces these rules on `overrides`:
 
 An override path matching no token throws `Theme override at "<path>" does not match an existing token path.`. This runtime check catches invalid paths introduced by type casts.
 
+### definePattern, definePatterns & createPatternHelpers
+
+```ts
+definePattern(input: UntypedPatternInput): PatternSpec
+definePatterns(input: PatternsConfigInput): PatternsConfigInput
+createPatternHelpers<DS>(): {
+  definePattern: /* typed against DS components and props */
+  definePatterns: /* typed against DS component names */
+}
+```
+
+Use `definePattern` to author a single-rule or multi-rule/anatomy `PatternSpec`, and `definePatterns` to pair patterns with `overrides`, `ignorePatterns`, and component wrapper lists. Pass your component barrel module type (`typeof DS`) to `createPatternHelpers<typeof DS>()` for compile-time validation of component names, prop names, and literal prop values. See [Defining patterns](/guides/patterns).
+
 ## Types
 
 ```ts twoslash
@@ -250,4 +281,4 @@ import type { DefineConfigInput } from 'recontent'
 const input: DefineConfigInput = { logLevel: 'debug', plugins: [] }
 ```
 
-Recontent exports `DefineConfigInput`, `DefineThemesInput`, `Config`, `IntrospectionConfigInput`, `GuidesConfigInput`, `LogLevel`, `ThemeOverride`, `ThemeAxis`, `ThemeAxisInput`, `ThemeAxisDefinition`, `ThemeSelection`, `RawToken`, `StampedToken`, `TokenScale`, `TokenGroup`, and `TokenLayer` for programmatic config generation.
+Recontent exports config and token types (`DefineConfigInput`, `DefineThemesInput`, `Config`, `IntrospectionConfigInput`, `GuidesConfigInput`, `LogLevel`, `ThemeOverride`, `ThemeAxis`, `ThemeAxisInput`, `ThemeAxisDefinition`, `ThemeSelection`, `RawToken`, `StampedToken`, `TokenScale`, `TokenGroup`, `TokenLayer`). It also exports pattern types (`PatternsConfigInput`, `PatternSpec`, `PatternNode`, `PatternRule`, `PatternRuleAssertion`, `PatternConfig`, `PatternCategory`, `PatternStatus`, `PatternSeverityOverride`, `NodeSelector`, `PropConstraint`, `RuleCondition`, `AncestorCondition`, `AnatomyMatchDepth`, `ChildMatchDepth`, `InlineStyleProperty`).

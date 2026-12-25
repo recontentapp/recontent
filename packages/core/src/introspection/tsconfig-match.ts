@@ -4,10 +4,22 @@ import path from 'node:path'
 import ts from 'typescript'
 
 const DEFAULT_TS_EXCLUDES = new Set(['node_modules', 'bower_components', 'jspm_packages'])
-const AMBIENT_WALK_PRUNE_DIRS = new Set([...DEFAULT_TS_EXCLUDES, '.git', '.recontent'])
 const DTS_FILE_RE = /\.d\.[cm]?ts$/i
 const AMBIENT_DIRECTIVE_RE =
   /\bdeclare\s+(?:global|module)\b|\bexport\s+as\s+namespace\b|\/\/\/\s*<reference\b/
+
+type CompiledGlob = {
+  regex: RegExp
+  isLiteral: boolean
+}
+
+type CompiledInclude = CompiledGlob & {
+  basePath: string
+  /** Special/dot directory segments explicitly named anywhere in the include pattern. */
+  explicitDirs: Set<string>
+  /** Special/dot directory segments explicitly named after the literal basePath (needed while walking). */
+  walkExplicitDirs: Set<string>
+}
 
 /**
  * Returns true if a `.d.ts` file can contribute ambient/global types or module augmentations
@@ -24,7 +36,7 @@ function isAmbientDeclarationContent(content: string): boolean {
   let depth = 0
   let i = 0
   const len = content.length
-  let atLineStart = true
+  let atStatementStart = true
 
   while (i < len) {
     const ch = content[i]
@@ -45,7 +57,7 @@ function isAmbientDeclarationContent(content: string): boolean {
 
       while (i < len && !(content[i] === '*' && content[i + 1] === '/')) {
         if (content[i] === '\n') {
-          atLineStart = true
+          atStatementStart = true
         }
 
         i++
@@ -69,12 +81,18 @@ function isAmbientDeclarationContent(content: string): boolean {
       }
 
       i++
-      atLineStart = false
+      atStatementStart = false
       continue
     }
 
     if (ch === '\n' || ch === '\r') {
-      atLineStart = true
+      atStatementStart = true
+      i++
+      continue
+    }
+
+    if (ch === ';' && depth === 0) {
+      atStatementStart = true
       i++
       continue
     }
@@ -86,7 +104,7 @@ function isAmbientDeclarationContent(content: string): boolean {
 
     if (ch === '{') {
       depth++
-      atLineStart = false
+      atStatementStart = false
       i++
       continue
     }
@@ -96,12 +114,12 @@ function isAmbientDeclarationContent(content: string): boolean {
         depth--
       }
 
-      atLineStart = false
+      atStatementStart = depth === 0
       i++
       continue
     }
 
-    if (depth === 0 && atLineStart) {
+    if (depth === 0 && atStatementStart) {
       if (content.startsWith('export', i) && !/[A-Za-z0-9_$]/.test(content[i + 6] ?? '')) {
         return false
       }
@@ -120,7 +138,7 @@ function isAmbientDeclarationContent(content: string): boolean {
       }
     }
 
-    atLineStart = false
+    atStatementStart = false
     i++
   }
 
@@ -145,7 +163,105 @@ function literalBasePathForInclude(posixRoot: string, rawPattern: string): strin
 
   const base = prefixSegments.join('/')
 
-  return base === '' ? '/' : base
+  if (base === '') {
+    return '/'
+  }
+
+  return /^[A-Za-z]:$/.test(base) ? `${base}/` : base
+}
+
+function isSpecialOrDotDir(seg: string): boolean {
+  return DEFAULT_TS_EXCLUDES.has(seg) || (seg.startsWith('.') && seg !== '.' && seg !== '..')
+}
+
+function compileIncludeMatcher(
+  rootDir: string,
+  posixRoot: string,
+  rawPattern: string,
+  caseSensitive: boolean,
+): CompiledInclude {
+  const compiled = compileTsConfigGlob(rootDir, rawPattern, caseSensitive, 'include')
+  const basePath = literalBasePathForInclude(posixRoot, rawPattern)
+  const explicitDirs = new Set<string>()
+  const walkExplicitDirs = new Set<string>()
+  const normalizedRaw = toPosixPath(rawPattern)
+  let sawGlob = false
+
+  for (const rawSeg of normalizedRaw.split('/')) {
+    if (rawSeg.includes('*') || rawSeg.includes('?')) {
+      sawGlob = true
+      continue
+    }
+
+    const seg = caseSensitive ? rawSeg : rawSeg.toLowerCase()
+
+    if (isSpecialOrDotDir(seg)) {
+      explicitDirs.add(seg)
+
+      if (sawGlob) {
+        walkExplicitDirs.add(seg)
+      }
+    }
+  }
+
+  return { ...compiled, basePath, explicitDirs, walkExplicitDirs }
+}
+
+function matchesIncludeMatcher(
+  matcher: CompiledInclude,
+  posix: string,
+  segments: readonly string[],
+  matchesExtension: boolean,
+): boolean {
+  if (!matcher.isLiteral && !matchesExtension) {
+    return false
+  }
+
+  if (!matcher.regex.test(posix)) {
+    return false
+  }
+
+  for (const seg of segments) {
+    if (DEFAULT_TS_EXCLUDES.has(seg) && !matcher.explicitDirs.has(seg)) {
+      return false
+    }
+  }
+
+  return true
+}
+
+function isWalkCoveredBy(
+  childBase: string,
+  childWalkDirs: ReadonlySet<string>,
+  parentBase: string,
+  parentWalkDirs: ReadonlySet<string>,
+  caseSensitive: boolean,
+): boolean {
+  const cmpChild = caseSensitive ? childBase : childBase.toLowerCase()
+  const cmpParent = caseSensitive ? parentBase : parentBase.toLowerCase()
+  const parentPrefix = cmpParent.endsWith('/') ? cmpParent : `${cmpParent}/`
+
+  if (cmpChild !== cmpParent && !cmpChild.startsWith(parentPrefix)) {
+    return false
+  }
+
+  for (const dir of childWalkDirs) {
+    if (!parentWalkDirs.has(dir)) {
+      return false
+    }
+  }
+
+  if (cmpChild !== cmpParent) {
+    const rel = cmpChild.slice(parentPrefix.length)
+
+    for (const seg of rel.split('/')) {
+      if (seg && isSpecialOrDotDir(seg) && !parentWalkDirs.has(seg)) {
+        return false
+      }
+    }
+  }
+
+  return true
 }
 
 /**
@@ -153,41 +269,14 @@ function literalBasePathForInclude(posixRoot: string, rawPattern: string): strin
  * without scanning non-declaration source files or descending into excluded directories.
  */
 function collectAmbientDeclarationFiles(
-  rootDir: string,
-  excludes: readonly string[] | undefined,
-  includes: readonly string[] | undefined,
+  cmpRoot: string,
+  includeMatchers: readonly CompiledInclude[],
+  excludeMatchers: readonly CompiledGlob[],
   caseSensitive: boolean,
 ): string[] {
-  const includeList = includes && includes.length > 0 ? includes : ['**/*']
-  const includeMatchers = includeList.map((pat) =>
-    compileTsConfigGlob(rootDir, pat, caseSensitive, 'include'),
-  )
-  const excludeMatchers = (excludes ?? []).map((pat) =>
-    compileTsConfigGlob(rootDir, pat, caseSensitive, 'exclude'),
-  )
-  const explicitSpecialDirs = new Set<string>()
-
-  for (const pat of includeList) {
-    for (const rawSeg of toPosixPath(pat).split('/')) {
-      const seg = caseSensitive ? rawSeg : rawSeg.toLowerCase()
-
-      if (AMBIENT_WALK_PRUNE_DIRS.has(seg)) {
-        explicitSpecialDirs.add(seg)
-      }
-    }
-  }
-
-  const posixRoot = toPosixPath(path.resolve(rootDir)).replace(/\/+$/, '')
-  const cmpRoot = caseSensitive ? posixRoot : posixRoot.toLowerCase()
-  const rawBases = new Set<string>()
-
-  for (const pat of includeList) {
-    rawBases.add(literalBasePathForInclude(posixRoot, pat))
-  }
-
   const results: string[] = []
   const seenFiles = new Set<string>()
-  const visitedRealDirs = new Set<string>()
+  const visitedByAllowKey = new Map<string, Set<string>>()
 
   function checkFile(nativeFilePath: string): void {
     const resolved = path.resolve(nativeFilePath)
@@ -202,17 +291,11 @@ function collectAmbientDeclarationFiles(
     const cmpPosix = caseSensitive ? posix : posix.toLowerCase()
     const segments = segmentsAfterCommonAncestor(cmpRoot, cmpPosix)
 
-    for (const seg of segments) {
-      if (DEFAULT_TS_EXCLUDES.has(seg) && !explicitSpecialDirs.has(seg)) {
-        return
-      }
-    }
-
     if (excludeMatchers.some((m) => m.regex.test(posix))) {
       return
     }
 
-    if (!includeMatchers.some((m) => m.regex.test(posix))) {
+    if (!includeMatchers.some((m) => matchesIncludeMatcher(m, posix, segments, true))) {
       return
     }
 
@@ -227,15 +310,12 @@ function collectAmbientDeclarationFiles(
     }
   }
 
-  function walkDir(dirPath: string): void {
-    let realDir: string
-
-    try {
-      realDir = fs.realpathSync(dirPath)
-    } catch {
-      return
-    }
-
+  function walkDir(
+    dirPath: string,
+    realDir: string,
+    walkExplicitDirs: ReadonlySet<string>,
+    visitedRealDirs: Set<string>,
+  ): void {
     const dirKey = caseSensitive ? realDir : realDir.toLowerCase()
 
     if (visitedRealDirs.has(dirKey)) {
@@ -255,25 +335,54 @@ function collectAmbientDeclarationFiles(
     for (const entry of dirEntries) {
       const fullPath = path.join(dirPath, entry.name)
 
-      if (entry.isDirectory() || entry.isSymbolicLink()) {
+      if (entry.isDirectory()) {
         const seg = caseSensitive ? entry.name : entry.name.toLowerCase()
 
-        if (AMBIENT_WALK_PRUNE_DIRS.has(seg) && !explicitSpecialDirs.has(seg)) {
+        if (isSpecialOrDotDir(seg) && !walkExplicitDirs.has(seg)) {
           continue
         }
 
-        const isDir = entry.isDirectory()
-          ? true
-          : Boolean(fs.statSync(fullPath, { throwIfNoEntry: false })?.isDirectory())
+        const posixDir = toPosixPath(path.resolve(fullPath))
 
-        if (isDir) {
+        if (excludeMatchers.some((m) => m.regex.test(posixDir))) {
+          continue
+        }
+
+        walkDir(fullPath, path.join(realDir, entry.name), walkExplicitDirs, visitedRealDirs)
+      } else if (entry.isSymbolicLink()) {
+        const seg = caseSensitive ? entry.name : entry.name.toLowerCase()
+        const isPrunedName = isSpecialOrDotDir(seg) && !walkExplicitDirs.has(seg)
+
+        if (isPrunedName && !DTS_FILE_RE.test(entry.name)) {
+          continue
+        }
+
+        const stat = fs.statSync(fullPath, { throwIfNoEntry: false })
+
+        if (!stat) {
+          continue
+        }
+
+        if (stat.isDirectory()) {
+          if (isPrunedName) {
+            continue
+          }
+
           const posixDir = toPosixPath(path.resolve(fullPath))
 
           if (excludeMatchers.some((m) => m.regex.test(posixDir))) {
             continue
           }
 
-          walkDir(fullPath)
+          let targetRealDir: string
+
+          try {
+            targetRealDir = fs.realpathSync(fullPath)
+          } catch {
+            continue
+          }
+
+          walkDir(fullPath, targetRealDir, walkExplicitDirs, visitedRealDirs)
         } else if (DTS_FILE_RE.test(entry.name)) {
           checkFile(fullPath)
         }
@@ -283,11 +392,15 @@ function collectAmbientDeclarationFiles(
     }
   }
 
-  // Deduplicate nested walk roots so parent dirs aren't re-walked for child patterns.
-  const sortedBases = [...rawBases].toSorted((a, b) => a.length - b.length)
-  const walkDirs: string[] = []
+  // Deduplicate nested walk roots only when the parent walk covers the child's path
+  // and special/dot-directory permissions.
+  const sortedIncludes = [...includeMatchers].toSorted(
+    (a, b) => a.basePath.length - b.basePath.length,
+  )
+  const walkRoots: { base: string; walkExplicitDirs: ReadonlySet<string> }[] = []
 
-  for (const base of sortedBases) {
+  for (const matcher of sortedIncludes) {
+    const base = matcher.basePath
     const stat = fs.statSync(base, { throwIfNoEntry: false })
 
     if (!stat) {
@@ -297,16 +410,40 @@ function collectAmbientDeclarationFiles(
     if (stat.isFile()) {
       checkFile(base)
     } else if (stat.isDirectory()) {
-      const normalizedBase = base.endsWith('/') ? base : `${base}/`
+      const covered = walkRoots.some((existing) =>
+        isWalkCoveredBy(
+          base,
+          matcher.walkExplicitDirs,
+          existing.base,
+          existing.walkExplicitDirs,
+          caseSensitive,
+        ),
+      )
 
-      if (!walkDirs.some((d) => normalizedBase.startsWith(d.endsWith('/') ? d : `${d}/`))) {
-        walkDirs.push(base)
+      if (!covered) {
+        walkRoots.push({ base, walkExplicitDirs: matcher.walkExplicitDirs })
       }
     }
   }
 
-  for (const dir of walkDirs) {
-    walkDir(dir)
+  for (const { base, walkExplicitDirs } of walkRoots) {
+    const allowKey = walkExplicitDirs.size === 0 ? '' : [...walkExplicitDirs].toSorted().join('\0')
+    let visitedRealDirs = visitedByAllowKey.get(allowKey)
+
+    if (!visitedRealDirs) {
+      visitedRealDirs = new Set()
+      visitedByAllowKey.set(allowKey, visitedRealDirs)
+    }
+
+    let rootRealDir: string
+
+    try {
+      rootRealDir = fs.realpathSync(base)
+    } catch {
+      continue
+    }
+
+    walkDir(base, rootRealDir, walkExplicitDirs, visitedRealDirs)
   }
 
   return results
@@ -329,14 +466,16 @@ export function compileTsConfigGlob(
   rawPattern: string,
   caseSensitive: boolean,
   mode: 'include' | 'exclude',
-): { regex: RegExp; isLiteral: boolean } {
+): CompiledGlob {
   const posixRoot = toPosixPath(path.resolve(rootDir)).replace(/\/+$/, '')
   const normalizedRaw = toPosixPath(rawPattern)
-  const hadTrailingSlash = normalizedRaw.endsWith('/')
+  const rawTrimmed = normalizedRaw.replace(/\/+$/, '')
+  const rawLastSeg = rawTrimmed.slice(rawTrimmed.lastIndexOf('/') + 1)
   const joined = isAbsolutePosixOrWin(normalizedRaw)
     ? path.posix.normalize(normalizedRaw)
     : path.posix.normalize(`${posixRoot}/${normalizedRaw}`)
-  const clean = joined.length > 1 ? joined.replace(/\/+$/, '') : joined
+  const isRoot = joined === '/' || /^[A-Za-z]:\/$/.test(joined)
+  const clean = isRoot ? joined : joined.replace(/\/+$/, '')
   const hasGlob = clean.includes('*') || clean.includes('?')
 
   let out = '^'
@@ -345,42 +484,56 @@ export function compileTsConfigGlob(
     const ch = clean[i]
 
     if (ch === '*') {
-      if (clean[i + 1] === '*') {
-        const atSegmentStart = i === 0 || clean[i - 1] === '/'
+      const atSegmentStart = i === 0 || clean[i - 1] === '/'
 
+      if (clean[i + 1] === '*') {
         if (atSegmentStart && clean[i + 2] === '/') {
-          out += '(?:.*/)?'
+          out += mode === 'exclude' ? '(?:.*/)?' : '(?:[^/.][^/]*/)*'
           i += 2
+        } else if (atSegmentStart && i + 2 === clean.length) {
+          out += mode === 'exclude' ? '.*' : '(?:[^/.][^/]*(?:/[^/.][^/]*)*)?'
+          i += 1
         } else {
-          out += '.*'
+          out += mode === 'exclude' ? '.*' : atSegmentStart ? '(?!\\.)[^/]*' : '[^/]*'
           i += 1
         }
+      } else if (mode === 'exclude') {
+        out += '[^/]*'
+      } else if (atSegmentStart) {
+        const atSegmentEnd = i + 1 === clean.length || clean[i + 1] === '/'
+        out += atSegmentEnd ? '[^/.][^/]*' : '(?!\\.)[^/]*'
       } else {
         out += '[^/]*'
       }
     } else if (ch === '?') {
-      out += '[^/]'
+      const atSegmentStart = i === 0 || clean[i - 1] === '/'
+      out += mode === 'exclude' ? '[^/]' : atSegmentStart ? '[^/.]' : '[^/]'
     } else {
       out += escapeRegexChar(ch)
     }
   }
 
-  // TypeScript treats directory-like patterns (e.g. `.`, `src`, `src/*/`) as matching everything
-  // underneath them; in `include`, a trailing `*` (`src/*`) matches only direct files in `src/`,
-  // whereas in `exclude` (`packages/*`) it excludes subtrees as well.
+  // TypeScript treats directory-like patterns (e.g. `.`, `src`, `src/`) as matching everything
+  // underneath them; in `include`, a trailing single-segment wildcard (`src/*`, `src/*/`,
+  // `packages/*.ui`) does not expand to a `**` subtree, whereas `exclude` matches subtrees too.
   const lastSeg = clean.slice(clean.lastIndexOf('/') + 1)
-  const looksLikeFilePattern =
-    !hadTrailingSlash && lastSeg.includes('.') && lastSeg !== '.' && lastSeg !== '..'
-  const isTrailingSingleSegWildcard =
-    !hadTrailingSlash && (lastSeg.includes('*') || lastSeg.includes('?')) && !lastSeg.includes('**')
+  const isDotDirRef = rawLastSeg === '.' || rawLastSeg === '..'
+  const looksLikeFilePattern = !isDotDirRef && lastSeg.includes('.')
+  const isTrailingSingleSegWildcard = /[*?]/.test(lastSeg) && !lastSeg.includes('**')
   const matchesSubtree =
     mode === 'exclude' ||
-    hadTrailingSlash ||
+    isDotDirRef ||
     (!looksLikeFilePattern && !isTrailingSingleSegWildcard) ||
-    (!hasGlob && Boolean(fs.statSync(clean, { throwIfNoEntry: false })?.isDirectory()))
+    (!hasGlob &&
+      !isTrailingSingleSegWildcard &&
+      Boolean(fs.statSync(clean, { throwIfNoEntry: false })?.isDirectory()))
 
   if (matchesSubtree && !clean.endsWith('**')) {
-    out += clean === '/' ? '.*' : '(?:/.*)?'
+    if (mode === 'exclude') {
+      out += isRoot ? '.*' : '(?:/.*)?'
+    } else {
+      out += isRoot ? '(?:[^/.][^/]*(?:/[^/.][^/]*)*)?' : '(?:/[^/.][^/]*)*'
+    }
   }
 
   out += '$'
@@ -431,38 +584,27 @@ export function createScopedParseConfigHost(
     fileExists: ts.sys.fileExists,
     readFile: ts.sys.readFile,
     readDirectory(rootDir, extensions, excludes, includes) {
+      const posixRoot = toPosixPath(path.resolve(rootDir)).replace(/\/+$/, '')
+      const cmpRoot = caseSensitive ? posixRoot : posixRoot.toLowerCase()
+      const includeList = includes && includes.length > 0 ? includes : ['**/*']
+      const includeMatchers = includeList.map((pat) =>
+        compileIncludeMatcher(rootDir, posixRoot, pat, caseSensitive),
+      )
+      const excludeMatchers = (excludes ?? []).map((pat) =>
+        compileTsConfigGlob(rootDir, pat, caseSensitive, 'exclude'),
+      )
+
       if (ambientFilesOut) {
         for (const file of collectAmbientDeclarationFiles(
-          rootDir,
-          excludes,
-          includes,
+          cmpRoot,
+          includeMatchers,
+          excludeMatchers,
           caseSensitive,
         )) {
           ambientFilesOut.add(file)
         }
       }
 
-      const includeList = includes && includes.length > 0 ? includes : ['**/*']
-      const includeMatchers = includeList.map((pat) =>
-        compileTsConfigGlob(rootDir, pat, caseSensitive, 'include'),
-      )
-      const excludeMatchers = (excludes ?? []).map((pat) =>
-        compileTsConfigGlob(rootDir, pat, caseSensitive, 'exclude'),
-      )
-      const explicitSpecialDirs = new Set<string>()
-
-      for (const pat of includeList) {
-        for (const rawSeg of toPosixPath(pat).split('/')) {
-          const seg = caseSensitive ? rawSeg : rawSeg.toLowerCase()
-
-          if (DEFAULT_TS_EXCLUDES.has(seg)) {
-            explicitSpecialDirs.add(seg)
-          }
-        }
-      }
-
-      const posixRoot = toPosixPath(path.resolve(rootDir)).replace(/\/+$/, '')
-      const cmpRoot = caseSensitive ? posixRoot : posixRoot.toLowerCase()
       const normalizedExtensions =
         extensions && extensions.length > 0
           ? extensions.map((ext) => (caseSensitive ? ext : ext.toLowerCase()))
@@ -473,12 +615,6 @@ export function createScopedParseConfigHost(
           const cmpPosix = caseSensitive ? posix : posix.toLowerCase()
           const segments = segmentsAfterCommonAncestor(cmpRoot, cmpPosix)
 
-          for (const seg of segments) {
-            if (DEFAULT_TS_EXCLUDES.has(seg) && !explicitSpecialDirs.has(seg)) {
-              return false
-            }
-          }
-
           if (excludeMatchers.some((m) => m.regex.test(posix))) {
             return false
           }
@@ -486,8 +622,8 @@ export function createScopedParseConfigHost(
           const matchesExtension =
             !normalizedExtensions || normalizedExtensions.some((ext) => cmpPosix.endsWith(ext))
 
-          return includeMatchers.some(
-            (m) => m.regex.test(posix) && (m.isLiteral || matchesExtension),
+          return includeMatchers.some((m) =>
+            matchesIncludeMatcher(m, posix, segments, matchesExtension),
           )
         })
         .map((e) => e.raw)

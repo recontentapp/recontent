@@ -1,3 +1,4 @@
+import { type GuideInfo, sortGuides } from '../guides/model.js'
 import { type ComponentInfo, type TypeInfo } from '../introspection/model.js'
 import {
   type PatternConfig,
@@ -6,7 +7,8 @@ import {
   compareCodepoints,
   sortPatterns,
 } from '../patterns/spec/model.js'
-import { Snapshot } from './types.js'
+import { type DocToken, type SnapshotThemeAxis } from './doc-token.js'
+import { numericCompare, type Snapshot } from './types.js'
 
 function mergeNamedRecords<T>(
   base: readonly T[] | undefined,
@@ -187,13 +189,92 @@ export function mergeExtendedPatterns(
   }
 }
 
+function mergeTokens(extended: readonly DocToken[], local: readonly DocToken[]): DocToken[] {
+  if (local.length === 0) {
+    return [...extended]
+  }
+
+  if (extended.length === 0) {
+    return [...local]
+  }
+
+  const byPath = new Map<string, DocToken>()
+
+  for (const token of extended) {
+    byPath.set(token.path, token)
+  }
+
+  for (const token of local) {
+    byPath.set(token.path, token)
+  }
+
+  return [...byPath.values()].toSorted((a, b) => numericCompare(a.path, b.path))
+}
+
+function mergeThemeAxes(
+  extended: readonly SnapshotThemeAxis[],
+  local: readonly SnapshotThemeAxis[],
+): SnapshotThemeAxis[] {
+  if (local.length === 0) {
+    return extended.map((axis) => ({ ...axis, contexts: [...axis.contexts] }))
+  }
+
+  if (extended.length === 0) {
+    return local.map((axis) => ({ ...axis, contexts: [...axis.contexts] }))
+  }
+
+  const byName = new Map<string, SnapshotThemeAxis>()
+
+  for (const axis of extended) {
+    byName.set(axis.name, { ...axis, contexts: [...axis.contexts] })
+  }
+
+  for (const axis of local) {
+    const prev = byName.get(axis.name)
+
+    if (prev) {
+      const description = axis.description ?? prev.description
+      byName.set(axis.name, {
+        name: axis.name,
+        default: axis.default,
+        ...(description !== undefined ? { description } : {}),
+        contexts: unionStringArrays(prev.contexts, axis.contexts) ?? [],
+      })
+    } else {
+      byName.set(axis.name, { ...axis, contexts: [...axis.contexts] })
+    }
+  }
+
+  return [...byName.values()]
+}
+
+function mergeGuides(
+  extended: readonly GuideInfo[] | undefined,
+  local: readonly GuideInfo[] | undefined,
+): GuideInfo[] | undefined {
+  if (extended === undefined && local === undefined) {
+    return undefined
+  }
+
+  const byId = new Map<string, GuideInfo>()
+
+  for (const guide of extended ?? []) {
+    byId.set(guide.id, guide)
+  }
+
+  for (const guide of local ?? []) {
+    byId.set(guide.id, guide)
+  }
+
+  return sortGuides([...byId.values()])
+}
+
 /** Merges a local project snapshot on top of an extended DS snapshot. */
 export function mergeExtendedSnapshot(
   local: Snapshot,
   extended: Snapshot,
   localPatterns?: ResolvedPatterns,
 ): Snapshot {
-  const hasLocalTokens = local.tokens.length > 0
   const hasLocalThemes = local.themes.length > 0
   const hasAnyPatterns =
     extended.patterns !== undefined ||
@@ -228,21 +309,23 @@ export function mergeExtendedSnapshot(
     mergedComponents !== undefined
       ? (mergeNamedRecords<TypeInfo>(extended.types, local.types, (t) => t.id) ?? [])
       : undefined
+  const mergedNotes = unionStringArrays(extended.notes, local.notes)
+  const mergedGuides = mergeGuides(extended.guides, local.guides)
 
   return {
     schemaVersion: local.schemaVersion,
     kind: 'snapshot',
-    themes: hasLocalThemes ? local.themes : extended.themes,
-    tokens: hasLocalTokens ? local.tokens : extended.tokens,
+    themes: mergeThemeAxes(extended.themes, local.themes),
+    tokens: mergeTokens(extended.tokens, local.tokens),
     ...(effectiveThemeUsage ? { themeUsage: effectiveThemeUsage } : {}),
-    ...((local.notes ?? extended.notes) ? { notes: local.notes ?? extended.notes } : {}),
+    ...(mergedNotes ? { notes: mergedNotes } : {}),
     ...(mergedComponents !== undefined
       ? {
           components: mergedComponents,
           types: mergedTypes ?? [],
         }
       : {}),
-    ...((local.guides ?? extended.guides) ? { guides: local.guides ?? extended.guides } : {}),
+    ...(mergedGuides !== undefined ? { guides: mergedGuides } : {}),
     ...(mergedPatterns
       ? {
           patterns: mergedPatterns.patterns,

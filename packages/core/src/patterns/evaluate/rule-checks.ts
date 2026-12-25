@@ -52,9 +52,12 @@ import {
   findSemanticSiblingsContext,
   hasUnknownSubtree,
   projectSemanticListFlat,
+  projectSemanticListFlatWithDynamic,
 } from './tree-queries.js'
 
 const CSS_FILE_EXT_RE = /\.(?:css|scss|sass|less|pcss|styl)$/i
+const DEFAULT_VALID_TOKENS_MESSAGE =
+  'CSS custom property references must use valid, non-deprecated design system tokens.'
 
 function findMatchingSiblingEntry(
   ctx: EvalContext,
@@ -67,7 +70,14 @@ function findMatchingSiblingEntry(
   }
 
   for (const branch of entry.branches) {
-    const flat = projectSemanticListFlat(branch, ctx.transparentComponents, ctx.transparentHtmlTags)
+    const flat = projectSemanticListFlat(
+      branch,
+      ctx.transparentComponents,
+      ctx.transparentHtmlTags,
+      false,
+      ctx.unwrapMatcher,
+      match,
+    )
 
     if (flat.length === 0) {
       continue
@@ -97,6 +107,150 @@ function findMatchingSiblingEntry(
   }
 
   return undefined
+}
+
+function findPossibleAdjacentMatch(
+  ctx: EvalContext,
+  items: readonly CompositionNode[],
+  startIdx: number,
+  step: 1 | -1,
+  match: CompiledSelector,
+): { found?: CompositionNode; canBeEmpty: boolean } {
+  for (let i = startIdx; i >= 0 && i < items.length; i += step) {
+    const item = items[i]
+
+    if (item.kind !== 'branch') {
+      if (matchesCompiledSelector(item, match)) {
+        return { found: item, canBeEmpty: false }
+      }
+
+      return { canBeEmpty: false }
+    }
+
+    if (item.branches.length === 0) {
+      continue
+    }
+
+    let branchCanBeEmpty = false
+
+    for (let b = 0; b < item.branches.length; b++) {
+      const flat = projectSemanticListFlat(
+        item.branches[b],
+        ctx.transparentComponents,
+        ctx.transparentHtmlTags,
+        false,
+        ctx.unwrapMatcher,
+        match,
+      )
+
+      if (flat.length === 0) {
+        branchCanBeEmpty = true
+        continue
+      }
+
+      const sub = findPossibleAdjacentMatch(
+        ctx,
+        flat,
+        step === 1 ? 0 : flat.length - 1,
+        step,
+        match,
+      )
+
+      if (sub.found) {
+        return { found: sub.found, canBeEmpty: false }
+      }
+
+      if (sub.canBeEmpty) {
+        branchCanBeEmpty = true
+      }
+    }
+
+    if (!branchCanBeEmpty) {
+      return { canBeEmpty: false }
+    }
+  }
+
+  return { canBeEmpty: true }
+}
+
+function checkGuaranteedAdjacent(
+  ctx: EvalContext,
+  items: readonly CompositionNode[],
+  startIdx: number,
+  step: 1 | -1,
+  match: CompiledSelector,
+  onEmpty: () => { matched: boolean; hasUnknown: boolean },
+): { matched: boolean; hasUnknown: boolean } {
+  for (let i = startIdx; i >= 0 && i < items.length; i += step) {
+    const item = items[i]
+
+    if (item.kind !== 'branch') {
+      if (matchesCompiledSelector(item, match)) {
+        return { matched: true, hasUnknown: false }
+      }
+
+      if (item.kind === 'custom' && item.opaque === true) {
+        return { matched: false, hasUnknown: true }
+      }
+
+      return { matched: false, hasUnknown: false }
+    }
+
+    if (item.branches.length === 0) {
+      continue
+    }
+
+    let remainderCache: { matched: boolean; hasUnknown: boolean } | undefined
+
+    function nextOnEmpty(): { matched: boolean; hasUnknown: boolean } {
+      if (remainderCache === undefined) {
+        remainderCache = checkGuaranteedAdjacent(ctx, items, i + step, step, match, onEmpty)
+      }
+
+      return remainderCache
+    }
+
+    let anyUnknown = false
+
+    for (let b = 0; b < item.branches.length; b++) {
+      const { nodes: flat, hasDynamic } = projectSemanticListFlatWithDynamic(
+        item.branches[b],
+        ctx.transparentComponents,
+        ctx.transparentHtmlTags,
+        false,
+        ctx.unwrapMatcher,
+        match,
+      )
+
+      let branchRes: { matched: boolean; hasUnknown: boolean }
+
+      if (flat.length === 0) {
+        branchRes = hasDynamic ? { matched: false, hasUnknown: true } : nextOnEmpty()
+      } else {
+        branchRes = checkGuaranteedAdjacent(
+          ctx,
+          flat,
+          step === 1 ? 0 : flat.length - 1,
+          step,
+          match,
+          hasDynamic ? () => ({ matched: false, hasUnknown: true }) : nextOnEmpty,
+        )
+      }
+
+      if (!branchRes.matched) {
+        if (branchRes.hasUnknown) {
+          anyUnknown = true
+          continue
+        }
+
+        return { matched: false, hasUnknown: false }
+      }
+    }
+
+    return anyUnknown ? { matched: false, hasUnknown: true } : { matched: true, hasUnknown: false }
+  }
+
+  return onEmpty()
 }
 
 function collectSiblingContextFiles(
@@ -241,15 +395,17 @@ export function checkUniquePropInList(
   propName: string,
   upwardCallerDependent: boolean,
   downwardCallerDependent: boolean,
+  scopeNode?: CompositionNode,
 ): boolean {
   const match = compiled.match!
   const stopAt = compiled.stopAt
   const whenSelector = compiled.when
   const includeNestedScopes =
     compiled.rule.assert.kind === 'uniqueProp' ? compiled.rule.assert.includeNestedScopes : false
+  const scopeFile = scopeNode ? extractFileFromSourceLoc(scopeNode.sourceLoc) : undefined
   const visitedSharedSubtrees = new WeakMap<
     readonly CompositionNode[],
-    Set<string | number | boolean>
+    Map<string | number | boolean, CompositionNode>
   >()
   let emitted = false
 
@@ -257,7 +413,7 @@ export function checkUniquePropInList(
     nodes: readonly CompositionNode[],
     seen: Map<string | number | boolean, CompositionNode>,
     relPath: string[],
-    collector?: Set<string | number | boolean>,
+    collector?: Map<string | number | boolean, CompositionNode>,
   ): void {
     const ordinals = new Map<string, number>()
 
@@ -266,6 +422,14 @@ export function checkUniquePropInList(
       const label = pathSegmentLabel(child)
       const ord = ordinals.get(label) ?? 0
       ordinals.set(label, ord + 1)
+
+      const skipCount = child.slotSkipCallSites
+        ? Math.min(child.slotSkipCallSites, ctx.callSiteStack.length)
+        : 0
+      const skippedCallSites =
+        skipCount > 0
+          ? ctx.callSiteStack.splice(ctx.callSiteStack.length - skipCount, skipCount)
+          : undefined
 
       if (child.kind === 'branch') {
         const unionFromBranches = new Map<string | number | boolean, CompositionNode>()
@@ -288,10 +452,18 @@ export function checkUniquePropInList(
           seen.set(k, v)
         }
 
+        if (skippedCallSites) {
+          ctx.callSiteStack.push(...skippedCallSites)
+        }
+
         continue
       }
 
       if (stopAt && matchesCompiledSelector(child, stopAt)) {
+        if (skippedCallSites) {
+          ctx.callSiteStack.push(...skippedCallSites)
+        }
+
         continue
       }
 
@@ -304,7 +476,7 @@ export function checkUniquePropInList(
         if (cachedVals !== undefined) {
           let hasOverlap = false
 
-          for (const v of cachedVals) {
+          for (const v of cachedVals.keys()) {
             if (seen.has(v)) {
               hasOverlap = true
               break
@@ -312,9 +484,16 @@ export function checkUniquePropInList(
           }
 
           if (!hasOverlap) {
-            for (const v of cachedVals) {
-              seen.set(v, child)
-              collector?.add(v)
+            for (const [v, firstNode] of cachedVals) {
+              seen.set(v, firstNode)
+
+              if (collector && !collector.has(v)) {
+                collector.set(v, firstNode)
+              }
+            }
+
+            if (skippedCallSites) {
+              ctx.callSiteStack.push(...skippedCallSites)
             }
 
             continue
@@ -334,7 +513,9 @@ export function checkUniquePropInList(
           child.props && Object.hasOwn(child.props, propName) ? child.props[propName] : undefined
 
         if (val !== undefined) {
-          collector?.add(val)
+          if (collector && !collector.has(val)) {
+            collector.set(val, child)
+          }
 
           if (seen.has(val)) {
             const firstNode = seen.get(val)
@@ -347,6 +528,41 @@ export function checkUniquePropInList(
                 ]
               : undefined
 
+            const childFile = extractFileFromSourceLoc(child.sourceLoc)
+            const firstFile = firstNode ? extractFileFromSourceLoc(firstNode.sourceLoc) : undefined
+            const hasExternalScope =
+              scopeFile !== undefined && childFile !== undefined && scopeFile !== childFile
+
+            let extraContextFiles: string[] | undefined
+
+            if (ctx.callerContextFilesOut) {
+              const ctxSet = new Set<string>()
+
+              if (scopeFile) {
+                ctxSet.add(scopeFile)
+              }
+
+              if (firstFile) {
+                ctxSet.add(firstFile)
+              }
+
+              if (firstNode?.kind === 'custom' && firstNode.inlinedFile) {
+                ctxSet.add(firstNode.inlinedFile)
+              }
+
+              for (let c = 0; c < ctx.callSiteStack.length; c++) {
+                const hopFile = extractFileFromSourceLoc(ctx.callSiteStack[c])
+
+                if (hopFile) {
+                  ctxSet.add(hopFile)
+                }
+              }
+
+              if (ctxSet.size > 0) {
+                extraContextFiles = [...ctxSet]
+              }
+            }
+
             emitted = true
             pushFinding(ctx, {
               pattern: compiled.pattern,
@@ -357,8 +573,8 @@ export function checkUniquePropInList(
               node: child,
               siblingOrdinal: ord,
               elementLevel: false,
-              hasExternalCondition: Boolean(compiled.condition),
-              upwardCallerDependent,
+              hasExternalCondition: Boolean(compiled.condition) || hasExternalScope,
+              upwardCallerDependent: upwardCallerDependent || ctx.callSiteStack.length > 0,
               downwardCallerDependent,
               placeholders: { prop: propName, value: val },
               propViolation: {
@@ -369,6 +585,7 @@ export function checkUniquePropInList(
               },
               extraPathSegments: relPath,
               ...(relatedLocations ? { relatedLocations } : {}),
+              ...(extraContextFiles ? { extraContextFiles } : {}),
             })
           } else {
             seen.set(val, child)
@@ -377,27 +594,44 @@ export function checkUniquePropInList(
       }
 
       if (!isBoundary && !isNestedScope && child.children.length > 0) {
+        const pushedCallSite =
+          child.kind === 'custom' && child.inlined === true && Boolean(child.sourceLoc)
+
+        if (pushedCallSite) {
+          ctx.callSiteStack.push(child.sourceLoc!)
+        }
+
         const shouldCacheShared =
           child.kind === 'custom' &&
           child.shared === true &&
           !visitedSharedSubtrees.has(child.children)
 
         if (shouldCacheShared) {
-          const ownVals = new Set<string | number | boolean>()
+          const ownVals = new Map<string | number | boolean, CompositionNode>()
           walk(child.children, seen, relPath, ownVals)
           visitedSharedSubtrees.set(child.children, ownVals)
 
           if (collector) {
-            for (const v of ownVals) {
-              collector.add(v)
+            for (const [v, firstNode] of ownVals) {
+              if (!collector.has(v)) {
+                collector.set(v, firstNode)
+              }
             }
           }
         } else {
           walk(child.children, seen, relPath, collector)
         }
+
+        if (pushedCallSite) {
+          ctx.callSiteStack.pop()
+        }
       }
 
       relPath.pop()
+
+      if (skippedCallSites) {
+        ctx.callSiteStack.push(...skippedCallSites)
+      }
     }
   }
 
@@ -894,8 +1128,11 @@ export function evaluateRuleOnNode(
         roots: ctx.roots,
         rootsByFile: ctx.rootsByFile,
         activeBranches: ctx.activeBranches,
+        activeChildIndices: ctx.activeChildIndices,
         transparentComponents: ctx.transparentComponents,
         transparentHtmlTags: ctx.transparentHtmlTags,
+        unwrapMatcher: ctx.unwrapMatcher,
+        stopUnwrapMatch: compiled.match,
       })
 
       if (targetIndex === -1) {
@@ -903,13 +1140,50 @@ export function evaluateRuleOnNode(
       }
 
       let matchedSibling: CompositionNode | undefined
+      let requiresMatched = false
+      let adjacentUnknown = false
 
       if (assertion.adjacent) {
-        const prev = targetIndex > 0 ? siblings[targetIndex - 1] : undefined
-        const next = targetIndex + 1 < siblings.length ? siblings[targetIndex + 1] : undefined
-        matchedSibling =
-          (prev && findMatchingSiblingEntry(ctx, prev, compiled.match!, 'last')) ||
-          (next && findMatchingSiblingEntry(ctx, next, compiled.match!, 'first'))
+        if (assertion.kind === 'forbidsSibling') {
+          const leftRes =
+            targetIndex > 0
+              ? findPossibleAdjacentMatch(ctx, siblings, targetIndex - 1, -1, compiled.match!)
+              : undefined
+          const rightRes =
+            !leftRes?.found && targetIndex + 1 < siblings.length
+              ? findPossibleAdjacentMatch(ctx, siblings, targetIndex + 1, 1, compiled.match!)
+              : undefined
+          matchedSibling = leftRes?.found ?? rightRes?.found
+        } else {
+          function noFallback() {
+            return { matched: false, hasUnknown: false }
+          }
+
+          const leftRes =
+            targetIndex > 0
+              ? checkGuaranteedAdjacent(
+                  ctx,
+                  siblings,
+                  targetIndex - 1,
+                  -1,
+                  compiled.match!,
+                  noFallback,
+                )
+              : { matched: false, hasUnknown: false }
+          const rightRes =
+            !leftRes.matched && targetIndex + 1 < siblings.length
+              ? checkGuaranteedAdjacent(
+                  ctx,
+                  siblings,
+                  targetIndex + 1,
+                  1,
+                  compiled.match!,
+                  noFallback,
+                )
+              : { matched: false, hasUnknown: false }
+          requiresMatched = leftRes.matched || rightRes.matched
+          adjacentUnknown = leftRes.hasUnknown || rightRes.hasUnknown
+        }
       } else {
         for (let i = 0; i < siblings.length; i++) {
           if (i === targetIndex) {
@@ -920,17 +1194,18 @@ export function evaluateRuleOnNode(
 
           if (found) {
             matchedSibling = found
+            requiresMatched = true
             break
           }
         }
       }
 
-      if (assertion.kind === 'requiresSibling' && !matchedSibling) {
+      if (assertion.kind === 'requiresSibling' && !requiresMatched) {
         const unknownOuter =
           hasUnknownParentBoundary(ctx, node, 'semantic') ||
           (!hasClosedParent && (ctx.unknownAncestorDepth > 0 || isPartialRootTopLevel(ctx, node)))
 
-        if (hasDynamicSiblingContainer || hasOpaqueSibling || unknownOuter) {
+        if (hasDynamicSiblingContainer || hasOpaqueSibling || adjacentUnknown || unknownOuter) {
           skipped = true
 
           if (isNodeInMetricsScope(ctx, node)) {
@@ -992,6 +1267,7 @@ export function evaluateRuleOnNode(
           assertion.prop,
           upwardCallerDependent,
           downwardCallerDependent,
+          node,
         )
       ) {
         emitted = true
@@ -1184,12 +1460,17 @@ export function evaluateRuleOnNode(
           context: styleContext,
         })
 
+        const hasCustomMessage =
+          rule.message.trim().length > 0 && rule.message !== DEFAULT_VALID_TOKENS_MESSAGE
+
         if (result.status === 'unknown') {
           const didYouMean =
             result.suggestions.length > 0
               ? ` Did you mean ${result.suggestions.map((s) => `"${s}"`).join(', ')}?`
               : ''
-          const message = `Unknown design system token "${ref.name}".${didYouMean}`
+          const message = hasCustomMessage
+            ? rule.message.replaceAll(/\{(token|var)\}/g, ref.name)
+            : `Unknown design system token "${ref.name}".${didYouMean}`
           const suggestion =
             result.suggestions.length > 0
               ? `Replace with ${result.suggestions[0]}.`
@@ -1215,7 +1496,9 @@ export function evaluateRuleOnNode(
           })
         } else if (result.status === 'deprecated') {
           const reasonSuffix = result.reason ? `: ${result.reason}` : '.'
-          const message = `Deprecated design system token "${ref.name}" (${result.token.path})${reasonSuffix}`
+          const message = hasCustomMessage
+            ? rule.message.replaceAll(/\{(token|var)\}/g, ref.name)
+            : `Deprecated design system token "${ref.name}" (${result.token.path})${reasonSuffix}`
           const suggestion = result.replacement
             ? `Use ${result.replacement.syntax} (${result.replacement.token.path}) instead.`
             : rule.suggestion

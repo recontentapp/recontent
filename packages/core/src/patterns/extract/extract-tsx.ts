@@ -1,4 +1,4 @@
-import { parseSync } from 'oxc-parser'
+import { type ParseResult, parseSync } from 'oxc-parser'
 
 import {
   extractCssComments,
@@ -23,7 +23,11 @@ import {
   type DsComponentImport,
   type DsImportRoot,
 } from './resolve-imports.js'
-import { type FileImportScan, isLazyNonJsxModule, scanFileImports } from './scan-imports.js'
+import {
+  type FileImportScan,
+  isLazyNonJsxModule,
+  scanFileImportsWithParse,
+} from './scan-imports.js'
 
 export type { ExtractionDiagnostics } from './ir-types.js'
 
@@ -92,6 +96,7 @@ export type ExtractCompositionTreeOptions = {
 
 const DEFAULT_MAX_INLINE_DEPTH = 8
 const DEFAULT_MAX_INLINED_NODES = 1_000_000
+const MAX_RETAINED_PREPARSED = 64
 
 export type ExtractionResult = {
   tree: CompositionNode[]
@@ -189,6 +194,8 @@ export function extractCompositionFromFiles(
   const roots: CompositionNode[] = []
   const fileIndices = new Map<string, FileIndex>()
   const scanCache = new Map<string, FileImportScan | null>()
+  const preparsedFiles = new Map<string, { code: string; parsed: ParseResult }>()
+  const recordedScanFiles = new Set<string>()
 
   function readModuleSource(relPosix: string): string | undefined {
     if (files) {
@@ -206,7 +213,7 @@ export function extractCompositionFromFiles(
     return undefined
   }
 
-  function getImportScan(filePath: string): FileImportScan | undefined {
+  function getImportScan(filePath: string, retainBarrel = false): FileImportScan | undefined {
     const cached = scanCache.get(filePath)
 
     if (cached !== undefined) {
@@ -214,15 +221,38 @@ export function extractCompositionFromFiles(
     }
 
     let scan: FileImportScan | undefined
+    const isCold = !getFileImportScan || Boolean(shouldRecordScan?.(filePath))
 
-    if (getFileImportScan) {
-      scan = getFileImportScan(filePath)
-    } else {
+    if (isCold) {
       const code = readModuleSource(filePath)
 
       if (code !== undefined) {
-        scan = scanFileImports(filePath, code)
+        const res = scanFileImportsWithParse(filePath, code)
+        scan = res.scan
+
+        if (onFileScan && (!shouldRecordScan || shouldRecordScan(filePath))) {
+          onFileScan(filePath, scan)
+          recordedScanFiles.add(filePath)
+        }
+
+        if (res.parsed) {
+          const shouldRetain =
+            (retainBarrel && scan.isBarrel) ||
+            (affectedSeeds !== undefined &&
+              (!isLazyNonJsxModule(filePath) || scan.isBarrel) &&
+              (affectedSeeds.has(filePath) ||
+                scan.isBarrel ||
+                preparsedFiles.size < MAX_RETAINED_PREPARSED))
+
+          if (shouldRetain) {
+            preparsedFiles.set(filePath, { code, parsed: res.parsed })
+          }
+        }
+      } else if (getFileImportScan) {
+        scan = getFileImportScan(filePath)
       }
+    } else if (getFileImportScan) {
+      scan = getFileImportScan(filePath)
     }
 
     scanCache.set(filePath, scan ?? null)
@@ -235,7 +265,7 @@ export function extractCompositionFromFiles(
       return false
     }
 
-    return getImportScan(relPosix)?.isBarrel ?? false
+    return getImportScan(relPosix, true)?.isBarrel ?? false
   }
 
   // 0. When `affectedSeeds` is set, compute the candidate reverse+forward import closure via a
@@ -416,7 +446,13 @@ export function extractCompositionFromFiles(
       continue
     }
 
-    const code = readModuleSource(filePath)
+    const preparsed = preparsedFiles.get(filePath)
+
+    if (preparsed) {
+      preparsedFiles.delete(filePath)
+    }
+
+    const code = preparsed ? preparsed.code : readModuleSource(filePath)
 
     if (code === undefined) {
       continue
@@ -448,7 +484,11 @@ export function extractCompositionFromFiles(
 
     if (/\.(?:tsx|jsx|ts|js|mts|mjs)$/i.test(filePath)) {
       const recordScanForFile =
-        onFileScan && (!shouldRecordScan || shouldRecordScan(filePath)) ? onFileScan : undefined
+        onFileScan &&
+        !recordedScanFiles.has(filePath) &&
+        (!shouldRecordScan || shouldRecordScan(filePath))
+          ? onFileScan
+          : undefined
       const compiled = compileFile({
         filePath,
         code,
@@ -461,6 +501,7 @@ export function extractCompositionFromFiles(
         transparentHtmlTags,
         knownDsSet,
         allowBareKnownComponents,
+        ...(preparsed ? { preparsed: preparsed.parsed } : {}),
         ...(recordScanForFile ? { onFileScan: recordScanForFile } : {}),
       })
 
@@ -473,14 +514,24 @@ export function extractCompositionFromFiles(
 
   for (let i = 0; i < lazyBarrelQueue.length; i++) {
     const barrelPath = lazyBarrelQueue[i]
-    const code = readModuleSource(barrelPath)
+    const preparsed = preparsedFiles.get(barrelPath)
+
+    if (preparsed) {
+      preparsedFiles.delete(barrelPath)
+    }
+
+    const code = preparsed ? preparsed.code : readModuleSource(barrelPath)
 
     if (code === undefined) {
       continue
     }
 
     const recordScanForBarrel =
-      onFileScan && (!shouldRecordScan || shouldRecordScan(barrelPath)) ? onFileScan : undefined
+      onFileScan &&
+      !recordedScanFiles.has(barrelPath) &&
+      (!shouldRecordScan || shouldRecordScan(barrelPath))
+        ? onFileScan
+        : undefined
     const compiled = compileFile({
       filePath: barrelPath,
       code,
@@ -494,6 +545,7 @@ export function extractCompositionFromFiles(
       knownDsSet,
       allowBareKnownComponents,
       isLazyBarrel: true,
+      ...(preparsed ? { preparsed: preparsed.parsed } : {}),
       ...(recordScanForBarrel ? { onFileScan: recordScanForBarrel } : {}),
     })
 
@@ -502,6 +554,8 @@ export function extractCompositionFromFiles(
       directives.push(...compiled.directives)
     }
   }
+
+  preparsedFiles.clear()
 
   const { evaluatedDefs, cutOffDefs, unconsumedRoots, instantiateIrList, evalDefAsRoot, getStats } =
     createIrInstantiator({

@@ -5,7 +5,7 @@ description: 'Compare your tokens and components against a previous revision and
 
 # Catching breaking changes
 
-`recontent diff` compares your working tree's tokens against an earlier git revision and reports every change. Use it in pull requests to review token updates and block breaking removals or renames. When your config file sets [`introspection`](/config#introspection), `diff` also compares component props and referenced types.
+`recontent diff` compares your working tree's tokens against an earlier git revision and reports every change. Use it in pull requests to review token updates and block breaking removals or renames. When your config file sets [`introspection`](/config#introspection), `diff` compares component props and referenced types. When your config sets [`patterns`](/config#patterns) or [`extends`](/config#extends), `diff` also compares composition patterns, anatomies, and rules.
 
 ```bash
 recontent diff main
@@ -75,6 +75,23 @@ A change to a component or referenced type counts as **breaking** when consumer 
 
 Recontent treats any unclassifiable prop type change as breaking. It ignores descriptions, line numbers, formatting, and file moves (unless `importPath` uses `{ root, prefix }` and the move changes the `import` statement). Types appear in the diff only while component props reference them, so removing the last referencing prop reports the type as removed.
 
+### Patterns
+
+A pattern change counts as **breaking** when previously passing consumer code can start failing `recontent check`:
+
+| Change                                                                         | Breaking |
+| ------------------------------------------------------------------------------ | -------- |
+| Adding a pattern with any `error` rule, anatomy, or `anatomy-owned` check      | Yes      |
+| Adding a new `error` rule to an existing pattern                               | Yes      |
+| Escalating a rule, anatomy, or `anatomy-owned` severity to `error`             | Yes      |
+| Modifying the selector, condition, assertion, or scope of an `error` rule      | Yes      |
+| Modifying an anatomy tree whose anatomy or `anatomy-owned` severity is `error` | Yes      |
+| Removing a pattern or rule, or lowering severity below `error`                 | No       |
+| Adding or editing `warning` or `info` rules or descriptive anatomies           | No       |
+| Changing pattern metadata (`status`, `description`, `message`, `suggestion`)   | No       |
+
+`diff` resolves `extends` and `patternConfig.overrides` at both revisions before classifying severity changes.
+
 ## Failing a build
 
 Pass `--fail-on-breaking` to exit with code `1` when `diff` finds any breaking change:
@@ -142,4 +159,4 @@ Pass `--format json` to print a single JSON document instead of markdown:
 recontent diff main --format json
 ```
 
-The JSON object contains `config`, `rev`, `breaking`, `counts`, and the nested `tokens` (including theme changes), `components`, and `types` diffs. See the [`diff` reference](/cli/diff#output) for the exact schema.
+The JSON object contains `config`, `rev`, `breaking`, `counts`, and the nested `tokens` (including theme changes), `components`, `types`, and `patterns` diffs. See the [`diff` reference](/cli/diff#output) for the exact schema.

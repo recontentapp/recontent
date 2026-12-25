@@ -1,6 +1,7 @@
 export {
   CHECK_FAIL_ON,
   CHECK_FORMATS,
+  CHECK_SCHEMA_VERSION,
   emitCheckError,
   formatCheckErrorJson,
   formatRuleCountLabel,

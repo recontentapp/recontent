@@ -945,4 +945,132 @@ describe('Pattern anatomy enforcement & ownership', () => {
       ),
     ).toBe(true)
   })
+
+  test('default anatomy slots ignore opaque propSlot children when checking missing required slots', () => {
+    const modalPattern = definePattern({
+      id: 'modal-prop-slot',
+      anatomy: {
+        component: 'Modal',
+        severity: 'error',
+        children: [
+          { slot: 'header', component: 'Modal.Header', cardinality: '1' },
+          { slot: 'body', component: 'Modal.Body', cardinality: '1' },
+        ],
+      },
+    })
+
+    const tree = extractCompositionTreeFromTsx({
+      files: {
+        'App.tsx': `
+          import { Modal } from 'design-system'
+          import { ExternalIcon } from 'external-icons'
+          export function App() {
+            return (
+              <Modal icon={<ExternalIcon />}>
+                <Modal.Header />
+              </Modal>
+            )
+          }
+        `,
+      },
+      dsSpecifiers: ['design-system'],
+    })
+
+    const report = evaluatePatterns({ tree, patterns: [modalPattern] })
+    expect(report.findings).toHaveLength(1)
+    expect(report.findings[0].message).toContain('Modal.Body')
+    expect(report.skippedUnknownChecks).toBeUndefined()
+  })
+
+  test('strictSlots does not flag children of matched depth:immediate transparent slots (all-immediate and mixed)', () => {
+    const allImmediatePattern = definePattern({
+      id: 'tooltip-immediate-strict',
+      anatomy: {
+        component: 'Tooltip.Trigger',
+        severity: 'error',
+        strictSlots: true,
+        children: [{ htmlTag: 'span', depth: 'immediate', cardinality: '1' }],
+      },
+    })
+
+    const mixedPattern = definePattern({
+      id: 'card-mixed-strict',
+      anatomy: {
+        component: 'Card',
+        severity: 'error',
+        strictSlots: true,
+        children: [
+          { htmlTag: 'span', depth: 'immediate', cardinality: '0..1' },
+          { component: 'Card.Body', depth: 'semantic', cardinality: '1' },
+        ],
+      },
+    })
+
+    const tree = extractCompositionTreeFromTsx({
+      files: {
+        'Valid.tsx': `
+          import { Tooltip, Card, Button, Icon } from 'design-system'
+          export function Valid() {
+            return (
+              <>
+                <Tooltip.Trigger>
+                  <span><Button>Hover</Button></span>
+                </Tooltip.Trigger>
+                <Card>
+                  <span><Icon /></span>
+                  <div><Card.Body /></div>
+                </Card>
+              </>
+            )
+          }
+        `,
+        'Invalid.tsx': `
+          import { Tooltip, Card, Button, Badge } from 'design-system'
+          export function Invalid() {
+            return (
+              <>
+                <Tooltip.Trigger>
+                  <div><Button>Bad wrapper</Button></div>
+                </Tooltip.Trigger>
+                <Card>
+                  <span><Button /></span>
+                  <Card.Body />
+                  <Badge />
+                </Card>
+              </>
+            )
+          }
+        `,
+      },
+      dsSpecifiers: ['design-system'],
+    })
+
+    const report = evaluatePatterns({ tree, patterns: [allImmediatePattern, mixedPattern] })
+    expect(report.findings.filter((f) => f.file === 'Valid.tsx')).toHaveLength(0)
+
+    const invalid = report.findings.filter((f) => f.file === 'Invalid.tsx')
+    // Tooltip.Trigger flags missing <span> and unexpected <div> (NOT Button)
+    expect(
+      invalid.some(
+        (f) =>
+          f.patternId === 'tooltip-immediate-strict' &&
+          f.message.includes('unexpected slot(s): div'),
+      ),
+    ).toBe(true)
+    expect(
+      invalid.some(
+        (f) => f.patternId === 'tooltip-immediate-strict' && f.message.includes('Button'),
+      ),
+    ).toBe(false)
+    // Card flags unexpected Badge (NOT Button inside matched immediate <span>)
+    expect(
+      invalid.some(
+        (f) =>
+          f.patternId === 'card-mixed-strict' && f.message.includes('unexpected slot(s): Badge'),
+      ),
+    ).toBe(true)
+    expect(
+      invalid.some((f) => f.patternId === 'card-mixed-strict' && f.message.includes('Button')),
+    ).toBe(false)
+  })
 })

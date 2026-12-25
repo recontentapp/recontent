@@ -10,7 +10,7 @@ import {
 
 import { plural } from '../../utils/format.js'
 import { CheckOptions } from './affected-scope.js'
-import { emitCheckError } from './format.js'
+import { CHECK_SCHEMA_VERSION, emitCheckError } from './format.js'
 
 export function runBaselineMutation(params: {
   options: CheckOptions & { version?: string }
@@ -74,7 +74,16 @@ export function runBaselineMutation(params: {
 
       if (options.format === 'json') {
         process.stdout.write(
-          `${JSON.stringify({ kind: 'baseline-written', baseline: options.writeBaseline, count: written }, null, 2)}\n`,
+          `${JSON.stringify(
+            {
+              schemaVersion: CHECK_SCHEMA_VERSION,
+              kind: 'baseline-written',
+              baseline: options.writeBaseline,
+              count: written,
+            },
+            null,
+            2,
+          )}\n`,
         )
       } else {
         process.stdout.write(`${note}\n`)
@@ -123,6 +132,7 @@ export function runBaselineMutation(params: {
         process.stdout.write(
           `${JSON.stringify(
             {
+              schemaVersion: CHECK_SCHEMA_VERSION,
               kind: 'baseline-pruned',
               baseline: options.pruneBaseline,
               removedCount,

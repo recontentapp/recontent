@@ -178,7 +178,7 @@ Exit codes: 0 clean, 1 violations or pattern validation errors, 2 usage/config/p
         }
 
         let reportUnused: 'off' | 'warning' | 'error' | undefined
-        let targetPaths = paths
+        const recoveredPaths: string[] = []
 
         if (options.reportUnusedIgnoreDirectives !== undefined) {
           const raw =
@@ -196,7 +196,7 @@ Exit codes: 0 clean, 1 violations or pattern validation errors, 2 usage/config/p
           ) {
             // Commander parses optional `[level]` greedily and can consume a following positional path.
             reportUnused = 'warning'
-            targetPaths = [raw, ...paths]
+            recoveredPaths.push(raw)
           } else {
             emitCheckError(
               options.format,
@@ -223,11 +223,13 @@ Exit codes: 0 clean, 1 violations or pattern validation errors, 2 usage/config/p
           ) {
             // Commander parses optional `[git-ref]` greedily and can consume a following positional path.
             affected = 'HEAD'
-            targetPaths = [raw, ...targetPaths]
+            recoveredPaths.push(raw)
           } else {
             affected = raw
           }
         }
+
+        const targetPaths = [...recoveredPaths, ...paths]
 
         const explicitConfig = cli.getGlobalOptions().config !== undefined
 

@@ -140,11 +140,21 @@ function referencesOfType(
     type.types.forEach(next)
   }
 
-  if (
-    type.flags & ts.TypeFlags.Object &&
-    (type as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference
-  ) {
-    checker.getTypeArguments(type as ts.TypeReference).forEach(next)
+  if (type.flags & ts.TypeFlags.Object) {
+    const objectFlags = (type as ts.ObjectType).objectFlags
+
+    if (objectFlags & ts.ObjectFlags.Reference) {
+      checker.getTypeArguments(type as ts.TypeReference).forEach(next)
+    }
+
+    if (
+      objectFlags & ts.ObjectFlags.Anonymous &&
+      !((type.symbol?.flags ?? 0) & ts.SymbolFlags.Module)
+    ) {
+      for (const prop of checker.getPropertiesOfType(type)) {
+        next(checker.getTypeOfSymbol(prop))
+      }
+    }
   }
 
   for (const signature of type.getCallSignatures()) {

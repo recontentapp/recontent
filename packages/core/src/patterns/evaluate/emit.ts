@@ -61,6 +61,7 @@ export function pushFinding(
     ruleId,
     severity,
     node,
+    siblingOrdinal,
     elementLevel,
     hasExternalCondition = false,
     upwardCallerDependent = false,
@@ -150,6 +151,7 @@ export function pushFinding(
   const selfContained = !elementLevel && !hasExternalCondition && allRelatedInSameFile
 
   let slotCallerLocKey: string | undefined
+  let precomputedSlotFiles: Set<string> | undefined
 
   if (
     !elementLevel &&
@@ -166,6 +168,7 @@ export function pushFinding(
       slotCallerScope,
     )
     slotFiles.delete(file)
+    precomputedSlotFiles = slotFiles
 
     if (slotFiles.size > 0 && maxCallerHops > 0) {
       for (const sf of slotFiles) {
@@ -182,30 +185,16 @@ export function pushFinding(
     crossFileOffenderFileSet.size > 0
       ? [...crossFileOffenderFileSet].toSorted(compareCodepoints)
       : []
+  const originCrossFile = crossFileOffenderFiles.length > 0
   const offenderGroupSuffix =
     crossFileRelatedLocs.length > 0
       ? `|offenders:${[...new Set(crossFileRelatedLocs)].toSorted(compareCodepoints).join(',')}`
       : slotCallerLocKey !== undefined
         ? `|slotCaller:${slotCallerLocKey}`
         : ''
-  const offenderBaselineSuffix =
-    crossFileOffenderFiles.length > 0
-      ? `[from:${crossFileOffenderFiles.map(encodeBaselineOffenderFile).join(',')}]`
-      : ''
-
-  const baseFingerprintRuleId =
-    ruleId === 'anatomy' ? `${ruleId}|${params.message}` : subKey ? `${ruleId}|${subKey}` : ruleId
-  const label = nodeLabel(node)
-  const contentHash = computeNodeContentHash(node)
-  const baseNodeKey = contentHash ? `${label}[${contentHash}]` : label
-  const isCssStyleNode = node.kind === 'html' && node.tag === 'style'
-  const tagKey = !isCssStyleNode && subKey ? `${baseNodeKey}[${subKey}]` : baseNodeKey
-  const pathKey =
-    ruleId === 'anatomy'
-      ? `${baseNodeKey}[${sha256Hex(params.message).slice(0, 8)}]`
-      : subKey
-        ? `${baseNodeKey}[${subKey}]`
-        : baseNodeKey
+  const offenderBaselineSuffix = originCrossFile
+    ? `[from:${crossFileOffenderFiles.map(encodeBaselineOffenderFile).join(',')}]`
+    : ''
 
   const baseContextualGroupKey =
     !elementLevel && sourceLoc
@@ -219,13 +208,31 @@ export function pushFinding(
     ? `${baseContextualGroupKey}${offenderGroupSuffix}`
     : undefined
 
-  const replaySeed: CrossFileReplaySeed | undefined = offendingLookup
-    ? {
-        ...(baseContextualGroupKey ? { baseGroupKey: baseContextualGroupKey } : {}),
-        baseFingerprintRuleId,
-        basePathKey: pathKey,
-      }
-    : undefined
+  const baseFingerprintRuleId =
+    ruleId === 'anatomy' ? `${ruleId}|${params.message}` : subKey ? `${ruleId}|${subKey}` : ruleId
+
+  function computeNodeKeys(): { tagKey: string; pathKey: string } {
+    const label = nodeLabel(node)
+    let contentHash = ctx.nodeContentHashCache.get(node)
+
+    if (contentHash === undefined) {
+      contentHash = computeNodeContentHash(node)
+      ctx.nodeContentHashCache.set(node, contentHash)
+    }
+
+    const baseNodeKey = contentHash ? `${label}[${contentHash}]` : label
+    const isCssStyleNode =
+      node.kind === 'html' && node.tag === 'style' && node.styleSignature !== undefined
+    const tagKey = !isCssStyleNode && subKey ? `${baseNodeKey}[${subKey}]` : baseNodeKey
+    const pathKey =
+      ruleId === 'anatomy'
+        ? `${baseNodeKey}[${sha256Hex(params.message).slice(0, 8)}]`
+        : subKey
+          ? `${baseNodeKey}[${subKey}]`
+          : baseNodeKey
+
+    return { tagKey, pathKey }
+  }
 
   if (contextualGroupKey) {
     const existing = ctx.contextualFindingsByKey.get(contextualGroupKey)
@@ -249,11 +256,29 @@ export function pushFinding(
         downwardCallerDependent,
         slotCallerScope,
         extraContextFiles,
+        precomputedSlotFiles,
       )
 
       const topFrame = ctx.frameStack.at(-1)
 
       if (topFrame) {
+        let existingSeed = offendingLookup ? ctx.replaySeedsByFinding.get(existing) : undefined
+
+        if (
+          offendingLookup &&
+          !existingSeed &&
+          offendingLookup.ancestorIdx < topFrame.ancestorBaseDepth
+        ) {
+          const { pathKey } = computeNodeKeys()
+          existingSeed = {
+            ...(baseContextualGroupKey ? { baseGroupKey: baseContextualGroupKey } : {}),
+            baseFingerprintRuleId,
+            basePathKey: pathKey,
+            ...(hasExternalCondition ? { hasExternalCondition: true } : {}),
+          }
+          ctx.replaySeedsByFinding.set(existing, existingSeed)
+        }
+
         recordFrameRef(
           topFrame,
           existing,
@@ -261,8 +286,9 @@ export function pushFinding(
           effectivePathSegments.slice(topFrame.pathBaseDepth),
           upwardCallerDependent,
           offendingLookup,
-          replaySeed,
+          existingSeed,
           selfContained,
+          originCrossFile,
         )
       }
 
@@ -270,15 +296,31 @@ export function pushFinding(
     }
   }
 
+  const { tagKey, pathKey } = computeNodeKeys()
+  const replaySeed: CrossFileReplaySeed | undefined = offendingLookup
+    ? {
+        ...(baseContextualGroupKey ? { baseGroupKey: baseContextualGroupKey } : {}),
+        baseFingerprintRuleId,
+        basePathKey: pathKey,
+        ...(hasExternalCondition ? { hasExternalCondition: true } : {}),
+      }
+    : undefined
+
   const fingerprintRuleId = `${baseFingerprintRuleId}${offenderBaselineSuffix}`
   const fingerprintKey = elementLevel ? tagKey : pathKey
+  const effectiveFingerprintPath = sourceLoc
+    ? fingerprintKey
+    : structuralPath
+      ? `${structuralPath}|${fingerprintKey}`
+      : fingerprintKey
+  const effectiveSiblingOrdinal = sourceLoc ? 0 : siblingOrdinal
 
   let id = computeFindingFingerprint({
     patternId: pattern.id,
     ruleId: fingerprintRuleId,
     file,
-    structuralPath: fingerprintKey,
-    siblingOrdinal: 0,
+    structuralPath: effectiveFingerprintPath,
+    siblingOrdinal: effectiveSiblingOrdinal,
   })
 
   if (ctx.seenFingerprints.has(id)) {
@@ -293,8 +335,8 @@ export function pushFinding(
         patternId: pattern.id,
         ruleId: `${fingerprintRuleId}#${collision}`,
         file,
-        structuralPath: fingerprintKey,
-        siblingOrdinal: 0,
+        structuralPath: effectiveFingerprintPath,
+        siblingOrdinal: effectiveSiblingOrdinal,
       })
       collision += 1
     }
@@ -398,7 +440,12 @@ export function pushFinding(
     downwardCallerDependent,
     slotCallerScope,
     extraContextFiles,
+    precomputedSlotFiles,
   )
+
+  if (replaySeed) {
+    ctx.replaySeedsByFinding.set(finding, replaySeed)
+  }
 
   if (elementLocKey) {
     ctx.seenElementFindings.set(elementLocKey, finding)
@@ -421,6 +468,7 @@ export function pushFinding(
         offendingLookup,
         replaySeed,
         selfContained,
+        originCrossFile,
       )
     }
   }

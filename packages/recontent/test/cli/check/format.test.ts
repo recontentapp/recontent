@@ -242,7 +242,11 @@ describe('check formatters & path helpers', () => {
     expect(anatomyOnlySummary).toContain('1 pattern, 1 anatomy rule')
 
     const errJson = JSON.parse(formatCheckErrorJson('bad flag'))
-    expect(errJson).toEqual({ kind: 'error', errors: [{ message: 'bad flag' }] })
+    expect(errJson).toEqual({
+      schemaVersion: '1',
+      kind: 'error',
+      errors: [{ message: 'bad flag' }],
+    })
 
     const findingWithRelated: ConformanceFinding = {
       ...sampleFinding,

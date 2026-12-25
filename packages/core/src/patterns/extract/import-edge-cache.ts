@@ -25,7 +25,7 @@ type SerializedFileScanEntry =
       size: number,
       flags: number,
       specIds: number[],
-      importedSymbols?: SymbolIdPair[],
+      importedSymbols?: SymbolIdPair[] | null,
       barrelReexports?: SymbolIdPair[],
     ]
 
@@ -69,10 +69,57 @@ function safeRealpath(p: string): string {
   }
 }
 
-function anchorPathspec(gitRoot: string, realAnchorRoot: string): string[] {
-  const relAnchor = toPosix(path.relative(gitRoot, realAnchorRoot))
+function anchorRelativeToGitRoot(realGitRoot: string, realAnchorRoot: string): string | undefined {
+  const relAnchor = toPosix(path.relative(realGitRoot, realAnchorRoot))
 
-  return relAnchor && relAnchor !== '.' && !relAnchor.startsWith('../') ? [relAnchor] : []
+  if (relAnchor === '' || relAnchor === '.') {
+    return ''
+  }
+
+  if (relAnchor.startsWith('../') || relAnchor === '..' || path.isAbsolute(relAnchor)) {
+    return undefined
+  }
+
+  return relAnchor
+}
+
+function addGitEntriesRelativeToAnchor(
+  out: Set<string>,
+  rawNullDelimited: string,
+  gitRoot: string,
+  realAnchorRoot: string,
+  relAnchor: string,
+): void {
+  if (!rawNullDelimited) {
+    return
+  }
+
+  const prefix = relAnchor ? `${relAnchor}/` : ''
+  const prefixLen = prefix.length
+  let start = 0
+  const len = rawNullDelimited.length
+
+  while (start < len) {
+    let end = rawNullDelimited.indexOf('\0', start)
+
+    if (end === -1) {
+      end = len
+    }
+
+    if (end > start) {
+      const entry = rawNullDelimited.slice(start, end)
+
+      if (prefixLen === 0) {
+        out.add(entry)
+      } else if (entry.startsWith(prefix)) {
+        out.add(entry.slice(prefixLen))
+      } else {
+        out.add(toPosix(path.relative(realAnchorRoot, path.resolve(gitRoot, entry))))
+      }
+    }
+
+    start = end + 1
+  }
 }
 
 function isWithinAnchor(filePath: string): boolean {
@@ -127,10 +174,11 @@ function scansEqual(a: FileImportScan, b: FileImportScan): boolean {
 function collectGitChangedRelativeToAnchor(
   gitRoot: string,
   realAnchorRoot: string,
+  relAnchor: string,
   ref: string,
 ): Set<string> | undefined {
   try {
-    const scopePathspec = anchorPathspec(gitRoot, realAnchorRoot)
+    const scopePathspec = relAnchor ? [relAnchor] : []
     const diffOut = execFileSync(
       'git',
       [
@@ -163,18 +211,8 @@ function collectGitChangedRelativeToAnchor(
     })
 
     const changed = new Set<string>()
-
-    for (const entry of diffOut.split('\0')) {
-      if (entry) {
-        changed.add(toPosix(path.relative(realAnchorRoot, path.resolve(gitRoot, entry))))
-      }
-    }
-
-    for (const entry of untrackedOut.split('\0')) {
-      if (entry) {
-        changed.add(toPosix(path.relative(realAnchorRoot, path.resolve(gitRoot, entry))))
-      }
-    }
+    addGitEntriesRelativeToAnchor(changed, diffOut, gitRoot, realAnchorRoot, relAnchor)
+    addGitEntriesRelativeToAnchor(changed, untrackedOut, gitRoot, realAnchorRoot, relAnchor)
 
     return changed
   } catch {
@@ -185,9 +223,10 @@ function collectGitChangedRelativeToAnchor(
 function collectGitTrackedRelativeToAnchor(
   gitRoot: string,
   realAnchorRoot: string,
+  relAnchor: string,
 ): Set<string> | undefined {
   try {
-    const scopePathspec = anchorPathspec(gitRoot, realAnchorRoot)
+    const scopePathspec = relAnchor ? [relAnchor] : []
     const args =
       scopePathspec.length > 0 ? ['ls-files', '-z', '--', ...scopePathspec] : ['ls-files', '-z']
     const trackedOut = execFileSync('git', args, {
@@ -198,12 +237,7 @@ function collectGitTrackedRelativeToAnchor(
     })
 
     const tracked = new Set<string>()
-
-    for (const entry of trackedOut.split('\0')) {
-      if (entry) {
-        tracked.add(toPosix(path.relative(realAnchorRoot, path.resolve(gitRoot, entry))))
-      }
-    }
+    addGitEntriesRelativeToAnchor(tracked, trackedOut, gitRoot, realAnchorRoot, relAnchor)
 
     return tracked
   } catch {
@@ -351,8 +385,13 @@ export function loadImportEdgeCache(
   options?: LoadImportEdgeCacheOptions,
 ): ImportEdgeCache {
   const file = cachePath(anchorRoot)
-  const realGitRoot = options?.gitRoot ? safeRealpath(options.gitRoot) : undefined
-  const realAnchorRoot = realGitRoot ? safeRealpath(anchorRoot) : undefined
+  const rawRealGitRoot = options?.gitRoot ? safeRealpath(options.gitRoot) : undefined
+  const realAnchorRoot = rawRealGitRoot ? safeRealpath(anchorRoot) : undefined
+  const relAnchorInGit =
+    rawRealGitRoot !== undefined && realAnchorRoot !== undefined
+      ? anchorRelativeToGitRoot(rawRealGitRoot, realAnchorRoot)
+      : undefined
+  const realGitRoot = relAnchorInGit !== undefined ? rawRealGitRoot : undefined
   const allowGitFastPath = options?.allowGitFastPath ?? true
 
   let loadedStrings: readonly string[] = []
@@ -401,24 +440,34 @@ export function loadImportEdgeCache(
   }
 
   let gitFastPathActive = false
+  let initialGitChanged: Set<string> | undefined
   let gitMaybeChanged: Set<string> | undefined
 
   if (
     allowGitFastPath &&
     realGitRoot !== undefined &&
     realAnchorRoot !== undefined &&
+    relAnchorInGit !== undefined &&
     loadedGitHead !== undefined
   ) {
-    const changed = collectGitChangedRelativeToAnchor(realGitRoot, realAnchorRoot, loadedGitHead)
+    const changed = collectGitChangedRelativeToAnchor(
+      realGitRoot,
+      realAnchorRoot,
+      relAnchorInGit,
+      loadedGitHead,
+    )
 
     if (changed !== undefined) {
+      initialGitChanged = changed
+      const combined = new Set(changed)
+
       if (loadedGitDirty) {
         for (const f of loadedGitDirty) {
-          changed.add(f)
+          combined.add(f)
         }
       }
 
-      gitMaybeChanged = changed
+      gitMaybeChanged = combined
       gitFastPathActive = true
     }
   }
@@ -680,10 +729,86 @@ export function loadImportEdgeCache(
         const out: SerializedFileScanEntry = [mtimeMs, size, scan.isBarrel ? 1 : 0, specIds]
 
         if (importedPairs || barrelPairs) {
-          out.push(importedPairs ?? [])
+          out.push(importedPairs ?? null)
 
           if (barrelPairs) {
             out.push(barrelPairs)
+          }
+        }
+
+        return out
+      }
+
+      const idRemap = new Int32Array(loadedStrings.length).fill(-1)
+      const maxOldId = loadedStrings.length
+
+      function remapId(oldId: number): number {
+        let mapped = idRemap[oldId]
+
+        if (mapped === -1) {
+          mapped = intern(loadedStrings[oldId])
+          idRemap[oldId] = mapped
+        }
+
+        return mapped
+      }
+
+      function remapRawEntry(raw: unknown): SerializedFileScanEntry | undefined {
+        if (!Array.isArray(raw) || raw.length < 3 || raw.length > 6) {
+          return undefined
+        }
+
+        if (raw.length === 3) {
+          const [mtimeMs, size, flags] = raw
+
+          if (typeof mtimeMs !== 'number' || typeof size !== 'number' || flags !== 0) {
+            return undefined
+          }
+
+          return raw as SerializedFileScanEntry
+        }
+
+        const [mtimeMs, size, flags, specIds, rawImported, rawBarrel] = raw
+
+        if (
+          typeof mtimeMs !== 'number' ||
+          typeof size !== 'number' ||
+          typeof flags !== 'number' ||
+          !isValidNumberArray(specIds, maxOldId)
+        ) {
+          return undefined
+        }
+
+        const mappedSpecIds = specIds.map(remapId)
+        let mappedImported: SymbolIdPair[] | null | undefined
+
+        if (rawImported !== undefined && rawImported !== null) {
+          if (!isValidSymbolPairs(rawImported, maxOldId)) {
+            return undefined
+          }
+
+          mappedImported = rawImported.map(([sId, symIds]) => [remapId(sId), symIds.map(remapId)])
+        } else if (rawImported === null) {
+          mappedImported = null
+        }
+
+        let mappedBarrel: SymbolIdPair[] | undefined
+
+        if (rawBarrel !== undefined && rawBarrel !== null) {
+          if (!isValidSymbolPairs(rawBarrel, maxOldId)) {
+            return undefined
+          }
+
+          mappedBarrel = rawBarrel.map(([sId, symIds]) => [remapId(sId), symIds.map(remapId)])
+        }
+
+        const out: SerializedFileScanEntry = [mtimeMs, size, flags, mappedSpecIds]
+
+        if (mappedImported !== undefined || mappedBarrel !== undefined) {
+          out.push(mappedImported ?? null)
+
+          if (mappedBarrel !== undefined) {
+            out.push(mappedBarrel)
           }
         }
 
@@ -701,28 +826,40 @@ export function loadImportEdgeCache(
           continue
         }
 
-        const decoded = decodeEntry(raw, loadedStrings)
+        const remapped = remapRawEntry(raw)
 
-        if (decoded) {
-          serializedEntries[key] = serializeEntry(decoded)
+        if (remapped) {
+          serializedEntries[key] = remapped
         }
       }
 
       let gitHead: string | undefined
       let gitDirty: string[] | undefined
 
-      if (realGitRoot !== undefined && realAnchorRoot !== undefined) {
+      if (
+        realGitRoot !== undefined &&
+        realAnchorRoot !== undefined &&
+        relAnchorInGit !== undefined
+      ) {
         const head = readGitHead(realGitRoot)
 
         if (head !== undefined) {
-          const tracked = collectGitTrackedRelativeToAnchor(realGitRoot, realAnchorRoot)
+          const tracked = collectGitTrackedRelativeToAnchor(
+            realGitRoot,
+            realAnchorRoot,
+            relAnchorInGit,
+          )
 
           if (tracked && tracked.size > 0) {
-            const currentChanged = collectGitChangedRelativeToAnchor(
-              realGitRoot,
-              realAnchorRoot,
-              head,
-            )
+            const currentChanged =
+              head === loadedGitHead && initialGitChanged !== undefined
+                ? initialGitChanged
+                : collectGitChangedRelativeToAnchor(
+                    realGitRoot,
+                    realAnchorRoot,
+                    relAnchorInGit,
+                    head,
+                  )
 
             if (currentChanged !== undefined) {
               gitHead = head

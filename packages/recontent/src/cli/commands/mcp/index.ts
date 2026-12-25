@@ -2,8 +2,21 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio'
-import { LogLevel, Snapshot, createSnapshot, mergeExtendedSnapshot } from '@recontentapp/core'
-import { Components, LoadedGuides, Project, resolveExtendedProject } from '@recontentapp/core/node'
+import {
+  ComponentInfo,
+  LogLevel,
+  Snapshot,
+  TypeInfo,
+  createSnapshot,
+  mergeExtendedSnapshot,
+} from '@recontentapp/core'
+import {
+  Components,
+  LoadedGuides,
+  Project,
+  isSnapshotFilePath,
+  resolveExtendedProject,
+} from '@recontentapp/core/node'
 import ts from 'typescript'
 
 import { collectLocalImports } from '../../config-graph.js'
@@ -55,6 +68,35 @@ function stampOf(files: Iterable<string>): string {
       return `${file}:${stats?.mtimeMs}:${stats?.size}`
     })
     .join('\n')
+}
+
+function mergeSnapshotComponentsAndTypes(
+  extended: Snapshot | undefined,
+  localComponents: readonly ComponentInfo[],
+  localTypes: readonly TypeInfo[],
+): { components: ComponentInfo[]; types: TypeInfo[] } {
+  if (!extended?.components) {
+    return { components: [...localComponents], types: [...localTypes] }
+  }
+
+  const compMap = new Map(extended.components.map((c) => [c.name, c]))
+
+  for (const comp of localComponents) {
+    compMap.set(comp.name, comp)
+  }
+
+  const typeMap = new Map((extended.types ?? []).map((t) => [t.id, t]))
+
+  for (const t of localTypes) {
+    typeMap.set(t.id, t)
+  }
+
+  return {
+    components: [...compMap.values()].toSorted((a, b) =>
+      a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+    ),
+    types: [...typeMap.values()].toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
+  }
 }
 
 function messageOf(error: unknown) {
@@ -137,7 +179,13 @@ function createLocalInspector(options: Extract<McpOptions, { configPath: string 
   }
 
   function introspectionStamp(found: Components) {
-    return stampOf([...found.watch, ...found.watch.map((file) => path.dirname(file))])
+    const dirs = new Set<string>()
+
+    for (const file of found.watch) {
+      dirs.add(path.dirname(file))
+    }
+
+    return stampOf([...found.watch, ...dirs])
   }
 
   function guidesStamp(found: LoadedGuides) {
@@ -202,11 +250,14 @@ function createLocalInspector(options: Extract<McpOptions, { configPath: string 
     const dsState = createEmptyDsIdentity()
 
     if (current.extendedSnapshot) {
+      const isLocalExtSnapshot =
+        Boolean(current.project.config.extends) &&
+        isSnapshotFilePath(current.project.config.extends!)
       addSnapshotDsIdentity({
         state: dsState,
         snapshot: current.extendedSnapshot,
         anchorRoot,
-        localSnapshotFile: current.extendedFile,
+        ...(isLocalExtSnapshot ? { localSnapshotFile: current.extendedFile } : {}),
       })
     }
 
@@ -217,7 +268,9 @@ function createLocalInspector(options: Extract<McpOptions, { configPath: string 
         projectRoot: current.project.root,
         anchorRoot,
         components: current.components?.found?.introspection.components,
-        watch: current.components?.found?.watch,
+        watch: current.components?.found
+          ? [...current.components.found.watch, ...(current.components.found.styleFiles ?? [])]
+          : undefined,
       })
     }
 
@@ -258,13 +311,30 @@ function createLocalInspector(options: Extract<McpOptions, { configPath: string 
 
       const introspected = wantIntrospection ? current.components?.found?.introspection : undefined
       const guides = wantGuides ? current.guides?.found?.guides : undefined
+      const mergedComponents = introspected
+        ? mergeSnapshotComponentsAndTypes(
+            current.extendedSnapshot,
+            introspected.components,
+            introspected.types,
+          )
+        : undefined
+      const mergedGuides =
+        guides !== undefined && current.extendedSnapshot?.guides
+          ? (() => {
+              const map = new Map(current.extendedSnapshot.guides.map((g) => [g.id, g]))
+
+              for (const g of guides) {
+                map.set(g.id, g)
+              }
+
+              return [...map.values()]
+            })()
+          : guides
       const loaded: LoadedSnapshot = {
         snapshot: {
           ...current.baseSnapshot,
-          ...(introspected
-            ? { components: introspected.components, types: introspected.types }
-            : {}),
-          ...(guides !== undefined ? { guides } : {}),
+          ...mergedComponents,
+          ...(mergedGuides !== undefined ? { guides: mergedGuides } : {}),
         },
         source: current.source,
         sourceKind: 'config',
@@ -312,14 +382,17 @@ function createLocalInspector(options: Extract<McpOptions, { configPath: string 
       }
 
       const introspected = current.components?.found?.introspection
-      const localWithComponents: Snapshot = {
+      const mergedComponents = introspected
+        ? mergeSnapshotComponentsAndTypes(
+            current.extendedSnapshot,
+            introspected.components,
+            introspected.types,
+          )
+        : undefined
+      const effectiveSnapshot: Snapshot = {
         ...current.baseSnapshot,
-        ...(introspected ? { components: introspected.components, types: introspected.types } : {}),
+        ...mergedComponents,
       }
-      const effectiveSnapshot: Snapshot =
-        introspected && current.extendedSnapshot
-          ? mergeExtendedSnapshot(localWithComponents, current.extendedSnapshot)
-          : localWithComponents
 
       return runCheckUiOnSnapshot({
         snapshot: effectiveSnapshot,
@@ -364,7 +437,7 @@ function createHeadlessInspector(options: Extract<McpOptions, { from: string }>)
       state: dsState,
       snapshot: loaded.snapshot,
       anchorRoot,
-      localSnapshotFile: file,
+      ...(isSnapshotFilePath(from) ? { localSnapshotFile: file } : {}),
     })
     cachedDsIdentity = finalizeDsIdentity(
       dsState,

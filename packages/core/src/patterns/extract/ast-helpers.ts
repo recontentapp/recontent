@@ -126,6 +126,7 @@ export function walkStatements(
     walkStatements(stmt.handler?.body, onStatement)
     walkStatements(stmt.finalizer, onStatement)
   } else if (
+    stmt.type === 'LabeledStatement' ||
     stmt.type === 'ForStatement' ||
     stmt.type === 'ForInStatement' ||
     stmt.type === 'ForOfStatement' ||
@@ -232,6 +233,8 @@ function findClassRenderMethod(classNode: AstNode): AstNode | null {
   for (const member of body) {
     if (
       member.type === 'MethodDefinition' &&
+      !member.static &&
+      !member.computed &&
       member.key?.type === 'Identifier' &&
       member.key.name === 'render' &&
       member.value?.type === 'FunctionExpression'
@@ -442,7 +445,13 @@ export function collectFunctionLocalBindings(fnNode: AstNode): Set<string> {
 export function langForFile(filePath: string): 'tsx' | 'jsx' | 'ts' | 'js' {
   const ext = filePath.split('.').pop()?.toLowerCase()
 
-  return ext === 'tsx' ? 'tsx' : ext === 'jsx' ? 'jsx' : ext === 'ts' || ext === 'mts' ? 'ts' : 'js'
+  return ext === 'tsx'
+    ? 'tsx'
+    : ext === 'jsx'
+      ? 'jsx'
+      : ext === 'ts' || ext === 'mts' || ext === 'cts'
+        ? 'ts'
+        : 'js'
 }
 
 export function collectDeclarationDefs(
