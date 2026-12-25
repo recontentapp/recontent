@@ -1,0 +1,78 @@
+{
+  "$schema": "./node_modules/oxcruise/configuration_schema.json",
+  "ignorePatterns": ["**/.vocs/**", "**/*.gen.ts", "**/generated/**", "**/test/fixtures/**"],
+  "doNotFollow": ["packages/*/dist/**"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error"
+  },
+  "settings": {
+    "devEntries": [
+      "apps/vanilla-extract-playground/recontent.config.ts",
+      "apps/vanilla-extract-playground/src/components.ts",
+      "apps/vanilla-extract-playground/src/examples/*.tsx",
+      "apps/vanilla-extract-playground/patterns/*.pattern.ts",
+      "apps/stylex-playground/recontent.config.ts",
+      "apps/tailwind-playground/recontent.config.ts",
+      "apps/tailwind-playground/src/ui/index.ts",
+      "apps/tailwind-playground/src/ui/*/examples/*.tsx",
+      "apps/tailwind-playground/src/**/*.stories.tsx",
+      "apps/tailwind-playground/.storybook/*.{ts,tsx}",
+      "apps/docs/vocs.config.ts",
+      "apps/docs/recontent.config.ts",
+      "apps/docs/scripts/*.mjs",
+      "apps/docs/src/pages/**/*.{md,mdx,tsx}",
+      "apps/docs/src/components/Landing/Landing.tsx",
+      "apps/docs/src/playground/PlaygroundIsland.tsx",
+      "apps/docs/src/playground/engine/playground.worker.ts",
+      "apps/docs/src/snippets/*.config.ts",
+      "apps/docs/test/*.test.mjs",
+      "tools/oxlint-plugin.mjs"
+    ]
+  },
+  "rules": {
+    "orphan-modules": {
+      "level": "error",
+      "ignore": [
+        "apps/docs/src/pages/**/*.mdx",
+        "packages/recontent/test/helpers/isolate-git.ts",
+        "tools/oxlint-plugin.mjs"
+      ]
+    },
+    "unresolved-dependencies": {
+      "level": "error",
+      "ignore": ["apps/tailwind-playground/vite.config.ts"]
+    },
+    "unused-exports": {
+      "level": "error",
+      "ignoreExportsUsedInFile": true,
+      "entries": [
+        "packages/core/src/index.ts",
+        "packages/core/src/node.ts",
+        "packages/recontent/src/index.ts",
+        "packages/recontent/src/plugins/index.ts",
+        "packages/recontent/src/cli/bin.ts",
+        "packages/recontent/src/cli/main.ts"
+      ]
+    },
+    "unused-modules": {
+      "level": "error",
+      "entries": [
+        "packages/core/src/index.ts",
+        "packages/core/src/node.ts",
+        "packages/recontent/src/index.ts",
+        "packages/recontent/src/plugins/index.ts",
+        "packages/recontent/src/cli/bin.ts",
+        "packages/recontent/src/cli/main.ts"
+      ]
+    }
+  },
+  "overrides": [
+    {
+      "files": ["apps/**"],
+      "rules": {
+        "dev-dependencies-in-production": "off"
+      }
+    }
+  ]
+}

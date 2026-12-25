@@ -31,7 +31,7 @@ import {
   typeText,
 } from './type-text.js'
 // oxlint-disable-next-line import/no-cycle
-import { declaredTypeId, referencesOfProperty } from './types.js'
+import { declaredTypeId, referencesOfProperty } from './types.js' // oxcruise-ignore-line circular-dependencies -- shared recursion with types.ts
 
 type Occurrence = { symbol: ts.Symbol; type: ts.Type }
 

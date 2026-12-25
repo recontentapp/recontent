@@ -111,7 +111,7 @@ jobs:
       - name: Test
         run: pnpm test
 
-  knip:
+  oxcruise:
     runs-on: ubuntu-latest
     needs: build
     steps:
@@ -130,7 +130,5 @@ jobs:
           name: package-dist
           path: packages
 
-      - name: Knip
-        run: pnpm knip
-        env:
-          KNIP_DISABLE_RAW_TRANSFER: '1'
+      - name: Oxcruise
+        run: pnpm oxcruise -f github
