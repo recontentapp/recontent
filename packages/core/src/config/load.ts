@@ -4,9 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-import { createJiti } from 'jiti'
-import ts from 'typescript'
-
+import { findFileUpward, loadTs, parseSimpleTsconfigJson } from '../ts-lazy.js'
 import { Config } from './types.js'
 
 const DEFAULT_CONFIG = 'recontent.config.ts'
@@ -26,26 +24,42 @@ function aliasTargetExists(candidate: string): boolean {
 
 export function getTsconfigAliases(cwd: string): Record<string, string> {
   // Like tsc, the nearest tsconfig.json upward: a monorepo package often shares its root's.
-  const tsConfigPath = ts.findConfigFile(cwd, ts.sys.fileExists)
+  const tsConfigPath = findFileUpward(cwd, 'tsconfig.json')
 
   if (!tsConfigPath) {
     return {}
   }
 
-  const configFile = ts.readConfigFile(tsConfigPath, ts.sys.readFile)
+  const configDir = path.dirname(tsConfigPath)
+  const simple = parseSimpleTsconfigJson(tsConfigPath)
 
-  if (configFile.error) {
+  if (simple.kind === 'invalid') {
     return {}
   }
 
-  const configDir = path.dirname(tsConfigPath)
-  // Only `paths` is read: skip walking the `include` set (its "no inputs" error is ignored).
-  const host = { ...ts.sys, readDirectory: () => [] }
-  const parsed = ts.parseJsonConfigFileContent(configFile.config, host, configDir)
+  let paths: Record<string, string[]>
+  let base: string
+
+  if (simple.kind === 'ok') {
+    paths = simple.paths ?? {}
+    base = simple.baseUrl ? path.resolve(configDir, simple.baseUrl) : configDir
+  } else {
+    const ts = loadTs()
+    const configFile = ts.readConfigFile(tsConfigPath, ts.sys.readFile)
+
+    if (configFile.error) {
+      return {}
+    }
+
+    // Only `paths` is read: skip walking the `include` set (its "no inputs" error is ignored).
+    const host = { ...ts.sys, readDirectory: () => [] }
+    const parsed = ts.parseJsonConfigFileContent(configFile.config, host, configDir)
+    paths = parsed.options.paths ?? {}
+    // Without a baseUrl, paths are relative to the tsconfig that declares them, which may be an extended one.
+    base = String(parsed.options.baseUrl ?? parsed.options.pathsBasePath ?? configDir)
+  }
+
   const aliases: Record<string, string> = {}
-  const paths = parsed.options.paths ?? {}
-  // Without a baseUrl, paths are relative to the tsconfig that declares them, which may be an extended one.
-  const base = parsed.options.baseUrl ?? parsed.options.pathsBasePath ?? configDir
 
   for (const [key, values] of Object.entries(paths)) {
     const pattern = key.replace(/\/\*$/, '')
@@ -56,7 +70,7 @@ export function getTsconfigAliases(cwd: string): Record<string, string> {
     }
 
     // Fallbacks are tried in order: the first target that exists wins.
-    const targets = values.map((value) => path.resolve(String(base), value.replace(/\/\*$/, '')))
+    const targets = values.map((value) => path.resolve(base, value.replace(/\/\*$/, '')))
     const target = targets.find(aliasTargetExists) ?? targets[0]
 
     if (target) {
@@ -221,6 +235,7 @@ export async function loadConfig(
   let module: Record<string, unknown>
 
   try {
+    const { createJiti } = await import('jiti')
     const jiti = createJiti(import.meta.url, {
       interopDefault: true,
       // `build --watch` reloads the same path in-process; a cached module would keep serving the old tokens.

@@ -407,14 +407,38 @@ export function serializeValueCss<T extends TokenType>(
   }
 }
 
+const UNSAFE_CSS_IDENT_TEST_RE = /[^A-Za-z0-9_-]/
+const UNSAFE_CSS_IDENT_RE = /[^A-Za-z0-9_-]/g
+
 function escapeCssIdentSegment(segment: string): string {
-  return segment.replaceAll(/[^A-Za-z0-9_-]/g, (ch) => `\\${ch}`)
+  if (!UNSAFE_CSS_IDENT_TEST_RE.test(segment)) {
+    return segment
+  }
+
+  return segment.replaceAll(UNSAFE_CSS_IDENT_RE, (ch) => `\\${ch}`)
 }
 
-export function cssVarName(path: string[], prefix?: string): string {
-  const escaped = path.map(escapeCssIdentSegment)
+const cssPathCache = new WeakMap<readonly string[], string>()
 
-  return `--${prefix ? `${prefix}-` : ''}${escaped.join('-')}`
+export function cssVarName(path: string[], prefix?: string): string {
+  let escaped = cssPathCache.get(path)
+
+  if (escaped === undefined) {
+    let result = ''
+
+    for (let i = 0; i < path.length; i++) {
+      if (i > 0) {
+        result += '-'
+      }
+
+      result += escapeCssIdentSegment(path[i])
+    }
+
+    escaped = result
+    cssPathCache.set(path, escaped)
+  }
+
+  return prefix ? `--${prefix}-${escaped}` : `--${escaped}`
 }
 
 function dtcgAliasReference(path: string[]): string {

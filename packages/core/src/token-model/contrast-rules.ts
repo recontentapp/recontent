@@ -1,6 +1,6 @@
-import { colorLuminance, relativeLuminance, toSrgb } from '../color/convert.js'
+import { relativeLuminance, toSrgbAndLuminance } from '../color/convert.js'
 import { PluginDiagnostic } from '../plugins/types.js'
-import { resolveEntryValue, themeCombinations, themedEntry } from './alias.js'
+import { resolveEntryValue, themeCombinations } from './alias.js'
 import { pathKey } from './guards.js'
 import { ThemeAxis, ThemeOverride, TokenEntry, TokenRegistry } from './registry.js'
 import { ColorTarget, resolveTokenTarget } from './token-target.js'
@@ -70,34 +70,40 @@ export function relevantAxesForColor(
   axes: readonly ThemeAxis[],
 ): Set<ThemeAxis> {
   const startKey = pathKey(entry.path)
+  const axisOverrides = axes.map((axis) => Object.values(axis.contexts))
   const visited = new Set<string>([startKey])
   const queue = [startKey]
 
-  while (queue.length > 0) {
-    const key = queue.shift()!
+  for (let q = 0; q < queue.length; q++) {
+    const key = queue[q]
     const regEntry = registry.get(key)
 
     if (!regEntry) {
       continue
     }
 
-    const views = [regEntry]
+    if (regEntry.alias) {
+      const target = pathKey(regEntry.alias)
 
-    for (const axis of axes) {
-      for (const ov of Object.values(axis.contexts)) {
-        if (ov.has(key)) {
-          views.push(themedEntry(regEntry, ov))
-        }
+      if (!visited.has(target)) {
+        visited.add(target)
+        queue.push(target)
       }
     }
 
-    for (const view of views) {
-      if (view.alias) {
-        const target = pathKey(view.alias)
+    for (let i = 0; i < axisOverrides.length; i++) {
+      const overrides = axisOverrides[i]
 
-        if (!visited.has(target)) {
-          visited.add(target)
-          queue.push(target)
+      for (let j = 0; j < overrides.length; j++) {
+        const themed = overrides[j].get(key)
+
+        if (themed?.alias) {
+          const target = pathKey(themed.alias)
+
+          if (!visited.has(target)) {
+            visited.add(target)
+            queue.push(target)
+          }
         }
       }
     }
@@ -105,19 +111,27 @@ export function relevantAxesForColor(
 
   const relevant = new Set<ThemeAxis>()
 
-  for (const axis of axes) {
-    const touched = Object.values(axis.contexts).some((ov) => {
+  for (let i = 0; i < axes.length; i++) {
+    const overrides = axisOverrides[i]
+    let touched = false
+
+    for (let j = 0; j < overrides.length; j++) {
+      const ov = overrides[j]
+
       for (const k of visited) {
         if (ov.has(k)) {
-          return true
+          touched = true
+          break
         }
       }
 
-      return false
-    })
+      if (touched) {
+        break
+      }
+    }
 
     if (touched) {
-      relevant.add(axis)
+      relevant.add(axes[i])
     }
   }
 
@@ -187,13 +201,12 @@ export function evaluateContrastRules(
     comboId: string,
     override: ThemeOverride | undefined,
   ): ResolvedContrastColor {
-    const cacheKey = `${comboId}\0${entry.path.join('.')}`
+    const cacheKey = `${comboId}\0${pathKey(entry.path)}`
     let cached = colorCache.get(cacheKey)
 
     if (!cached) {
       const value = resolveEntryValue(registry, entry, override) as ColorValue
-      const srgb = toSrgb(value.colorSpace, value.components)
-      const luminance = colorLuminance(value.colorSpace, value.components)
+      const { srgb, luminance } = toSrgbAndLuminance(value.colorSpace, value.components)
       cached = { value, srgb, luminance }
       colorCache.set(cacheKey, cached)
     }
@@ -263,8 +276,8 @@ export function evaluateContrastRules(
         }
 
         checkedPairs += 1
-        const fgKey = fg.path.join('.')
-        const bgKey = bg.path.join('.')
+        const fgKey = pathKey(fg.path)
+        const bgKey = pathKey(bg.path)
 
         for (const { id, where, override } of combosForPair(fg, bg)) {
           const bgColor = resolveCached(bg, id, override)

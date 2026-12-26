@@ -1,7 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import ts from 'typescript'
+import type ts from 'typescript'
+
+import { loadTs, parseSimpleTsconfigJson } from '../../ts-lazy.js'
 
 export type CompiledTsconfigPaths = {
   exact: Map<string, string[]>
@@ -51,17 +53,25 @@ function compileTsconfigPaths(paths: Record<string, string[]>): CompiledTsconfig
   return { exact, wildcards }
 }
 
-const NO_SCAN_PARSE_HOST: ts.ParseConfigHost = {
-  useCaseSensitiveFileNames: ts.sys.useCaseSensitiveFileNames,
-  readDirectory: () => [],
-  fileExists: (fileName) => ts.sys.fileExists(fileName),
-  readFile: (fileName) => ts.sys.readFile(fileName),
+let noScanParseHost: ts.ParseConfigHost | undefined
+
+function getNoScanParseHost(tsLib: typeof ts): ts.ParseConfigHost {
+  if (!noScanParseHost) {
+    noScanParseHost = {
+      useCaseSensitiveFileNames: tsLib.sys.useCaseSensitiveFileNames,
+      readDirectory: () => [],
+      fileExists: (fileName) => tsLib.sys.fileExists(fileName),
+      readFile: (fileName) => tsLib.sys.readFile(fileName),
+    }
+  }
+
+  return noScanParseHost
 }
 
 /**
- * Lightweight tsconfig.json / jsconfig.json reader that delegates `extends`, `${configDir}`,
- * and `pathsBasePath` resolution to TypeScript's `parseJsonConfigFileContent` without
- * scanning the filesystem (`readDirectory: () => []`).
+ * Lightweight tsconfig.json / jsconfig.json reader that uses a fast JSONC path when
+ * there is no `extends` or `${configDir}`, and falls back to TypeScript's
+ * `parseJsonConfigFileContent` without scanning the filesystem (`readDirectory: () => []`).
  */
 function readTsconfigPaths(
   configPath: string,
@@ -75,38 +85,57 @@ function readTsconfigPaths(
   }
 
   try {
-    const { config, error } = ts.readConfigFile(absConfig, ts.sys.readFile)
+    const configDir = path.dirname(absConfig)
+    const simple = parseSimpleTsconfigJson(absConfig)
 
-    if (error || !config || typeof config !== 'object') {
+    if (simple.kind === 'invalid') {
       parsedByConfigPath.set(absConfig, null)
 
       return null
     }
 
-    const configDir = path.dirname(absConfig)
-    const parsed = ts.parseJsonConfigFileContent(
-      config,
-      NO_SCAN_PARSE_HOST,
-      configDir,
-      undefined,
-      absConfig,
-    )
+    let baseUrl: string | undefined
+    let paths: Record<string, string[]> | undefined
+    let pathsBaseDir: string | undefined
 
-    const options = parsed.options as ts.CompilerOptions & { pathsBasePath?: string }
-    const baseUrl =
-      typeof options.baseUrl === 'string' && options.baseUrl !== ''
-        ? path.resolve(configDir, options.baseUrl)
+    if (simple.kind === 'ok') {
+      baseUrl = simple.baseUrl ? path.resolve(configDir, simple.baseUrl) : undefined
+      paths = simple.paths
+      pathsBaseDir = paths ? (baseUrl ?? configDir) : undefined
+    } else {
+      const tsLib = loadTs()
+      const { config, error } = tsLib.readConfigFile(absConfig, tsLib.sys.readFile)
+
+      if (error || !config || typeof config !== 'object') {
+        parsedByConfigPath.set(absConfig, null)
+
+        return null
+      }
+
+      const parsed = tsLib.parseJsonConfigFileContent(
+        config,
+        getNoScanParseHost(tsLib),
+        configDir,
+        undefined,
+        absConfig,
+      )
+
+      const options = parsed.options as ts.CompilerOptions & { pathsBasePath?: string }
+      baseUrl =
+        typeof options.baseUrl === 'string' && options.baseUrl !== ''
+          ? path.resolve(configDir, options.baseUrl)
+          : undefined
+      paths =
+        options.paths && typeof options.paths === 'object' && !Array.isArray(options.paths)
+          ? options.paths
+          : undefined
+      pathsBaseDir = paths
+        ? (baseUrl ??
+          (typeof options.pathsBasePath === 'string' && options.pathsBasePath !== ''
+            ? path.resolve(options.pathsBasePath)
+            : configDir))
         : undefined
-    const paths =
-      options.paths && typeof options.paths === 'object' && !Array.isArray(options.paths)
-        ? options.paths
-        : undefined
-    const pathsBaseDir = paths
-      ? (baseUrl ??
-        (typeof options.pathsBasePath === 'string' && options.pathsBasePath !== ''
-          ? path.resolve(options.pathsBasePath)
-          : configDir))
-      : undefined
+    }
 
     const compiledPaths = paths ? compileTsconfigPaths(paths) : undefined
     const result: CachedTsconfig = {

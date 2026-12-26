@@ -95,10 +95,6 @@ export function compileFile(options: {
   const parsed =
     preparsed ?? parseSync(filePath, code, { lang: langForFile(filePath), sourceType: 'module' })
 
-  if (onFileScan) {
-    onFileScan(filePath, scanModuleRecord(filePath, code, parsed.module))
-  }
-
   if (parsed.errors.length > 0) {
     for (const err of parsed.errors) {
       diagnostics.parseErrors.push({ file: filePath, message: err.message })
@@ -106,6 +102,10 @@ export function compileFile(options: {
   }
 
   const program = parsed.program as AstNode
+
+  if (onFileScan) {
+    onFileScan(filePath, scanModuleRecord(filePath, code, parsed.module, program))
+  }
 
   if (!program || !Array.isArray(program.body)) {
     if (!isLazyBarrel && !isLazyCallee) {

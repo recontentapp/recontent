@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { LogLevel } from '@recontentapp/core'
+import type { LogLevel } from '@recontentapp/core'
 import {
   ConfigLoadError,
   discoverConfigPath,

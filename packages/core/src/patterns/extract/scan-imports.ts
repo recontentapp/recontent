@@ -1,4 +1,4 @@
-import { langForFile } from './ast-helpers.js'
+import { type AstNode, langForFile, unwrapExpression } from './ast-helpers.js'
 import { type OxcEcmaScriptModule, type OxcParseResult, type OxcParseSync } from './parser-types.js'
 
 const NON_JSX_MODULE_RE = /\.(?:ts|js|mts|mjs)$/i
@@ -735,6 +735,114 @@ function addSymbol(map: Map<string, Set<string>>, key: string, sym: string): voi
   set.add(sym)
 }
 
+function extractAstWrapperOrAliasTargets(rawExpr: AstNode | null | undefined): string[] {
+  const expr = unwrapExpression(rawExpr)
+
+  if (!expr) {
+    return []
+  }
+
+  if (expr.type === 'TSInstantiationExpression') {
+    return extractAstWrapperOrAliasTargets(expr.expression)
+  }
+
+  if (expr.type === 'Identifier') {
+    return NON_ALIAS_KEYWORDS.has(expr.name) ? [] : [expr.name]
+  }
+
+  if (
+    expr.type === 'CallExpression' &&
+    Array.isArray(expr.arguments) &&
+    expr.arguments.length > 0
+  ) {
+    const callee = expr.callee
+    let wrapperKind: 'assign' | 'wrap' | undefined
+
+    if (callee?.type === 'Identifier') {
+      if (WRAPPER_FN_NAMES.has(callee.name)) {
+        wrapperKind = 'wrap'
+      }
+    } else if (
+      callee?.type === 'MemberExpression' &&
+      !callee.computed &&
+      callee.property?.type === 'Identifier'
+    ) {
+      if (
+        callee.object?.type === 'Identifier' &&
+        callee.object.name === 'Object' &&
+        callee.property.name === 'assign'
+      ) {
+        wrapperKind = 'assign'
+      } else if (WRAPPER_FN_NAMES.has(callee.property.name)) {
+        wrapperKind = 'wrap'
+      }
+    }
+
+    if (wrapperKind !== undefined) {
+      const out = extractAstWrapperOrAliasTargets(expr.arguments[0])
+
+      if (wrapperKind === 'assign' && expr.arguments.length > 1) {
+        for (let k = 1; k < expr.arguments.length; k++) {
+          const arg = unwrapExpression(expr.arguments[k])
+
+          if (arg?.type === 'ObjectExpression' && Array.isArray(arg.properties)) {
+            for (const prop of arg.properties) {
+              if (prop.type === 'SpreadElement') {
+                out.push(...extractAstWrapperOrAliasTargets(prop.argument))
+              } else if (prop.type === 'Property') {
+                out.push(...extractAstWrapperOrAliasTargets(prop.value))
+              }
+            }
+          } else {
+            out.push(...extractAstWrapperOrAliasTargets(arg))
+          }
+        }
+      }
+
+      return out
+    }
+  }
+
+  return []
+}
+
+function collectTopLevelAliasBindingsFromProgram(program: AstNode): Map<string, string[]> {
+  const aliasTargets = new Map<string, string[]>()
+  const body = program.body
+
+  if (!Array.isArray(body)) {
+    return aliasTargets
+  }
+
+  for (let i = 0; i < body.length; i++) {
+    const stmt = body[i]
+    const decl =
+      stmt.type === 'VariableDeclaration'
+        ? stmt
+        : stmt.type === 'ExportNamedDeclaration' && stmt.declaration?.type === 'VariableDeclaration'
+          ? stmt.declaration
+          : undefined
+
+    if (!decl || !Array.isArray(decl.declarations)) {
+      continue
+    }
+
+    for (let j = 0; j < decl.declarations.length; j++) {
+      const vd = decl.declarations[j]
+
+      if (vd.id?.type === 'Identifier' && vd.init) {
+        const targets = extractAstWrapperOrAliasTargets(vd.init)
+
+        if (targets.length > 0) {
+          aliasTargets.set(vd.id.name, targets)
+        }
+      }
+    }
+  }
+
+  return aliasTargets
+}
+
 /**
  * Extracts static value imports, barrel status, and symbol metadata from an `oxc-parser`
  * `EcmaScriptModule` record without touching the JS AST (`.program`).
@@ -744,6 +852,7 @@ export function scanModuleRecord(
   filePath: string,
   code: string,
   mod: OxcEcmaScriptModule,
+  materializedProgram?: AstNode,
 ): FileImportScan {
   const isNonJsx = isLazyNonJsxModule(filePath)
   const specifiers: string[] = []
@@ -837,7 +946,9 @@ export function scanModuleRecord(
       return []
     }
 
-    topLevelAliasBindings ??= collectTopLevelAliasBindings(code)
+    topLevelAliasBindings ??= materializedProgram
+      ? collectTopLevelAliasBindingsFromProgram(materializedProgram)
+      : collectTopLevelAliasBindings(code)
     const targets = topLevelAliasBindings.get(name)
 
     if (!targets || targets.length === 0) {
@@ -1035,8 +1146,11 @@ export function scanFileImportsWithParse(
     lang: langForFile(filePath),
     sourceType: 'module',
   })
+  const progDesc = Object.getOwnPropertyDescriptor(parsed, 'program')
+  const materializedProgram =
+    progDesc && progDesc.get === undefined ? (parsed.program as AstNode) : undefined
 
-  return { scan: scanModuleRecord(filePath, code, parsed.module), parsed }
+  return { scan: scanModuleRecord(filePath, code, parsed.module, materializedProgram), parsed }
 }
 
 /**

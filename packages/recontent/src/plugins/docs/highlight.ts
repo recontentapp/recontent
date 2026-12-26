@@ -19,8 +19,27 @@ const TOKENS = [
 
 const PATTERN = new RegExp(TOKENS.map(([name, re]) => `(?<${name}>${re.source})`).join('|'), 'g')
 
+const HTML_ESCAPE_TEST_RE = /[&<>]/
+const HTML_ESCAPE_RE = /[&<>]/g
+
 function escapeHtml(value: string): string {
-  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+  if (!HTML_ESCAPE_TEST_RE.test(value)) {
+    return value
+  }
+
+  return value.replaceAll(HTML_ESCAPE_RE, (ch) => {
+    switch (ch) {
+      case '&': {
+        return '&amp;'
+      }
+      case '<': {
+        return '&lt;'
+      }
+      default: {
+        return '&gt;'
+      }
+    }
+  })
 }
 
 function span(kind: string, text: string) {

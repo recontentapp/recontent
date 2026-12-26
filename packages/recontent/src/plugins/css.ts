@@ -20,6 +20,7 @@ import {
   PluginAnnotationContext,
   PluginDiagnostic,
   RecontentPlugin,
+  ResolvedAnnotations,
 } from '@recontentapp/core'
 
 import { outputPlugin } from './factory.js'
@@ -46,43 +47,42 @@ function entryCssValue(
   return serializeValueCss(entry.$type, entry.$value, prefix, resolveGradient)
 }
 
-function expandedEntryDeclarations(
+function writeEntryDeclarations(
+  target: Record<string, string>,
   entry: TokenEntry,
-  value: TokenTypeMap[typeof entry.$type],
   prefix: string | undefined,
-  aliasPath?: string[],
-): Record<string, string> {
-  const declarations: Record<string, string> = {}
+  resolveGradient: GradientResolver,
+): string | undefined {
+  if (!isExpandedComposite(entry.$type)) {
+    const varName = cssVarName(entry.path, prefix)
+    target[varName] = entryCssValue(entry, prefix, resolveGradient)
+
+    return varName
+  }
+
+  let firstVar: string | undefined
 
   for (const { varSuffix, type, member } of expandedMembers(
-    entry.$type as 'typography' | 'transition',
-    value as TokenTypeMap['typography'] | TokenTypeMap['transition'],
+    entry.$type,
+    entry.$value as TokenTypeMap['typography'] | TokenTypeMap['transition'],
   )) {
     const varName = cssVarName([...entry.path, varSuffix], prefix)
 
-    if (aliasPath) {
-      declarations[varName] = `var(${cssVarName([...aliasPath, varSuffix], prefix)})`
+    if (firstVar === undefined) {
+      firstVar = varName
+    }
+
+    if (entry.alias) {
+      target[varName] = `var(${cssVarName([...entry.alias, varSuffix], prefix)})`
       continue
     }
 
-    declarations[varName] = member.alias
+    target[varName] = member.alias
       ? `var(${cssVarName(member.alias, prefix)})`
       : serializeValueCss(type, member.$value, prefix)
   }
 
-  return declarations
-}
-
-function entryDeclarations(
-  entry: TokenEntry,
-  prefix: string | undefined,
-  resolveGradient: GradientResolver,
-): Record<string, string> {
-  if (!isExpandedComposite(entry.$type)) {
-    return { [cssVarName(entry.path, prefix)]: entryCssValue(entry, prefix, resolveGradient) }
-  }
-
-  return expandedEntryDeclarations(entry, entry.$value, prefix, entry.alias)
+  return firstVar
 }
 
 export function formatRule(
@@ -90,19 +90,26 @@ export function formatRule(
   declarations: Record<string, string>,
   comments: Record<string, string> = {},
 ): string {
-  const lines = Object.entries(declarations).flatMap(([name, value]) => {
+  const lines: string[] = []
+
+  for (const name in declarations) {
     const comment = comments[name]
 
-    return [
-      ...(comment ? [`  /* ${comment.replaceAll('*/', '*\\/')} */`] : []),
-      `  ${name}: ${value};`,
-    ]
-  })
+    if (comment) {
+      lines.push(`  /* ${comment.replaceAll('*/', '*\\/')} */`)
+    }
+
+    lines.push(`  ${name}: ${declarations[name]};`)
+  }
 
   return `${selector} {\n${lines.join('\n')}\n}`
 }
 
-type LayerDeclarations = { declarations: Record<string, string>; comments: Record<string, string> }
+type LayerDeclarations = {
+  declarations: Record<string, string>
+  comments: Record<string, string>
+  hasDeclarations: boolean
+}
 
 function makeGradientResolver(registry: TokenRegistry, override?: ThemeOverride): GradientResolver {
   return (member) =>
@@ -116,19 +123,18 @@ function collectAllLayerDeclarations(
   prefix?: string,
 ): Record<TokenLayer, LayerDeclarations> {
   const byLayer: Record<TokenLayer, LayerDeclarations> = {
-    ref: { declarations: {}, comments: {} },
-    system: { declarations: {}, comments: {} },
-    components: { declarations: {}, comments: {} },
+    ref: { declarations: {}, comments: {}, hasDeclarations: false },
+    system: { declarations: {}, comments: {}, hasDeclarations: false },
+    components: { declarations: {}, comments: {}, hasDeclarations: false },
   }
   const owners = new Map<string, string>()
   const resolveGradient = makeGradientResolver(registry)
 
-  for (const entry of registry.values()) {
+  for (const [entryPathKey, entry] of registry) {
     const bucket = byLayer[entry.layer]
-    const decls = entryDeclarations(entry, prefix, resolveGradient)
-    const entryPathKey = entry.path.join('.')
 
-    for (const [varName, value] of Object.entries(decls)) {
+    if (!isExpandedComposite(entry.$type)) {
+      const varName = cssVarName(entry.path, prefix)
       const existingOwner = owners.get(varName)
 
       if (existingOwner && existingOwner !== entryPathKey) {
@@ -138,19 +144,104 @@ function collectAllLayerDeclarations(
       }
 
       owners.set(varName, entryPathKey)
-      bucket.declarations[varName] = value
-    }
+      bucket.declarations[varName] = entryCssValue(entry, prefix, resolveGradient)
+      bucket.hasDeclarations = true
 
-    if (entry.$description) {
-      const firstDecl = Object.keys(decls)[0]
+      if (entry.$description) {
+        bucket.comments[varName] = entry.$description
+      }
+    } else {
+      let firstDecl: string | undefined
 
-      if (firstDecl) {
+      for (const { varSuffix, type, member } of expandedMembers(
+        entry.$type,
+        entry.$value as TokenTypeMap['typography'] | TokenTypeMap['transition'],
+      )) {
+        const varName = cssVarName([...entry.path, varSuffix], prefix)
+
+        if (firstDecl === undefined) {
+          firstDecl = varName
+        }
+
+        const existingOwner = owners.get(varName)
+
+        if (existingOwner && existingOwner !== entryPathKey) {
+          throw new Error(
+            `CSS custom property collision at "${varName}": both "${existingOwner}" and "${entryPathKey}" map to it.`,
+          )
+        }
+
+        owners.set(varName, entryPathKey)
+        bucket.declarations[varName] = entry.alias
+          ? `var(${cssVarName([...entry.alias, varSuffix], prefix)})`
+          : member.alias
+            ? `var(${cssVarName(member.alias, prefix)})`
+            : serializeValueCss(type, member.$value, prefix)
+        bucket.hasDeclarations = true
+      }
+
+      if (entry.$description && firstDecl) {
         bucket.comments[firstDecl] = entry.$description
       }
     }
   }
 
   return byLayer
+}
+
+type RootBlocksCache = {
+  registry: TokenRegistry
+  byPrefix: Map<string, string[]>
+}
+
+const rootBlocksCache = new WeakMap<ResolvedAnnotations, RootBlocksCache>()
+
+function getBaseRootBlocks(
+  registry: TokenRegistry,
+  prefix: string | undefined,
+  annotations?: ResolvedAnnotations,
+): string[] {
+  const prefixKey = prefix ?? ''
+
+  if (annotations) {
+    const cached = rootBlocksCache.get(annotations)
+
+    if (cached?.registry === registry) {
+      const hit = cached.byPrefix.get(prefixKey)
+
+      if (hit) {
+        return hit
+      }
+    }
+  }
+
+  const byLayer = collectAllLayerDeclarations(registry, prefix)
+  const blocks: string[] = []
+
+  if (byLayer.ref.hasDeclarations) {
+    blocks.push(formatRule(':root', byLayer.ref.declarations, byLayer.ref.comments))
+  }
+
+  if (byLayer.system.hasDeclarations) {
+    blocks.push(formatRule(':root', byLayer.system.declarations, byLayer.system.comments))
+  }
+
+  if (byLayer.components.hasDeclarations) {
+    blocks.push(formatRule(':root', byLayer.components.declarations, byLayer.components.comments))
+  }
+
+  if (annotations) {
+    let cached = rootBlocksCache.get(annotations)
+
+    if (!cached || cached.registry !== registry) {
+      cached = { registry, byPrefix: new Map() }
+      rootBlocksCache.set(annotations, cached)
+    }
+
+    cached.byPrefix.set(prefixKey, blocks)
+  }
+
+  return blocks
 }
 
 export function contextSelectorFor(
@@ -179,7 +270,6 @@ export function contextSelectorFor(
 
 export function generateCss(config: GeneratorContext, options: CssGeneratorOptions = {}): string {
   const { registry, themes } = config
-  const blocks: string[] = []
 
   if (options.themeAttribute !== undefined) {
     validateThemeAttribute(options.themeAttribute, 'css')
@@ -197,19 +287,7 @@ export function generateCss(config: GeneratorContext, options: CssGeneratorOptio
     throw new Error(selectorErrors[0].message)
   }
 
-  const byLayer = collectAllLayerDeclarations(registry, options.prefix)
-
-  if (Object.keys(byLayer.ref.declarations).length > 0) {
-    blocks.push(formatRule(':root', byLayer.ref.declarations, byLayer.ref.comments))
-  }
-
-  if (Object.keys(byLayer.system.declarations).length > 0) {
-    blocks.push(formatRule(':root', byLayer.system.declarations, byLayer.system.comments))
-  }
-
-  if (Object.keys(byLayer.components.declarations).length > 0) {
-    blocks.push(formatRule(':root', byLayer.components.declarations, byLayer.components.comments))
-  }
+  const blocks: string[] = [...getBaseRootBlocks(registry, options.prefix, config.annotations)]
 
   // Theme blocks come last in resolutionOrder: they share `:root`'s specificity,
   // so later axes follow earlier ones and win on overlapping tokens.
@@ -218,6 +296,7 @@ export function generateCss(config: GeneratorContext, options: CssGeneratorOptio
   for (const axis of themes) {
     for (const [contextName, override] of Object.entries(axis.contexts)) {
       const themeDeclarations: Record<string, string> = {}
+      let hasThemeDecls = false
       const resolveGradient = makeGradientResolver(registry, override)
 
       for (const key of override.keys()) {
@@ -227,13 +306,19 @@ export function generateCss(config: GeneratorContext, options: CssGeneratorOptio
           throw new Error(`Theme override references an unknown token path: ${key}`)
         }
 
-        Object.assign(
-          themeDeclarations,
-          entryDeclarations(themedEntry(entry, override), options.prefix, resolveGradient),
-        )
+        if (
+          writeEntryDeclarations(
+            themeDeclarations,
+            themedEntry(entry, override),
+            options.prefix,
+            resolveGradient,
+          ) !== undefined
+        ) {
+          hasThemeDecls = true
+        }
       }
 
-      if (Object.keys(themeDeclarations).length > 0) {
+      if (hasThemeDecls) {
         blocks.push(
           formatRule(contextSelectorFor(axis, contextName, options, multiAxis), themeDeclarations),
         )
@@ -379,23 +464,30 @@ export function cssCollisionDiagnostics(
 
   const diagnostics: PluginDiagnostic[] = []
   const owners = new Map<string, string>()
-  const resolveGradient = makeGradientResolver(registry)
 
-  for (const entry of registry.values()) {
-    const decls = entryDeclarations(entry, prefix, resolveGradient)
-    const entryPathKey = entry.path.join('.')
+  function checkVar(varName: string, entryPathKey: string, path: string[]) {
+    const existingOwner = owners.get(varName)
 
-    for (const varName of Object.keys(decls)) {
-      const existingOwner = owners.get(varName)
+    if (existingOwner && existingOwner !== entryPathKey) {
+      diagnostics.push({
+        severity: 'error',
+        path,
+        message: `CSS custom property collision at "${varName}": both "${existingOwner}" and "${entryPathKey}" map to it.`,
+      })
+    } else {
+      owners.set(varName, entryPathKey)
+    }
+  }
 
-      if (existingOwner && existingOwner !== entryPathKey) {
-        diagnostics.push({
-          severity: 'error',
-          path: entry.path,
-          message: `CSS custom property collision at "${varName}": both "${existingOwner}" and "${entryPathKey}" map to it.`,
-        })
-      } else {
-        owners.set(varName, entryPathKey)
+  for (const [entryPathKey, entry] of registry) {
+    if (!isExpandedComposite(entry.$type)) {
+      checkVar(cssVarName(entry.path, prefix), entryPathKey, entry.path)
+    } else {
+      for (const { varSuffix } of expandedMembers(
+        entry.$type,
+        entry.$value as TokenTypeMap['typography'] | TokenTypeMap['transition'],
+      )) {
+        checkVar(cssVarName([...entry.path, varSuffix], prefix), entryPathKey, entry.path)
       }
     }
   }

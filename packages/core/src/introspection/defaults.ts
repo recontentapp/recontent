@@ -1,19 +1,20 @@
-import ts from 'typescript'
+import type TS from 'typescript'
 
+import { ts } from '../ts-lazy.js'
 import { Analysis, resolveAlias } from './analysis.js'
 import { componentSignatures } from './components.js'
 import { declarationOf, oneLine } from './type-text.js'
 
-export type ImplementationNode = ts.SignatureDeclaration | ts.ClassLikeDeclaration
-export type ResolvedImplementation = { node: ImplementationNode; symbol?: ts.Symbol }
+export type ImplementationNode = TS.SignatureDeclaration | TS.ClassLikeDeclaration
+export type ResolvedImplementation = { node: ImplementationNode; symbol?: TS.Symbol }
 
 /** Follows `{ Item }`, `{ Item: Impl }`, `{ Item: Internal.Item }`, and `Tabs.Item = Impl` to the declaration of the component itself. */
-export function locate(checker: ts.TypeChecker, symbol: ts.Symbol): ts.Declaration | undefined {
+export function locate(checker: TS.TypeChecker, symbol: TS.Symbol): TS.Declaration | undefined {
   let current = symbol
 
   for (let depth = 0; depth < 3; depth++) {
     const declaration = declarationOf(current)
-    let next: ts.Symbol | undefined
+    let next: TS.Symbol | undefined
 
     if (declaration && ts.isShorthandPropertyAssignment(declaration)) {
       next = checker.getShorthandAssignmentValueSymbol(declaration)
@@ -52,8 +53,8 @@ export function locate(checker: ts.TypeChecker, symbol: ts.Symbol): ts.Declarati
   return declarationOf(current)
 }
 
-export function symbolOfDeclaration(checker: ts.TypeChecker, node: ts.Node): ts.Symbol | undefined {
-  const name = 'name' in node ? (node.name as ts.Node | undefined) : undefined
+export function symbolOfDeclaration(checker: TS.TypeChecker, node: TS.Node): TS.Symbol | undefined {
+  const name = 'name' in node ? (node.name as TS.Node | undefined) : undefined
 
   if (name && typeof name === 'object' && typeof name.kind === 'number') {
     const sym = checker.getSymbolAtLocation(name)
@@ -64,13 +65,13 @@ export function symbolOfDeclaration(checker: ts.TypeChecker, node: ts.Node): ts.
   return undefined
 }
 
-export function hasJsDoc(checker: ts.TypeChecker, symbol: ts.Symbol): boolean {
+export function hasJsDoc(checker: TS.TypeChecker, symbol: TS.Symbol): boolean {
   return (
     symbol.getDocumentationComment(checker).length > 0 || symbol.getJsDocTags(checker).length > 0
   )
 }
 
-function isKnownComponentWrapperCall(node: ts.CallExpression): boolean {
+function isKnownComponentWrapperCall(node: TS.CallExpression): boolean {
   const expr = node.expression
 
   if (ts.isIdentifier(expr)) {
@@ -145,8 +146,8 @@ function isComponentImplementation(
 /** Walks through wrappers (`memo`, `forwardRef`, `Object.assign`, HOCs) to the underlying component implementation. */
 export function findImplementation(
   analysis: Analysis,
-  node: ts.Node | undefined,
-  currentSymbol?: ts.Symbol,
+  node: TS.Node | undefined,
+  currentSymbol?: TS.Symbol,
   depth = 0,
   allowPrimitiveReactNode = true,
 ): ResolvedImplementation | undefined {
@@ -289,8 +290,8 @@ export function implementationDefaults(impl: ImplementationNode | undefined): Ma
 }
 
 function unwrapObjectLiteral(
-  expr: ts.Expression | undefined,
-): ts.ObjectLiteralExpression | undefined {
+  expr: TS.Expression | undefined,
+): TS.ObjectLiteralExpression | undefined {
   let current = expr
 
   while (current) {
@@ -315,8 +316,8 @@ function unwrapObjectLiteral(
 }
 
 function defaultPropsLiteralFromDeclaration(
-  declaration: ts.Declaration | undefined,
-): ts.ObjectLiteralExpression | undefined {
+  declaration: TS.Declaration | undefined,
+): TS.ObjectLiteralExpression | undefined {
   if (!declaration) {
     return undefined
   }
@@ -338,8 +339,8 @@ function defaultPropsLiteralFromDeclaration(
 }
 
 function defaultPropsLiteralFromSymbol(
-  symbol: ts.Symbol | undefined,
-): ts.ObjectLiteralExpression | undefined {
+  symbol: TS.Symbol | undefined,
+): TS.ObjectLiteralExpression | undefined {
   if (!symbol) {
     return undefined
   }
@@ -362,10 +363,10 @@ function defaultPropsLiteralFromSymbol(
 }
 
 function defaultPropsLiteralFromAssignments(
-  checker: ts.TypeChecker,
-  sourceFiles: readonly ts.SourceFile[],
-  targetSymbols: ReadonlySet<ts.Symbol>,
-): ts.ObjectLiteralExpression | undefined {
+  checker: TS.TypeChecker,
+  sourceFiles: readonly TS.SourceFile[],
+  targetSymbols: ReadonlySet<TS.Symbol>,
+): TS.ObjectLiteralExpression | undefined {
   if (targetSymbols.size === 0) {
     return undefined
   }
@@ -400,19 +401,19 @@ function defaultPropsLiteralFromAssignments(
 
 /** `static defaultProps = { … }` on classes and `MyComp.defaultProps = { … }` on function components. */
 export function defaultPropsDefaults(
-  checker: ts.TypeChecker,
-  type: ts.Type,
+  checker: TS.TypeChecker,
+  type: TS.Type,
   impl?: ImplementationNode,
-  componentSymbol?: ts.Symbol,
-  implSymbol?: ts.Symbol,
-  located?: ts.Declaration,
+  componentSymbol?: TS.Symbol,
+  implSymbol?: TS.Symbol,
+  located?: TS.Declaration,
 ): Map<string, string> {
   const defaults = new Map<string, string>()
   let initializer = defaultPropsLiteralFromSymbol(checker.getPropertyOfType(type, 'defaultProps'))
 
   if (!initializer && impl && ts.isClassLike(impl)) {
     const fromClass = impl.members.find(
-      (member): member is ts.PropertyDeclaration =>
+      (member): member is TS.PropertyDeclaration =>
         ts.isPropertyDeclaration(member) &&
         ts.isIdentifier(member.name) &&
         member.name.text === 'defaultProps' &&
@@ -428,7 +429,7 @@ export function defaultPropsDefaults(
   }
 
   if (!initializer) {
-    const targetSymbols = new Set<ts.Symbol>()
+    const targetSymbols = new Set<TS.Symbol>()
 
     if (componentSymbol) {
       targetSymbols.add(resolveAlias(checker, componentSymbol))
@@ -438,7 +439,7 @@ export function defaultPropsDefaults(
       targetSymbols.add(resolveAlias(checker, implSymbol))
     }
 
-    const files = new Set<ts.SourceFile>()
+    const files = new Set<TS.SourceFile>()
 
     if (located) {
       files.add(located.getSourceFile())

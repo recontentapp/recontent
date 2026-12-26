@@ -1,8 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import ts from 'typescript'
+import type TS from 'typescript'
 
+import { ts } from '../ts-lazy.js'
 import { Analysis } from './analysis.js'
 import { Documentation, ExampleInfo, ExternalLink } from './model.js'
 
@@ -28,7 +29,7 @@ type Rendered = { text: string; targets: string[] }
  * in scope of the comment (`linkName`); the others come back as the raw
  * `linkText`, whose first word is the name.
  */
-function render(parts: ts.SymbolDisplayPart[] | undefined): Rendered {
+function render(parts: TS.SymbolDisplayPart[] | undefined): Rendered {
   let text = ''
   const targets: string[] = []
   let link: { name?: string; label: string } | undefined
@@ -132,7 +133,7 @@ function parseLink(text: string): ExternalLink | undefined {
 }
 
 /** A tag's `./relative` path, resolved against the directory of the declaration. */
-function resolveFile(symbol: ts.Symbol, file: string): string {
+function resolveFile(symbol: TS.Symbol, file: string): string {
   const declaration = symbol.declarations?.[0]
 
   return path.resolve(declaration ? path.dirname(declaration.getSourceFile().fileName) : '.', file)
@@ -141,7 +142,7 @@ function resolveFile(symbol: ts.Symbol, file: string): string {
 /** The file an `@example` or `@usage` tag points to, read verbatim, or a warning and nothing when it can't be. */
 function readFile(
   analysis: Analysis,
-  symbol: ts.Symbol,
+  symbol: TS.Symbol,
   tag: string,
   file: string,
   component: string | undefined,
@@ -164,7 +165,7 @@ function readFile(
   }
 }
 
-function rawExampleTagTexts(symbol: ts.Symbol): string[] | undefined {
+function rawExampleTagTexts(symbol: TS.Symbol): string[] | undefined {
   const results: string[] = []
 
   for (const decl of symbol.declarations ?? []) {
@@ -191,7 +192,7 @@ function rawExampleTagTexts(symbol: ts.Symbol): string[] | undefined {
 }
 
 /** `component` is the component the symbol is, or belongs to, so that warnings about its documentation can be tied to it. */
-export function jsDoc(analysis: Analysis, symbol: ts.Symbol, component?: string): JsDoc {
+export function jsDoc(analysis: Analysis, symbol: TS.Symbol, component?: string): JsDoc {
   const { checker } = analysis
   const tags = symbol.getJsDocTags(checker)
   function tag(name: string) {
@@ -293,7 +294,7 @@ export function jsDoc(analysis: Analysis, symbol: ts.Symbol, component?: string)
   }
 }
 
-export function categoryOf(checker: ts.TypeChecker, symbol: ts.Symbol): string | undefined {
+export function categoryOf(checker: TS.TypeChecker, symbol: TS.Symbol): string | undefined {
   const tag = symbol.getJsDocTags(checker).find((candidate) => candidate.name === 'category')
 
   return ts.displayPartsToString(tag?.text).trim() || undefined

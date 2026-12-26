@@ -62,7 +62,6 @@ export function collectPluginAnnotations(
 
   const prefixes: { plugin: string; prefix: string }[] = []
   const tokens: Record<string, TokenUsage[]> = {}
-  const tokenSeen = new Map<string, Set<string>>()
   const themes: ThemeUsage[] = []
   const notes: string[] = []
   const noteSeen = new Set<string>()
@@ -90,25 +89,37 @@ export function collectPluginAnnotations(
     }
 
     if (annotation.tokens) {
-      for (const [tokenPath, usages] of Object.entries(annotation.tokens)) {
+      for (const tokenPath in annotation.tokens) {
+        const usages = annotation.tokens[tokenPath]
+
         if (!usages.length) {
           continue
         }
 
-        let seen = tokenSeen.get(tokenPath)
+        let list = tokens[tokenPath]
 
-        if (!seen) {
-          seen = new Set()
-          tokenSeen.set(tokenPath, seen)
+        if (!list) {
+          if (usages.length === 1) {
+            tokens[tokenPath] = [usages[0]]
+            continue
+          }
+
+          list = []
+          tokens[tokenPath] = list
         }
 
-        const list = (tokens[tokenPath] ??= [])
+        for (let i = 0; i < usages.length; i++) {
+          const usage = usages[i]
+          let duplicate = false
 
-        for (const usage of usages) {
-          const dedupKey = `${usage.target}\0${usage.syntax}`
+          for (let j = 0; j < list.length; j++) {
+            if (list[j].target === usage.target && list[j].syntax === usage.syntax) {
+              duplicate = true
+              break
+            }
+          }
 
-          if (!seen.has(dedupKey)) {
-            seen.add(dedupKey)
+          if (!duplicate) {
             list.push(usage)
           }
         }

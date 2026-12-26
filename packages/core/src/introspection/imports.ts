@@ -1,7 +1,8 @@
 import path from 'node:path'
 
-import ts from 'typescript'
+import type TS from 'typescript'
 
+import { ts } from '../ts-lazy.js'
 import { Analysis } from './analysis.js'
 import { ImportPathConfig } from './model.js'
 
@@ -54,9 +55,9 @@ export function createImportResolver(
     ]),
   )
 
-  const moduleExportsCache = new Map<ts.Symbol, Set<ts.Declaration>>()
+  const moduleExportsCache = new Map<TS.Symbol, Set<TS.Declaration>>()
 
-  function isExported(symbol: ts.Symbol): boolean {
+  function isExported(symbol: TS.Symbol): boolean {
     const declaration = symbol.declarations?.[0]
 
     if (!declaration) {
@@ -107,7 +108,7 @@ export function createImportResolver(
     let defining = barrelExport
 
     for (
-      let current: ts.Symbol | undefined = barrelExport, depth = 0;
+      let current: TS.Symbol | undefined = barrelExport, depth = 0;
       current && depth < 10;
       current =
         current.flags & ts.SymbolFlags.Alias

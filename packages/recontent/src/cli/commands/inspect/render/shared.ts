@@ -21,7 +21,6 @@ import {
 import { plural } from '../../../utils/format.js'
 
 export type Format = 'markdown' | 'json'
-export const FORMATS: Format[] = ['markdown', 'json']
 
 export const LAYERS: TokenLayer[] = ['ref', 'system', 'components']
 

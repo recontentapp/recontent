@@ -105,6 +105,7 @@ export type ExtractCompositionFromFilesOptions = ExtractCompositionBaseOptions &
 const DEFAULT_MAX_INLINE_DEPTH = 8
 const DEFAULT_MAX_INLINED_NODES = 50_000
 const MAX_RETAINED_PREPARSED = 64
+const MAX_RETAINED_SOURCE_BYTES = 16 * 1024 * 1024
 
 export type ExtractionResult = {
   tree: CompositionNode[]
@@ -205,6 +206,8 @@ export function extractCompositionFromFilesWithPlatform(
   const fileIndices = new Map<string, FileIndex>()
   const scanCache = new Map<string, FileImportScan | null>()
   const preparsedFiles = new Map<string, { code: string; parsed: OxcParseResult }>()
+  const retainedSources = new Map<string, string>()
+  let retainedSourceBytes = 0
   const recordedScanFiles = new Set<string>()
 
   function readModuleSource(relPosix: string): string | undefined {
@@ -256,6 +259,13 @@ export function extractCompositionFromFilesWithPlatform(
 
           if (shouldRetain) {
             preparsedFiles.set(filePath, { code, parsed: res.parsed })
+          } else if (
+            !files &&
+            affectedSeeds !== undefined &&
+            retainedSourceBytes + code.length <= MAX_RETAINED_SOURCE_BYTES
+          ) {
+            retainedSources.set(filePath, code)
+            retainedSourceBytes += code.length
           }
         }
       } else if (getFileImportScan) {
@@ -477,7 +487,21 @@ export function extractCompositionFromFilesWithPlatform(
       preparsedFiles.delete(filePath)
     }
 
-    const code = preparsed ? preparsed.code : readModuleSource(filePath)
+    let code: string | undefined
+
+    if (preparsed) {
+      code = preparsed.code
+    } else {
+      const retained = retainedSources.get(filePath)
+
+      if (retained !== undefined) {
+        retainedSources.delete(filePath)
+        retainedSourceBytes -= retained.length
+        code = retained
+      } else {
+        code = readModuleSource(filePath)
+      }
+    }
 
     if (code === undefined) {
       continue
@@ -485,9 +509,13 @@ export function extractCompositionFromFilesWithPlatform(
 
     if (/\.css$/i.test(filePath)) {
       diagnostics.filesParsed += 1
-      directives.push(
-        ...parseIgnoreDirectivesFromComments(filePath, code, extractCssComments(code)),
-      )
+
+      if (code.includes('recontent-ignore-')) {
+        directives.push(
+          ...parseIgnoreDirectivesFromComments(filePath, code, extractCssComments(code)),
+        )
+      }
+
       roots.push(...extractCssNodes(filePath, code))
       continue
     }
@@ -550,7 +578,21 @@ export function extractCompositionFromFilesWithPlatform(
       preparsedFiles.delete(lazyPath)
     }
 
-    const code = preparsed ? preparsed.code : readModuleSource(lazyPath)
+    let code: string | undefined
+
+    if (preparsed) {
+      code = preparsed.code
+    } else {
+      const retained = retainedSources.get(lazyPath)
+
+      if (retained !== undefined) {
+        retainedSources.delete(lazyPath)
+        retainedSourceBytes -= retained.length
+        code = retained
+      } else {
+        code = readModuleSource(lazyPath)
+      }
+    }
 
     if (code === undefined) {
       continue
@@ -588,6 +630,8 @@ export function extractCompositionFromFilesWithPlatform(
   }
 
   preparsedFiles.clear()
+  retainedSources.clear()
+  retainedSourceBytes = 0
 
   const { evaluatedDefs, cutOffDefs, unconsumedRoots, evalDefAsRoot, evalLooseAsRoot, getStats } =
     createIrInstantiator({

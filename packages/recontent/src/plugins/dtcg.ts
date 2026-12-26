@@ -84,17 +84,29 @@ function isTokenNode(node: unknown): node is Record<string, unknown> {
   return typeof node === 'object' && node !== null && '$value' in node
 }
 
-function hoistNode(node: Record<string, unknown>): { types: Set<string>; count: number } {
-  const types = new Set<string>()
+function hoistNode(node: Record<string, unknown>): {
+  type: string | null | undefined
+  count: number
+} {
+  let singleType: string | null | undefined
   let count = 0
 
-  for (const [key, child] of Object.entries(node)) {
-    if (key.startsWith('$')) {
+  for (const key in node) {
+    if (key.charCodeAt(0) === 36) {
       continue
     }
 
+    const child = node[key]
+
     if (isTokenNode(child)) {
-      types.add(child.$type as string)
+      const childType = child.$type as string
+
+      if (singleType === undefined) {
+        singleType = childType
+      } else if (singleType !== childType) {
+        singleType = null
+      }
+
       count += 1
       continue
     }
@@ -103,32 +115,39 @@ function hoistNode(node: Record<string, unknown>): { types: Set<string>; count: 
       const result = hoistNode(child as Record<string, unknown>)
       count += result.count
 
-      for (const type of result.types) {
-        types.add(type)
+      if (result.type === null) {
+        singleType = null
+      } else if (result.type !== undefined) {
+        if (singleType === undefined) {
+          singleType = result.type
+        } else if (singleType !== result.type) {
+          singleType = null
+        }
       }
     }
   }
 
-  if (types.size === 1 && count >= 2) {
-    const [type] = types
-    node.$type = type
+  if (typeof singleType === 'string' && count >= 2) {
+    node.$type = singleType
 
-    for (const [key, child] of Object.entries(node)) {
-      if (key.startsWith('$')) {
+    for (const key in node) {
+      if (key.charCodeAt(0) === 36) {
         continue
       }
+
+      const child = node[key]
 
       if (
         typeof child === 'object' &&
         child !== null &&
-        (child as Record<string, unknown>).$type === type
+        (child as Record<string, unknown>).$type === singleType
       ) {
         delete (child as Record<string, unknown>).$type
       }
     }
   }
 
-  return { types, count }
+  return { type: singleType, count }
 }
 
 function hoistGroupTypes(output: DtcgOutput): DtcgOutput {
@@ -159,8 +178,8 @@ export function generateDtcgDelta(registry: TokenRegistry, override: ThemeOverri
 
   const output: DtcgOutput = {}
 
-  for (const entry of registry.values()) {
-    if (!override.has(pathKey(entry.path))) {
+  for (const [key, entry] of registry) {
+    if (!override.has(key)) {
       continue
     }
 
@@ -289,31 +308,54 @@ function emDimensionLocations(type: TokenType, value: unknown): string[] {
 
 /** DTCG has no `em`, so those dimensions are exported as `rem` with the same value, which is relative to something else. */
 function emDimensionWarnings(ctx: PluginContext): PluginDiagnostic[] {
+  const diagnostics: PluginDiagnostic[] = []
+
+  function checkSource(
+    path: string[],
+    key: string,
+    type: TokenType,
+    value: unknown,
+    where: string,
+  ) {
+    const locations = emDimensionLocations(type, value)
+
+    for (let i = 0; i < locations.length; i++) {
+      const location = locations[i]
+      diagnostics.push({
+        severity: 'warning',
+        path,
+        message: `"${key}${location && `.${location}`}"${where} is in "em", which DTCG does not support: it is exported as "rem" with the same value. Use "rem" or "px" instead.`,
+      })
+    }
+  }
+
+  for (const [key, entry] of ctx.registry) {
+    if (!entry.alias) {
+      checkSource(entry.path, key, entry.$type, entry.$value, '')
+    }
+  }
+
   const multiAxis = ctx.themes.length > 1
-  const sources = [
-    ...[...ctx.registry.values()].map((entry) => ({ ...entry, where: '' })),
-    ...ctx.themes.flatMap((axis) =>
-      Object.entries(axis.contexts).flatMap(([contextName, override]) => {
-        const label = multiAxis ? `${axis.name}=${contextName}` : contextName
 
-        return [...override.keys()].flatMap((key) => {
-          const entry = ctx.registry.get(key)
+  for (const axis of ctx.themes) {
+    for (const [contextName, override] of Object.entries(axis.contexts)) {
+      const where = ` in theme "${multiAxis ? `${axis.name}=${contextName}` : contextName}"`
 
-          return entry ? [{ ...themedEntry(entry, override), where: ` in theme "${label}"` }] : []
-        })
-      }),
-    ),
-  ]
+      for (const [key, themed] of override) {
+        if (themed.alias) {
+          continue
+        }
 
-  return sources
-    .filter((source) => !source.alias)
-    .flatMap((source) =>
-      emDimensionLocations(source.$type, source.$value).map((location) => ({
-        severity: 'warning' as const,
-        path: source.path,
-        message: `"${pathKey(source.path)}${location && `.${location}`}"${source.where} is in "em", which DTCG does not support: it is exported as "rem" with the same value. Use "rem" or "px" instead.`,
-      })),
-    )
+        const entry = ctx.registry.get(key)
+
+        if (entry) {
+          checkSource(entry.path, key, entry.$type, themed.$value, where)
+        }
+      }
+    }
+  }
+
+  return diagnostics
 }
 
 function themeFileDiagnostics(ctx: Pick<GeneratorContext, 'themes'>): PluginDiagnostic[] {

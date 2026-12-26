@@ -1012,18 +1012,28 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
     hasTextChildren: boolean
     textSample?: string
   } {
+    if (rawChildren.length === 0) {
+      return { children: [], hasDynamicChildren: false, hasTextChildren: false }
+    }
+
     const items: ChildItem[] = []
     const textChunks: string[] = []
     let hasDynamicChildren = false
     let hasDynamicText = false
 
-    for (const child of rawChildren) {
+    for (let i = 0; i < rawChildren.length; i++) {
+      const child = rawChildren[i]
+
       if (child.type === 'JSXText') {
         const raw = typeof child.value === 'string' ? child.value : ''
-        const cleaned = raw.replaceAll(/\s+/g, ' ').trim()
+        const trimmed = raw.trim()
 
-        if (cleaned) {
-          textChunks.push(cleaned)
+        if (trimmed) {
+          textChunks.push(
+            trimmed.includes('\n') || trimmed.includes('\t') || trimmed.includes('  ')
+              ? trimmed.replaceAll(/\s+/g, ' ')
+              : trimmed,
+          )
         }
 
         continue
@@ -1390,286 +1400,404 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
     const tagName = jsxNameToString(opening?.name)
     const sourceLoc = formatLoc(filePath, lineStarts, node.start ?? 0)
 
-    const props: Record<string, string | boolean | number> = {}
-    const presentPropsSet = new Set<string>()
-    const structuredProps: Record<string, ExtractedObjectProp | ExtractedArrayProp> = {}
-    const inlineStyleSet = new Set<InlineStyleProperty>()
-    const inlineStyleOccurrences: InlineStyleOccurrence[] = []
-    const cssVarReferences: CssVarReference[] = []
+    let props: Record<string, string | boolean | number> | undefined
+    let presentPropsSet: Set<string> | undefined
+    let structuredProps: Record<string, ExtractedObjectProp | ExtractedArrayProp> | undefined
+    let inlineStyleSet: Set<InlineStyleProperty> | undefined
+    let inlineStyleOccurrences: InlineStyleOccurrence[] | undefined
+    let cssVarReferences: CssVarReference[] | undefined
     let styleProps: Record<string, string | number> | undefined
-    const jsxPropsByName = new Map<string, { nodes: IrNode[]; afterSpread: boolean }>()
-    const explicitAttrNames: string[] = []
-    const definedAttrNamesSet = new Set<string>()
-    const spreadSources: ('props' | 'rest')[] = []
+    let jsxPropsByName: Map<string, { nodes: IrNode[]; afterSpread: boolean }> | undefined
+    let explicitAttrNames: string[] | undefined
+    let definedAttrNamesSet: Set<string> | undefined
+    let spreadSources: ('props' | 'rest')[] | undefined
     let hasSpreadProps = false
 
-    function recordStyleOccurrences(occs: InlineStyleOccurrence[]): void {
-      for (const occ of occs) {
-        inlineStyleSet.add(occ.category)
-        inlineStyleOccurrences.push(occ)
-      }
-    }
+    const attributes: AstNode[] | undefined = opening?.attributes
 
-    function setStaticProp(propName: string, val: string | number | boolean): void {
-      props[propName] = val
-      presentPropsSet.delete(propName)
-      delete structuredProps[propName]
-      jsxPropsByName.delete(propName)
-    }
+    if (attributes && attributes.length > 0) {
+      for (let i = 0; i < attributes.length; i++) {
+        const attr = attributes[i]
 
-    function setDynamicProp(propName: string): void {
-      delete props[propName]
-      presentPropsSet.add(propName)
-      jsxPropsByName.delete(propName)
-    }
+        if (attr.type === 'JSXSpreadAttribute') {
+          hasSpreadProps = true
+          let isTrackedSpread = false
 
-    for (const attr of opening?.attributes ?? []) {
-      if (attr.type === 'JSXSpreadAttribute') {
-        hasSpreadProps = true
-        let isTrackedSpread = false
+          if (slotCtx) {
+            const spreadArg = unwrapExpression(attr.argument)
 
-        if (slotCtx) {
-          const spreadArg = unwrapExpression(attr.argument)
-
-          if (slotCtx.isClassRender && isThisPropsExpr(spreadArg)) {
-            spreadSources.push('props')
-            isTrackedSpread = true
-          } else if (spreadArg?.type === 'Identifier') {
-            if (spreadArg.name === slotCtx.propsParam) {
-              spreadSources.push('props')
+            if (slotCtx.isClassRender && isThisPropsExpr(spreadArg)) {
+              ;(spreadSources ??= []).push('props')
               isTrackedSpread = true
-            } else if (spreadArg.name === slotCtx.restParam) {
-              spreadSources.push('rest')
-              isTrackedSpread = true
-            }
-          }
-        }
-
-        if (isTrackedSpread) {
-          // Explicit attributes declared before a tracked spread can be overridden by the spread
-          explicitAttrNames.length = 0
-
-          for (const entry of jsxPropsByName.values()) {
-            entry.afterSpread = false
-          }
-        }
-
-        continue
-      }
-
-      if (attr.type !== 'JSXAttribute') {
-        continue
-      }
-
-      const propName = jsxNameToString(attr.name)
-
-      if (!propName) {
-        continue
-      }
-
-      explicitAttrNames.push(propName)
-
-      if (attr.value === null || attr.value === undefined) {
-        definedAttrNamesSet.add(propName)
-        setStaticProp(propName, true)
-        continue
-      }
-
-      if (attr.value.type === 'Literal') {
-        definedAttrNamesSet.add(propName)
-
-        if (typeof attr.value.value === 'string') {
-          setStaticProp(propName, attr.value.value)
-
-          if (propName === 'className' || propName === 'class') {
-            const rawStart = (attr.value.start ?? 0) + 1
-            recordStyleOccurrences(
-              detectTailwindArbitraryOccurrences(attr.value.value, rawStart, filePath, lineStarts),
-            )
-            cssVarReferences.push(
-              ...extractTailwindCssVarRefs(attr.value.value, rawStart, filePath, lineStarts),
-              ...detectTailwindDefaultUtilityRefs(attr.value.value, rawStart, filePath, lineStarts),
-            )
-          }
-        } else if (typeof attr.value.value === 'number' || typeof attr.value.value === 'boolean') {
-          setStaticProp(propName, attr.value.value)
-        }
-
-        continue
-      }
-
-      if (attr.value.type === 'JSXExpressionContainer') {
-        const inner = unwrapExpression(attr.value.expression)
-
-        if (!inner || inner.type === 'JSXEmptyExpression') {
-          continue
-        }
-
-        // Explicitly passing `{undefined}` or `{null}` clears any earlier static value and must NOT satisfy `{ required: true }`.
-        if (isNullishLiteral(inner)) {
-          delete props[propName]
-          presentPropsSet.delete(propName)
-          delete structuredProps[propName]
-          jsxPropsByName.delete(propName)
-
-          if (inner.type === 'Identifier' && inner.name === 'undefined') {
-            definedAttrNamesSet.delete(propName)
-          } else {
-            definedAttrNamesSet.add(propName)
-          }
-
-          continue
-        }
-
-        definedAttrNamesSet.add(propName)
-
-        const lit = getStaticLiteral(inner)
-
-        if (lit !== undefined) {
-          setStaticProp(propName, lit)
-
-          if ((propName === 'className' || propName === 'class') && typeof lit === 'string') {
-            const rawStart = (inner.start ?? 0) + 1
-            recordStyleOccurrences(
-              detectTailwindArbitraryOccurrences(lit, rawStart, filePath, lineStarts),
-            )
-            cssVarReferences.push(
-              ...extractTailwindCssVarRefs(lit, rawStart, filePath, lineStarts),
-              ...detectTailwindDefaultUtilityRefs(lit, rawStart, filePath, lineStarts),
-            )
-          }
-
-          continue
-        }
-
-        setDynamicProp(propName)
-
-        if (propName === 'style') {
-          const styleMeta = detectStyleMetaFromStyleExpr(inner, filePath, lineStarts)
-          recordStyleOccurrences(styleMeta.occurrences)
-          cssVarReferences.push(...styleMeta.cssVarReferences)
-
-          if (Object.keys(styleMeta.styleProps).length > 0) {
-            styleProps = styleProps
-              ? { ...styleProps, ...styleMeta.styleProps }
-              : styleMeta.styleProps
-          }
-        } else if (propName === 'className' || propName === 'class') {
-          const literalChunks: { text: string; offset: number }[] = []
-
-          function collectClassLiterals(ast: AstNode | null | undefined): void {
-            if (!ast || typeof ast !== 'object') {
-              return
-            }
-
-            if (ast.type === 'Literal' && typeof ast.value === 'string') {
-              literalChunks.push({ text: ast.value, offset: (ast.start ?? 0) + 1 })
-
-              return
-            }
-
-            if (ast.type === 'TemplateLiteral') {
-              for (const q of ast.quasis ?? []) {
-                const raw = q?.value?.cooked ?? q?.value?.raw
-
-                if (typeof raw === 'string' && raw.length > 0) {
-                  literalChunks.push({ text: raw, offset: q.start ?? 0 })
-                }
+            } else if (spreadArg?.type === 'Identifier') {
+              if (spreadArg.name === slotCtx.propsParam) {
+                ;(spreadSources ??= []).push('props')
+                isTrackedSpread = true
+              } else if (spreadArg.name === slotCtx.restParam) {
+                ;(spreadSources ??= []).push('rest')
+                isTrackedSpread = true
               }
+            }
+          }
 
-              for (const e of ast.expressions ?? []) {
-                collectClassLiterals(e)
-              }
-
-              return
+          if (isTrackedSpread) {
+            // Explicit attributes declared before a tracked spread can be overridden by the spread
+            if (explicitAttrNames) {
+              explicitAttrNames.length = 0
             }
 
-            walkAstChildren(ast, collectClassLiterals)
+            if (jsxPropsByName) {
+              for (const entry of jsxPropsByName.values()) {
+                entry.afterSpread = false
+              }
+            }
           }
 
-          collectClassLiterals(inner)
+          continue
+        }
 
-          for (const chunk of literalChunks) {
-            recordStyleOccurrences(
-              detectTailwindArbitraryOccurrences(chunk.text, chunk.offset, filePath, lineStarts),
-            )
-            cssVarReferences.push(
-              ...extractTailwindCssVarRefs(chunk.text, chunk.offset, filePath, lineStarts),
-              ...detectTailwindDefaultUtilityRefs(chunk.text, chunk.offset, filePath, lineStarts),
-            )
-          }
-        } else {
-          const structured = extractStructuredPropValue(inner, 0, localBindings, localJsxVars)
+        if (attr.type !== 'JSXAttribute') {
+          continue
+        }
 
-          if (structured) {
-            structuredProps[propName] = structured
-          } else {
+        const propName = jsxNameToString(attr.name)
+
+        if (!propName) {
+          continue
+        }
+
+        ;(explicitAttrNames ??= []).push(propName)
+
+        if (attr.value === null || attr.value === undefined) {
+          ;(definedAttrNamesSet ??= new Set()).add(propName)
+          ;(props ??= {})[propName] = true
+          presentPropsSet?.delete(propName)
+
+          if (structuredProps) {
             delete structuredProps[propName]
           }
 
-          // Check local JSX var before slotCtx (block-scoped shadowing)
-          if (inner.type === 'Identifier' && hasLocalJsxVar(inner.name, localJsxVars)) {
-            const extracted = resolveLocalJsxVar(inner.name, localJsxVars, localBindings, slotCtx)
+          jsxPropsByName?.delete(propName)
+          continue
+        }
 
-            if (extracted.length > 0) {
-              jsxPropsByName.set(propName, { nodes: extracted, afterSpread: true })
+        if (attr.value.type === 'Literal') {
+          ;(definedAttrNamesSet ??= new Set()).add(propName)
+
+          if (typeof attr.value.value === 'string') {
+            ;(props ??= {})[propName] = attr.value.value
+            presentPropsSet?.delete(propName)
+
+            if (structuredProps) {
+              delete structuredProps[propName]
+            }
+
+            jsxPropsByName?.delete(propName)
+
+            if (propName === 'className' || propName === 'class') {
+              const val = attr.value.value
+              const rawStart = (attr.value.start ?? 0) + 1
+              const occs = detectTailwindArbitraryOccurrences(val, rawStart, filePath, lineStarts)
+
+              if (occs.length > 0) {
+                inlineStyleSet ??= new Set()
+                inlineStyleOccurrences ??= []
+
+                for (let k = 0; k < occs.length; k++) {
+                  inlineStyleSet.add(occs[k].category)
+                  inlineStyleOccurrences.push(occs[k])
+                }
+              }
+
+              const twVars = extractTailwindCssVarRefs(val, rawStart, filePath, lineStarts)
+
+              if (twVars.length > 0) {
+                ;(cssVarReferences ??= []).push(...twVars)
+              }
+
+              const twDefs = detectTailwindDefaultUtilityRefs(val, rawStart, filePath, lineStarts)
+
+              if (twDefs.length > 0) {
+                ;(cssVarReferences ??= []).push(...twDefs)
+              }
+            }
+          } else if (
+            typeof attr.value.value === 'number' ||
+            typeof attr.value.value === 'boolean'
+          ) {
+            ;(props ??= {})[propName] = attr.value.value
+            presentPropsSet?.delete(propName)
+
+            if (structuredProps) {
+              delete structuredProps[propName]
+            }
+
+            jsxPropsByName?.delete(propName)
+          }
+
+          continue
+        }
+
+        if (attr.value.type === 'JSXExpressionContainer') {
+          const inner = unwrapExpression(attr.value.expression)
+
+          if (!inner || inner.type === 'JSXEmptyExpression') {
+            continue
+          }
+
+          // Explicitly passing `{undefined}` or `{null}` clears any earlier static value and must NOT satisfy `{ required: true }`.
+          if (isNullishLiteral(inner)) {
+            if (props) {
+              delete props[propName]
+            }
+
+            presentPropsSet?.delete(propName)
+
+            if (structuredProps) {
+              delete structuredProps[propName]
+            }
+
+            jsxPropsByName?.delete(propName)
+
+            if (inner.type === 'Identifier' && inner.name === 'undefined') {
+              definedAttrNamesSet?.delete(propName)
+            } else {
+              ;(definedAttrNamesSet ??= new Set()).add(propName)
             }
 
             continue
           }
 
-          if (slotCtx) {
-            const slotKey = resolveSlotKeyFromExpr(inner, slotCtx)
+          ;(definedAttrNamesSet ??= new Set()).add(propName)
 
-            if (slotKey !== undefined) {
-              ensureCompiledDefault(slotKey, slotCtx, localJsxVars)
-              jsxPropsByName.set(propName, {
-                nodes: [{ kind: 'slot-ref', propName: slotKey }],
-                afterSpread: true,
-              })
+          const lit = getStaticLiteral(inner)
+
+          if (lit !== undefined) {
+            ;(props ??= {})[propName] = lit
+            presentPropsSet?.delete(propName)
+
+            if (structuredProps) {
+              delete structuredProps[propName]
+            }
+
+            jsxPropsByName?.delete(propName)
+
+            if ((propName === 'className' || propName === 'class') && typeof lit === 'string') {
+              const rawStart = (inner.start ?? 0) + 1
+              const occs = detectTailwindArbitraryOccurrences(lit, rawStart, filePath, lineStarts)
+
+              if (occs.length > 0) {
+                inlineStyleSet ??= new Set()
+                inlineStyleOccurrences ??= []
+
+                for (let k = 0; k < occs.length; k++) {
+                  inlineStyleSet.add(occs[k].category)
+                  inlineStyleOccurrences.push(occs[k])
+                }
+              }
+
+              const twVars = extractTailwindCssVarRefs(lit, rawStart, filePath, lineStarts)
+
+              if (twVars.length > 0) {
+                ;(cssVarReferences ??= []).push(...twVars)
+              }
+
+              const twDefs = detectTailwindDefaultUtilityRefs(lit, rawStart, filePath, lineStarts)
+
+              if (twDefs.length > 0) {
+                ;(cssVarReferences ??= []).push(...twDefs)
+              }
+            }
+
+            continue
+          }
+
+          if (props) {
+            delete props[propName]
+          }
+
+          ;(presentPropsSet ??= new Set()).add(propName)
+          jsxPropsByName?.delete(propName)
+
+          if (propName === 'style') {
+            const styleMeta = detectStyleMetaFromStyleExpr(inner, filePath, lineStarts)
+
+            if (styleMeta.occurrences.length > 0) {
+              inlineStyleSet ??= new Set()
+              inlineStyleOccurrences ??= []
+
+              for (let k = 0; k < styleMeta.occurrences.length; k++) {
+                inlineStyleSet.add(styleMeta.occurrences[k].category)
+                inlineStyleOccurrences.push(styleMeta.occurrences[k])
+              }
+            }
+
+            if (styleMeta.cssVarReferences.length > 0) {
+              ;(cssVarReferences ??= []).push(...styleMeta.cssVarReferences)
+            }
+
+            if (Object.keys(styleMeta.styleProps).length > 0) {
+              styleProps = styleProps
+                ? { ...styleProps, ...styleMeta.styleProps }
+                : styleMeta.styleProps
+            }
+          } else if (propName === 'className' || propName === 'class') {
+            const literalChunks: { text: string; offset: number }[] = []
+
+            function collectClassLiterals(ast: AstNode | null | undefined): void {
+              if (!ast || typeof ast !== 'object') {
+                return
+              }
+
+              if (ast.type === 'Literal' && typeof ast.value === 'string') {
+                literalChunks.push({ text: ast.value, offset: (ast.start ?? 0) + 1 })
+
+                return
+              }
+
+              if (ast.type === 'TemplateLiteral') {
+                for (const q of ast.quasis ?? []) {
+                  const raw = q?.value?.cooked ?? q?.value?.raw
+
+                  if (typeof raw === 'string' && raw.length > 0) {
+                    literalChunks.push({ text: raw, offset: q.start ?? 0 })
+                  }
+                }
+
+                for (const e of ast.expressions ?? []) {
+                  collectClassLiterals(e)
+                }
+
+                return
+              }
+
+              walkAstChildren(ast, collectClassLiterals)
+            }
+
+            collectClassLiterals(inner)
+
+            for (const chunk of literalChunks) {
+              const occs = detectTailwindArbitraryOccurrences(
+                chunk.text,
+                chunk.offset,
+                filePath,
+                lineStarts,
+              )
+
+              if (occs.length > 0) {
+                inlineStyleSet ??= new Set()
+                inlineStyleOccurrences ??= []
+
+                for (let k = 0; k < occs.length; k++) {
+                  inlineStyleSet.add(occs[k].category)
+                  inlineStyleOccurrences.push(occs[k])
+                }
+              }
+
+              const twVars = extractTailwindCssVarRefs(
+                chunk.text,
+                chunk.offset,
+                filePath,
+                lineStarts,
+              )
+
+              if (twVars.length > 0) {
+                ;(cssVarReferences ??= []).push(...twVars)
+              }
+
+              const twDefs = detectTailwindDefaultUtilityRefs(
+                chunk.text,
+                chunk.offset,
+                filePath,
+                lineStarts,
+              )
+
+              if (twDefs.length > 0) {
+                ;(cssVarReferences ??= []).push(...twDefs)
+              }
+            }
+          } else {
+            const structured = extractStructuredPropValue(inner, 0, localBindings, localJsxVars)
+
+            if (structured) {
+              ;(structuredProps ??= {})[propName] = structured
+            } else if (structuredProps) {
+              delete structuredProps[propName]
+            }
+
+            // Check local JSX var before slotCtx (block-scoped shadowing)
+            if (inner.type === 'Identifier' && hasLocalJsxVar(inner.name, localJsxVars)) {
+              const extracted = resolveLocalJsxVar(inner.name, localJsxVars, localBindings, slotCtx)
+
+              if (extracted.length > 0) {
+                ;(jsxPropsByName ??= new Map()).set(propName, {
+                  nodes: extracted,
+                  afterSpread: true,
+                })
+              }
+
               continue
             }
-          }
 
-          if (
-            inner.type === 'JSXElement' ||
-            inner.type === 'JSXFragment' ||
-            inner.type === 'ConditionalExpression' ||
-            inner.type === 'LogicalExpression' ||
-            inner.type === 'ChainExpression' ||
-            inner.type === 'ObjectExpression' ||
-            inner.type === 'ArrayExpression' ||
-            inner.type === 'CallExpression' ||
-            inner.type === 'MemberExpression'
-          ) {
-            const extracted = compileExpression(inner, localBindings, slotCtx, localJsxVars)
+            if (slotCtx) {
+              const slotKey = resolveSlotKeyFromExpr(inner, slotCtx)
 
-            if (extracted.length > 0) {
-              jsxPropsByName.set(propName, { nodes: extracted, afterSpread: true })
+              if (slotKey !== undefined) {
+                ensureCompiledDefault(slotKey, slotCtx, localJsxVars)
+                ;(jsxPropsByName ??= new Map()).set(propName, {
+                  nodes: [{ kind: 'slot-ref', propName: slotKey }],
+                  afterSpread: true,
+                })
+                continue
+              }
             }
-          } else if (
-            inner.type === 'ArrowFunctionExpression' ||
-            inner.type === 'FunctionExpression'
-          ) {
-            const extracted = compileFunction(
-              inner,
-              slotCtx,
-              false,
-              localJsxVars,
-              localBindings,
-            ).body
 
-            if (extracted.length > 0) {
-              jsxPropsByName.set(propName, { nodes: extracted, afterSpread: true })
+            if (
+              inner.type === 'JSXElement' ||
+              inner.type === 'JSXFragment' ||
+              inner.type === 'ConditionalExpression' ||
+              inner.type === 'LogicalExpression' ||
+              inner.type === 'ChainExpression' ||
+              inner.type === 'ObjectExpression' ||
+              inner.type === 'ArrayExpression' ||
+              inner.type === 'CallExpression' ||
+              inner.type === 'MemberExpression'
+            ) {
+              const extracted = compileExpression(inner, localBindings, slotCtx, localJsxVars)
+
+              if (extracted.length > 0) {
+                ;(jsxPropsByName ??= new Map()).set(propName, {
+                  nodes: extracted,
+                  afterSpread: true,
+                })
+              }
+            } else if (
+              inner.type === 'ArrowFunctionExpression' ||
+              inner.type === 'FunctionExpression'
+            ) {
+              const extracted = compileFunction(
+                inner,
+                slotCtx,
+                false,
+                localJsxVars,
+                localBindings,
+              ).body
+
+              if (extracted.length > 0) {
+                ;(jsxPropsByName ??= new Map()).set(propName, {
+                  nodes: extracted,
+                  afterSpread: true,
+                })
+              }
             }
           }
-        }
-      } else if (attr.value.type === 'JSXElement' || attr.value.type === 'JSXFragment') {
-        definedAttrNamesSet.add(propName)
-        const extracted = compileExpression(attr.value, localBindings, slotCtx, localJsxVars)
+        } else if (attr.value.type === 'JSXElement' || attr.value.type === 'JSXFragment') {
+          ;(definedAttrNamesSet ??= new Set()).add(propName)
+          const extracted = compileExpression(attr.value, localBindings, slotCtx, localJsxVars)
 
-        if (extracted.length > 0) {
-          jsxPropsByName.set(propName, { nodes: extracted, afterSpread: true })
+          if (extracted.length > 0) {
+            ;(jsxPropsByName ??= new Map()).set(propName, { nodes: extracted, afterSpread: true })
+          }
         }
       }
     }
@@ -1682,33 +1810,65 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
     } = compileJsxChildren(node.children ?? [], localBindings, slotCtx, localJsxVars)
 
     const identity = resolveTag(tagName, localBindings)
-    const presentProps = [...presentPropsSet]
-    const inlineStyleProperties = [...inlineStyleSet]
-    const jsxProps: IrJsxProp[] = [...jsxPropsByName.entries()].map(([k, v]) => [
-      k,
-      v.nodes,
-      v.afterSpread,
-    ])
+    let jsxProps: IrJsxProp[] | undefined
 
-    const commonMeta: IrElementCommon = {
-      ...(Object.keys(props).length > 0 ? { props } : {}),
-      ...(presentProps.length > 0 ? { presentProps } : {}),
-      ...(Object.keys(structuredProps).length > 0 ? { structuredProps } : {}),
-      ...(styleProps ? { styleProps } : {}),
-      ...(hasSpreadProps ? { hasSpreadProps: true } : {}),
-      ...(hasDynamicChildren ? { hasDynamicChildren: true } : {}),
-      ...(hasTextChildren ? { hasTextChildren: true } : {}),
-      ...(inlineStyleProperties.length > 0 ? { inlineStyleProperties } : {}),
-      ...(inlineStyleOccurrences.length > 0 ? { inlineStyleOccurrences } : {}),
-      ...(cssVarReferences.length > 0 ? { cssVarReferences } : {}),
-      ...(textSample ? { textSample } : {}),
-      sourceLoc,
+    if (jsxPropsByName && jsxPropsByName.size > 0) {
+      jsxProps = []
+
+      for (const [k, v] of jsxPropsByName) {
+        jsxProps.push([k, v.nodes, v.afterSpread])
+      }
+    }
+
+    const commonMeta: IrElementCommon = { sourceLoc }
+
+    if (props && Object.keys(props).length > 0) {
+      commonMeta.props = props
+    }
+
+    if (presentPropsSet && presentPropsSet.size > 0) {
+      commonMeta.presentProps = [...presentPropsSet]
+    }
+
+    if (structuredProps && Object.keys(structuredProps).length > 0) {
+      commonMeta.structuredProps = structuredProps
+    }
+
+    if (styleProps) {
+      commonMeta.styleProps = styleProps
+    }
+
+    if (hasSpreadProps) {
+      commonMeta.hasSpreadProps = true
+    }
+
+    if (hasDynamicChildren) {
+      commonMeta.hasDynamicChildren = true
+    }
+
+    if (hasTextChildren) {
+      commonMeta.hasTextChildren = true
+    }
+
+    if (inlineStyleSet && inlineStyleSet.size > 0) {
+      commonMeta.inlineStyleProperties = [...inlineStyleSet]
+    }
+
+    if (inlineStyleOccurrences && inlineStyleOccurrences.length > 0) {
+      commonMeta.inlineStyleOccurrences = inlineStyleOccurrences
+    }
+
+    if (cssVarReferences && cssVarReferences.length > 0) {
+      commonMeta.cssVarReferences = cssVarReferences
+    }
+
+    if (textSample) {
+      commonMeta.textSample = textSample
     }
 
     if (identity.kind === 'local-call') {
       const carryElementMeta =
         identity.target.kind !== 'local-def' || identity.target.subPath !== undefined
-      const definedAttrNames = [...definedAttrNamesSet]
 
       return [
         {
@@ -1722,41 +1882,69 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
                 ...(hasTextChildren ? { hasTextChildren: true } : {}),
                 sourceLoc,
               }),
-          ...(spreadSources.length > 0 ? { spreadSources } : {}),
-          ...(explicitAttrNames.length > 0 ? { explicitAttrNames } : {}),
-          ...(definedAttrNames.length > 0 ? { definedAttrNames } : {}),
-          ...(jsxProps.length > 0 ? { jsxProps } : {}),
+          ...(spreadSources && spreadSources.length > 0 ? { spreadSources } : {}),
+          ...(explicitAttrNames && explicitAttrNames.length > 0 ? { explicitAttrNames } : {}),
+          ...(definedAttrNamesSet && definedAttrNamesSet.size > 0
+            ? { definedAttrNames: [...definedAttrNamesSet] }
+            : {}),
+          ...(jsxProps ? { jsxProps } : {}),
           bodyChildren,
         },
       ]
     }
 
-    if (
-      spreadSources.length === 0 &&
-      bodyChildren.every((c) => c.kind === 'static') &&
-      jsxProps.every(([, nodes]) => nodes.every((n) => n.kind === 'static'))
-    ) {
-      const propJsxChildren: CompositionNode[] = []
+    let allStatic = !spreadSources || spreadSources.length === 0
 
-      for (const [key, nodes] of jsxProps) {
-        if (key === 'children' && (bodyChildren.length > 0 || hasTextChildren)) {
-          continue
+    if (allStatic) {
+      for (let i = 0; i < bodyChildren.length; i++) {
+        if (bodyChildren[i].kind !== 'static') {
+          allStatic = false
+          break
         }
+      }
+    }
 
-        const extractedNodes: CompositionNode[] = []
+    if (allStatic && jsxProps) {
+      outer: for (let i = 0; i < jsxProps.length; i++) {
+        const nodes = jsxProps[i][1]
 
-        for (const n of nodes) {
-          if (n.kind === 'static') {
-            extractedNodes.push(n.node)
+        for (let j = 0; j < nodes.length; j++) {
+          if (nodes[j].kind !== 'static') {
+            allStatic = false
+            break outer
           }
         }
+      }
+    }
 
-        propJsxChildren.push(...tagPropSlot(extractedNodes, key))
+    if (allStatic) {
+      const staticBody: CompositionNode[] = []
+
+      if (jsxProps) {
+        for (let i = 0; i < jsxProps.length; i++) {
+          const [key, nodes] = jsxProps[i]
+
+          if (key === 'children' && (bodyChildren.length > 0 || hasTextChildren)) {
+            continue
+          }
+
+          const extractedNodes: CompositionNode[] = []
+
+          for (let j = 0; j < nodes.length; j++) {
+            const n = nodes[j]
+
+            if (n.kind === 'static') {
+              extractedNodes.push(n.node)
+            }
+          }
+
+          staticBody.push(...tagPropSlot(extractedNodes, key))
+        }
       }
 
-      const staticBody = bodyChildren.map((c) => c.node)
-      const allChildren =
-        propJsxChildren.length > 0 ? [...propJsxChildren, ...staticBody] : staticBody
+      for (let i = 0; i < bodyChildren.length; i++) {
+        staticBody.push((bodyChildren[i] as Extract<IrNode, { kind: 'static' }>).node)
+      }
 
       const builtStatic = buildCompositionElement({
         elementKind: identity.kind,
@@ -1768,20 +1956,16 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
               : identity.name,
         meta: commonMeta,
         hasDynamicChildren,
-        children: allChildren,
+        children: staticBody,
         transparentComponents,
         transparentHtmlTags,
       })
 
-      return [
-        {
-          kind: 'static',
-          node:
-            allChildren.length > 0 && builtStatic.kind !== 'branch'
-              ? { ...builtStatic, shared: true }
-              : builtStatic,
-        },
-      ]
+      if (staticBody.length > 0 && builtStatic.kind !== 'branch') {
+        builtStatic.shared = true
+      }
+
+      return [{ kind: 'static', node: builtStatic }]
     }
 
     return [
@@ -1795,9 +1979,9 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
               ? identity.component
               : identity.name,
         ...commonMeta,
-        ...(spreadSources.length > 0 ? { spreadSources } : {}),
-        ...(explicitAttrNames.length > 0 ? { explicitAttrNames } : {}),
-        ...(jsxProps.length > 0 ? { jsxProps } : {}),
+        ...(spreadSources && spreadSources.length > 0 ? { spreadSources } : {}),
+        ...(explicitAttrNames && explicitAttrNames.length > 0 ? { explicitAttrNames } : {}),
+        ...(jsxProps ? { jsxProps } : {}),
         bodyChildren,
       },
     ]

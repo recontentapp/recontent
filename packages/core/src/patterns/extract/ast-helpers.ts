@@ -443,7 +443,8 @@ export function collectFunctionLocalBindings(fnNode: AstNode): Set<string> {
 }
 
 export function langForFile(filePath: string): 'tsx' | 'jsx' | 'ts' | 'js' {
-  const ext = filePath.split('.').pop()?.toLowerCase()
+  const dot = filePath.lastIndexOf('.')
+  const ext = dot === -1 ? '' : filePath.slice(dot + 1).toLowerCase()
 
   return ext === 'tsx'
     ? 'tsx'

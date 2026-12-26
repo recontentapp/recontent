@@ -1,3 +1,4 @@
+const MARKDOWN_SPECIAL_TEST_RE = /[\\`*_[\]<>|\r\n]/
 const MARKDOWN_SPECIAL_RE = /[\\`*_[\]<>|]/g
 const INLINE_CODE_SPAN_RE = /`([^`\r\n]+)`/g
 
@@ -6,6 +7,14 @@ const INLINE_CODE_SPAN_RE = /`([^`\r\n]+)`/g
  * inline code spans (`` `foo` ``); line breaks become `newline`.
  */
 export function escapeText(text: string, newline = ' '): string {
+  if (!MARKDOWN_SPECIAL_TEST_RE.test(text)) {
+    return text
+  }
+
+  if (!text.includes('`')) {
+    return text.replaceAll(MARKDOWN_SPECIAL_RE, '\\$&').replaceAll(/\r?\n/g, newline)
+  }
+
   const out: string[] = []
   let lastIndex = 0
   INLINE_CODE_SPAN_RE.lastIndex = 0
@@ -28,26 +37,36 @@ export function escapeText(text: string, newline = ' '): string {
 }
 
 function codeSpan(text: string, escapePipe: boolean): string {
-  const escaped = escapePipe ? text.replaceAll('|', '\\|') : text
+  const escaped = escapePipe && text.includes('|') ? text.replaceAll('|', '\\|') : text
 
   if (escaped === '') {
     return ''
   }
 
+  if (!escaped.includes('`')) {
+    const first = escaped.charCodeAt(0)
+    const last = escaped.charCodeAt(escaped.length - 1)
+
+    if (first !== 32 && last !== 32) {
+      return `\`${escaped}\``
+    }
+
+    return escaped.trim().length > 0 ? `\` ${escaped} \`` : `\`${escaped}\``
+  }
+
   const longestRun = Math.max(0, ...(escaped.match(/`+/g) ?? []).map((run) => run.length))
   const fence = '`'.repeat(longestRun + 1)
-  const needsPadding =
-    longestRun > 0 ||
-    escaped.startsWith('`') ||
-    escaped.endsWith('`') ||
-    ((escaped.startsWith(' ') || escaped.endsWith(' ')) && escaped.trim().length > 0)
 
-  return needsPadding ? `${fence} ${escaped} ${fence}` : `${fence}${escaped}${fence}`
+  return `${fence} ${escaped} ${fence}`
 }
 
 function formatCode(text: string, escapePipe: boolean): string {
   if (text === '') {
     return ''
+  }
+
+  if (!text.includes('\n') && !text.includes('\r')) {
+    return codeSpan(text, escapePipe)
   }
 
   return text

@@ -45,15 +45,44 @@ export function getEntry(registry: TokenRegistry, path: string | string[]): Toke
  * entry's own, and a literal override drops the alias.
  */
 export function themedEntry(entry: TokenEntry, override?: ThemeOverride): TokenEntry {
-  const themed = override?.get(pathKey(entry.path))
+  if (!override || override.size === 0) {
+    return entry
+  }
+
+  const themed = override.get(pathKey(entry.path))
 
   if (!themed) {
     return entry
   }
 
-  const { alias: _alias, ...rest } = entry
+  const result: TokenEntry = {
+    path: entry.path,
+    $type: entry.$type,
+    $value: themed.$value,
+    layer: entry.layer,
+  }
 
-  return { ...rest, $value: themed.$value, ...(themed.alias && { alias: themed.alias }) }
+  if (themed.alias) {
+    result.alias = themed.alias
+  }
+
+  if (entry.scale !== undefined) {
+    result.scale = entry.scale
+  }
+
+  if (entry.$description !== undefined) {
+    result.$description = entry.$description
+  }
+
+  if (entry.$deprecated !== undefined) {
+    result.$deprecated = entry.$deprecated
+  }
+
+  if (entry.$extensions !== undefined) {
+    result.$extensions = entry.$extensions
+  }
+
+  return result
 }
 
 /**
@@ -96,13 +125,40 @@ export function terminalEntry(
   entry: TokenEntry,
   override?: ThemeOverride,
 ): TokenEntry {
-  let last = entry
+  let current = themedEntry(entry, override)
 
-  for (const current of walkAliasChain(registry, entry, undefined, override)) {
-    last = current
+  if (!current.alias) {
+    return current
   }
 
-  return last
+  const firstKey = pathKey(current.path)
+  current = themedEntry(getEntry(registry, current.alias), override)
+
+  if (!current.alias) {
+    if (pathKey(current.path) === firstKey) {
+      throw new CircularAliasError(firstKey)
+    }
+
+    return current
+  }
+
+  const visited = new Set<string>([firstKey])
+
+  while (true) {
+    const key = pathKey(current.path)
+
+    if (visited.has(key)) {
+      throw new CircularAliasError(key)
+    }
+
+    visited.add(key)
+
+    if (!current.alias) {
+      return current
+    }
+
+    current = themedEntry(getEntry(registry, current.alias), override)
+  }
 }
 
 /** The entry's value after following its alias chain, as `override` (when given) sees it. */
@@ -328,31 +384,41 @@ function aliasDiagnostic(
   return undefined
 }
 
-function memberAliasesOf(entry: TokenEntry): string[][] {
-  const aliases: string[][] = []
+const EMPTY_ALIASES: readonly string[][] = []
 
+function memberAliasesOf(entry: TokenEntry): readonly string[][] {
   if (isCompositeType(entry.$type)) {
+    let aliases: string[][] | undefined
+
     for (const { member } of compositeMembers(
       entry.$type,
       entry.$value as TokenTypeMap[typeof entry.$type],
     )) {
       if (member.alias) {
-        aliases.push(member.alias)
+        ;(aliases ??= []).push(member.alias)
       }
     }
-  } else if (entry.$type === 'strokeStyle') {
+
+    return aliases ?? EMPTY_ALIASES
+  }
+
+  if (entry.$type === 'strokeStyle') {
     const stroke = entry.$value as StrokeStyleValue
 
     if ('dashArray' in stroke) {
+      let aliases: string[][] | undefined
+
       for (const dash of stroke.dashArray) {
         if (dash.alias) {
-          aliases.push(dash.alias)
+          ;(aliases ??= []).push(dash.alias)
         }
       }
+
+      return aliases ?? EMPTY_ALIASES
     }
   }
 
-  return aliases
+  return EMPTY_ALIASES
 }
 
 export function diagnoseRegistry(
@@ -362,14 +428,13 @@ export function diagnoseRegistry(
   const diagnostics: TokenDiagnostic[] = []
 
   function checkEntry(
+    startKey: string,
     entry: TokenEntry,
     verified: Set<string>,
     themeName?: string,
     override?: ThemeOverride,
     onError?: (key: string, error: unknown) => boolean,
   ): void {
-    const startKey = pathKey(entry.path)
-
     if (verified.has(startKey)) {
       return
     }
@@ -378,9 +443,29 @@ export function diagnoseRegistry(
 
     if (view.alias) {
       try {
-        for (const step of walkAliasChain(registry, entry, undefined, override)) {
-          if (verified.has(pathKey(step.path))) {
-            break
+        let current = themedEntry(getEntry(registry, view.alias), override)
+        let currentKey = pathKey(current.path)
+
+        if (currentKey === startKey) {
+          throw new CircularAliasError(startKey)
+        }
+
+        if (current.alias && !verified.has(currentKey)) {
+          const visited = new Set<string>([startKey, currentKey])
+
+          while (current.alias) {
+            current = themedEntry(getEntry(registry, current.alias), override)
+            currentKey = pathKey(current.path)
+
+            if (visited.has(currentKey)) {
+              throw new CircularAliasError(currentKey)
+            }
+
+            if (verified.has(currentKey)) {
+              break
+            }
+
+            visited.add(currentKey)
           }
         }
 
@@ -406,22 +491,37 @@ export function diagnoseRegistry(
 
     const memberAliases = memberAliasesOf(view)
 
-    for (const memberAlias of memberAliases) {
+    for (let i = 0; i < memberAliases.length; i++) {
       try {
-        const target = getEntry(registry, memberAlias)
+        const target = getEntry(registry, memberAliases[i])
         const visited = new Set<string>([startKey])
+        let current = themedEntry(target, override)
 
-        for (const step of walkAliasChain(registry, target, visited, override)) {
+        while (true) {
+          const stepKey = pathKey(current.path)
+
+          if (visited.has(stepKey)) {
+            throw new CircularAliasError(stepKey)
+          }
+
+          visited.add(stepKey)
+
           // Check recursive composite member cycles (e.g. shadow layers / gradient stops).
-          const stepKey = pathKey(step.path)
+          const nestedAliases = memberAliasesOf(current)
 
-          for (const nested of memberAliasesOf(step)) {
-            const nestedKey = pathKey(nested)
+          for (let j = 0; j < nestedAliases.length; j++) {
+            const nestedKey = pathKey(nestedAliases[j])
 
             if (nestedKey === startKey || nestedKey === stepKey) {
               throw new CircularAliasError(nestedKey)
             }
           }
+
+          if (!current.alias) {
+            break
+          }
+
+          current = themedEntry(getEntry(registry, current.alias), override)
         }
       } catch (error) {
         if (onError && !onError(startKey, error)) {
@@ -440,13 +540,13 @@ export function diagnoseRegistry(
   }
 
   const baseVerified = new Set<string>()
-  const baseMemberEntries: TokenEntry[] = []
+  const baseMemberEntries: { key: string; entry: TokenEntry }[] = []
 
-  for (const entry of registry.values()) {
-    checkEntry(entry, baseVerified)
+  for (const [key, entry] of registry) {
+    checkEntry(key, entry, baseVerified)
 
     if (memberAliasesOf(entry).length > 0) {
-      baseMemberEntries.push(entry)
+      baseMemberEntries.push({ key, entry })
     }
   }
 
@@ -468,7 +568,7 @@ export function diagnoseRegistry(
             message: `Theme "${label}" overrides unknown token "${key}"; it matches no token in the config.`,
           })
         } else {
-          checkEntry(entry, themeVerified, label, overrides, (failedKey) => {
+          checkEntry(key, entry, themeVerified, label, overrides, (failedKey) => {
             invalidKeys.add(failedKey)
 
             return true
@@ -477,14 +577,12 @@ export function diagnoseRegistry(
       }
 
       // Also re-check base composite/strokeStyle entries whose member aliases may now cycle through an override.
-      for (const entry of baseMemberEntries) {
-        const key = pathKey(entry.path)
-
+      for (const { key, entry } of baseMemberEntries) {
         if (overrides.has(key) || invalidKeys.has(key)) {
           continue
         }
 
-        checkEntry(entry, themeVerified, label, overrides, (failedKey) => {
+        checkEntry(key, entry, themeVerified, label, overrides, (failedKey) => {
           invalidKeys.add(failedKey)
 
           return true
@@ -552,17 +650,15 @@ export function diagnoseRegistry(
           continue
         }
 
-        checkEntry(entry, comboVerified, label, override, onError)
+        checkEntry(key, entry, comboVerified, label, override, onError)
       }
 
-      for (const entry of baseMemberEntries) {
-        const key = pathKey(entry.path)
-
+      for (const { key, entry } of baseMemberEntries) {
         if (override.has(key) || invalidKeys.has(key)) {
           continue
         }
 
-        checkEntry(entry, comboVerified, label, override, onError)
+        checkEntry(key, entry, comboVerified, label, override, onError)
       }
     }
   }

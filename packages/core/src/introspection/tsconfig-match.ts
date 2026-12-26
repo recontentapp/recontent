@@ -1,7 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import ts from 'typescript'
+import type ts from 'typescript'
+
+import { ts as tsLib } from '../ts-lazy.js'
 
 const DEFAULT_TS_EXCLUDES = new Set(['node_modules', 'bower_components', 'jspm_packages'])
 const DTS_FILE_RE = /\.d\.[cm]?ts$/i
@@ -573,7 +575,7 @@ export function createScopedParseConfigHost(
   entries: readonly string[],
   ambientFilesOut?: Set<string>,
 ): ts.ParseConfigHost {
-  const caseSensitive = ts.sys.useCaseSensitiveFileNames
+  const caseSensitive = tsLib.sys.useCaseSensitiveFileNames
   const resolvedEntries = entries.map((entry) => ({
     raw: entry,
     posix: toPosixPath(path.resolve(entry)),
@@ -581,8 +583,8 @@ export function createScopedParseConfigHost(
 
   return {
     useCaseSensitiveFileNames: caseSensitive,
-    fileExists: ts.sys.fileExists,
-    readFile: ts.sys.readFile,
+    fileExists: tsLib.sys.fileExists,
+    readFile: tsLib.sys.readFile,
     readDirectory(rootDir, extensions, excludes, includes) {
       const posixRoot = toPosixPath(path.resolve(rootDir)).replace(/\/+$/, '')
       const cmpRoot = caseSensitive ? posixRoot : posixRoot.toLowerCase()

@@ -1,4 +1,4 @@
-import { GeneratorContext, TokenUsage } from '../plugins/types.js'
+import { GeneratorContext, ResolvedAnnotations, TokenUsage } from '../plugins/types.js'
 import {
   cssVarName,
   serializeCompositeCss,
@@ -9,7 +9,6 @@ import {
   getEntry,
   resolveEntryValue,
   themeCombinations,
-  themedEntry,
   ThemeCombination,
 } from '../token-model/alias.js'
 import { compositeMembers, expandedMembers, isCompositeType } from '../token-model/composite.js'
@@ -107,64 +106,148 @@ function valueText(
   }
 }
 
+type PreparedAxis = {
+  axis: ThemeAxis
+  entries: [string, ThemeOverride][]
+}
+
+const preparedAxesCache = new WeakMap<readonly ThemeAxis[], PreparedAxis[]>()
+
+function getPreparedAxes(axes: readonly ThemeAxis[]): PreparedAxis[] {
+  let prepared = preparedAxesCache.get(axes)
+
+  if (!prepared) {
+    prepared = axes.map((axis) => ({ axis, entries: Object.entries(axis.contexts) }))
+    preparedAxesCache.set(axes, prepared)
+  }
+
+  return prepared
+}
+
+function collectTargets(
+  type: TokenType,
+  value: TokenEntry['$value'],
+  alias: string[] | undefined,
+  visited: Set<string>,
+  queue: string[],
+): void {
+  if (alias) {
+    const target = pathKey(alias)
+
+    if (!visited.has(target)) {
+      visited.add(target)
+      queue.push(target)
+    }
+  }
+
+  if (isCompositeType(type)) {
+    for (const { member } of compositeMembers(type, value as TokenTypeMap[typeof type])) {
+      if (member.alias) {
+        const target = pathKey(member.alias)
+
+        if (!visited.has(target)) {
+          visited.add(target)
+          queue.push(target)
+        }
+      }
+    }
+  } else if (type === 'strokeStyle') {
+    const stroke = value as StrokeStyleValue
+
+    if ('dashArray' in stroke) {
+      for (const dash of stroke.dashArray) {
+        if (dash.alias) {
+          const target = pathKey(dash.alias)
+
+          if (!visited.has(target)) {
+            visited.add(target)
+            queue.push(target)
+          }
+        }
+      }
+    }
+  }
+}
+
 function relevantAxesForToken(
   entry: TokenEntry,
+  key: string,
   registry: TokenRegistry,
   axes: readonly ThemeAxis[],
 ): ThemeAxis[] {
-  const visited = new Set<string>([pathKey(entry.path)])
-  const queue = [pathKey(entry.path)]
+  const prepared = getPreparedAxes(axes)
 
-  while (queue.length > 0) {
-    const key = queue.shift()!
-    const regEntry = registry.get(key)
+  // Fast path: non-alias, non-composite, non-strokeStyle token where no override introduces an alias.
+  if (!entry.alias && !isCompositeType(entry.$type) && entry.$type !== 'strokeStyle') {
+    let anyOverrideAlias = false
+
+    for (let i = 0; i < prepared.length; i++) {
+      const entries = prepared[i].entries
+
+      for (let j = 0; j < entries.length; j++) {
+        const themed = entries[j][1].get(key)
+
+        if (themed?.alias) {
+          anyOverrideAlias = true
+          break
+        }
+      }
+
+      if (anyOverrideAlias) {
+        break
+      }
+    }
+
+    if (!anyOverrideAlias) {
+      const relevant: ThemeAxis[] = []
+
+      for (let i = 0; i < prepared.length; i++) {
+        const { axis, entries } = prepared[i]
+        let matchingContexts: Record<string, ThemeOverride> | undefined
+
+        for (let j = 0; j < entries.length; j++) {
+          const [contextName, ov] = entries[j]
+
+          if (ov.has(key)) {
+            ;(matchingContexts ??= {})[contextName] = ov
+          }
+        }
+
+        if (matchingContexts) {
+          relevant.push({
+            name: axis.name,
+            default: axis.default,
+            ...(axis.description !== undefined ? { description: axis.description } : {}),
+            contexts: matchingContexts,
+          })
+        }
+      }
+
+      return relevant
+    }
+  }
+
+  const visited = new Set<string>([key])
+  const queue = [key]
+
+  for (let q = 0; q < queue.length; q++) {
+    const currentKey = queue[q]
+    const regEntry = registry.get(currentKey)
 
     if (!regEntry) {
       continue
     }
 
-    const views = [regEntry]
+    collectTargets(regEntry.$type, regEntry.$value, regEntry.alias, visited, queue)
 
-    for (const axis of axes) {
-      for (const ov of Object.values(axis.contexts)) {
-        if (ov.has(key)) {
-          views.push(themedEntry(regEntry, ov))
-        }
-      }
-    }
+    for (let i = 0; i < prepared.length; i++) {
+      const entries = prepared[i].entries
 
-    for (const view of views) {
-      const targets: string[] = []
+      for (let j = 0; j < entries.length; j++) {
+        const themed = entries[j][1].get(currentKey)
 
-      if (view.alias) {
-        targets.push(pathKey(view.alias))
-      }
-
-      if (isCompositeType(view.$type)) {
-        for (const { member } of compositeMembers(
-          view.$type,
-          view.$value as TokenTypeMap[typeof view.$type],
-        )) {
-          if (member.alias) {
-            targets.push(pathKey(member.alias))
-          }
-        }
-      } else if (view.$type === 'strokeStyle') {
-        const stroke = view.$value as StrokeStyleValue
-
-        if ('dashArray' in stroke) {
-          for (const dash of stroke.dashArray) {
-            if (dash.alias) {
-              targets.push(pathKey(dash.alias))
-            }
-          }
-        }
-      }
-
-      for (const target of targets) {
-        if (!visited.has(target)) {
-          visited.add(target)
-          queue.push(target)
+        if (themed) {
+          collectTargets(regEntry.$type, themed.$value, themed.alias, visited, queue)
         }
       }
     }
@@ -172,21 +255,22 @@ function relevantAxesForToken(
 
   const relevant: ThemeAxis[] = []
 
-  for (const axis of axes) {
-    const matchingContexts: Record<string, ThemeOverride> = {}
-    let hasMatch = false
+  for (let i = 0; i < prepared.length; i++) {
+    const { axis, entries } = prepared[i]
+    let matchingContexts: Record<string, ThemeOverride> | undefined
 
-    for (const [contextName, ov] of Object.entries(axis.contexts)) {
+    for (let j = 0; j < entries.length; j++) {
+      const [contextName, ov] = entries[j]
+
       for (const k of visited) {
         if (ov.has(k)) {
-          matchingContexts[contextName] = ov
-          hasMatch = true
+          ;(matchingContexts ??= {})[contextName] = ov
           break
         }
       }
     }
 
-    if (hasMatch) {
+    if (matchingContexts) {
       relevant.push({
         name: axis.name,
         default: axis.default,
@@ -292,7 +376,34 @@ export function resolveDocTokenValue(
   return { value: current, overridden: current !== defaultValue }
 }
 
+type DocTokenCacheBucket = {
+  registry: TokenRegistry
+  themes: readonly ThemeAxis[]
+  tokens: WeakMap<TokenEntry, DocToken>
+}
+
+const docTokenCache = new WeakMap<ResolvedAnnotations, DocTokenCacheBucket>()
+
 export function buildToken(ctx: GeneratorContext, entry: TokenEntry): DocToken {
+  let cacheBucket: DocTokenCacheBucket | undefined
+
+  if (ctx.annotations) {
+    const existing = docTokenCache.get(ctx.annotations)
+
+    if (existing && existing.registry === ctx.registry && existing.themes === ctx.themes) {
+      const cached = existing.tokens.get(entry)
+
+      if (cached) {
+        return cached
+      }
+
+      cacheBucket = existing
+    } else {
+      cacheBucket = { registry: ctx.registry, themes: ctx.themes, tokens: new WeakMap() }
+      docTokenCache.set(ctx.annotations, cacheBucket)
+    }
+  }
+
   const key = pathKey(entry.path)
   const defaultValue = valueText(entry.$type, resolveEntryValue(ctx.registry, entry), ctx.registry)
   const values: Record<string, string> = { default: defaultValue }
@@ -318,7 +429,7 @@ export function buildToken(ctx: GeneratorContext, entry: TokenEntry): DocToken {
       }
     }
   } else if (ctx.themes.length > 1) {
-    const relevantAxes = relevantAxesForToken(entry, ctx.registry, ctx.themes)
+    const relevantAxes = relevantAxesForToken(entry, key, ctx.registry, ctx.themes)
 
     for (const axis of relevantAxes) {
       for (const [contextName, override] of Object.entries(axis.contexts)) {
@@ -378,9 +489,9 @@ export function buildToken(ctx: GeneratorContext, entry: TokenEntry): DocToken {
   const deprecated = deprecation(entry.$deprecated)
   const usage = ctx.annotations?.tokens[key]
 
-  return {
+  const result: DocToken = {
     layer: entry.layer,
-    path: pathKey(entry.path),
+    path: key,
     name: entry.path.at(-1) ?? '',
     type: entry.$type,
     ...(entry.alias ? { alias: pathKey(entry.alias) } : {}),
@@ -390,4 +501,10 @@ export function buildToken(ctx: GeneratorContext, entry: TokenEntry): DocToken {
     ...(usage && usage.length > 0 ? { usage } : {}),
     values,
   }
+
+  if (cacheBucket) {
+    cacheBucket.tokens.set(entry, result)
+  }
+
+  return result
 }

@@ -4,12 +4,11 @@ import { Command, CommanderError, Option } from 'commander'
 
 import { registerBuildCommand } from './commands/build/command.js'
 import { registerCheckCommand } from './commands/check/command.js'
-import { formatCheckErrorJson } from './commands/check/index.js'
+import { formatCheckErrorJson } from './commands/check/format-shared.js'
 import { registerDiffCommand } from './commands/diff/command.js'
-import { formatDiffError } from './commands/diff/format.js'
+import { formatDiffError } from './commands/diff/format-shared.js'
 import { registerInitCommand } from './commands/init/command.js'
 import { registerInspectCommand } from './commands/inspect/command.js'
-import { renderErrors as formatInspectErrorJson } from './commands/inspect/render/index.js'
 import { registerMcpCommand } from './commands/mcp/command.js'
 import { createCliContext } from './context.js'
 import { renderCliHeader } from './utils/banner.js'
@@ -77,7 +76,12 @@ registerInspectCommand(program, cli)
 registerCheckCommand(program, cli)
 registerMcpCommand(program, cli)
 
-function handleFatalCliError(error: unknown): void {
+async function writeInspectErrorJson(message: string): Promise<void> {
+  const { renderErrors } = await import('./commands/inspect/render/shared.js')
+  process.stdout.write(`${renderErrors([{ message }])}\n`)
+}
+
+async function handleFatalCliError(error: unknown): Promise<void> {
   if (isBrokenPipeError(error)) {
     process.exit(0)
   }
@@ -100,14 +104,16 @@ function handleFatalCliError(error: unknown): void {
     if (subcommand === 'diff') {
       process.stdout.write(`${formatDiffError(message)}\n`)
     } else if (subcommand === 'inspect') {
-      process.stdout.write(`${formatInspectErrorJson([{ message }])}\n`)
+      await writeInspectErrorJson(message)
     }
   }
 
   process.exitCode = 1
 }
 
-process.on('unhandledRejection', handleFatalCliError)
+process.on('unhandledRejection', (error) => {
+  void handleFatalCliError(error)
+})
 
 function getSubcommandName(args: readonly string[]): string | undefined {
   const valueFlags = new Set(['-c', '--config', '--cwd', '--log-level'])
@@ -154,7 +160,7 @@ function isJsonFormat(args: readonly string[]): boolean {
   return format === 'json'
 }
 
-program.parseAsync(argv).catch((error: unknown) => {
+program.parseAsync(argv).catch(async (error: unknown) => {
   if (error instanceof CommanderError) {
     // Commander already wrote the message (or help/version output) to the
     // right stream; its exit code is 0 for help/version. For `check`, usage
@@ -177,7 +183,7 @@ program.parseAsync(argv).catch((error: unknown) => {
         if (subcommand === 'diff') {
           process.stdout.write(`${formatDiffError(message)}\n`)
         } else if (subcommand === 'inspect') {
-          process.stdout.write(`${formatInspectErrorJson([{ message }])}\n`)
+          await writeInspectErrorJson(message)
         }
       }
     }
@@ -187,5 +193,5 @@ program.parseAsync(argv).catch((error: unknown) => {
     return
   }
 
-  handleFatalCliError(error)
+  await handleFatalCliError(error)
 })

@@ -3,8 +3,9 @@
 /* oxlint-disable import/no-cycle */
 import path from 'node:path'
 
-import ts from 'typescript'
+import type TS from 'typescript'
 
+import { ts } from '../ts-lazy.js'
 import { resolveAlias, Analysis, TypeDeclaration, TypeStore } from './analysis.js'
 import { jsDoc } from './jsdoc.js'
 import { ComponentInfo, TypeInfo, TypeParameterInfo } from './model.js'
@@ -16,20 +17,20 @@ import {
   isExternal,
   literalValues,
   oneLine,
-  printer,
+  getPrinter,
 } from './type-text.js'
 
 export function createTypeStore(root: string): TypeStore {
   return { root, ids: new Map(), types: [], declarers: new Map() }
 }
 
-function isTypeDeclaration(node: ts.Declaration): node is TypeDeclaration {
+function isTypeDeclaration(node: TS.Declaration): node is TypeDeclaration {
   return (
     ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isEnumDeclaration(node)
   )
 }
 
-function consider(analysis: Analysis, symbol: ts.Symbol | undefined, found: Set<string>): void {
+function consider(analysis: Analysis, symbol: TS.Symbol | undefined, found: Set<string>): void {
   if (!symbol) {
     return
   }
@@ -45,7 +46,7 @@ function consider(analysis: Analysis, symbol: ts.Symbol | undefined, found: Set<
 function enclosingNamespaces(declaration: TypeDeclaration): string[] {
   const names: string[] = []
 
-  for (let current: ts.Node | undefined = declaration.parent; current; current = current.parent) {
+  for (let current: TS.Node | undefined = declaration.parent; current; current = current.parent) {
     if (ts.isModuleDeclaration(current) && ts.isIdentifier(current.name)) {
       names.unshift(current.name.text)
     }
@@ -68,7 +69,7 @@ function typeId(store: TypeStore, declaration: TypeDeclaration): string {
  */
 export function declaredTypeId(
   analysis: Analysis,
-  declaration: ts.InterfaceDeclaration | ts.TypeAliasDeclaration,
+  declaration: TS.InterfaceDeclaration | TS.TypeAliasDeclaration,
 ): string | undefined {
   const cache = analysis.declaredTypeIdCache
 
@@ -92,8 +93,8 @@ export function declaredTypeId(
 }
 
 /** Every type reference under `node`. Library types are skipped, but their type arguments are not: `Record<Key, Item>`. */
-function referencesIn(analysis: Analysis, node: ts.Node, found: Set<string>): void {
-  function visit(current: ts.Node) {
+function referencesIn(analysis: Analysis, node: TS.Node, found: Set<string>): void {
+  function visit(current: TS.Node) {
     // `typeof value` names a value, not a declared type.
     if (ts.isTypeQueryNode(current)) {
       return
@@ -118,9 +119,9 @@ function referencesIn(analysis: Analysis, node: ts.Node, found: Set<string>): vo
 /** For a type nobody wrote down: whatever its aliases, type arguments and signatures name. */
 function referencesOfType(
   analysis: Analysis,
-  type: ts.Type,
+  type: TS.Type,
   found: Set<string>,
-  seen = new Set<ts.Type>(),
+  seen = new Set<TS.Type>(),
 ): void {
   if (seen.has(type)) {
     return
@@ -128,7 +129,7 @@ function referencesOfType(
 
   seen.add(type)
   const { checker } = analysis
-  function next(other: ts.Type) {
+  function next(other: TS.Type) {
     return referencesOfType(analysis, other, found, seen)
   }
 
@@ -141,10 +142,10 @@ function referencesOfType(
   }
 
   if (type.flags & ts.TypeFlags.Object) {
-    const objectFlags = (type as ts.ObjectType).objectFlags
+    const objectFlags = (type as TS.ObjectType).objectFlags
 
     if (objectFlags & ts.ObjectFlags.Reference) {
-      checker.getTypeArguments(type as ts.TypeReference).forEach(next)
+      checker.getTypeArguments(type as TS.TypeReference).forEach(next)
     }
 
     if (
@@ -169,8 +170,8 @@ function referencesOfType(
 /** Ids of the project types a property's type mentions, in no particular order. */
 export function referencesOfProperty(
   analysis: Analysis,
-  property: ts.Symbol,
-  type: ts.Type,
+  property: TS.Symbol,
+  type: TS.Type,
   precomputedInstantiated?: boolean,
 ): string[] {
   const node = declaredTypeNode(property)
@@ -204,8 +205,8 @@ function typeParametersOf(declaration: TypeDeclaration): TypeParameterInfo[] | u
     return undefined
   }
 
-  function text(node: ts.Node) {
-    return oneLine(printer.printNode(ts.EmitHint.Unspecified, node, node.getSourceFile()))
+  function text(node: TS.Node) {
+    return oneLine(getPrinter().printNode(ts.EmitHint.Unspecified, node, node.getSourceFile()))
   }
 
   return declaration.typeParameters.map((parameter) => ({
@@ -216,7 +217,7 @@ function typeParametersOf(declaration: TypeDeclaration): TypeParameterInfo[] | u
 }
 
 /** An alias is described by its members when it is an object type: `type Item = { … }`, `Omit<Base, "x">`. */
-function isObjectType(checker: ts.TypeChecker, type: ts.Type): boolean {
+function isObjectType(checker: TS.TypeChecker, type: TS.Type): boolean {
   return (
     (type.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) !== 0 &&
     !checker.isArrayType(type) &&
@@ -225,7 +226,7 @@ function isObjectType(checker: ts.TypeChecker, type: ts.Type): boolean {
   )
 }
 
-function collect(analysis: Analysis, symbol: ts.Symbol, declaration: TypeDeclaration): string {
+function collect(analysis: Analysis, symbol: TS.Symbol, declaration: TypeDeclaration): string {
   const { checker, types: store } = analysis
   const known = store.ids.get(symbol)
 
@@ -240,7 +241,7 @@ function collect(analysis: Analysis, symbol: ts.Symbol, declaration: TypeDeclara
   // Before looking inside: a type may mention itself.
   store.ids.set(symbol, id)
 
-  const definition = printer
+  const definition = getPrinter()
     .printNode(ts.EmitHint.Unspecified, declaration, file)
     .replace(/^(?:export\s+)?(?:default\s+)?(?:declare\s+)?/, '')
   const declared = checker.getDeclaredTypeOfSymbol(symbol)

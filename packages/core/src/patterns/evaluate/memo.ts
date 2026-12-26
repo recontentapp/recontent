@@ -16,6 +16,8 @@ import {
   EvalContext,
   MemoFrame,
   OffendingLookup,
+  buildStructuralPath,
+  slicePathSegments,
 } from './eval-context.js'
 import {
   MAX_CALL_SITE_LOCS,
@@ -216,7 +218,7 @@ export function forwardRefsToParentFrame(
   }
 
   const parentPrefix = ctx.callSiteStack.slice(parentFrame.callSiteBaseDepth)
-  const parentPathPrefix = ctx.pathSegments.slice(parentFrame.pathBaseDepth)
+  const parentPathPrefix = slicePathSegments(ctx, parentFrame.pathBaseDepth)
 
   for (let r = 0; r < refs.length; r++) {
     const ref = refs[r]
@@ -597,7 +599,7 @@ export function replayMemoRefs(
 ): void {
   const parentFrame = ctx.frameStack.at(-1)
   const parentPrefix = parentFrame ? ctx.callSiteStack.slice(parentFrame.callSiteBaseDepth) : []
-  const parentPathPrefix = parentFrame ? ctx.pathSegments.slice(parentFrame.pathBaseDepth) : []
+  const parentPathPrefix = parentFrame ? slicePathSegments(ctx, parentFrame.pathBaseDepth) : []
 
   for (let r = 0; r < cachedRefs.length; r++) {
     const ref = cachedRefs[r]
@@ -608,9 +610,7 @@ export function replayMemoRefs(
           ? ctx.callSiteStack.join(' -> ')
           : ref.innerChain.join(' -> ')
     const fullStructuralPath =
-      ref.innerPath.length > 0
-        ? `${ctx.pathSegments.join('>')}>${ref.innerPath.join('>')}`
-        : undefined
+      ref.innerPath.length > 0 ? buildStructuralPath(ctx, ref.innerPath) : undefined
 
     let nextLookup: OffendingLookup | undefined
     let matchedRelatedLoc: RelatedLocation | undefined

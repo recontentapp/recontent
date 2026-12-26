@@ -24,6 +24,15 @@ export function isTokenLeaf(value: unknown): value is RawToken | StampedToken {
   return isRawToken(value) || isStampedToken(value)
 }
 
+const pathKeyCache = new WeakMap<readonly string[], string>()
+
 export function pathKey(path: string[]): string {
-  return path.join('.')
+  let key = pathKeyCache.get(path)
+
+  if (key === undefined) {
+    key = path.join('.')
+    pathKeyCache.set(path, key)
+  }
+
+  return key
 }
