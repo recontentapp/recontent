@@ -496,13 +496,10 @@ Activate themes at runtime:
 ### Overlay
 
 - **Dialog**: Modal overlay dialog composed of `Dialog.Header`, `Dialog.Body`, and `Dialog.Footer`.
-- **Popover**: Lightweight anchored floating panel.
-
-### Other
-
 - **Dialog.Body**
 - **Dialog.Footer**
 - **Dialog.Header**
+- **Popover**: Lightweight anchored floating panel.
 
 Run `recontent inspect components <Name>` for props, usage and examples.
 

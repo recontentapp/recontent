@@ -14,6 +14,7 @@
     "apps/stylex-playground/docs/**",
     "apps/tailwind-playground/docs/**",
     "apps/vanilla-extract-playground/docs/**",
-    "packages/recontent/fixtures/**"
+    "packages/recontent/fixtures/**",
+    "tasks/benchmark/.cache/**"
   ]
 }
