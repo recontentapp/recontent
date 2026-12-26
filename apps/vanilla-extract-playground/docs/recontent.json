@@ -5865,7 +5865,8 @@
         }
       ],
       "references": [],
-      "import": "import { Dialog } from \"Dialog\""
+      "import": "import { Dialog } from \"Dialog\"",
+      "category": "Overlay"
     },
     {
       "name": "Dialog.Footer",
@@ -6175,7 +6176,8 @@
         }
       ],
       "references": [],
-      "import": "import { Dialog } from \"Dialog\""
+      "import": "import { Dialog } from \"Dialog\"",
+      "category": "Overlay"
     },
     {
       "name": "Dialog.Header",
@@ -6479,7 +6481,8 @@
         }
       ],
       "references": [],
-      "import": "import { Dialog } from \"Dialog\""
+      "import": "import { Dialog } from \"Dialog\"",
+      "category": "Overlay"
     },
     {
       "name": "Popover",

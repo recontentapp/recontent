@@ -1,8 +1,10 @@
 import { Command, CommanderError, Option } from 'commander'
 
 import { CliContext, NO_CACHE_HELP, Source } from '../../context.js'
-import { InspectRequest, runInspect } from './index.js'
-import { FORMATS, Format, renderErrors } from './render/index.js'
+import type { InspectRequest } from './index.js'
+import type { Format } from './render/shared.js'
+
+const INSPECT_FORMATS: readonly Format[] = ['markdown', 'json']
 
 type InspectCliOptions = {
   format: Format
@@ -57,6 +59,7 @@ broken project, or when --fail-on-undocumented finds undocumented components.`,
       }
 
       cli.reportFatalError(error)
+      const { renderErrors } = await import('./render/shared.js')
       process.stdout.write(
         `${renderErrors([{ message: error instanceof Error ? error.message : String(error) }])}\n`,
       )
@@ -65,6 +68,7 @@ broken project, or when --fail-on-undocumented finds undocumented components.`,
       return
     }
 
+    const { runInspect } = await import('./index.js')
     await runInspect({
       ...source,
       format: options.format,
@@ -77,7 +81,7 @@ broken project, or when --fail-on-undocumented finds undocumented components.`,
   // `inspect tokens --format json` works, and subcommands read it back from their parent.
   inspect
     .addOption(
-      new Option('--format <format>', 'Output format').choices(FORMATS).default('markdown'),
+      new Option('--format <format>', 'Output format').choices(INSPECT_FORMATS).default('markdown'),
     )
     .addOption(
       new Option(

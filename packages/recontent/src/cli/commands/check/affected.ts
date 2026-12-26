@@ -111,6 +111,63 @@ function buildGitScopePathspecs(
   return [...specs]
 }
 
+const GIT_HASH_RE = /^[0-9a-f]{40,64}$/i
+
+function readGitHeadFast(gitRoot: string): string | undefined {
+  if (process.env.GIT_DIR) {
+    return undefined
+  }
+
+  try {
+    const gitDir = path.join(gitRoot, '.git')
+    const headRaw = fs.readFileSync(path.join(gitDir, 'HEAD'), 'utf8').trim()
+
+    if (GIT_HASH_RE.test(headRaw)) {
+      return headRaw
+    }
+
+    if (headRaw.startsWith('ref: ')) {
+      const refName = headRaw.slice(5).trim()
+
+      try {
+        const refHash = fs.readFileSync(path.join(gitDir, refName), 'utf8').trim()
+
+        if (GIT_HASH_RE.test(refHash)) {
+          return refHash
+        }
+      } catch {
+        // Ref may live in packed-refs.
+      }
+
+      try {
+        const packed = fs.readFileSync(path.join(gitDir, 'packed-refs'), 'utf8')
+
+        for (const line of packed.split('\n')) {
+          if (!line || line.startsWith('#') || line.startsWith('^')) {
+            continue
+          }
+
+          const sp = line.indexOf(' ')
+
+          if (sp !== -1 && line.slice(sp + 1).trim() === refName) {
+            const hash = line.slice(0, sp)
+
+            if (GIT_HASH_RE.test(hash)) {
+              return hash
+            }
+          }
+        }
+      } catch {
+        // Fall back to git diff.
+      }
+    }
+  } catch {
+    return undefined
+  }
+
+  return undefined
+}
+
 /**
  * Resolves the directly changed seed files for `--affected` / `--affected-files`
  * (anchored to `anchorRoot`). Runs before file collection and extraction so invalid
@@ -129,8 +186,10 @@ export function resolveAffectedSeeds(options: {
    * extended local snapshots, or positional targets) to include in git pathspecs.
    */
   scopeAbsPaths?: readonly string[]
+  /** Optional callback receiving `{ head, changed }` when `git status` was used against `HEAD`. */
+  onGitHeadStatus?: (status: { head: string; changed: ReadonlySet<string> }) => void
 }): Set<string> {
-  const { cwd, gitRef, explicitFiles, scopeAbsPaths } = options
+  const { cwd, gitRef, explicitFiles, scopeAbsPaths, onGitHeadStatus } = options
   const anchorRoot = path.resolve(options.anchorRoot ?? cwd)
   const resolvedCwd = path.resolve(cwd)
   const seeds = new Set<string>()
@@ -170,6 +229,79 @@ export function resolveAffectedSeeds(options: {
     const realAnchorRoot = safeRealpath(anchorRoot)
     const scopePathspecs = buildGitScopePathspecs(gitRoot, realAnchorRoot, scopeAbsPaths)
     const maxBuffer = 64 * 1024 * 1024
+
+    // Single `git status` subprocess for the common `--affected` (`HEAD`) case when HEAD exists.
+    const fastHead = ref === 'HEAD' ? readGitHeadFast(gitRoot) : undefined
+
+    if (fastHead !== undefined) {
+      try {
+        const statusArgs =
+          scopePathspecs.length > 0
+            ? [
+                'status',
+                '--porcelain=v1',
+                '-z',
+                '--untracked-files=all',
+                '--no-renames',
+                '--',
+                ...scopePathspecs,
+              ]
+            : ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames']
+        const statusOut = execFileSync('git', statusArgs, {
+          cwd: gitRoot,
+          encoding: 'utf8',
+          maxBuffer,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
+
+        const len = statusOut.length
+        let i = 0
+
+        while (i < len) {
+          let end = statusOut.indexOf('\0', i)
+
+          if (end === -1) {
+            end = len
+          }
+
+          if (end - i > 3) {
+            const x = statusOut[i]
+            const y = statusOut[i + 1]
+            const entry = statusOut.slice(i + 3, end)
+
+            if (entry) {
+              seeds.add(toPosix(path.relative(realAnchorRoot, path.resolve(gitRoot, entry))))
+            }
+
+            if (x === 'R' || x === 'C' || y === 'R' || y === 'C') {
+              i = end + 1
+              let origEnd = statusOut.indexOf('\0', i)
+
+              if (origEnd === -1) {
+                origEnd = len
+              }
+
+              const origEntry = statusOut.slice(i, origEnd)
+
+              if (origEntry) {
+                seeds.add(toPosix(path.relative(realAnchorRoot, path.resolve(gitRoot, origEntry))))
+              }
+
+              end = origEnd
+            }
+          }
+
+          i = end + 1
+        }
+
+        onGitHeadStatus?.({ head: fastHead, changed: seeds })
+
+        return seeds
+      } catch {
+        // Fall through to `git diff` + `git ls-files` (e.g. older git without `--no-renames`).
+        seeds.clear()
+      }
+    }
 
     try {
       const diffOut = execFileSync(

@@ -24,7 +24,7 @@ import {
   recordMatchedPattern,
   recordRulePatternNodeOutcome,
 } from './eval-context.js'
-import { extractFileFromSourceLoc, pathSegmentLabel, sortFindings } from './findings.js'
+import { extractFileFromSourceLoc, nodeLabel, pathSegmentLabel, sortFindings } from './findings.js'
 import {
   computeCtxKey,
   forwardRefsToParentFrame,
@@ -47,28 +47,90 @@ import { TokenMatcher } from './token-matcher.js'
 export { type EvaluatePatternsOptions } from './eval-context.js'
 export { sortFindings } from './findings.js'
 
+function samePathLabel(a: CompositionNode, b: CompositionNode): boolean {
+  if (a.kind === 'custom') {
+    return b.kind === 'custom' && (a.name ?? 'custom') === (b.name ?? 'custom')
+  }
+
+  if (b.kind === 'custom') {
+    return false
+  }
+
+  return nodeLabel(a) === nodeLabel(b)
+}
+
 function visitChildrenList(
   ctx: EvalContext,
   children: readonly CompositionNode[],
   parentHasExternalSiblings: boolean,
 ): void {
-  const labelOrdinals = new Map<string, number>()
-  const hasMultiple = children.length > 1
-  const prevIdx = ctx.activeChildIndices.get(children)
+  const len = children.length
 
-  for (let i = 0; i < children.length; i++) {
-    ctx.activeChildIndices.set(children, i)
-    const child = children[i]
-    const label = pathSegmentLabel(child)
-    const ordinal = labelOrdinals.get(label) ?? 0
-    labelOrdinals.set(label, ordinal + 1)
-    visitNode(ctx, child, ordinal, hasMultiple || parentHasExternalSiblings)
+  if (len === 0) {
+    return
   }
 
-  if (prevIdx !== undefined) {
-    ctx.activeChildIndices.set(children, prevIdx)
+  const trackActive = ctx.ruleIndex.hasSiblingConditions
+
+  if (len === 1) {
+    if (trackActive) {
+      const prevIdx = ctx.activeChildIndices.get(children)
+      ctx.activeChildIndices.set(children, 0)
+      visitNode(ctx, children[0], 0, parentHasExternalSiblings)
+
+      if (prevIdx !== undefined) {
+        ctx.activeChildIndices.set(children, prevIdx)
+      } else {
+        ctx.activeChildIndices.delete(children)
+      }
+    } else {
+      visitNode(ctx, children[0], 0, parentHasExternalSiblings)
+    }
+
+    return
+  }
+
+  const prevIdx = trackActive ? ctx.activeChildIndices.get(children) : undefined
+
+  if (len <= 8) {
+    for (let i = 0; i < len; i++) {
+      if (trackActive) {
+        ctx.activeChildIndices.set(children, i)
+      }
+
+      const child = children[i]
+      let ordinal = 0
+
+      for (let j = 0; j < i; j++) {
+        if (samePathLabel(children[j], child)) {
+          ordinal += 1
+        }
+      }
+
+      visitNode(ctx, child, ordinal, true)
+    }
   } else {
-    ctx.activeChildIndices.delete(children)
+    const labelOrdinals = new Map<string, number>()
+
+    for (let i = 0; i < len; i++) {
+      if (trackActive) {
+        ctx.activeChildIndices.set(children, i)
+      }
+
+      const child = children[i]
+      const label = pathSegmentLabel(child)
+      const ordinal = labelOrdinals.get(label) ?? 0
+      labelOrdinals.set(label, ordinal + 1)
+      visitNode(ctx, child, ordinal, true)
+    }
+  }
+
+  if (trackActive) {
+    if (prevIdx !== undefined) {
+      ctx.activeChildIndices.set(children, prevIdx)
+    } else {
+      ctx.activeChildIndices.delete(children)
+    }
   }
 }
 
@@ -104,7 +166,7 @@ function visitNode(
 
   // Transparently traverse mutually exclusive branches without polluting coverage or ancestors
   if (node.kind === 'branch') {
-    const isTopLevelBranch = ctx.ancestors.length === 0 && ctx.pathSegments.length === 0
+    const isTopLevelBranch = ctx.ancestors.length === 0 && ctx.pathNodes.length === 0
 
     if (isTopLevelBranch && ctx.ruleIndex.rootOnlyRules.length > 0) {
       for (let i = 0; i < ctx.ruleIndex.rootOnlyRules.length; i++) {
@@ -117,9 +179,13 @@ function visitNode(
     for (let bIdx = 0; bIdx < node.branches.length; bIdx++) {
       const branch = node.branches[bIdx]
       ctx.activeBranches.set(node, bIdx)
-      ctx.pathSegments.push(`branch[${siblingOrdinal}:${bIdx}]`)
+      ctx.pathNodes.push(node)
+      ctx.pathOrdinals.push(siblingOrdinal)
+      ctx.pathBranchIndices.push(bIdx)
       visitChildrenList(ctx, branch, hasExternalSiblings)
-      ctx.pathSegments.pop()
+      ctx.pathNodes.pop()
+      ctx.pathOrdinals.pop()
+      ctx.pathBranchIndices.pop()
     }
 
     if (prevActiveBranch !== undefined) {
@@ -180,7 +246,7 @@ function visitNode(
 
     sharedNodeFrame = {
       callSiteBaseDepth: ctx.callSiteStack.length,
-      pathBaseDepth: ctx.pathSegments.length,
+      pathBaseDepth: ctx.pathNodes.length,
       ancestorBaseDepth: ctx.ancestors.length,
       refs: [],
       countsByFinding: new Map(),
@@ -188,9 +254,12 @@ function visitNode(
     ctx.frameStack.push(sharedNodeFrame)
   }
 
-  const nodeFile = extractFileFromSourceLoc(node.sourceLoc)
-  const inMetricsScope =
-    !ctx.metricsScope || (nodeFile !== undefined && ctx.metricsScope.has(nodeFile))
+  let inMetricsScope = true
+
+  if (ctx.metricsScope) {
+    const nodeFile = extractFileFromSourceLoc(node.sourceLoc)
+    inMetricsScope = nodeFile !== undefined && ctx.metricsScope.has(nodeFile)
+  }
 
   if (isFirstVisit) {
     ctx.countedNodes.add(node)
@@ -218,67 +287,82 @@ function visitNode(
     }
   }
 
-  ctx.pathSegments.push(`${pathSegmentLabel(node)}[${siblingOrdinal}]`)
+  ctx.pathNodes.push(node)
+  ctx.pathOrdinals.push(siblingOrdinal)
+  ctx.pathBranchIndices.push(-1)
 
   let dsRootName: string | undefined
+  const ri = ctx.ruleIndex
 
   if (node.kind === 'ds') {
-    const dotIdx = node.component.indexOf('.')
-    dsRootName = dotIdx === -1 ? node.component : node.component.slice(0, dotIdx)
-
-    const exactAnatomies = ctx.ruleIndex.anatomyByComponent.get(node.component)
-
-    if (exactAnatomies) {
-      checkAnatomyOnNode(ctx, node, siblingOrdinal, exactAnatomies, isFirstVisit, inMetricsScope)
+    if (
+      ri.wildcardAnatomyByRoot.size > 0 ||
+      ri.wildcardRulesByRoot.size > 0 ||
+      ri.ancestorWildcardByRoot.size > 0
+    ) {
+      const dotIdx = node.component.indexOf('.')
+      dsRootName = dotIdx === -1 ? node.component : node.component.slice(0, dotIdx)
     }
 
-    const rootWildcardAnatomies = ctx.ruleIndex.wildcardAnatomyByRoot.get(dsRootName)
+    if (ri.anatomyByComponent.size > 0) {
+      const exactAnatomies = ri.anatomyByComponent.get(node.component)
 
-    if (rootWildcardAnatomies) {
+      if (exactAnatomies) {
+        checkAnatomyOnNode(ctx, node, siblingOrdinal, exactAnatomies, isFirstVisit, inMetricsScope)
+      }
+    }
+
+    if (ri.wildcardAnatomyByRoot.size > 0) {
+      const rootWildcardAnatomies = ri.wildcardAnatomyByRoot.get(dsRootName!)
+
+      if (rootWildcardAnatomies) {
+        checkAnatomyOnNode(
+          ctx,
+          node,
+          siblingOrdinal,
+          rootWildcardAnatomies,
+          isFirstVisit,
+          inMetricsScope,
+        )
+      }
+    }
+
+    if (ri.wildcardAnatomy.length > 0) {
       checkAnatomyOnNode(
         ctx,
         node,
         siblingOrdinal,
-        rootWildcardAnatomies,
+        ri.wildcardAnatomy,
         isFirstVisit,
         inMetricsScope,
       )
     }
 
-    if (ctx.ruleIndex.wildcardAnatomy.length > 0) {
+    if (ri.globalDsAnatomy.length > 0) {
       checkAnatomyOnNode(
         ctx,
         node,
         siblingOrdinal,
-        ctx.ruleIndex.wildcardAnatomy,
-        isFirstVisit,
-        inMetricsScope,
-      )
-    }
-
-    if (ctx.ruleIndex.globalDsAnatomy.length > 0) {
-      checkAnatomyOnNode(
-        ctx,
-        node,
-        siblingOrdinal,
-        ctx.ruleIndex.globalDsAnatomy,
+        ri.globalDsAnatomy,
         isFirstVisit,
         inMetricsScope,
       )
     }
   } else if (node.kind === 'html') {
-    const tagAnatomies = ctx.ruleIndex.anatomyByHtmlTag.get(node.tag)
+    if (ri.anatomyByHtmlTag.size > 0) {
+      const tagAnatomies = ri.anatomyByHtmlTag.get(node.tag)
 
-    if (tagAnatomies) {
-      checkAnatomyOnNode(ctx, node, siblingOrdinal, tagAnatomies, isFirstVisit, inMetricsScope)
+      if (tagAnatomies) {
+        checkAnatomyOnNode(ctx, node, siblingOrdinal, tagAnatomies, isFirstVisit, inMetricsScope)
+      }
     }
 
-    if (ctx.ruleIndex.globalHtmlAnatomy.length > 0) {
+    if (ri.globalHtmlAnatomy.length > 0) {
       checkAnatomyOnNode(
         ctx,
         node,
         siblingOrdinal,
-        ctx.ruleIndex.globalHtmlAnatomy,
+        ri.globalHtmlAnatomy,
         isFirstVisit,
         inMetricsScope,
       )
@@ -286,53 +370,55 @@ function visitNode(
   }
 
   // Only run rootOnlyRules on actual top-level roots (not children inside a top-level branch)
-  if (
-    ctx.ancestors.length === 0 &&
-    ctx.pathSegments.length === 1 &&
-    ctx.ruleIndex.rootOnlyRules.length > 0
-  ) {
-    for (let i = 0; i < ctx.ruleIndex.rootOnlyRules.length; i++) {
-      evaluateRuleOnNode(ctx, ctx.ruleIndex.rootOnlyRules[i], node, siblingOrdinal)
+  if (ctx.ancestors.length === 0 && ctx.pathNodes.length === 1 && ri.rootOnlyRules.length > 0) {
+    for (let i = 0; i < ri.rootOnlyRules.length; i++) {
+      evaluateRuleOnNode(ctx, ri.rootOnlyRules[i], node, siblingOrdinal)
     }
   }
 
   if (node.kind === 'ds') {
-    const exactRules = ctx.ruleIndex.rulesByComponent.get(node.component)
+    if (ri.rulesByComponent.size > 0) {
+      const exactRules = ri.rulesByComponent.get(node.component)
 
-    if (exactRules) {
-      for (let i = 0; i < exactRules.length; i++) {
-        evaluateRuleOnNode(ctx, exactRules[i], node, siblingOrdinal)
+      if (exactRules) {
+        for (let i = 0; i < exactRules.length; i++) {
+          evaluateRuleOnNode(ctx, exactRules[i], node, siblingOrdinal)
+        }
       }
     }
 
-    const rootWildcardRules = ctx.ruleIndex.wildcardRulesByRoot.get(dsRootName!)
+    if (ri.wildcardRulesByRoot.size > 0) {
+      const rootWildcardRules = ri.wildcardRulesByRoot.get(dsRootName!)
 
-    if (rootWildcardRules) {
-      for (let i = 0; i < rootWildcardRules.length; i++) {
-        evaluateRuleOnNode(ctx, rootWildcardRules[i], node, siblingOrdinal)
+      if (rootWildcardRules) {
+        for (let i = 0; i < rootWildcardRules.length; i++) {
+          evaluateRuleOnNode(ctx, rootWildcardRules[i], node, siblingOrdinal)
+        }
       }
     }
 
-    for (let i = 0; i < ctx.ruleIndex.wildcardComponentRules.length; i++) {
-      evaluateRuleOnNode(ctx, ctx.ruleIndex.wildcardComponentRules[i], node, siblingOrdinal)
+    for (let i = 0; i < ri.wildcardComponentRules.length; i++) {
+      evaluateRuleOnNode(ctx, ri.wildcardComponentRules[i], node, siblingOrdinal)
     }
 
-    for (let i = 0; i < ctx.ruleIndex.globalDsRules.length; i++) {
-      evaluateRuleOnNode(ctx, ctx.ruleIndex.globalDsRules[i], node, siblingOrdinal)
+    for (let i = 0; i < ri.globalDsRules.length; i++) {
+      evaluateRuleOnNode(ctx, ri.globalDsRules[i], node, siblingOrdinal)
     }
 
     evaluateStyleAndCssVarRules(ctx, node, siblingOrdinal)
   } else if (node.kind === 'html') {
-    const tagRules = ctx.ruleIndex.rulesByHtmlTag.get(node.tag)
+    if (ri.rulesByHtmlTag.size > 0) {
+      const tagRules = ri.rulesByHtmlTag.get(node.tag)
 
-    if (tagRules) {
-      for (let i = 0; i < tagRules.length; i++) {
-        evaluateRuleOnNode(ctx, tagRules[i], node, siblingOrdinal)
+      if (tagRules) {
+        for (let i = 0; i < tagRules.length; i++) {
+          evaluateRuleOnNode(ctx, tagRules[i], node, siblingOrdinal)
+        }
       }
     }
 
-    for (let i = 0; i < ctx.ruleIndex.globalHtmlRules.length; i++) {
-      evaluateRuleOnNode(ctx, ctx.ruleIndex.globalHtmlRules[i], node, siblingOrdinal)
+    for (let i = 0; i < ri.globalHtmlRules.length; i++) {
+      evaluateRuleOnNode(ctx, ri.globalHtmlRules[i], node, siblingOrdinal)
     }
 
     evaluateStyleAndCssVarRules(ctx, node, siblingOrdinal)
@@ -403,14 +489,10 @@ function visitNode(
       }
     }
 
-    const isTransparentWrapper = isTransparentNode(
-      node,
-      ctx.transparentComponents,
-      ctx.transparentHtmlTags,
-    )
     const childInheritsExternalSiblings =
-      (isTransparentWrapper || matchesComponentNameMatcher(node, ctx.unwrapMatcher)) &&
-      hasExternalSiblings
+      hasExternalSiblings &&
+      (isTransparentNode(node, ctx.transparentComponents, ctx.transparentHtmlTags) ||
+        matchesComponentNameMatcher(node, ctx.unwrapMatcher))
     const canMemoizeShared =
       node.kind === 'custom' &&
       node.shared === true &&
@@ -425,7 +507,7 @@ function visitNode(
       } else {
         const frame: MemoFrame = {
           callSiteBaseDepth: ctx.callSiteStack.length,
-          pathBaseDepth: ctx.pathSegments.length,
+          pathBaseDepth: ctx.pathNodes.length,
           ancestorBaseDepth: ctx.ancestors.length,
           refs: [],
           countsByFinding: new Map(),
@@ -463,7 +545,9 @@ function visitNode(
     }
   }
 
-  ctx.pathSegments.pop()
+  ctx.pathNodes.pop()
+  ctx.pathOrdinals.pop()
+  ctx.pathBranchIndices.pop()
 
   if (sharedNodeFrame && sharedNodeCtxKey !== undefined) {
     ctx.frameStack.pop()
@@ -556,6 +640,27 @@ function attachComponentDefaults(
 ): CompositionNode[] {
   const memo = new WeakMap<CompositionNode, CompositionNode>()
 
+  function transformList(list: readonly CompositionNode[]): readonly CompositionNode[] {
+    let next: CompositionNode[] | undefined
+
+    for (let i = 0; i < list.length; i++) {
+      const child = list[i]
+      const t = transform(child)
+
+      if (t !== child) {
+        if (!next) {
+          next = list.slice(0, i)
+        }
+
+        next.push(t)
+      } else if (next) {
+        next.push(child)
+      }
+    }
+
+    return next ?? list
+  }
+
   function transform(node: CompositionNode): CompositionNode {
     const cached = memo.get(node)
 
@@ -564,44 +669,31 @@ function attachComponentDefaults(
     }
 
     if (node.kind === 'branch') {
-      let changed = false
-      const nextBranches = node.branches.map((branch) => {
-        let branchChanged = false
-        const nextBranch = branch.map((child) => {
-          const t = transform(child)
+      let nextBranches: CompositionNode[][] | undefined
 
-          if (t !== child) {
-            branchChanged = true
+      for (let i = 0; i < node.branches.length; i++) {
+        const branch = node.branches[i]
+        const nextBranch = transformList(branch)
+
+        if (nextBranch !== branch) {
+          if (!nextBranches) {
+            nextBranches = node.branches.slice(0, i)
           }
 
-          return t
-        })
-
-        if (branchChanged) {
-          changed = true
-
-          return nextBranch
+          nextBranches.push(nextBranch as CompositionNode[])
+        } else if (nextBranches) {
+          nextBranches.push(branch)
         }
+      }
 
-        return branch
-      })
-      const out = changed ? { ...node, branches: nextBranches } : node
+      const out = nextBranches ? { ...node, branches: nextBranches } : node
       memo.set(node, out)
 
       return out
     }
 
-    let childrenChanged = false
-    const nextChildren = node.children.map((child) => {
-      const t = transform(child)
-
-      if (t !== child) {
-        childrenChanged = true
-      }
-
-      return t
-    })
-
+    const nextChildren = node.children.length > 0 ? transformList(node.children) : node.children
+    const childrenChanged = nextChildren !== node.children
     const defaults =
       node.kind === 'ds' && !node.hasSpreadProps
         ? defaultsByComponent.get(node.component)
@@ -619,7 +711,7 @@ function attachComponentDefaults(
     return out
   }
 
-  return nodes.map(transform)
+  return transformList(nodes) as CompositionNode[]
 }
 
 export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceReport {
@@ -722,12 +814,15 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
     activeChildIndices: new Map(),
     callSiteStack: [],
     frameStack: [],
-    pathSegments: [],
+    pathNodes: [],
+    pathOrdinals: [],
+    pathBranchIndices: [],
     unknownAncestorDepth: 0,
   }
 
   const rootOrdinals = new Map<string, number>()
   const fileRootSeen = new Map<string, number>()
+  const trackActive = ruleIndex.hasSiblingConditions
 
   for (let i = 0; i < roots.length; i++) {
     const root = roots[i]
@@ -737,19 +832,24 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
     const ordinal = rootOrdinals.get(ordinalKey) ?? 0
     rootOrdinals.set(ordinalKey, ordinal + 1)
     const fileRoots = rootsByFile.get(rootFile)
-    const fileIdx = fileRootSeen.get(rootFile) ?? 0
-    fileRootSeen.set(rootFile, fileIdx + 1)
-    ctx.activeChildIndices.set(roots, i)
 
-    if (fileRoots) {
-      ctx.activeChildIndices.set(fileRoots, fileIdx)
+    if (trackActive) {
+      const fileIdx = fileRootSeen.get(rootFile) ?? 0
+      fileRootSeen.set(rootFile, fileIdx + 1)
+      ctx.activeChildIndices.set(roots, i)
+
+      if (fileRoots) {
+        ctx.activeChildIndices.set(fileRoots, fileIdx)
+      }
     }
 
     const hasFileExternalSiblings = (fileRoots?.length ?? 1) > 1
     visitNode(ctx, root, ordinal, hasFileExternalSiblings)
   }
 
-  ctx.activeChildIndices.clear()
+  if (trackActive) {
+    ctx.activeChildIndices.clear()
+  }
 
   // Evaluate root-level (unscoped) siblingOrder and uniqueProp rules grouped per file.
   if (ruleIndex.rootSiblingOrderRules.length > 0 || ruleIndex.rootUniquePropRules.length > 0) {

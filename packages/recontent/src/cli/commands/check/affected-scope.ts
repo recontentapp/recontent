@@ -141,6 +141,7 @@ function tryResolveAffectedSeeds(options: {
   explicitFiles?: readonly string[]
   gitRoot?: string
   scopeAbsPaths?: readonly string[]
+  onGitHeadStatus?: (status: { head: string; changed: ReadonlySet<string> }) => void
 }): { ok: true; seeds: Set<string> } | { ok: false } {
   try {
     const seeds = resolveAffectedSeeds({
@@ -152,6 +153,7 @@ function tryResolveAffectedSeeds(options: {
       ...(options.scopeAbsPaths && options.scopeAbsPaths.length > 0
         ? { scopeAbsPaths: options.scopeAbsPaths }
         : {}),
+      ...(options.onGitHeadStatus ? { onGitHeadStatus: options.onGitHeadStatus } : {}),
     })
 
     return { ok: true, seeds }
@@ -219,6 +221,7 @@ type LoadedCheckSource = {
   notes: string[] | undefined
   dsIdentity: ReturnType<typeof createEmptyDsIdentity>
   affectedSeeds: Set<string> | undefined
+  precomputedGit: { head: string; changed: ReadonlySet<string> } | undefined
   anySeedInBaseline: boolean
   isSeedRelevantCached: (seed: string) => boolean
   configMs: number
@@ -255,6 +258,7 @@ export async function loadCheckSource(params: {
   const dsIdentity = createEmptyDsIdentity()
   const generatedOutDirs = new Set<string>()
   let affectedSeeds: Set<string> | undefined
+  let precomputedGit: { head: string; changed: ReadonlySet<string> } | undefined
   let introspectionMs: number | undefined
   let introspectionCached: boolean | undefined
   let affectedMs: number | undefined
@@ -324,6 +328,9 @@ export async function loadCheckSource(params: {
         explicitFiles: existingAffectedFiles,
         gitRoot: anchorGitRoot,
         scopeAbsPaths,
+        onGitHeadStatus: (status) => {
+          precomputedGit = status
+        },
       })
 
       if (!resolved.ok) {
@@ -547,6 +554,9 @@ export async function loadCheckSource(params: {
         explicitFiles: existingAffectedFiles,
         gitRoot: anchorGitRoot,
         scopeAbsPaths,
+        onGitHeadStatus: (status) => {
+          precomputedGit = status
+        },
       })
 
       if (!resolved.ok) {
@@ -658,6 +668,7 @@ export async function loadCheckSource(params: {
     notes,
     dsIdentity,
     affectedSeeds,
+    precomputedGit,
     anySeedInBaseline: hasAnySeedInBaseline(affectedSeeds),
     isSeedRelevantCached,
     configMs,

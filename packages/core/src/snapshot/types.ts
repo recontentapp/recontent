@@ -3,8 +3,7 @@ import { ComponentInfo, isComponentDocumented, TypeInfo } from '../introspection
 import { PatternConfig, PatternSpec } from '../patterns/spec/model.js'
 import { isValidPatternSpec, validatePatternConfig } from '../patterns/spec/validate.js'
 import { ResolvedAnnotations, ThemeUsage } from '../plugins/types.js'
-import { pathKey } from '../token-model/guards.js'
-import { ThemeAxis, TokenRegistry } from '../token-model/registry.js'
+import { ThemeAxis, TokenEntry, TokenRegistry } from '../token-model/registry.js'
 import { buildToken, DocToken, SnapshotThemeAxis } from './doc-token.js'
 
 /** Shared by the snapshot and every `recontent inspect --format json` output. */
@@ -51,6 +50,38 @@ export function toSnapshotThemes(axes: readonly ThemeAxis[]): SnapshotThemeAxis[
   }))
 }
 
+const sortedEntriesCache = new WeakMap<
+  ResolvedAnnotations,
+  { registry: TokenRegistry; entries: { key: string; entry: TokenEntry }[] }
+>()
+
+export function getSortedRegistryEntries(
+  registry: TokenRegistry,
+  annotations?: ResolvedAnnotations,
+): { key: string; entry: TokenEntry }[] {
+  if (annotations) {
+    const cached = sortedEntriesCache.get(annotations)
+
+    if (cached?.registry === registry) {
+      return cached.entries
+    }
+  }
+
+  const entries: { key: string; entry: TokenEntry }[] = []
+
+  for (const [key, entry] of registry) {
+    entries.push({ key, entry })
+  }
+
+  entries.sort((a, b) => numericCompare(a.key, b.key))
+
+  if (annotations) {
+    sortedEntriesCache.set(annotations, { registry, entries })
+  }
+
+  return entries
+}
+
 export function createSnapshot(
   config: { registry: TokenRegistry; themes: ThemeAxis[]; annotations?: ResolvedAnnotations },
   introspected?: Introspected,
@@ -65,10 +96,9 @@ export function createSnapshot(
     schemaVersion: SCHEMA_VERSION,
     kind: 'snapshot',
     themes: toSnapshotThemes(config.themes),
-    tokens: [...config.registry.values()]
-      .map((entry) => ({ key: pathKey(entry.path), entry }))
-      .toSorted((a, b) => numericCompare(a.key, b.key))
-      .map(({ entry }) => buildToken(tokenCtx, entry)),
+    tokens: getSortedRegistryEntries(config.registry, resolvedAnnotations).map(({ entry }) =>
+      buildToken(tokenCtx, entry),
+    ),
     ...(resolvedAnnotations?.themes.length ? { themeUsage: resolvedAnnotations.themes } : {}),
     ...(resolvedAnnotations?.notes.length ? { notes: resolvedAnnotations.notes } : {}),
     ...(introspected ? { components: introspected.components, types: introspected.types } : {}),

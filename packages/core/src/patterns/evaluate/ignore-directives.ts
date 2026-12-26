@@ -66,7 +66,13 @@ export function parseIgnoreDirectivesFromComments(
   let lineStarts: readonly number[] | undefined = precomputedLineStarts
   const directives: IgnoreDirective[] = []
 
-  for (const comment of comments) {
+  for (let i = 0; i < comments.length; i++) {
+    const comment = comments[i]
+
+    if (!comment.value.includes('recontent-ignore-')) {
+      continue
+    }
+
     DIRECTIVE_RE.lastIndex = 0
     let match: RegExpExecArray | null
 

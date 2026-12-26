@@ -1,16 +1,12 @@
 import fs from 'node:fs'
 
-import { findConfigInDirectory, isSnapshotFilePath, readSnapshot } from '@recontentapp/core/node'
 import { Command, Option } from 'commander'
 
 import { CliContext } from '../../context.js'
 import { displayPath } from '../../utils/fs.js'
-import { InstructionFile, McpClient, SkillTarget } from './agents/index.js'
-import { parseMcpClients } from './agents/mcp.js'
-import { parseSkillTargets } from './agents/skill.js'
-import { InitOptions, runInit } from './index.js'
-import { PRESETS, PRESET_NAMES } from './presets/index.js'
-import { finishInitPrompt, promptInitPlan } from './prompts.js'
+import type { InstructionFile, McpClient, SkillTarget } from './agents/index.js'
+import type { InitOptions } from './index.js'
+import { PRESET_META, PRESET_NAMES } from './presets/meta.js'
 
 type InitCliOptions = {
   preset?: string
@@ -73,7 +69,7 @@ export function registerInitCommand(program: Command, cli: CliContext): void {
     .option('-y, --yes', 'Skip interactive prompts and accept defaults')
     .addHelpText(
       'after',
-      `\nPresets:\n${PRESETS.map((preset) => `  ${preset.name.padEnd(16)}${preset.description}`).join('\n')}`,
+      `\nPresets:\n${PRESET_META.map((preset) => `  ${preset.name.padEnd(16)}${preset.description}`).join('\n')}`,
     )
     .action(async (options: InitCliOptions) => {
       if (options.preset && options.dtcg) {
@@ -112,6 +108,7 @@ export function registerInitCommand(program: Command, cli: CliContext): void {
         collectedSkillTargets.length = 0
 
         try {
+          const { parseSkillTargets } = await import('./agents/skill.js')
           skillTargets = parseSkillTargets(rawSkill)
         } catch (error) {
           return program.error(`error: ${error instanceof Error ? error.message : String(error)}`)
@@ -122,6 +119,7 @@ export function registerInitCommand(program: Command, cli: CliContext): void {
 
       if (options.mcp) {
         try {
+          const { parseMcpClients } = await import('./agents/mcp.js')
           mcpClients = parseMcpClients(options.mcp)
         } catch (error) {
           return program.error(`error: ${error instanceof Error ? error.message : String(error)}`)
@@ -148,6 +146,8 @@ export function registerInitCommand(program: Command, cli: CliContext): void {
         discover: false,
         fallback: 'recontent.config.ts',
       })
+      const { findConfigInDirectory, isSnapshotFilePath, readSnapshot } =
+        await import('@recontentapp/core/node')
       const configArg = explicitConfig !== undefined ? displayPath(cwd, configPath) : undefined
       const existingConfigPath =
         explicitConfig !== undefined
@@ -167,6 +167,7 @@ export function registerInitCommand(program: Command, cli: CliContext): void {
           )
         }
 
+        const { finishInitPrompt, promptInitPlan } = await import('./prompts.js')
         const plan = await promptInitPlan({
           cwd,
           existingConfigPath: options.force ? undefined : existingConfigPath,
@@ -179,6 +180,7 @@ export function registerInitCommand(program: Command, cli: CliContext): void {
           return
         }
 
+        const { runInit } = await import('./index.js')
         await runInit({ cwd, configPath, configArg, logLevel, force: options.force, ...plan })
 
         if (!process.exitCode) {
@@ -218,6 +220,7 @@ export function registerInitCommand(program: Command, cli: CliContext): void {
         }
       }
 
+      const { runInit } = await import('./index.js')
       await runInit({
         cwd,
         configPath,

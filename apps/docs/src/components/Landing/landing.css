@@ -203,6 +203,7 @@
   font-weight: var(--system-fontWeight-bold);
   line-height: 1.1;
   letter-spacing: -0.03em;
+  text-wrap: balance;
 }
 
 .lp-h3 {
@@ -219,9 +220,10 @@
 
 .lp-sub {
   margin-top: 0.55rem;
-  max-width: 44rem;
+  max-width: 90%;
   font-size: 0.94rem;
   color: var(--system-color-muted);
+  text-wrap: balance;
 }
 
 .lp-mono-tag {
@@ -727,11 +729,17 @@
   margin-bottom: 1.75rem;
 }
 
+.lp-rack-head > :first-child {
+  flex: 1 1 28rem;
+  min-width: 0;
+}
+
 .lp-rack-links {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 1.15rem;
+  flex-shrink: 0;
 }
 
 .lp-root a.lp-link {

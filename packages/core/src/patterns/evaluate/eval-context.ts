@@ -11,7 +11,7 @@ import {
 } from '../spec/model.js'
 import { CompiledSelector, NameMatcher } from '../spec/selector.js'
 import { AnatomyBranchCacheEntry } from './anatomy.js'
-import { extractFileFromSourceLoc } from './findings.js'
+import { extractFileFromSourceLoc, pathSegmentLabel } from './findings.js'
 import { CompiledRule, RuleIndex } from './rule-index.js'
 import { TokenMatcher } from './token-matcher.js'
 
@@ -131,8 +131,65 @@ export type EvalContext = {
   activeChildIndices: Map<readonly CompositionNode[], number>
   callSiteStack: string[]
   frameStack: MemoFrame[]
-  pathSegments: string[]
+  pathNodes: CompositionNode[]
+  pathOrdinals: number[]
+  pathBranchIndices: number[]
   unknownAncestorDepth: number
+}
+
+export function formatPathSegment(ctx: EvalContext, index: number): string {
+  const bIdx = ctx.pathBranchIndices[index]
+
+  if (bIdx >= 0) {
+    return `branch[${ctx.pathOrdinals[index]}:${bIdx}]`
+  }
+
+  return `${pathSegmentLabel(ctx.pathNodes[index])}[${ctx.pathOrdinals[index]}]`
+}
+
+export function buildStructuralPath(
+  ctx: EvalContext,
+  extraPathSegments?: readonly string[],
+): string {
+  const len = ctx.pathNodes.length
+  const extraLen = extraPathSegments?.length ?? 0
+
+  if (len === 0 && extraLen === 0) {
+    return ''
+  }
+
+  let out = len > 0 ? formatPathSegment(ctx, 0) : extraPathSegments![0]
+
+  for (let i = 1; i < len; i++) {
+    out += `>${formatPathSegment(ctx, i)}`
+  }
+
+  for (let i = len === 0 ? 1 : 0; i < extraLen; i++) {
+    out += `>${extraPathSegments![i]}`
+  }
+
+  return out
+}
+
+export function slicePathSegments(
+  ctx: EvalContext,
+  startIdx: number,
+  extraPathSegments?: readonly string[],
+): string[] {
+  const len = ctx.pathNodes.length
+  const out: string[] = []
+
+  for (let i = startIdx; i < len; i++) {
+    out.push(formatPathSegment(ctx, i))
+  }
+
+  if (extraPathSegments) {
+    for (let i = 0; i < extraPathSegments.length; i++) {
+      out.push(extraPathSegments[i])
+    }
+  }
+
+  return out
 }
 
 export function isNodeInMetricsScope(ctx: EvalContext, node: CompositionNode): boolean {

@@ -4,15 +4,13 @@ import path from 'node:path'
 import { Command, CommanderError, Option } from 'commander'
 
 import { CliContext, Source } from '../../context.js'
-import { isGitRevision } from './affected.js'
 import {
   CHECK_FAIL_ON,
   CHECK_FORMATS,
-  CheckFailOn,
-  CheckFormat,
+  type CheckFailOn,
+  type CheckFormat,
   emitCheckError,
-  runCheck,
-} from './index.js'
+} from './format-shared.js'
 
 export function registerCheckCommand(program: Command, cli: CliContext): void {
   program
@@ -219,12 +217,17 @@ Exit codes: 0 clean, 1 violations or pattern validation errors, 2 usage/config/p
           if (
             raw.length > 0 &&
             !cli.argv.includes(`--affected=${raw}`) &&
-            fs.existsSync(path.resolve(source.cwd, raw)) &&
-            !isGitRevision(source.cwd, raw)
+            fs.existsSync(path.resolve(source.cwd, raw))
           ) {
-            // Commander parses optional `[git-ref]` greedily and can consume a following positional path.
-            affected = 'HEAD'
-            recoveredPaths.push(raw)
+            const { isGitRevision } = await import('./affected.js')
+
+            if (!isGitRevision(source.cwd, raw)) {
+              // Commander parses optional `[git-ref]` greedily and can consume a following positional path.
+              affected = 'HEAD'
+              recoveredPaths.push(raw)
+            } else {
+              affected = raw
+            }
           } else {
             affected = raw
           }
@@ -233,6 +236,7 @@ Exit codes: 0 clean, 1 violations or pattern validation errors, 2 usage/config/p
         const targetPaths = [...recoveredPaths, ...paths]
 
         const explicitConfig = cli.getGlobalOptions().config !== undefined
+        const { runCheck } = await import('./index.js')
 
         await runCheck({
           ...source,

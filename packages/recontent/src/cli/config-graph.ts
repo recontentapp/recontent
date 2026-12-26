@@ -1,8 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { getTsconfigAliases } from '@recontentapp/core/node'
-import ts from 'typescript'
+import { collectRuntimeModuleSpecifiers, getTsconfigAliases } from '@recontentapp/core/node'
 
 function isRelativeSpecifier(specifier: string): boolean {
   return (
@@ -13,83 +12,8 @@ function isRelativeSpecifier(specifier: string): boolean {
   )
 }
 
-function collectFromNode(node: ts.Node, specifiers: Set<string>): void {
-  if (ts.isImportDeclaration(node)) {
-    if (node.importClause?.isTypeOnly) {
-      return
-    }
-
-    if (
-      !node.importClause?.name &&
-      node.importClause?.namedBindings &&
-      ts.isNamedImports(node.importClause.namedBindings) &&
-      node.importClause.namedBindings.elements.length > 0 &&
-      node.importClause.namedBindings.elements.every((element) => element.isTypeOnly)
-    ) {
-      return
-    }
-
-    if (ts.isStringLiteral(node.moduleSpecifier)) {
-      specifiers.add(node.moduleSpecifier.text)
-    }
-
-    return
-  }
-
-  if (ts.isExportDeclaration(node)) {
-    if (node.isTypeOnly) {
-      return
-    }
-
-    if (
-      node.exportClause &&
-      ts.isNamedExports(node.exportClause) &&
-      node.exportClause.elements.length > 0 &&
-      node.exportClause.elements.every((element) => element.isTypeOnly)
-    ) {
-      return
-    }
-
-    if (node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
-      specifiers.add(node.moduleSpecifier.text)
-    }
-
-    return
-  }
-
-  if (ts.isImportEqualsDeclaration(node)) {
-    if (
-      ts.isExternalModuleReference(node.moduleReference) &&
-      ts.isStringLiteral(node.moduleReference.expression)
-    ) {
-      specifiers.add(node.moduleReference.expression.text)
-    }
-
-    return
-  }
-
-  if (ts.isCallExpression(node)) {
-    const isDynamicImport = node.expression.kind === ts.SyntaxKind.ImportKeyword
-    const isRequire = ts.isIdentifier(node.expression) && node.expression.text === 'require'
-
-    if (
-      (isDynamicImport || isRequire) &&
-      node.arguments.length > 0 &&
-      ts.isStringLiteral(node.arguments[0])
-    ) {
-      specifiers.add(node.arguments[0].text)
-    }
-  }
-
-  ts.forEachChild(node, (child) => collectFromNode(child, specifiers))
-}
-
 function collectAllSpecifiers(source: string, fileName: string): string[] {
-  const sourceFile = ts.createSourceFile(fileName, source, ts.ScriptTarget.ESNext, true)
-  const specifiers = new Set<string>()
-  ts.forEachChild(sourceFile, (node) => collectFromNode(node, specifiers))
-
-  return Array.from(specifiers)
+  return collectRuntimeModuleSpecifiers(fileName, source)
 }
 
 const RESOLVABLE_EXTENSIONS = [

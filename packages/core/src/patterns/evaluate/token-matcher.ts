@@ -405,7 +405,30 @@ function normalizeCssPrefix(prefix: string): string {
   return `--${trimmed.replace(/^-+/, '')}`
 }
 
+function extractCssVarPrefix(varName: string): string | undefined {
+  if (varName.length < 4 || varName.charCodeAt(0) !== 45 || varName.charCodeAt(1) !== 45) {
+    return undefined
+  }
+
+  let i = 2
+
+  while (i < varName.length) {
+    const c = varName.charCodeAt(i)
+
+    if ((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 95) {
+      i += 1
+    } else if (c === 45) {
+      return i > 2 ? varName.slice(0, i + 1) : undefined
+    } else {
+      return undefined
+    }
+  }
+
+  return undefined
+}
+
 export class TokenMatcher {
+  private readonly tokens: readonly DocToken[]
   private readonly byCssVar = new Map<string, DocToken>()
   private readonly activeCssVars: string[] = []
   private readonly byStylexSyntax = new Map<string, DocToken>()
@@ -420,6 +443,8 @@ export class TokenMatcher {
   private readonly dimensionTokens: IndexedDimensionToken[] = []
   private readonly dimensionByCategory = new Map<InlineStyleProperty, IndexedDimensionToken[]>()
   private readonly uncategorizedDimensions: IndexedDimensionToken[] = []
+  private colorIndexReady = false
+  private dimensionIndexReady = false
   private readonly rawColorMatchCache = new Map<
     string,
     { token: DocToken; exact: boolean } | null
@@ -432,6 +457,7 @@ export class TokenMatcher {
   private readonly normalizedPrefixesCache = new WeakMap<readonly string[], string[]>()
 
   constructor(tokens: readonly DocToken[], notes?: readonly string[]) {
+    this.tokens = tokens
     const prefixSet = new Set<string>()
     const activeCssVarSet = new Set<string>()
     let hasTw = false
@@ -442,10 +468,10 @@ export class TokenMatcher {
         this.byCssVar.set(varName, token)
       }
 
-      const prefixMatch = /^--[a-zA-Z0-9_]+-/.exec(varName)
+      const prefix = extractCssVarPrefix(varName)
 
-      if (prefixMatch) {
-        prefixSet.add(prefixMatch[0])
+      if (prefix !== undefined) {
+        prefixSet.add(prefix)
       }
 
       if (suggestable && token.deprecated === undefined && !activeCssVarSet.has(varName)) {
@@ -454,7 +480,8 @@ export class TokenMatcher {
       }
     }
 
-    for (const token of tokens) {
+    for (let tIdx = 0; tIdx < tokens.length; tIdx++) {
+      const token = tokens[tIdx]
       const compositeSubs = COMPOSITE_SUB_PROPERTIES[token.type]
       // Expanded composites (typography, transition) emit sub-property CSS vars rather than a
       // standalone bare var; index the bare var for compatibility but suggest sub-property vars.
@@ -462,55 +489,81 @@ export class TokenMatcher {
       this.byPath.set(token.path, token)
 
       if (compositeSubs) {
-        for (const sub of compositeSubs) {
-          registerCssVar(`${token.cssVar}-${sub}`, token, true)
+        for (let s = 0; s < compositeSubs.length; s++) {
+          registerCssVar(`${token.cssVar}-${compositeSubs[s]}`, token, true)
         }
       }
 
-      // Index StyleX `vars.<key>` references from plugin annotations
-      for (const u of token.usage ?? []) {
-        if (u.target.toLowerCase() === 'stylex') {
-          this.byStylexSyntax.set(u.syntax, token)
+      if (token.usage && token.usage.length > 0) {
+        // Index StyleX `vars.<key>` references from plugin annotations
+        let hasTwUsage = false
 
-          if (token.deprecated === undefined) {
-            this.activeStylexSyntaxes.push(u.syntax)
+        for (let uIdx = 0; uIdx < token.usage.length; uIdx++) {
+          const u = token.usage[uIdx]
+          const targetLower = u.target.toLowerCase()
+
+          if (targetLower === 'stylex') {
+            this.byStylexSyntax.set(u.syntax, token)
+
+            if (token.deprecated === undefined) {
+              this.activeStylexSyntaxes.push(u.syntax)
+            }
+          } else if (targetLower.includes('tailwind')) {
+            hasTwUsage = true
+          }
+        }
+
+        if (hasTwUsage) {
+          // Index Tailwind `@theme` CSS custom properties & namespace keys
+          const tw = deriveTailwindThemeVars(token)
+
+          if (tw.cssVars.length > 0) {
+            hasTw = true
+
+            for (let i = 0; i < tw.cssVars.length; i++) {
+              registerCssVar(tw.cssVars[i], token, true)
+            }
+
+            for (const [ns, keys] of Object.entries(tw.keysByNamespace)) {
+              let set = this.tailwindKeysByNamespace.get(ns)
+
+              if (!set) {
+                set = new Set()
+                this.tailwindKeysByNamespace.set(ns, set)
+              }
+
+              for (const key of keys ?? []) {
+                set.add(key)
+              }
+            }
+          }
+
+          if (tw.isBaseSpacing && token.deprecated === undefined && token.values.default) {
+            const px = parseDimensionPx(token.values.default)
+
+            if (px !== null && px > 0) {
+              this.tailwindBaseSpacing = { token, px }
+            }
           }
         }
       }
+    }
 
-      // Index Tailwind `@theme` CSS custom properties & namespace keys
-      const tw = deriveTailwindThemeVars(token)
+    this.hasTailwindTokens = hasTw
+    this.inferredPrefixes = [...prefixSet]
+  }
 
-      if (tw.cssVars.length > 0) {
-        hasTw = true
+  private ensureColorIndex(): void {
+    if (this.colorIndexReady) {
+      return
+    }
 
-        for (const twVar of tw.cssVars) {
-          registerCssVar(twVar, token, true)
-        }
+    this.colorIndexReady = true
 
-        for (const [ns, keys] of Object.entries(tw.keysByNamespace)) {
-          let set = this.tailwindKeysByNamespace.get(ns)
+    for (let i = 0; i < this.tokens.length; i++) {
+      const token = this.tokens[i]
 
-          if (!set) {
-            set = new Set()
-            this.tailwindKeysByNamespace.set(ns, set)
-          }
-
-          for (const key of keys ?? []) {
-            set.add(key)
-          }
-        }
-      }
-
-      if (tw.isBaseSpacing && token.deprecated === undefined && token.values.default) {
-        const px = parseDimensionPx(token.values.default)
-
-        if (px !== null && px > 0) {
-          this.tailwindBaseSpacing = { token, px }
-        }
-      }
-
-      if (token.deprecated !== undefined) {
+      if (token.deprecated !== undefined || token.type !== 'color') {
         continue
       }
 
@@ -520,52 +573,67 @@ export class TokenMatcher {
         continue
       }
 
-      const layerRank = LAYER_PRIORITY[token.layer] ?? 2
+      const parsed = colorToOklab(defaultValue)
 
-      if (token.type === 'color') {
-        const parsed = colorToOklab(defaultValue)
+      if (parsed) {
+        this.colorTokens.push({
+          token,
+          lab: parsed.lab,
+          alpha: parsed.alpha,
+          layerRank: LAYER_PRIORITY[token.layer] ?? 2,
+        })
+      }
+    }
+  }
 
-        if (parsed) {
-          this.colorTokens.push({
-            token,
-            lab: parsed.lab,
-            alpha: parsed.alpha,
-            layerRank,
-          })
+  private ensureDimensionIndex(): void {
+    if (this.dimensionIndexReady) {
+      return
+    }
+
+    this.dimensionIndexReady = true
+
+    for (let i = 0; i < this.tokens.length; i++) {
+      const token = this.tokens[i]
+
+      if (token.deprecated !== undefined || token.type !== 'dimension') {
+        continue
+      }
+
+      const defaultValue = token.values.default
+
+      if (!defaultValue) {
+        continue
+      }
+
+      const px = parseDimensionPx(defaultValue)
+
+      if (px !== null) {
+        const categories = classifyDimensionToken(token)
+        const entry: IndexedDimensionToken = {
+          token,
+          px,
+          categories,
+          layerRank: LAYER_PRIORITY[token.layer] ?? 2,
         }
-      } else if (token.type === 'dimension') {
-        const px = parseDimensionPx(defaultValue)
+        this.dimensionTokens.push(entry)
 
-        if (px !== null) {
-          const categories = classifyDimensionToken(token)
-          const entry: IndexedDimensionToken = {
-            token,
-            px,
-            categories,
-            layerRank,
-          }
-          this.dimensionTokens.push(entry)
+        if (categories.size === 0) {
+          this.uncategorizedDimensions.push(entry)
+        } else {
+          for (const cat of categories) {
+            let bucket = this.dimensionByCategory.get(cat)
 
-          if (categories.size === 0) {
-            this.uncategorizedDimensions.push(entry)
-          } else {
-            for (const cat of categories) {
-              let bucket = this.dimensionByCategory.get(cat)
-
-              if (!bucket) {
-                bucket = []
-                this.dimensionByCategory.set(cat, bucket)
-              }
-
-              bucket.push(entry)
+            if (!bucket) {
+              bucket = []
+              this.dimensionByCategory.set(cat, bucket)
             }
+
+            bucket.push(entry)
           }
         }
       }
     }
-
-    this.hasTailwindTokens = hasTw
-    this.inferredPrefixes = [...prefixSet]
   }
 
   /** Checks a StyleX `vars.<key>` token reference against registered StyleX tokens. */
@@ -757,6 +825,8 @@ export class TokenMatcher {
 
   /** Finds the exact or perceptually nearest DS color token for a CSS color literal. */
   matchColor(rawValue: string, context: 'js' | 'css' | 'tailwind' = 'js'): TokenMatch | undefined {
+    this.ensureColorIndex()
+
     if (this.colorTokens.length === 0) {
       return undefined
     }
@@ -875,6 +945,8 @@ export class TokenMatcher {
         }
       }
     }
+
+    this.ensureDimensionIndex()
 
     if (this.dimensionTokens.length === 0) {
       return undefined

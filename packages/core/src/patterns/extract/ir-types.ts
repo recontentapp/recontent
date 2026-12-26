@@ -244,64 +244,153 @@ export function buildCompositionElement(options: {
   } = options
 
   if (elementKind === 'html') {
-    return {
+    const node: Extract<CompositionNode, { kind: 'html' }> = {
       kind: 'html',
       tag: tagOrComponent,
-      ...(transparentHtmlTags.has(tagOrComponent) ? { transparent: true } : {}),
-      ...(meta.props ? { props: meta.props } : {}),
-      ...(meta.presentProps ? { presentProps: meta.presentProps } : {}),
-      ...(meta.structuredProps ? { structuredProps: meta.structuredProps } : {}),
-      ...(meta.styleProps ? { styleProps: meta.styleProps } : {}),
-      ...(meta.hasSpreadProps ? { hasSpreadProps: true } : {}),
-      ...(hasDynamicChildren ? { hasDynamicChildren: true } : {}),
-      ...(meta.hasTextChildren ? { hasTextChildren: true } : {}),
-      ...(meta.inlineStyleProperties ? { inlineStyleProperties: meta.inlineStyleProperties } : {}),
-      ...(meta.inlineStyleOccurrences
-        ? { inlineStyleOccurrences: meta.inlineStyleOccurrences }
-        : {}),
-      ...(meta.cssVarReferences ? { cssVarReferences: meta.cssVarReferences } : {}),
-      ...(meta.textSample ? { textSample: meta.textSample } : {}),
-      ...(meta.inLoop ? { inLoop: true } : {}),
       sourceLoc: meta.sourceLoc,
       children,
     }
+
+    if (transparentHtmlTags.has(tagOrComponent)) {
+      node.transparent = true
+    }
+
+    if (meta.props) {
+      node.props = meta.props
+    }
+
+    if (meta.presentProps) {
+      node.presentProps = meta.presentProps
+    }
+
+    if (meta.structuredProps) {
+      node.structuredProps = meta.structuredProps
+    }
+
+    if (meta.styleProps) {
+      node.styleProps = meta.styleProps
+    }
+
+    if (meta.hasSpreadProps) {
+      node.hasSpreadProps = true
+    }
+
+    if (hasDynamicChildren) {
+      node.hasDynamicChildren = true
+    }
+
+    if (meta.hasTextChildren) {
+      node.hasTextChildren = true
+    }
+
+    if (meta.inlineStyleProperties) {
+      node.inlineStyleProperties = meta.inlineStyleProperties
+    }
+
+    if (meta.inlineStyleOccurrences) {
+      node.inlineStyleOccurrences = meta.inlineStyleOccurrences
+    }
+
+    if (meta.cssVarReferences) {
+      node.cssVarReferences = meta.cssVarReferences
+    }
+
+    if (meta.textSample) {
+      node.textSample = meta.textSample
+    }
+
+    if (meta.inLoop) {
+      node.inLoop = true
+    }
+
+    return node
   }
 
   if (elementKind === 'ds') {
-    return {
+    const node: Extract<CompositionNode, { kind: 'ds' }> = {
       kind: 'ds',
       component: tagOrComponent,
-      ...(transparentComponents(tagOrComponent) ? { transparent: true } : {}),
-      ...(meta.props ? { props: meta.props } : {}),
-      ...(meta.presentProps ? { presentProps: meta.presentProps } : {}),
-      ...(meta.structuredProps ? { structuredProps: meta.structuredProps } : {}),
-      ...(meta.styleProps ? { styleProps: meta.styleProps } : {}),
-      ...(meta.hasSpreadProps ? { hasSpreadProps: true } : {}),
-      ...(hasDynamicChildren ? { hasDynamicChildren: true } : {}),
-      ...(meta.hasTextChildren ? { hasTextChildren: true } : {}),
-      ...(meta.inlineStyleProperties ? { inlineStyleProperties: meta.inlineStyleProperties } : {}),
-      ...(meta.inlineStyleOccurrences
-        ? { inlineStyleOccurrences: meta.inlineStyleOccurrences }
-        : {}),
-      ...(meta.cssVarReferences ? { cssVarReferences: meta.cssVarReferences } : {}),
-      ...(meta.textSample ? { textSample: meta.textSample } : {}),
-      ...(meta.inLoop ? { inLoop: true } : {}),
       sourceLoc: meta.sourceLoc,
       children,
     }
+
+    if (transparentComponents(tagOrComponent)) {
+      node.transparent = true
+    }
+
+    if (meta.props) {
+      node.props = meta.props
+    }
+
+    if (meta.presentProps) {
+      node.presentProps = meta.presentProps
+    }
+
+    if (meta.structuredProps) {
+      node.structuredProps = meta.structuredProps
+    }
+
+    if (meta.styleProps) {
+      node.styleProps = meta.styleProps
+    }
+
+    if (meta.hasSpreadProps) {
+      node.hasSpreadProps = true
+    }
+
+    if (hasDynamicChildren) {
+      node.hasDynamicChildren = true
+    }
+
+    if (meta.hasTextChildren) {
+      node.hasTextChildren = true
+    }
+
+    if (meta.inlineStyleProperties) {
+      node.inlineStyleProperties = meta.inlineStyleProperties
+    }
+
+    if (meta.inlineStyleOccurrences) {
+      node.inlineStyleOccurrences = meta.inlineStyleOccurrences
+    }
+
+    if (meta.cssVarReferences) {
+      node.cssVarReferences = meta.cssVarReferences
+    }
+
+    if (meta.textSample) {
+      node.textSample = meta.textSample
+    }
+
+    if (meta.inLoop) {
+      node.inLoop = true
+    }
+
+    return node
   }
 
-  return {
+  const node: Extract<CompositionNode, { kind: 'custom' }> = {
     kind: 'custom',
     name: tagOrComponent,
     structureHash: structureHashForCustom(tagOrComponent, children),
     opaque: true,
-    ...(hasDynamicChildren ? { hasDynamicChildren: true } : {}),
-    ...(meta.hasTextChildren ? { hasTextChildren: true } : {}),
-    ...(meta.inLoop ? { inLoop: true } : {}),
     sourceLoc: meta.sourceLoc,
     children,
   }
+
+  if (hasDynamicChildren) {
+    node.hasDynamicChildren = true
+  }
+
+  if (meta.hasTextChildren) {
+    node.hasTextChildren = true
+  }
+
+  if (meta.inLoop) {
+    node.inLoop = true
+  }
+
+  return node
 }
 
 export function markIrDynamicIfEmpty(nodes: IrNode[]): IrNode[] {

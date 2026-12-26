@@ -1,7 +1,6 @@
 import { Command, Option } from 'commander'
 
 import { CliContext, NO_CACHE_HELP } from '../../context.js'
-import { runMcp } from './index.js'
 
 export function registerMcpCommand(program: Command, cli: CliContext): void {
   program
@@ -29,6 +28,7 @@ Examples:
     )
     .action(async (options: { from?: string; cache: boolean }) => {
       const source = cli.resolveSource(options.from)
+      const { runMcp } = await import('./index.js')
       await runMcp({
         ...source,
         version: cli.version,

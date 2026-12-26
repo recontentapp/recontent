@@ -261,8 +261,67 @@ function isCssIdentCode(code: number): boolean {
   return isCssPropStartCode(code) || (code >= 48 && code <= 57) || code === 95 // 0-9, _
 }
 
+const STYLE_MASK_COLOR = 1
+const STYLE_MASK_BG = 2
+const STYLE_MASK_SPACING = 4
+const STYLE_MASK_RADIUS = 8
+const STYLE_MASK_SHADOW = 16
+const STYLE_MASK_TYPOGRAPHY = 32
+const STYLE_MASK_TYPOGRAPHY_FONT = 64
+const STYLE_MASK_BORDER = 128
+
+const STYLE_PROP_MASK_CACHE = new Map<string, number>()
+
+function getStylePropMask(key: string): number {
+  const cached = STYLE_PROP_MASK_CACHE.get(key)
+
+  if (cached !== undefined) {
+    return cached
+  }
+
+  let mask = 0
+
+  if (COLOR_PROP_KEY_RE.test(key)) {
+    mask |= STYLE_MASK_COLOR
+  }
+
+  if (BG_PROP_KEY_RE.test(key)) {
+    mask |= STYLE_MASK_BG
+  }
+
+  if (SPACING_PROP_KEY_RE.test(key)) {
+    mask |= STYLE_MASK_SPACING
+  }
+
+  if (RADIUS_PROP_KEY_RE.test(key)) {
+    mask |= STYLE_MASK_RADIUS
+  }
+
+  if (SHADOW_PROP_KEY_RE.test(key)) {
+    mask |= STYLE_MASK_SHADOW
+  }
+
+  if (TYPOGRAPHY_PROP_KEY_RE.test(key)) {
+    mask |= STYLE_MASK_TYPOGRAPHY
+
+    if (/^(?:fontFamily|font-family|font)$/i.test(key)) {
+      mask |= STYLE_MASK_TYPOGRAPHY_FONT
+    }
+  }
+
+  if (BORDER_PROP_KEY_RE.test(key)) {
+    mask |= STYLE_MASK_BORDER
+  }
+
+  if (STYLE_PROP_MASK_CACHE.size < 2048) {
+    STYLE_PROP_MASK_CACHE.set(key, mask)
+  }
+
+  return mask
+}
+
 function stripCssVarCalls(val: string): string {
-  if (!/var\s*\(/i.test(val)) {
+  if (!val.includes('(') || !/var\s*\(/i.test(val)) {
     return val
   }
 
@@ -535,62 +594,75 @@ export function detectTailwindDefaultUtilityRefs(
 }
 
 function classifyStylePropValues(key: string, val: string | number): InlineStyleProperty[] {
+  const mask = getStylePropMask(key)
+
+  if (mask === 0) {
+    return []
+  }
+
   const categories: InlineStyleProperty[] = []
 
   if (typeof val === 'string') {
-    const stripped = stripCssVarCalls(val)
-      .replace(/\s*!important\s*$/i, '')
-      .trim()
+    const withoutVar = stripCssVarCalls(val)
+    const stripped = (
+      withoutVar.includes('!') ? withoutVar.replace(/\s*!important\s*$/i, '') : withoutVar
+    ).trim()
 
     if (!stripped) {
       return categories
     }
 
-    if (COLOR_PROP_KEY_RE.test(key) && hasHardcodedColor(stripped)) {
-      categories.push('color')
-    }
+    if ((mask & (STYLE_MASK_COLOR | STYLE_MASK_BG)) !== 0 && hasHardcodedColor(stripped)) {
+      if ((mask & STYLE_MASK_COLOR) !== 0) {
+        categories.push('color')
+      }
 
-    if (BG_PROP_KEY_RE.test(key) && hasHardcodedColor(stripped)) {
-      categories.push('background')
-    }
-
-    if (
-      SPACING_PROP_KEY_RE.test(key) &&
-      (NON_ZERO_LEN_RE.test(stripped) || NON_ZERO_NUM_RE.test(stripped))
-    ) {
-      categories.push('spacing')
-    }
-
-    if (
-      RADIUS_PROP_KEY_RE.test(key) &&
-      (NON_ZERO_LEN_RE.test(stripped) || NON_ZERO_NUM_RE.test(stripped))
-    ) {
-      categories.push('radius')
-    }
-
-    if (
-      SHADOW_PROP_KEY_RE.test(key) &&
-      !/^(?:none|inherit|initial|unset|revert)$/i.test(stripped)
-    ) {
-      categories.push('shadow')
-    }
-
-    if (TYPOGRAPHY_PROP_KEY_RE.test(key)) {
-      if (
-        /^(?:fontFamily|font-family|font)$/i.test(key) &&
-        !/^(?:inherit|initial|unset|revert)$/i.test(stripped)
-      ) {
-        categories.push('typography')
-      } else if (NON_ZERO_LEN_RE.test(stripped) || NON_ZERO_NUM_RE.test(stripped)) {
-        categories.push('typography')
+      if ((mask & STYLE_MASK_BG) !== 0) {
+        categories.push('background')
       }
     }
 
     if (
-      BORDER_PROP_KEY_RE.test(key) &&
-      (NON_ZERO_LEN_RE.test(stripped) || NON_ZERO_NUM_RE.test(stripped))
+      (mask &
+        (STYLE_MASK_SPACING | STYLE_MASK_RADIUS | STYLE_MASK_TYPOGRAPHY | STYLE_MASK_BORDER)) !==
+      0
     ) {
-      categories.push('border')
+      const isNonZero = NON_ZERO_LEN_RE.test(stripped) || NON_ZERO_NUM_RE.test(stripped)
+
+      if ((mask & STYLE_MASK_SPACING) !== 0 && isNonZero) {
+        categories.push('spacing')
+      }
+
+      if ((mask & STYLE_MASK_RADIUS) !== 0 && isNonZero) {
+        categories.push('radius')
+      }
+
+      if (
+        (mask & STYLE_MASK_SHADOW) !== 0 &&
+        !/^(?:none|inherit|initial|unset|revert)$/i.test(stripped)
+      ) {
+        categories.push('shadow')
+      }
+
+      if ((mask & STYLE_MASK_TYPOGRAPHY) !== 0) {
+        if (
+          (mask & STYLE_MASK_TYPOGRAPHY_FONT) !== 0 &&
+          !/^(?:inherit|initial|unset|revert)$/i.test(stripped)
+        ) {
+          categories.push('typography')
+        } else if (isNonZero) {
+          categories.push('typography')
+        }
+      }
+
+      if ((mask & STYLE_MASK_BORDER) !== 0 && isNonZero) {
+        categories.push('border')
+      }
+    } else if (
+      (mask & STYLE_MASK_SHADOW) !== 0 &&
+      !/^(?:none|inherit|initial|unset|revert)$/i.test(stripped)
+    ) {
+      categories.push('shadow')
     }
 
     return categories
@@ -601,19 +673,19 @@ function classifyStylePropValues(key: string, val: string | number): InlineStyle
     return categories
   }
 
-  if (SPACING_PROP_KEY_RE.test(key)) {
+  if ((mask & STYLE_MASK_SPACING) !== 0) {
     categories.push('spacing')
   }
 
-  if (RADIUS_PROP_KEY_RE.test(key)) {
+  if ((mask & STYLE_MASK_RADIUS) !== 0) {
     categories.push('radius')
   }
 
-  if (TYPOGRAPHY_PROP_KEY_RE.test(key)) {
+  if ((mask & STYLE_MASK_TYPOGRAPHY) !== 0) {
     categories.push('typography')
   }
 
-  if (BORDER_PROP_KEY_RE.test(key)) {
+  if ((mask & STYLE_MASK_BORDER) !== 0) {
     categories.push('border')
   }
 
@@ -964,29 +1036,35 @@ export function extractCssNodes(filePath: string, css: string): CompositionNode[
             sliceVal.includes('/*') ? sliceVal.replaceAll(/\/\*[\s\S]*?\*\//g, '') : sliceVal
           ).trim()
           const categories = classifyStylePropValues(propName, rawVal)
-          const sourceLoc = formatLoc(filePath, lineStarts, propStart)
-          const cssVarReferences = extractCssVarRefs(rawVal, propName, sourceLoc)
+          const hasPossibleVar = rawVal.includes('--')
 
-          if (categories.length > 0 || cssVarReferences.length > 0) {
-            nodes.push({
-              kind: 'html',
-              tag: 'style',
-              ...(categories.length > 0
-                ? {
-                    inlineStyleProperties: categories,
-                    inlineStyleOccurrences: categories.map((category) => ({
-                      category,
-                      property: propName,
-                      value: rawVal,
-                      sourceLoc,
-                    })),
-                  }
-                : {}),
-              ...(cssVarReferences.length > 0 ? { cssVarReferences } : {}),
-              styleSignature: `${propName}:${rawVal}`,
-              sourceLoc,
-              children: [],
-            })
+          if (categories.length > 0 || hasPossibleVar) {
+            const sourceLoc = formatLoc(filePath, lineStarts, propStart)
+            const cssVarReferences = hasPossibleVar
+              ? extractCssVarRefs(rawVal, propName, sourceLoc)
+              : []
+
+            if (categories.length > 0 || cssVarReferences.length > 0) {
+              nodes.push({
+                kind: 'html',
+                tag: 'style',
+                ...(categories.length > 0
+                  ? {
+                      inlineStyleProperties: categories,
+                      inlineStyleOccurrences: categories.map((category) => ({
+                        category,
+                        property: propName,
+                        value: rawVal,
+                        sourceLoc,
+                      })),
+                    }
+                  : {}),
+                ...(cssVarReferences.length > 0 ? { cssVarReferences } : {}),
+                styleSignature: `${propName}:${rawVal}`,
+                sourceLoc,
+                children: [],
+              })
+            }
           }
 
           i = valPos + 1

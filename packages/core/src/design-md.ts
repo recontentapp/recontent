@@ -12,7 +12,7 @@ import { formatAnatomySummary } from './patterns/spec/render.js'
 import { OutputFile, PluginContext, ThemeUsage } from './plugins/types.js'
 import { GradientResolver, serializeValueCss } from './serialize/values.js'
 import { buildToken, deprecation, DocToken } from './snapshot/doc-token.js'
-import { numericCompare, Snapshot } from './snapshot/types.js'
+import { getSortedRegistryEntries, Snapshot } from './snapshot/types.js'
 import { getEntry, resolveEntryValue } from './token-model/alias.js'
 import { expandedMembers } from './token-model/composite.js'
 import { pathKey } from './token-model/guards.js'
@@ -782,10 +782,9 @@ export function generateDesignMdFiles(
   ctx: PluginContext,
   options: DesignMdPluginOptions,
 ): OutputFile[] {
-  const items = [...ctx.registry.values()]
-    .map((entry) => ({ key: pathKey(entry.path), entry }))
-    .toSorted((a, b) => numericCompare(a.key, b.key))
-    .map(({ entry }) => buildItem(ctx, entry))
+  const items = getSortedRegistryEntries(ctx.registry, ctx.annotations).map(({ entry }) =>
+    buildItem(ctx, entry),
+  )
   const components = ctx.components ?? []
   const guides = ctx.guides ?? []
   const patterns = ctx.patterns ?? []

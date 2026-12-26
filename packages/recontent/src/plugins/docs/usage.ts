@@ -2,12 +2,30 @@ import { Marked } from 'marked'
 
 import { highlight } from './highlight.js'
 
+const HTML_ESCAPE_TEST_RE = /[&<>"]/
+const HTML_ESCAPE_RE = /[&<>"]/g
+
 function escapeHtml(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
+  if (!HTML_ESCAPE_TEST_RE.test(value)) {
+    return value
+  }
+
+  return value.replaceAll(HTML_ESCAPE_RE, (ch) => {
+    switch (ch) {
+      case '&': {
+        return '&amp;'
+      }
+      case '<': {
+        return '&lt;'
+      }
+      case '>': {
+        return '&gt;'
+      }
+      default: {
+        return '&quot;'
+      }
+    }
+  })
 }
 
 const HIGHLIGHTED = new Set(['', 'ts', 'tsx', 'js', 'jsx', 'typescript', 'javascript'])

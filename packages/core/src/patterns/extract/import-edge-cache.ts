@@ -16,6 +16,8 @@ const GIT_HASH_RE = /^[0-9a-f]{40,64}$/i
 const GIT_MAX_BUFFER = 64 * 1024 * 1024
 /** Avoid rewriting multi-MB cache JSON when only a few files had mtime-only changes with identical scans. */
 const MTIME_ONLY_FLUSH_THRESHOLD = 32
+/** Below this cache size, lazy per-file `fs.statSync` beats spawning a `git` subprocess at load time. */
+const GIT_FAST_PATH_MIN_ENTRIES = 4000
 
 type SymbolIdPair = [specId: number, symIds: number[]]
 
@@ -49,6 +51,11 @@ export type LoadImportEdgeCacheOptions = {
   gitRoot?: string
   /** Set false when negated ignore patterns may expose gitignored files. Defaults to `true`. */
   allowGitFastPath?: boolean
+  /** Optional pre-computed HEAD + changed/untracked paths relative to `anchorRoot` (e.g. from `--affected`). */
+  precomputedGit?: {
+    head: string
+    changed: ReadonlySet<string>
+  }
 }
 
 export type ImportEdgeCache = {
@@ -246,7 +253,131 @@ function collectGitTrackedRelativeToAnchor(
   }
 }
 
+function collectGitStatusRelativeToAnchor(
+  gitRoot: string,
+  realAnchorRoot: string,
+  relAnchor: string,
+): Set<string> | undefined {
+  try {
+    const scopePathspec = relAnchor ? ['--', relAnchor] : []
+    const statusOut = execFileSync(
+      'git',
+      ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames', ...scopePathspec],
+      {
+        cwd: gitRoot,
+        encoding: 'utf8',
+        maxBuffer: GIT_MAX_BUFFER,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    )
+
+    const changed = new Set<string>()
+    const prefix = relAnchor ? `${relAnchor}/` : ''
+    const prefixLen = prefix.length
+    const len = statusOut.length
+    let i = 0
+
+    function addEntry(entry: string): void {
+      if (!entry) {
+        return
+      }
+
+      if (prefixLen === 0) {
+        changed.add(entry)
+      } else if (entry.startsWith(prefix)) {
+        changed.add(entry.slice(prefixLen))
+      } else {
+        changed.add(toPosix(path.relative(realAnchorRoot, path.resolve(gitRoot, entry))))
+      }
+    }
+
+    while (i < len) {
+      let end = statusOut.indexOf('\0', i)
+
+      if (end === -1) {
+        end = len
+      }
+
+      if (end - i > 3) {
+        const x = statusOut[i]
+        const y = statusOut[i + 1]
+        addEntry(statusOut.slice(i + 3, end))
+
+        if (x === 'R' || x === 'C' || y === 'R' || y === 'C') {
+          i = end + 1
+          let origEnd = statusOut.indexOf('\0', i)
+
+          if (origEnd === -1) {
+            origEnd = len
+          }
+
+          if (origEnd > i) {
+            addEntry(statusOut.slice(i, origEnd))
+          }
+
+          end = origEnd
+        }
+      }
+
+      i = end + 1
+    }
+
+    return changed
+  } catch {
+    return undefined
+  }
+}
+
 function readGitHead(gitRoot: string): string | undefined {
+  if (!process.env.GIT_DIR) {
+    try {
+      const gitDir = path.join(gitRoot, '.git')
+      const headRaw = fs.readFileSync(path.join(gitDir, 'HEAD'), 'utf8').trim()
+
+      if (GIT_HASH_RE.test(headRaw)) {
+        return headRaw
+      }
+
+      if (headRaw.startsWith('ref: ')) {
+        const refName = headRaw.slice(5).trim()
+
+        try {
+          const refHash = fs.readFileSync(path.join(gitDir, refName), 'utf8').trim()
+
+          if (GIT_HASH_RE.test(refHash)) {
+            return refHash
+          }
+        } catch {
+          // Ref may live in packed-refs.
+        }
+
+        try {
+          const packed = fs.readFileSync(path.join(gitDir, 'packed-refs'), 'utf8')
+
+          for (const line of packed.split('\n')) {
+            if (!line || line.startsWith('#') || line.startsWith('^')) {
+              continue
+            }
+
+            const sp = line.indexOf(' ')
+
+            if (sp !== -1 && line.slice(sp + 1).trim() === refName) {
+              const hash = line.slice(0, sp)
+
+              if (GIT_HASH_RE.test(hash)) {
+                return hash
+              }
+            }
+          }
+        } catch {
+          // Fall back to git rev-parse.
+        }
+      }
+    } catch {
+      // Worktree `.git` file or non-standard layout: fall back to git rev-parse.
+    }
+  }
+
   try {
     const out = execFileSync('git', ['rev-parse', '--verify', 'HEAD'], {
       cwd: gitRoot,
@@ -441,7 +572,7 @@ export function loadImportEdgeCache(
   }
 
   let gitFastPathActive = false
-  let initialGitChanged: Set<string> | undefined
+  let initialGitChanged: ReadonlySet<string> | undefined
   let gitMaybeChanged: Set<string> | undefined
 
   if (
@@ -451,12 +582,22 @@ export function loadImportEdgeCache(
     relAnchorInGit !== undefined &&
     loadedGitHead !== undefined
   ) {
-    const changed = collectGitChangedRelativeToAnchor(
-      realGitRoot,
-      realAnchorRoot,
-      relAnchorInGit,
-      loadedGitHead,
-    )
+    let changed: ReadonlySet<string> | undefined
+
+    if (options?.precomputedGit && options.precomputedGit.head === loadedGitHead) {
+      changed = options.precomputedGit.changed
+    } else if (rawEntries.size >= GIT_FAST_PATH_MIN_ENTRIES) {
+      const currentHead = readGitHead(realGitRoot)
+      changed =
+        currentHead === loadedGitHead
+          ? collectGitStatusRelativeToAnchor(realGitRoot, realAnchorRoot, relAnchorInGit)
+          : collectGitChangedRelativeToAnchor(
+              realGitRoot,
+              realAnchorRoot,
+              relAnchorInGit,
+              loadedGitHead,
+            )
+    }
 
     if (changed !== undefined) {
       initialGitChanged = changed
@@ -855,12 +996,19 @@ export function loadImportEdgeCache(
             const currentChanged =
               head === loadedGitHead && initialGitChanged !== undefined
                 ? initialGitChanged
-                : collectGitChangedRelativeToAnchor(
-                    realGitRoot,
-                    realAnchorRoot,
-                    relAnchorInGit,
-                    head,
-                  )
+                : options?.precomputedGit && head === options.precomputedGit.head
+                  ? options.precomputedGit.changed
+                  : (collectGitStatusRelativeToAnchor(
+                      realGitRoot,
+                      realAnchorRoot,
+                      relAnchorInGit,
+                    ) ??
+                    collectGitChangedRelativeToAnchor(
+                      realGitRoot,
+                      realAnchorRoot,
+                      relAnchorInGit,
+                      head,
+                    ))
 
             if (currentChanged !== undefined) {
               gitHead = head

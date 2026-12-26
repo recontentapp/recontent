@@ -19,6 +19,34 @@ export function safeRealpath(filePath: string): string {
  * or `undefined` if `dir` is not inside a git work tree.
  */
 export function findGitRoot(dir: string): string | undefined {
+  if (!process.env.GIT_DIR && !process.env.GIT_WORK_TREE) {
+    let current = safeRealpath(dir)
+    const segments = current.split(path.sep)
+
+    if (!segments.includes('.git')) {
+      while (true) {
+        const gitEntry = fs.statSync(path.join(current, '.git'), { throwIfNoEntry: false })
+
+        if (gitEntry) {
+          if (gitEntry.isDirectory()) {
+            return current
+          }
+
+          // Worktree or submodule (`.git` file): defer to `git rev-parse` for exact toplevel.
+          break
+        }
+
+        const parent = path.dirname(current)
+
+        if (parent === current) {
+          return undefined
+        }
+
+        current = parent
+      }
+    }
+  }
+
   try {
     const out = execFileSync('git', ['rev-parse', '--show-toplevel'], {
       cwd: dir,

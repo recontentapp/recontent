@@ -1,6 +1,7 @@
-import { parseSync as nativeParseSync } from 'oxc-parser'
+import { parseSync as nativeParseSync, rawTransferSupported } from 'oxc-parser'
 
 import { type CompositionNode } from '../spec/model.js'
+import { type AstNode, langForFile, walkAstChildren } from './ast-helpers.js'
 import {
   type ExtractCompositionBaseOptions,
   type ExtractionDiagnostics,
@@ -14,6 +15,33 @@ import {
   scanFileImports as scanFileImportsWithParser,
 } from './scan-imports.js'
 
+let rawTransferState: 'uninitialized' | 'enabled' | 'disabled' = 'uninitialized'
+
+const defaultParseSync: OxcParseSync = (filename, sourceText, options) => {
+  if (rawTransferState === 'enabled') {
+    return nativeParseSync(filename, sourceText, { ...options, rawTransfer: true })
+  }
+
+  if (rawTransferState === 'disabled') {
+    return nativeParseSync(filename, sourceText, options)
+  }
+
+  if (rawTransferSupported()) {
+    try {
+      const result = nativeParseSync(filename, sourceText, { ...options, rawTransfer: true })
+      rawTransferState = 'enabled'
+
+      return result
+    } catch {
+      rawTransferState = 'disabled'
+    }
+  } else {
+    rawTransferState = 'disabled'
+  }
+
+  return nativeParseSync(filename, sourceText, options)
+}
+
 export type { ExtractionDiagnostics, ExtractionResult }
 
 export type ExtractCompositionTreeOptions = ExtractCompositionBaseOptions & {
@@ -26,7 +54,7 @@ export type ExtractCompositionTreeOptions = ExtractCompositionBaseOptions & {
 export function extractCompositionFromFiles(
   options: ExtractCompositionTreeOptions,
 ): ExtractionResult {
-  const { cwd, parseSync = nativeParseSync, ...rest } = options
+  const { cwd, parseSync = defaultParseSync, ...rest } = options
 
   return extractCompositionFromFilesWithPlatform(
     { ...rest, parseSync },
@@ -44,9 +72,116 @@ export function extractCompositionTreeFromTsx(
 }
 
 export function scanFileImports(filePath: string, code: string): FileImportScan {
-  return scanFileImportsWithParser(filePath, code, nativeParseSync)
+  return scanFileImportsWithParser(filePath, code, defaultParseSync)
 }
 
 export function isBarrelModuleSource(code: string): boolean {
   return scanFileImports('__barrel__.ts', code).isBarrel
+}
+
+/**
+ * Extracts all runtime module specifiers referenced by static imports/exports
+ * (excluding type-only declarations), `import x = require(...)`, dynamic `import(...)`,
+ * and `require(...)` calls using `oxc-parser`.
+ */
+export function collectRuntimeModuleSpecifiers(fileName: string, source: string): string[] {
+  const parsed = defaultParseSync(fileName, source, {
+    lang: langForFile(fileName),
+  })
+  const specifiers = new Set<string>()
+
+  function visit(node: AstNode): void {
+    const type = node.type
+
+    if (type === 'ImportDeclaration') {
+      if (node.importKind === 'type') {
+        return
+      }
+
+      const specs = node.specifiers as AstNode[] | undefined
+
+      if (
+        specs &&
+        specs.length > 0 &&
+        specs.every((s) => s.type === 'ImportSpecifier' && s.importKind === 'type')
+      ) {
+        return
+      }
+
+      if (typeof node.source?.value === 'string') {
+        specifiers.add(node.source.value)
+      }
+
+      return
+    }
+
+    if (type === 'ExportNamedDeclaration') {
+      if (node.exportKind === 'type') {
+        return
+      }
+
+      const specs = node.specifiers as AstNode[] | undefined
+
+      if (specs && specs.length > 0 && specs.every((s) => s.exportKind === 'type')) {
+        return
+      }
+
+      if (typeof node.source?.value === 'string') {
+        specifiers.add(node.source.value)
+      }
+
+      if (node.declaration) {
+        visit(node.declaration)
+      }
+
+      return
+    }
+
+    if (type === 'ExportAllDeclaration') {
+      if (node.exportKind !== 'type' && typeof node.source?.value === 'string') {
+        specifiers.add(node.source.value)
+      }
+
+      return
+    }
+
+    if (type === 'TSImportEqualsDeclaration') {
+      if (
+        node.importKind !== 'type' &&
+        node.moduleReference?.type === 'TSExternalModuleReference' &&
+        node.moduleReference.expression?.type === 'Literal' &&
+        typeof node.moduleReference.expression.value === 'string'
+      ) {
+        specifiers.add(node.moduleReference.expression.value)
+      }
+
+      return
+    }
+
+    if (type === 'ImportExpression') {
+      if (node.source?.type === 'Literal' && typeof node.source.value === 'string') {
+        specifiers.add(node.source.value)
+      }
+    } else if (type === 'CallExpression') {
+      const callee = node.callee
+      const firstArg = node.arguments?.[0]
+
+      if (
+        callee?.type === 'Identifier' &&
+        callee.name === 'require' &&
+        firstArg?.type === 'Literal' &&
+        typeof firstArg.value === 'string'
+      ) {
+        specifiers.add(firstArg.value)
+      }
+    }
+
+    walkAstChildren(node, visit)
+  }
+
+  if (parsed.program) {
+    visit(parsed.program)
+  }
+
+  return Array.from(specifiers)
 }
