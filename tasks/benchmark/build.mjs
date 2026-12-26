@@ -38,14 +38,34 @@ function parseJsonStdout(stdout, label) {
   }
 }
 
-export function runBuildSuite(opts) {
+function parseBuildFileCount(stderr, mode, label) {
+  if (mode === 'build') {
+    const match = /Wrote (\d+) files?(?: \((\d+) skipped\))?/.exec(stderr)
+
+    if (!match) {
+      throw new Error(`Could not parse emitted file count from "${label}":\n${stderr.slice(-400)}`)
+    }
+
+    return Number.parseInt(match[1], 10) + (match[2] ? Number.parseInt(match[2], 10) : 0)
+  }
+
+  const match = /(\d+) files? up to date/.exec(stderr)
+
+  if (!match) {
+    throw new Error(`Could not parse checked file count from "${label}":\n${stderr.slice(-400)}`)
+  }
+
+  return Number.parseInt(match[1], 10)
+}
+
+export async function runBuildSuite(opts) {
   ensureBuilt()
   const env = getEnvironment()
   const presetNames = opts.presets ?? ['small', 'medium', 'large']
   const runs = opts.runs ?? 3
   const timeoutSec = opts.timeout ?? 300
 
-  if (!opts.json) {
+  if (!opts.json && !opts.silent) {
     printEnvHeader('Macro CLI: `recontent build` & `inspect`', env, `runs=${runs}`)
   }
 
@@ -104,7 +124,7 @@ export function runBuildSuite(opts) {
         matchesFilter(ids.inspectSearch, opts.filter)
 
       if (matchesFilter(ids.cold, opts.filter)) {
-        const measured = measureProcess(process.execPath, [BIN_PATH, 'build', '--no-cache'], {
+        const measured = await measureProcess(process.execPath, [BIN_PATH, 'build', '--no-cache'], {
           cwd: dir,
           runs,
           timeoutSec,
@@ -113,22 +133,24 @@ export function runBuildSuite(opts) {
             rmSync(path.join(dir, 'dist'), { recursive: true, force: true })
           },
         })
+        const emittedFiles = parseBuildFileCount(measured.lastResult.stderr, 'build', ids.cold)
         assertSanity(
           `${ids.cold}.snapshotExists`,
           existsSync(path.join(dir, 'dist/recontent.json')),
           true,
         )
+        assertSanity(`${ids.cold}.files`, emittedFiles, (n) => n > 0)
         recordBench(
           ids.cold,
           measured,
-          { snapshotExists: true },
-          `${preset.tokens}t / ${preset.components}c`,
+          { files: emittedFiles },
+          `${emittedFiles} files (${preset.tokens}t / ${preset.components}c)`,
         )
       }
 
       if (needsBuiltSnapshot) {
         // Seed build output & introspection cache
-        runTimedOnce(process.execPath, [BIN_PATH, 'build'], {
+        await runTimedOnce(process.execPath, [BIN_PATH, 'build'], {
           cwd: dir,
           timeoutSec,
           measureRss: false,
@@ -136,25 +158,34 @@ export function runBuildSuite(opts) {
       }
 
       if (matchesFilter(ids.warm, opts.filter)) {
-        const measured = measureProcess(process.execPath, [BIN_PATH, 'build'], {
+        const measured = await measureProcess(process.execPath, [BIN_PATH, 'build'], {
           cwd: dir,
           runs,
           timeoutSec,
         })
-        recordBench(ids.warm, measured, { ok: true }, 'warm cache')
+        const emittedFiles = parseBuildFileCount(measured.lastResult.stderr, 'build', ids.warm)
+        assertSanity(`${ids.warm}.files`, emittedFiles, (n) => n > 0)
+        recordBench(ids.warm, measured, { files: emittedFiles }, `${emittedFiles} files (warm)`)
       }
 
       if (matchesFilter(ids.check, opts.filter)) {
-        const measured = measureProcess(process.execPath, [BIN_PATH, 'build', '--check'], {
+        const measured = await measureProcess(process.execPath, [BIN_PATH, 'build', '--check'], {
           cwd: dir,
           runs,
           timeoutSec,
         })
-        recordBench(ids.check, measured, { ok: true }, 'CI freshness check')
+        const checkedFiles = parseBuildFileCount(measured.lastResult.stderr, 'check', ids.check)
+        assertSanity(`${ids.check}.files`, checkedFiles, (n) => n > 0)
+        recordBench(
+          ids.check,
+          measured,
+          { files: checkedFiles },
+          `${checkedFiles} files (CI --check)`,
+        )
       }
 
       if (matchesFilter(ids.inspectWarm, opts.filter)) {
-        const measured = measureProcess(
+        const measured = await measureProcess(
           process.execPath,
           [BIN_PATH, 'inspect', '--format', 'json'],
           {
@@ -177,7 +208,7 @@ export function runBuildSuite(opts) {
       }
 
       if (matchesFilter(ids.inspectSnapshot, opts.filter)) {
-        const measured = measureProcess(
+        const measured = await measureProcess(
           process.execPath,
           [BIN_PATH, 'inspect', '--from', 'dist/recontent.json', '--format', 'json'],
           { cwd: dir, runs, timeoutSec },
@@ -195,7 +226,7 @@ export function runBuildSuite(opts) {
       }
 
       if (matchesFilter(ids.inspectSearch, opts.filter)) {
-        const measured = measureProcess(
+        const measured = await measureProcess(
           process.execPath,
           [
             BIN_PATH,
@@ -235,7 +266,7 @@ export function runBuildSuite(opts) {
     }
 
     if (matchesFilter(pgIds.checkCold, opts.filter)) {
-      const measured = measureProcess(
+      const measured = await measureProcess(
         process.execPath,
         [BIN_PATH, 'build', '--check', '--no-cache'],
         {
@@ -244,35 +275,53 @@ export function runBuildSuite(opts) {
           timeoutSec,
         },
       )
-      recordBench(pgIds.checkCold, measured, { ok: true }, 'cold --check')
+      const checkedFiles = parseBuildFileCount(measured.lastResult.stderr, 'check', pgIds.checkCold)
+      assertSanity(`${pgIds.checkCold}.files`, checkedFiles, (n) => n > 0)
+      recordBench(
+        pgIds.checkCold,
+        measured,
+        { files: checkedFiles },
+        `${checkedFiles} files (cold --check)`,
+      )
     }
 
     if (matchesFilter(pgIds.checkWarm, opts.filter)) {
       // Seed cache (read-only --check still populates introspection cache)
-      runTimedOnce(process.execPath, [BIN_PATH, 'build', '--check'], {
+      await runTimedOnce(process.execPath, [BIN_PATH, 'build', '--check'], {
         cwd: PLAYGROUND_DIR,
         timeoutSec,
         measureRss: false,
       })
-      const measured = measureProcess(process.execPath, [BIN_PATH, 'build', '--check'], {
+      const measured = await measureProcess(process.execPath, [BIN_PATH, 'build', '--check'], {
         cwd: PLAYGROUND_DIR,
         runs,
         timeoutSec,
       })
-      recordBench(pgIds.checkWarm, measured, { ok: true }, 'warm --check')
+      const checkedFiles = parseBuildFileCount(measured.lastResult.stderr, 'check', pgIds.checkWarm)
+      assertSanity(`${pgIds.checkWarm}.files`, checkedFiles, (n) => n > 0)
+      recordBench(
+        pgIds.checkWarm,
+        measured,
+        { files: checkedFiles },
+        `${checkedFiles} files (warm --check)`,
+      )
     }
 
     if (matchesFilter(pgIds.inspectWarm, opts.filter)) {
-      runTimedOnce(process.execPath, [BIN_PATH, 'inspect', '--format', 'json'], {
+      await runTimedOnce(process.execPath, [BIN_PATH, 'inspect', '--format', 'json'], {
         cwd: PLAYGROUND_DIR,
         timeoutSec,
         measureRss: false,
       })
-      const measured = measureProcess(process.execPath, [BIN_PATH, 'inspect', '--format', 'json'], {
-        cwd: PLAYGROUND_DIR,
-        runs,
-        timeoutSec,
-      })
+      const measured = await measureProcess(
+        process.execPath,
+        [BIN_PATH, 'inspect', '--format', 'json'],
+        {
+          cwd: PLAYGROUND_DIR,
+          runs,
+          timeoutSec,
+        },
+      )
       const payload = parseJsonStdout(measured.lastResult.stdout, pgIds.inspectWarm)
       const tokenCount = payload.tokens?.total ?? 0
       const compCount = payload.components?.total ?? 0
@@ -287,7 +336,7 @@ export function runBuildSuite(opts) {
     }
 
     if (matchesFilter(pgIds.inspectSnapshot, opts.filter)) {
-      const measured = measureProcess(
+      const measured = await measureProcess(
         process.execPath,
         [BIN_PATH, 'inspect', '--from', 'docs/recontent.json', '--format', 'json'],
         { cwd: PLAYGROUND_DIR, runs, timeoutSec },
@@ -305,7 +354,7 @@ export function runBuildSuite(opts) {
     }
 
     if (matchesFilter(pgIds.inspectComponent, opts.filter)) {
-      const measured = measureProcess(
+      const measured = await measureProcess(
         process.execPath,
         [
           BIN_PATH,
@@ -326,19 +375,36 @@ export function runBuildSuite(opts) {
     }
   }
 
-  if (opts.json) {
-    console.log(JSON.stringify({ suite: 'build', ...env, results }, null, 2))
-  } else {
-    console.log(
-      formatTable(['Benchmark', 'Median', 'Min', 'Peak RSS', 'Notes'], rows, [
-        'left',
-        'right',
-        'right',
-        'right',
-        'left',
-      ]),
-    )
-    handleSaveAndCompare('build', opts, env, results)
+  if (!opts.silent) {
+    if (!opts.json) {
+      console.log(
+        formatTable(['Benchmark', 'Median', 'Min', 'Peak RSS', 'Notes'], rows, [
+          'left',
+          'right',
+          'right',
+          'right',
+          'left',
+        ]),
+      )
+    }
+
+    const outcome = handleSaveAndCompare('build', opts, env, results)
+
+    if (opts.json) {
+      console.log(
+        JSON.stringify(
+          {
+            suite: 'build',
+            ...env,
+            results,
+            ...(outcome.saved ? { savedBaseline: outcome.saved } : {}),
+            ...(outcome.comparison ? { comparison: outcome.comparison } : {}),
+          },
+          null,
+          2,
+        ),
+      )
+    }
   }
 
   return { env, results }
@@ -346,5 +412,5 @@ export function runBuildSuite(opts) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const opts = parseArgs(process.argv)
-  runBuildSuite(opts)
+  await runBuildSuite(opts)
 }

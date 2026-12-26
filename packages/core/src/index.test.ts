@@ -5,7 +5,10 @@ import { describe, expect, test } from '@jest/globals'
 import { parseSync } from 'oxc-parser'
 
 import {
+  buildToken,
+  createSnapshot,
   deprecationNotice,
+  emptyAnnotations,
   extractCompositionFromFiles as extractCompositionEdge,
   isComponentDocumented,
   renderComponentMarkdown,
@@ -13,8 +16,12 @@ import {
   renderTypeMarkdown,
   SCHEMA_VERSION,
   validateSnapshot,
+  withSnapshotBuildCache,
   type ComponentInfo,
   type Snapshot,
+  type ThemeAxis,
+  type TokenEntry,
+  type TokenRegistry,
   type TypeInfo,
 } from './index.js'
 import { extractCompositionFromFiles as extractCompositionNode } from './node.js'
@@ -359,6 +366,66 @@ describe('@recontentapp/core snapshot & edge boundary', () => {
     expect(edgeResult.importEdges.get('prototype.tsx')).toEqual(
       new Set(['components/ActionBar.tsx']),
     )
+  })
+
+  test('buildToken and createSnapshot reflect mutable inputs and isolate returned token values', async () => {
+    const numEntry: TokenEntry<'number'> = {
+      path: ['ref', 'count'],
+      $type: 'number',
+      $value: { value: 1 },
+      layer: 'ref',
+    }
+    const otherEntry: TokenEntry<'number'> = {
+      path: ['ref', 'other'],
+      $type: 'number',
+      $value: { value: 10 },
+      layer: 'ref',
+    }
+    const registry: TokenRegistry = new Map([
+      ['ref.count', numEntry],
+      ['ref.other', otherEntry],
+    ])
+    const themes: ThemeAxis[] = [
+      { name: 'mode', default: 'light', contexts: { dark: new Map() } },
+      { name: 'density', default: 'regular', contexts: { compact: new Map() } },
+    ]
+    const annotations = emptyAnnotations()
+
+    // Mutating entry.$value updates subsequent standalone buildToken results
+    const ctx = { registry, themes, annotations }
+    expect(buildToken(ctx, numEntry).values.default).toBe('1')
+    numEntry.$value.value = 2
+    expect(buildToken(ctx, numEntry).values.default).toBe('2')
+
+    // Adding a context to an existing axis updates subsequent multi-axis buildToken calls
+    themes[0].contexts.hc = new Map([['ref.other', { $value: { value: 99 } }]])
+    expect(buildToken(ctx, otherEntry).values['mode=hc']).toBe('99')
+
+    // Mutating the registry or mutating a returned snapshot token does not leak across createSnapshot calls
+    const snap1 = createSnapshot({ registry, themes }, undefined, undefined, annotations)
+    expect(snap1.tokens.map((t) => t.path)).toEqual(['ref.count', 'ref.other'])
+    snap1.tokens[0].values.default = 'mutated'
+
+    registry.set('ref.added', {
+      path: ['ref', 'added'],
+      $type: 'number',
+      $value: { value: 3 },
+      layer: 'ref',
+    })
+    const snap2 = createSnapshot({ registry, themes }, undefined, undefined, annotations)
+    expect(snap2.tokens.map((t) => t.path)).toEqual(['ref.added', 'ref.count', 'ref.other'])
+    expect(snap2.tokens.find((t) => t.path === 'ref.count')?.values.default).toBe('2')
+
+    // Scoped build cache isolates returned DocToken instances across callers and clears after scope exits
+    await withSnapshotBuildCache(annotations, registry, themes, async () => {
+      const a = buildToken(ctx, numEntry)
+      a.values.default = 'tampered'
+      const b = buildToken(ctx, numEntry)
+      expect(b.values.default).toBe('2')
+    })
+
+    numEntry.$value.value = 5
+    expect(buildToken(ctx, numEntry).values.default).toBe('5')
   })
 
   test('edge entrypoint dist/index.mjs has zero node:*, typescript, jiti, or oxc-parser imports', () => {

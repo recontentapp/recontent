@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -237,6 +237,28 @@ function hasUsrBinTime() {
   return (os.platform() === 'darwin' || os.platform() === 'linux') && existsSync('/usr/bin/time')
 }
 
+function killProcessTree(child, detached, signal) {
+  if (!child.pid) {
+    return
+  }
+
+  if (detached) {
+    try {
+      process.kill(-child.pid, signal)
+
+      return
+    } catch {
+      // Fall back to direct child kill if process group no longer exists.
+    }
+  }
+
+  try {
+    child.kill(signal)
+  } catch {
+    // Process already exited.
+  }
+}
+
 export function runTimedOnce(cmd, args, options = {}) {
   const {
     cwd = REPO_ROOT,
@@ -249,42 +271,131 @@ export function runTimedOnce(cmd, args, options = {}) {
   const useTime = measureRss && hasUsrBinTime()
   const spawnCmd = useTime ? '/usr/bin/time' : cmd
   const spawnArgs = useTime ? [os.platform() === 'darwin' ? '-l' : '-v', cmd, ...args] : args
+  const detached = useTime && process.platform !== 'win32'
+  const maxBuffer = 64 * 1024 * 1024
 
-  const start = performance.now()
-  const result = spawnSync(spawnCmd, spawnArgs, {
-    cwd,
-    encoding: 'utf8',
-    timeout: timeoutSec * 1000,
-    maxBuffer: 64 * 1024 * 1024,
-    env: env ? { ...process.env, ...env } : process.env,
+  return new Promise((resolve, reject) => {
+    const start = performance.now()
+    const child = spawn(spawnCmd, spawnArgs, {
+      cwd,
+      detached,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: env ? { ...process.env, ...env } : process.env,
+    })
+
+    const stdoutChunks = []
+    const stderrChunks = []
+    let stdoutBytes = 0
+    let stderrBytes = 0
+    let settled = false
+    let timedOut = false
+    let maxBufferExceeded = false
+
+    function onParentSignal(sig) {
+      killProcessTree(child, detached, 'SIGKILL')
+      process.exit(sig === 'SIGINT' ? 130 : 143)
+    }
+
+    if (detached) {
+      process.on('SIGINT', onParentSignal)
+      process.on('SIGTERM', onParentSignal)
+    }
+
+    function cleanup() {
+      clearTimeout(timeoutTimer)
+
+      if (detached) {
+        process.off('SIGINT', onParentSignal)
+        process.off('SIGTERM', onParentSignal)
+      }
+    }
+
+    function finishError(message) {
+      if (settled) {
+        return
+      }
+
+      settled = true
+      cleanup()
+      reject(new Error(message))
+    }
+
+    const timeoutTimer = setTimeout(() => {
+      timedOut = true
+      killProcessTree(child, detached, 'SIGKILL')
+    }, timeoutSec * 1000)
+
+    child.stdout?.on('data', (chunk) => {
+      stdoutBytes += chunk.length
+
+      if (stdoutBytes > maxBuffer) {
+        maxBufferExceeded = true
+        killProcessTree(child, detached, 'SIGKILL')
+
+        return
+      }
+
+      stdoutChunks.push(chunk)
+    })
+
+    child.stderr?.on('data', (chunk) => {
+      stderrBytes += chunk.length
+
+      if (stderrBytes > maxBuffer) {
+        maxBufferExceeded = true
+        killProcessTree(child, detached, 'SIGKILL')
+
+        return
+      }
+
+      stderrChunks.push(chunk)
+    })
+
+    child.on('error', (error) => {
+      finishError(`Command failed (${cmd} ${args.join(' ')}): ${error.message}`)
+    })
+
+    child.on('close', (code) => {
+      const elapsedMs = performance.now() - start
+
+      if (timedOut) {
+        finishError(`Command timed out after ${timeoutSec}s (${cmd} ${args.join(' ')})`)
+
+        return
+      }
+
+      if (maxBufferExceeded) {
+        finishError(`Command output exceeded maxBuffer (${cmd} ${args.join(' ')})`)
+
+        return
+      }
+
+      if (settled) {
+        return
+      }
+
+      const stdout = Buffer.concat(stdoutChunks).toString('utf8')
+      const stderr = Buffer.concat(stderrChunks).toString('utf8')
+      const exitCode = code ?? -1
+
+      if (!allowedExitCodes.includes(exitCode)) {
+        const stderrTail = stderr.slice(-1000)
+        finishError(
+          `Command exited with code ${exitCode} (expected ${allowedExitCodes.join('|')}): ${cmd} ${args.join(' ')}\n${stderrTail}`,
+        )
+
+        return
+      }
+
+      settled = true
+      cleanup()
+      const rssMb = useTime ? parsePeakRssMb(stderr) : undefined
+      resolve({ elapsedMs, rssMb, exitCode, stdout, stderr })
+    })
   })
-  const elapsedMs = performance.now() - start
-
-  if (result.error) {
-    throw new Error(`Command failed (${cmd} ${args.join(' ')}): ${result.error.message}`)
-  }
-
-  const exitCode = result.status ?? -1
-
-  if (!allowedExitCodes.includes(exitCode)) {
-    const stderrTail = (result.stderr ?? '').slice(-1000)
-    throw new Error(
-      `Command exited with code ${exitCode} (expected ${allowedExitCodes.join('|')}): ${cmd} ${args.join(' ')}\n${stderrTail}`,
-    )
-  }
-
-  const rssMb = useTime ? parsePeakRssMb(result.stderr ?? '') : undefined
-
-  return {
-    elapsedMs,
-    rssMb,
-    exitCode,
-    stdout: result.stdout ?? '',
-    stderr: result.stderr ?? '',
-  }
 }
 
-export function measureProcess(cmd, args, options = {}) {
+export async function measureProcess(cmd, args, options = {}) {
   const { runs = 3, beforeEach, ...rest } = options
   const times = []
   const rssSamples = []
@@ -295,7 +406,7 @@ export function measureProcess(cmd, args, options = {}) {
       beforeEach(i)
     }
 
-    const res = runTimedOnce(cmd, args, rest)
+    const res = await runTimedOnce(cmd, args, rest)
     times.push(res.elapsedMs)
 
     if (res.rssMb !== undefined) {
@@ -507,6 +618,7 @@ export function compareBaselines(base, head, options = {}) {
   const { threshold = 5 } = options
   const ids = [...new Set([...Object.keys(base.results), ...Object.keys(head.results)])]
   const rows = []
+  let comparableCount = 0
   let fasterCount = 0
   let slowerCount = 0
   let sanityChangedCount = 0
@@ -527,6 +639,7 @@ export function compareBaselines(base, head, options = {}) {
       continue
     }
 
+    comparableCount++
     const pct = b.medianMs > 0 ? ((h.medianMs - b.medianMs) / b.medianMs) * 100 : 0
     const sign = pct > 0 ? '+' : ''
     const deltaStr = `${sign}${pct.toFixed(1)}%`
@@ -562,10 +675,11 @@ export function compareBaselines(base, head, options = {}) {
 
   return {
     table,
+    comparableCount,
     fasterCount,
     slowerCount,
     sanityChangedCount,
-    hasRegression: slowerCount > 0 || sanityChangedCount > 0,
+    hasRegression: comparableCount === 0 || slowerCount > 0 || sanityChangedCount > 0,
   }
 }
 
@@ -578,25 +692,52 @@ export function matchesFilter(id, filter) {
 }
 
 export function handleSaveAndCompare(suite, opts, env, results) {
+  const outcome = {}
+
   if (opts.save) {
     const saved = saveBaseline(suite, opts.save, env, results)
-    console.log(`\nSaved baseline to ${path.relative(REPO_ROOT, saved)}`)
+    outcome.saved = path.relative(REPO_ROOT, saved)
+
+    if (!opts.json && !opts.silent) {
+      console.log(`\nSaved baseline to ${outcome.saved}`)
+    }
   }
 
   if (opts.compare) {
     const base = loadBaseline(suite, opts.compare)
     const head = { suite, ...env, results }
     const cmp = compareBaselines(base, head, { threshold: opts.threshold })
-    console.log(
-      `\n### Comparison vs \`${opts.compare}\` (base \`${base.gitSha}\` → head \`${head.gitSha}\`, threshold ±${opts.threshold}%)\n`,
-    )
-    console.log(cmp.table)
-    console.log(
-      `\nSummary: ${cmp.fasterCount} faster, ${cmp.slowerCount} slower, ${cmp.sanityChangedCount} sanity changed.`,
-    )
+    outcome.comparison = {
+      base: opts.compare,
+      baseGitSha: base.gitSha,
+      headGitSha: head.gitSha,
+      threshold: opts.threshold,
+      comparableCount: cmp.comparableCount,
+      fasterCount: cmp.fasterCount,
+      slowerCount: cmp.slowerCount,
+      sanityChangedCount: cmp.sanityChangedCount,
+      hasRegression: cmp.hasRegression,
+    }
+
+    if (!opts.json && !opts.silent) {
+      console.log(
+        `\n### Comparison vs \`${opts.compare}\` (base \`${base.gitSha}\` → head \`${head.gitSha}\`, threshold ±${opts.threshold}%)\n`,
+      )
+      console.log(cmp.table)
+
+      if (cmp.comparableCount === 0) {
+        console.log('\nSummary: 0 comparable benchmarks (no shared benchmark IDs).')
+      } else {
+        console.log(
+          `\nSummary: ${cmp.fasterCount} faster, ${cmp.slowerCount} slower, ${cmp.sanityChangedCount} sanity changed.`,
+        )
+      }
+    }
 
     if (opts.failOnRegression && cmp.hasRegression) {
       process.exitCode = 1
     }
   }
+
+  return outcome
 }

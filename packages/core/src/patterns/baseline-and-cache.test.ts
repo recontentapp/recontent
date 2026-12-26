@@ -496,6 +496,24 @@ describe('Baselines, import scanning & import-edge cache', () => {
       expect(cacheNoopEdit.getScan('src/App.tsx')?.specifiers).toEqual(['./util'])
       cacheNoopEdit.save()
       expect(fs.statSync(cacheFilePath).mtimeMs).toBe(pinnedMtime)
+
+      // Stale precomputedGit from an earlier HEAD must not bypass rescanning after HEAD advances
+      const headBeforeCommit = git(['rev-parse', 'HEAD']).toString('utf8').trim()
+      fs.writeFileSync(
+        path.join(tmpDir, 'src/App.tsx'),
+        "import { add } from './util'\nimport { fresh } from './fresh'\nexport const App = () => <div>{add(1, 2)}{fresh}</div>\n",
+      )
+      git(['add', 'src/App.tsx'])
+      git(['commit', '-m', 'add fresh import'])
+      const cacheStalePrecomputed = loadImportEdgeCache(tmpDir, {
+        gitRoot: tmpDir,
+        precomputedGit: { head: headBeforeCommit, changed: new Set() },
+      })
+      expect(cacheStalePrecomputed.needsScan('src/App.tsx')).toBe(true)
+      expect(cacheStalePrecomputed.getScan('src/App.tsx')?.specifiers).toEqual([
+        './util',
+        './fresh',
+      ])
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true })
     }

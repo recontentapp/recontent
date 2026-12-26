@@ -254,6 +254,8 @@ export function resolveAffectedSeeds(options: {
           stdio: ['ignore', 'pipe', 'pipe'],
         })
 
+        const statusChanged = new Set<string>()
+        const bothModified: string[] = []
         const len = statusOut.length
         let i = 0
 
@@ -268,9 +270,18 @@ export function resolveAffectedSeeds(options: {
             const x = statusOut[i]
             const y = statusOut[i + 1]
             const entry = statusOut.slice(i + 3, end)
+            const isBothModified =
+              x !== ' ' && y !== ' ' && x !== '?' && y !== '?' && x !== '!' && y !== '!'
 
             if (entry) {
-              seeds.add(toPosix(path.relative(realAnchorRoot, path.resolve(gitRoot, entry))))
+              const rel = toPosix(path.relative(realAnchorRoot, path.resolve(gitRoot, entry)))
+              statusChanged.add(rel)
+
+              if (isBothModified) {
+                bothModified.push(entry)
+              } else {
+                seeds.add(rel)
+              }
             }
 
             if (x === 'R' || x === 'C' || y === 'R' || y === 'C') {
@@ -284,7 +295,9 @@ export function resolveAffectedSeeds(options: {
               const origEntry = statusOut.slice(i, origEnd)
 
               if (origEntry) {
-                seeds.add(toPosix(path.relative(realAnchorRoot, path.resolve(gitRoot, origEntry))))
+                const rel = toPosix(path.relative(realAnchorRoot, path.resolve(gitRoot, origEntry)))
+                statusChanged.add(rel)
+                seeds.add(rel)
               }
 
               end = origEnd
@@ -294,7 +307,37 @@ export function resolveAffectedSeeds(options: {
           i = end + 1
         }
 
-        onGitHeadStatus?.({ head: fastHead, changed: seeds })
+        if (bothModified.length > 0) {
+          // Entries modified in both index and worktree (e.g. `MM`, `AD`) may cancel out to no net diff vs HEAD.
+          const verifyPathspecs = bothModified.length <= 500 ? bothModified : scopePathspecs
+          const diffOut = execFileSync(
+            'git',
+            [
+              'diff',
+              '--name-only',
+              '--no-renames',
+              '-z',
+              '--no-relative',
+              'HEAD',
+              '--',
+              ...verifyPathspecs,
+            ],
+            {
+              cwd: gitRoot,
+              encoding: 'utf8',
+              maxBuffer,
+              stdio: ['ignore', 'pipe', 'pipe'],
+            },
+          )
+
+          for (const entry of diffOut.split('\0')) {
+            if (entry) {
+              seeds.add(toPosix(path.relative(realAnchorRoot, path.resolve(gitRoot, entry))))
+            }
+          }
+        }
+
+        onGitHeadStatus?.({ head: fastHead, changed: statusChanged })
 
         return seeds
       } catch {

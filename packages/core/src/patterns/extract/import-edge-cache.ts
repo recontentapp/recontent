@@ -583,11 +583,15 @@ export function loadImportEdgeCache(
     loadedGitHead !== undefined
   ) {
     let changed: ReadonlySet<string> | undefined
+    const currentHead = readGitHead(realGitRoot)
 
-    if (options?.precomputedGit && options.precomputedGit.head === loadedGitHead) {
+    if (
+      options?.precomputedGit &&
+      options.precomputedGit.head === loadedGitHead &&
+      currentHead === loadedGitHead
+    ) {
       changed = options.precomputedGit.changed
     } else if (rawEntries.size >= GIT_FAST_PATH_MIN_ENTRIES) {
-      const currentHead = readGitHead(realGitRoot)
       changed =
         currentHead === loadedGitHead
           ? collectGitStatusRelativeToAnchor(realGitRoot, realAnchorRoot, relAnchorInGit)

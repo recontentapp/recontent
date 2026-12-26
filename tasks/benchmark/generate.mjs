@@ -748,7 +748,7 @@ export default defineConfig({
  * feature screens with deterministic seeded violations (~10%), and CSS files (~15%),
  * and initializes a local git repo so `--affected` runs real git diff cleanly.
  */
-export function generateConsumerApp(dir, options = {}) {
+export async function generateConsumerApp(dir, options = {}) {
   const { files: targetFiles = 200, seed = 0x2002 } = options
   const rng = createRng(seed)
 
@@ -758,7 +758,7 @@ export function generateConsumerApp(dir, options = {}) {
   // Generate a compact DS in a subfolder and build its snapshot once, then copy snapshot & remove DS dir
   const dsDir = path.join(dir, '.ds-build')
   generateDesignSystem(dsDir, { tokens: 250, components: 12, densityAxis: false, seed: seed + 1 })
-  runTimedOnce(process.execPath, [BIN_PATH, 'build', '--no-cache'], {
+  await runTimedOnce(process.execPath, [BIN_PATH, 'build', '--no-cache'], {
     cwd: dsDir,
     measureRss: false,
   })
@@ -1037,7 +1037,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     )
   } else {
     const files = Number.parseInt(flagVal('--files', '200'), 10)
-    const res = generateConsumerApp(resolved, { files })
+    const res = await generateConsumerApp(resolved, { files })
     console.log(
       `Generated synthetic consumer app (${files} files, ${res.seededViolations} seeded violations) at ${resolved}`,
     )

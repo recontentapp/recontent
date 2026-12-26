@@ -740,6 +740,7 @@
   align-items: center;
   gap: 1.15rem;
   flex-shrink: 0;
+  max-width: 100%;
 }
 
 .lp-root a.lp-link {

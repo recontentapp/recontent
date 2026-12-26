@@ -111,14 +111,79 @@ type PreparedAxis = {
   entries: [string, ThemeOverride][]
 }
 
-const preparedAxesCache = new WeakMap<readonly ThemeAxis[], PreparedAxis[]>()
+export type ThemePrepCache = {
+  preparedAxes?: PreparedAxis[]
+  combinations?: Map<string, ThemeCombination[]>
+}
 
-function getPreparedAxes(axes: readonly ThemeAxis[]): PreparedAxis[] {
-  let prepared = preparedAxesCache.get(axes)
+export type SnapshotBuildCache = ThemePrepCache & {
+  registry: TokenRegistry
+  themes: readonly ThemeAxis[]
+  sortedEntries?: { key: string; entry: TokenEntry }[]
+  tokens: WeakMap<TokenEntry, DocToken>
+}
 
-  if (!prepared) {
-    prepared = axes.map((axis) => ({ axis, entries: Object.entries(axis.contexts) }))
-    preparedAxesCache.set(axes, prepared)
+const activeBuildCaches = new WeakMap<ResolvedAnnotations, SnapshotBuildCache>()
+
+/** @internal */
+export function getActiveSnapshotBuildCache(
+  annotations: ResolvedAnnotations | undefined,
+  registry: TokenRegistry,
+  themes?: readonly ThemeAxis[],
+): SnapshotBuildCache | undefined {
+  if (!annotations) {
+    return undefined
+  }
+
+  const cache = activeBuildCaches.get(annotations)
+
+  if (!cache || cache.registry !== registry) {
+    return undefined
+  }
+
+  if (themes !== undefined && cache.themes !== themes) {
+    return undefined
+  }
+
+  return cache
+}
+
+/**
+ * Scopes snapshot/token build caches to an immutable plugin `generate` pass.
+ * Standalone calls to `buildToken`, `createSnapshot`, and `getSortedRegistryEntries`
+ * outside this scope always recompute from current mutable inputs.
+ *
+ * @internal
+ */
+export async function withSnapshotBuildCache<T>(
+  annotations: ResolvedAnnotations,
+  registry: TokenRegistry,
+  themes: readonly ThemeAxis[],
+  fn: () => Promise<T>,
+): Promise<T> {
+  const prev = activeBuildCaches.get(annotations)
+  activeBuildCaches.set(annotations, { registry, themes, tokens: new WeakMap() })
+
+  try {
+    return await fn()
+  } finally {
+    if (prev) {
+      activeBuildCaches.set(annotations, prev)
+    } else {
+      activeBuildCaches.delete(annotations)
+    }
+  }
+}
+
+function getPreparedAxes(axes: readonly ThemeAxis[], prep?: ThemePrepCache): PreparedAxis[] {
+  if (prep?.preparedAxes) {
+    return prep.preparedAxes
+  }
+
+  const prepared = axes.map((axis) => ({ axis, entries: Object.entries(axis.contexts) }))
+
+  if (prep) {
+    prep.preparedAxes = prepared
   }
 
   return prepared
@@ -174,8 +239,9 @@ function relevantAxesForToken(
   key: string,
   registry: TokenRegistry,
   axes: readonly ThemeAxis[],
+  prep?: ThemePrepCache,
 ): ThemeAxis[] {
-  const prepared = getPreparedAxes(axes)
+  const prepared = getPreparedAxes(axes, prep)
 
   // Fast path: non-alias, non-composite, non-strokeStyle token where no override introduces an alias.
   if (!entry.alias && !isCompositeType(entry.$type) && entry.$type !== 'strokeStyle') {
@@ -283,17 +349,19 @@ function relevantAxesForToken(
   return relevant
 }
 
-const combinationCache = new WeakMap<readonly ThemeAxis[], Map<string, ThemeCombination[]>>()
-
 function cachedCombinations(
-  allAxes: readonly ThemeAxis[],
   subset: readonly ThemeAxis[],
+  prep?: ThemePrepCache,
 ): ThemeCombination[] {
-  let byKey = combinationCache.get(allAxes)
+  if (!prep) {
+    return themeCombinations(subset)
+  }
+
+  let byKey = prep.combinations
 
   if (!byKey) {
     byKey = new Map()
-    combinationCache.set(allAxes, byKey)
+    prep.combinations = byKey
   }
 
   const cacheKey = subset
@@ -376,34 +444,30 @@ export function resolveDocTokenValue(
   return { value: current, overridden: current !== defaultValue }
 }
 
-type DocTokenCacheBucket = {
-  registry: TokenRegistry
-  themes: readonly ThemeAxis[]
-  tokens: WeakMap<TokenEntry, DocToken>
+function cloneDocToken(token: DocToken): DocToken {
+  return {
+    ...token,
+    values: { ...token.values },
+    ...(token.usage ? { usage: token.usage.map((u) => ({ ...u })) } : {}),
+  }
 }
 
-const docTokenCache = new WeakMap<ResolvedAnnotations, DocTokenCacheBucket>()
+export function buildToken(
+  ctx: GeneratorContext,
+  entry: TokenEntry,
+  prep?: ThemePrepCache,
+): DocToken {
+  const buildCache = getActiveSnapshotBuildCache(ctx.annotations, ctx.registry, ctx.themes)
 
-export function buildToken(ctx: GeneratorContext, entry: TokenEntry): DocToken {
-  let cacheBucket: DocTokenCacheBucket | undefined
+  if (buildCache) {
+    const cached = buildCache.tokens.get(entry)
 
-  if (ctx.annotations) {
-    const existing = docTokenCache.get(ctx.annotations)
-
-    if (existing && existing.registry === ctx.registry && existing.themes === ctx.themes) {
-      const cached = existing.tokens.get(entry)
-
-      if (cached) {
-        return cached
-      }
-
-      cacheBucket = existing
-    } else {
-      cacheBucket = { registry: ctx.registry, themes: ctx.themes, tokens: new WeakMap() }
-      docTokenCache.set(ctx.annotations, cacheBucket)
+    if (cached) {
+      return cloneDocToken(cached)
     }
   }
 
+  const effectivePrep = buildCache ?? prep
   const key = pathKey(entry.path)
   const defaultValue = valueText(entry.$type, resolveEntryValue(ctx.registry, entry), ctx.registry)
   const values: Record<string, string> = { default: defaultValue }
@@ -429,7 +493,7 @@ export function buildToken(ctx: GeneratorContext, entry: TokenEntry): DocToken {
       }
     }
   } else if (ctx.themes.length > 1) {
-    const relevantAxes = relevantAxesForToken(entry, key, ctx.registry, ctx.themes)
+    const relevantAxes = relevantAxesForToken(entry, key, ctx.registry, ctx.themes, effectivePrep)
 
     for (const axis of relevantAxes) {
       for (const [contextName, override] of Object.entries(axis.contexts)) {
@@ -451,7 +515,7 @@ export function buildToken(ctx: GeneratorContext, entry: TokenEntry): DocToken {
     }
 
     if (relevantAxes.length >= 2) {
-      for (const combo of cachedCombinations(ctx.themes, relevantAxes)) {
+      for (const combo of cachedCombinations(relevantAxes, effectivePrep)) {
         if (!combo.override) {
           continue
         }
@@ -498,12 +562,12 @@ export function buildToken(ctx: GeneratorContext, entry: TokenEntry): DocToken {
     ...(entry.$description !== undefined ? { description: entry.$description } : {}),
     ...(deprecated !== undefined ? { deprecated } : {}),
     cssVar: cssVarName(entry.path, ctx.annotations?.cssPrefix),
-    ...(usage && usage.length > 0 ? { usage } : {}),
+    ...(usage && usage.length > 0 ? { usage: usage.map((u) => ({ ...u })) } : {}),
     values,
   }
 
-  if (cacheBucket) {
-    cacheBucket.tokens.set(entry, result)
+  if (buildCache) {
+    buildCache.tokens.set(entry, cloneDocToken(result))
   }
 
   return result

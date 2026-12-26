@@ -4,7 +4,13 @@ import { PatternConfig, PatternSpec } from '../patterns/spec/model.js'
 import { isValidPatternSpec, validatePatternConfig } from '../patterns/spec/validate.js'
 import { ResolvedAnnotations, ThemeUsage } from '../plugins/types.js'
 import { ThemeAxis, TokenEntry, TokenRegistry } from '../token-model/registry.js'
-import { buildToken, DocToken, SnapshotThemeAxis } from './doc-token.js'
+import {
+  buildToken,
+  DocToken,
+  getActiveSnapshotBuildCache,
+  SnapshotThemeAxis,
+  ThemePrepCache,
+} from './doc-token.js'
 
 /** Shared by the snapshot and every `recontent inspect --format json` output. */
 export const SCHEMA_VERSION = '7'
@@ -50,21 +56,14 @@ export function toSnapshotThemes(axes: readonly ThemeAxis[]): SnapshotThemeAxis[
   }))
 }
 
-const sortedEntriesCache = new WeakMap<
-  ResolvedAnnotations,
-  { registry: TokenRegistry; entries: { key: string; entry: TokenEntry }[] }
->()
-
 export function getSortedRegistryEntries(
   registry: TokenRegistry,
   annotations?: ResolvedAnnotations,
 ): { key: string; entry: TokenEntry }[] {
-  if (annotations) {
-    const cached = sortedEntriesCache.get(annotations)
+  const buildCache = getActiveSnapshotBuildCache(annotations, registry)
 
-    if (cached?.registry === registry) {
-      return cached.entries
-    }
+  if (buildCache?.sortedEntries) {
+    return buildCache.sortedEntries
   }
 
   const entries: { key: string; entry: TokenEntry }[] = []
@@ -75,8 +74,8 @@ export function getSortedRegistryEntries(
 
   entries.sort((a, b) => numericCompare(a.key, b.key))
 
-  if (annotations) {
-    sortedEntriesCache.set(annotations, { registry, entries })
+  if (buildCache) {
+    buildCache.sortedEntries = entries
   }
 
   return entries
@@ -91,13 +90,14 @@ export function createSnapshot(
 ): Snapshot {
   const resolvedAnnotations = annotations ?? config.annotations
   const tokenCtx = resolvedAnnotations ? { ...config, annotations: resolvedAnnotations } : config
+  const prep: ThemePrepCache = {}
 
   return {
     schemaVersion: SCHEMA_VERSION,
     kind: 'snapshot',
     themes: toSnapshotThemes(config.themes),
     tokens: getSortedRegistryEntries(config.registry, resolvedAnnotations).map(({ entry }) =>
-      buildToken(tokenCtx, entry),
+      buildToken(tokenCtx, entry, prep),
     ),
     ...(resolvedAnnotations?.themes.length ? { themeUsage: resolvedAnnotations.themes } : {}),
     ...(resolvedAnnotations?.notes.length ? { notes: resolvedAnnotations.notes } : {}),

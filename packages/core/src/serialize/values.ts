@@ -418,12 +418,31 @@ function escapeCssIdentSegment(segment: string): string {
   return segment.replaceAll(UNSAFE_CSS_IDENT_RE, (ch) => `\\${ch}`)
 }
 
-const cssPathCache = new WeakMap<readonly string[], string>()
+type CachedCssPath = { segments: readonly string[]; escaped: string }
+
+const cssPathCache = new WeakMap<readonly string[], CachedCssPath>()
+
+function samePathSegments(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) {
+    return false
+  }
+
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) {
+      return false
+    }
+  }
+
+  return true
+}
 
 export function cssVarName(path: string[], prefix?: string): string {
-  let escaped = cssPathCache.get(path)
+  const cached = cssPathCache.get(path)
+  let escaped: string
 
-  if (escaped === undefined) {
+  if (cached && samePathSegments(cached.segments, path)) {
+    escaped = cached.escaped
+  } else {
     let result = ''
 
     for (let i = 0; i < path.length; i++) {
@@ -435,7 +454,7 @@ export function cssVarName(path: string[], prefix?: string): string {
     }
 
     escaped = result
-    cssPathCache.set(path, escaped)
+    cssPathCache.set(path, { segments: [...path], escaped })
   }
 
   return prefix ? `--${prefix}-${escaped}` : `--${escaped}`

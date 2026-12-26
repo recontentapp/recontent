@@ -50,9 +50,14 @@ console.log(
   `## Comparison: \`${baseRef}\` (\`${base.gitSha}\`) → \`${headRef}\` (\`${head.gitSha}\`) [threshold ±${opts.threshold}%]\n`,
 )
 console.log(cmp.table)
-console.log(
-  `\nSummary: ${cmp.fasterCount} faster, ${cmp.slowerCount} slower, ${cmp.sanityChangedCount} sanity changed.`,
-)
+
+if (cmp.comparableCount === 0) {
+  console.log('\nSummary: 0 comparable benchmarks (no shared benchmark IDs).')
+} else {
+  console.log(
+    `\nSummary: ${cmp.fasterCount} faster, ${cmp.slowerCount} slower, ${cmp.sanityChangedCount} sanity changed.`,
+  )
+}
 
 if (opts.failOnRegression && cmp.hasRegression) {
   process.exitCode = 1

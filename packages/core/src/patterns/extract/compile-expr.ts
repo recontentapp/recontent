@@ -22,6 +22,8 @@ import {
   walkAstChildren,
   walkStatements,
 } from './ast-helpers.js'
+
+const NEEDS_WS_NORMALIZE_RE = /[^\S ]|  /
 import {
   collectBlockLocalJsxVars,
   findVarEntry,
@@ -1030,9 +1032,7 @@ export function createExpressionCompiler(exprCtx: CompileExprContext): {
 
         if (trimmed) {
           textChunks.push(
-            trimmed.includes('\n') || trimmed.includes('\t') || trimmed.includes('  ')
-              ? trimmed.replaceAll(/\s+/g, ' ')
-              : trimmed,
+            NEEDS_WS_NORMALIZE_RE.test(trimmed) ? trimmed.replaceAll(/\s+/g, ' ') : trimmed,
           )
         }
 

@@ -179,8 +179,44 @@ export function collectRuntimeModuleSpecifiers(fileName: string, source: string)
     walkAstChildren(node, visit)
   }
 
-  if (parsed.program) {
-    visit(parsed.program)
+  const program = parsed.program as AstNode | undefined
+
+  if (program) {
+    visit(program)
+  }
+
+  // `oxc-parser` leaves `program.body` empty on syntax errors (e.g. mid-edit config files),
+  // but still populates `parsed.module`. Fall back to it so watch graphs keep existing edges.
+  if (parsed.errors.length > 0 && !((program?.body as unknown[] | undefined)?.length ?? 0)) {
+    for (const imp of parsed.module.staticImports) {
+      if (imp.entries.length > 0 && imp.entries.every((e) => e.isType)) {
+        continue
+      }
+
+      specifiers.add(imp.moduleRequest.value)
+    }
+
+    for (const exp of parsed.module.staticExports) {
+      for (const entry of exp.entries) {
+        if (!entry.isType && entry.moduleRequest?.value) {
+          specifiers.add(entry.moduleRequest.value)
+        }
+      }
+    }
+
+    for (const dyn of parsed.module.dynamicImports ?? []) {
+      const raw = source.slice(dyn.moduleRequest.start, dyn.moduleRequest.end).trim()
+
+      if (raw.length >= 2 && (raw[0] === "'" || raw[0] === '"') && raw.at(-1) === raw[0]) {
+        specifiers.add(raw.slice(1, -1))
+      }
+    }
+
+    if (source.includes('require')) {
+      for (const match of source.matchAll(/\brequire\s*\(\s*(['"])([^'"\n\r]+)\1\s*\)/g)) {
+        specifiers.add(match[2])
+      }
+    }
   }
 
   return Array.from(specifiers)

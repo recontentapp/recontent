@@ -817,7 +817,12 @@ export default defineConfig({
       `export const A = () => <button style={{ color: 'red' }} />\n`,
     )
 
-    // 1a. `--affected` from subfolder detects modified tracked file
+    // 1a. `--affected` from subfolder detects modified tracked file and ignores `MM` entries with no net diff vs HEAD
+    const originalB = fs.readFileSync(path.join(projDir, 'b/b.tsx'), 'utf8')
+    fs.writeFileSync(path.join(projDir, 'b/b.tsx'), 'export const B = () => <button disabled />\n')
+    execFileSync('git', ['add', 'proj/b/b.tsx'], { cwd: repoDir })
+    fs.writeFileSync(path.join(projDir, 'b/b.tsx'), originalB)
+
     const affectedSub = runCli(['check', '--affected'], { cwd: projDir })
     expect(affectedSub.status).toBe(0)
     expect(affectedSub.stdout).toContain('a/a.tsx')
@@ -825,6 +830,7 @@ export default defineConfig({
     expect(affectedSub.stdout).toContain("color: 'red'")
     expect(affectedSub.stdout).toContain('^^^^^^^^^^^^')
     expect(affectedSub.stdout).not.toContain('b/b.tsx')
+    execFileSync('git', ['reset', '-q', 'HEAD', '--', 'proj/b/b.tsx'], { cwd: repoDir })
 
     // 1b. `--affected <existing folder>` treats the folder as a positional path (defaulting ref to HEAD),
     // while explicit `--affected=<folder>` exits 2 with a helpful hint.

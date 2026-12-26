@@ -554,7 +554,7 @@ export async function runMicroSuite(opts) {
   const recontent = await import(distUrl('packages/recontent/dist/index.mjs'))
   const plugins = await import(distUrl('packages/recontent/dist/plugins/index.mjs'))
 
-  if (!opts.json) {
+  if (!opts.json && !opts.silent) {
     printEnvHeader('Micro In-Process Benchmarks', env)
   }
 
@@ -909,19 +909,36 @@ export async function runMicroSuite(opts) {
     ])
   }
 
-  if (opts.json) {
-    console.log(JSON.stringify({ suite: 'micro', ...env, results }, null, 2))
-  } else {
-    console.log(
-      formatTable(['Benchmark', 'Median', 'Min', 'p95', 'Ops/sec'], rows, [
-        'left',
-        'right',
-        'right',
-        'right',
-        'right',
-      ]),
-    )
-    handleSaveAndCompare('micro', opts, env, results)
+  if (!opts.silent) {
+    if (!opts.json) {
+      console.log(
+        formatTable(['Benchmark', 'Median', 'Min', 'p95', 'Ops/sec'], rows, [
+          'left',
+          'right',
+          'right',
+          'right',
+          'right',
+        ]),
+      )
+    }
+
+    const outcome = handleSaveAndCompare('micro', opts, env, results)
+
+    if (opts.json) {
+      console.log(
+        JSON.stringify(
+          {
+            suite: 'micro',
+            ...env,
+            results,
+            ...(outcome.saved ? { savedBaseline: outcome.saved } : {}),
+            ...(outcome.comparison ? { comparison: outcome.comparison } : {}),
+          },
+          null,
+          2,
+        ),
+      )
+    }
   }
 
   return { env, results }

@@ -9,15 +9,24 @@ const subOpts = {
   save: undefined,
   compare: undefined,
   json: false,
+  silent: opts.json,
 }
 
 const env = getEnvironment()
 
 const micro = await runMicroSuite(subOpts)
-console.log('')
-const check = runCheckSuite(subOpts)
-console.log('')
-const build = runBuildSuite(subOpts)
+
+if (!opts.json) {
+  console.log('')
+}
+
+const check = await runCheckSuite(subOpts)
+
+if (!opts.json) {
+  console.log('')
+}
+
+const build = await runBuildSuite(subOpts)
 
 const combined = {
   ...micro.results,
@@ -25,8 +34,20 @@ const combined = {
   ...build.results,
 }
 
+const outcome = handleSaveAndCompare('all', opts, env, combined)
+
 if (opts.json) {
-  console.log(JSON.stringify({ suite: 'all', ...env, results: combined }, null, 2))
-} else {
-  handleSaveAndCompare('all', opts, env, combined)
+  console.log(
+    JSON.stringify(
+      {
+        suite: 'all',
+        ...env,
+        results: combined,
+        ...(outcome.saved ? { savedBaseline: outcome.saved } : {}),
+        ...(outcome.comparison ? { comparison: outcome.comparison } : {}),
+      },
+      null,
+      2,
+    ),
+  )
 }

@@ -16,7 +16,11 @@ import {
   isBarrelModuleSource,
   loadImportEdgeCache,
 } from '../../node.js'
-import { extractCompositionTreeFromTsx, scanFileImports } from './extract-node.js'
+import {
+  collectRuntimeModuleSpecifiers,
+  extractCompositionTreeFromTsx,
+  scanFileImports,
+} from './extract-node.js'
 
 const tempDirs: string[] = []
 
@@ -3238,5 +3242,44 @@ describe('TSX/JSX composition extraction, wrappers, slots & imports', () => {
     walk(res.tree)
     expect(flat.some((n) => n.kind === 'ds' && n.component === 'Button')).toBe(true)
     expect(flat.some((n) => n.kind === 'html' && n.tag === 'button')).toBe(false)
+  })
+
+  test('normalizes NBSP in JSXText consistently with string expressions and retains imports on syntax errors', () => {
+    const extraction = extractCompositionFromFiles({
+      files: {
+        'src/Text.tsx': [
+          "import { Button } from 'design-system'",
+          'export const Text = () => (',
+          '  <div>',
+          '    <Button>Save\u00a0now</Button>',
+          '    <Button>{"Save\\u00a0now"}</Button>',
+          '  </div>',
+          ')',
+        ].join('\n'),
+      },
+      dsSpecifiers: ['design-system'],
+    })
+
+    const buttons = extraction.tree[0].children.filter(
+      (c) => c.kind === 'ds' && c.component === 'Button',
+    )
+    expect(buttons).toHaveLength(2)
+    expect(buttons[0].kind === 'ds' && buttons[0].textSample).toBe('Save now')
+    expect(buttons[1].kind === 'ds' && buttons[1].textSample).toBe('Save now')
+
+    const partial = [
+      'import x from "./dep"',
+      'import type { T } from "./types-only"',
+      'export { y } from "./reexport"',
+      'const lazy = import("./dyn")',
+      'const cjs = require("./cjs")',
+      'export default {',
+    ].join('\n')
+    expect(collectRuntimeModuleSpecifiers('recontent.config.ts', partial)).toEqual([
+      './dep',
+      './reexport',
+      './dyn',
+      './cjs',
+    ])
   })
 })

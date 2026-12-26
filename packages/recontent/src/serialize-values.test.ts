@@ -1,5 +1,6 @@
 import { describe, expect, test } from '@jest/globals'
 import {
+  cssVarName,
   entryToDtcgNode,
   serializeColorCss,
   serializeValueCss,
@@ -200,4 +201,12 @@ describe('serializeColorCss for non-sRGB spaces', () => {
     const p3 = tokens.color({ colorSpace: 'display-p3', components: [0.1, 0.2, 0.3] })
     expect(serializeColorCss(p3.$value)).toBe('color(display-p3 0.1 0.2 0.3)')
   })
+})
+
+test('cssVarName reflects in-place mutations to the path array', () => {
+  const path = ['ref', 'small']
+  expect(cssVarName(path)).toBe('--ref-small')
+  path[1] = 'large'
+  expect(cssVarName(path)).toBe('--ref-large')
+  expect(cssVarName(path, 'ds')).toBe('--ds-ref-large')
 })

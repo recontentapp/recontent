@@ -38,13 +38,17 @@ function parseCheckJson(stdout, label) {
   return payload
 }
 
-function captureStatsPass(args, cwd, label, timeoutSec) {
-  const res = runTimedOnce(process.execPath, [BIN_PATH, ...args, '--format', 'json', '--stats'], {
-    cwd,
-    timeoutSec,
-    allowedExitCodes: [0, 1],
-    measureRss: false,
-  })
+async function captureStatsPass(args, cwd, label, timeoutSec) {
+  const res = await runTimedOnce(
+    process.execPath,
+    [BIN_PATH, ...args, '--format', 'json', '--stats'],
+    {
+      cwd,
+      timeoutSec,
+      allowedExitCodes: [0, 1],
+      measureRss: false,
+    },
+  )
   const payload = parseCheckJson(res.stdout, label)
 
   return {
@@ -56,14 +60,14 @@ function captureStatsPass(args, cwd, label, timeoutSec) {
   }
 }
 
-export function runCheckSuite(opts) {
+export async function runCheckSuite(opts) {
   ensureBuilt()
   const env = getEnvironment()
   const sizes = opts.sizes ?? [200, 1000, 3000]
   const runs = opts.runs ?? 3
   const timeoutSec = opts.timeout ?? 300
 
-  if (!opts.json) {
+  if (!opts.json && !opts.silent) {
     printEnvHeader('Macro CLI: `recontent check`', env, `runs=${runs}`)
   }
 
@@ -116,13 +120,13 @@ export function runCheckSuite(opts) {
     const dir = makeTempDir(`check-${size}`)
 
     try {
-      const app = generateConsumerApp(dir, { files: size, seed: 0x2000 + size })
+      const app = await generateConsumerApp(dir, { files: size, seed: 0x2000 + size })
       const cacheDir = path.join(dir, '.recontent')
 
       let fullColdMedian
 
       if (matchesFilter(ids.fullCold, opts.filter)) {
-        const stats = captureStatsPass(
+        const stats = await captureStatsPass(
           ['check', '--from', 'ds-snapshot.json', '--no-cache'],
           dir,
           ids.fullCold,
@@ -131,7 +135,7 @@ export function runCheckSuite(opts) {
         assertSanity(`${ids.fullCold}.filesCollected`, stats.filesCollected, (n) => n >= size * 0.9)
         assertSanity(`${ids.fullCold}.findings`, stats.errors + stats.warnings, (n) => n > 0)
 
-        const measured = measureProcess(
+        const measured = await measureProcess(
           process.execPath,
           [BIN_PATH, 'check', '--from', 'ds-snapshot.json', '--no-cache', '--format', 'summary'],
           {
@@ -152,12 +156,12 @@ export function runCheckSuite(opts) {
 
       if (matchesFilter(ids.fullWarm, opts.filter)) {
         // Seed import-edge cache
-        runTimedOnce(
+        await runTimedOnce(
           process.execPath,
           [BIN_PATH, 'check', '--from', 'ds-snapshot.json', '--format', 'summary'],
           { cwd: dir, timeoutSec, allowedExitCodes: [0, 1], measureRss: false },
         )
-        const stats = captureStatsPass(
+        const stats = await captureStatsPass(
           ['check', '--from', 'ds-snapshot.json'],
           dir,
           ids.fullWarm,
@@ -165,7 +169,7 @@ export function runCheckSuite(opts) {
         )
         assertSanity(`${ids.fullWarm}.filesCollected`, stats.filesCollected, (n) => n >= size * 0.9)
 
-        const measured = measureProcess(
+        const measured = await measureProcess(
           process.execPath,
           [BIN_PATH, 'check', '--from', 'ds-snapshot.json', '--format', 'summary'],
           {
@@ -194,7 +198,7 @@ export function runCheckSuite(opts) {
 
       if (matchesFilter(ids.affectedCold, opts.filter)) {
         rmSync(cacheDir, { recursive: true, force: true })
-        const stats = captureStatsPass(
+        const stats = await captureStatsPass(
           ['check', '--from', 'ds-snapshot.json', '--affected', '--no-cache'],
           dir,
           ids.affectedCold,
@@ -206,7 +210,7 @@ export function runCheckSuite(opts) {
           (n) => typeof n === 'number' && n >= 2,
         )
 
-        const measured = measureProcess(
+        const measured = await measureProcess(
           process.execPath,
           [
             BIN_PATH,
@@ -241,12 +245,12 @@ export function runCheckSuite(opts) {
 
       if (matchesFilter(ids.affectedWarm, opts.filter)) {
         // Seed import-edge cache
-        runTimedOnce(
+        await runTimedOnce(
           process.execPath,
           [BIN_PATH, 'check', '--from', 'ds-snapshot.json', '--affected', '--format', 'summary'],
           { cwd: dir, timeoutSec, allowedExitCodes: [0, 1], measureRss: false },
         )
-        const stats = captureStatsPass(
+        const stats = await captureStatsPass(
           ['check', '--from', 'ds-snapshot.json', '--affected'],
           dir,
           ids.affectedWarm,
@@ -258,7 +262,7 @@ export function runCheckSuite(opts) {
           (n) => typeof n === 'number' && n >= 2,
         )
 
-        const measured = measureProcess(
+        const measured = await measureProcess(
           process.execPath,
           [BIN_PATH, 'check', '--from', 'ds-snapshot.json', '--affected', '--format', 'summary'],
           {
@@ -299,7 +303,7 @@ export function runCheckSuite(opts) {
     }
 
     if (matchesFilter(pgIds.cold, opts.filter)) {
-      const stats = captureStatsPass(
+      const stats = await captureStatsPass(
         ['check', '--no-cache'],
         PLAYGROUND_DIR,
         pgIds.cold,
@@ -307,7 +311,7 @@ export function runCheckSuite(opts) {
       )
       assertSanity(`${pgIds.cold}.filesCollected`, stats.filesCollected, (n) => n > 0)
 
-      const measured = measureProcess(
+      const measured = await measureProcess(
         process.execPath,
         [BIN_PATH, 'check', '--no-cache', '--format', 'summary'],
         { cwd: PLAYGROUND_DIR, runs, timeoutSec, allowedExitCodes: [0, 1] },
@@ -322,16 +326,16 @@ export function runCheckSuite(opts) {
 
     if (matchesFilter(pgIds.warm, opts.filter)) {
       // Seed cache
-      runTimedOnce(process.execPath, [BIN_PATH, 'check', '--format', 'summary'], {
+      await runTimedOnce(process.execPath, [BIN_PATH, 'check', '--format', 'summary'], {
         cwd: PLAYGROUND_DIR,
         timeoutSec,
         allowedExitCodes: [0, 1],
         measureRss: false,
       })
-      const stats = captureStatsPass(['check'], PLAYGROUND_DIR, pgIds.warm, timeoutSec)
+      const stats = await captureStatsPass(['check'], PLAYGROUND_DIR, pgIds.warm, timeoutSec)
       assertSanity(`${pgIds.warm}.filesCollected`, stats.filesCollected, (n) => n > 0)
 
-      const measured = measureProcess(
+      const measured = await measureProcess(
         process.execPath,
         [BIN_PATH, 'check', '--format', 'summary'],
         {
@@ -352,12 +356,12 @@ export function runCheckSuite(opts) {
     if (matchesFilter(pgIds.affectedWarm, opts.filter)) {
       const targetFile = 'src/ui/button/examples/button.variants.tsx'
       // Seed cache
-      runTimedOnce(
+      await runTimedOnce(
         process.execPath,
         [BIN_PATH, 'check', '--affected-files', targetFile, '--format', 'summary'],
         { cwd: PLAYGROUND_DIR, timeoutSec, allowedExitCodes: [0, 1], measureRss: false },
       )
-      const stats = captureStatsPass(
+      const stats = await captureStatsPass(
         ['check', '--affected-files', targetFile],
         PLAYGROUND_DIR,
         pgIds.affectedWarm,
@@ -369,7 +373,7 @@ export function runCheckSuite(opts) {
         (n) => typeof n === 'number' && n >= 1,
       )
 
-      const measured = measureProcess(
+      const measured = await measureProcess(
         process.execPath,
         [BIN_PATH, 'check', '--affected-files', targetFile, '--format', 'summary'],
         { cwd: PLAYGROUND_DIR, runs, timeoutSec, allowedExitCodes: [0, 1] },
@@ -389,32 +393,48 @@ export function runCheckSuite(opts) {
     }
   }
 
-  if (opts.json) {
-    console.log(JSON.stringify({ suite: 'check', ...env, results }, null, 2))
-  } else {
-    console.log('### Wall Time & Peak RSS\n')
-    console.log(
-      formatTable(['Benchmark', 'Median', 'Min', 'Peak RSS', 'Notes'], mainRows, [
-        'left',
-        'right',
-        'right',
-        'right',
-        'left',
-      ]),
-    )
-
-    if (phaseRows.length > 0) {
-      console.log('\n### Phase Breakdown (`--stats --format json`)\n')
+  if (!opts.silent) {
+    if (!opts.json) {
+      console.log('### Wall Time & Peak RSS\n')
       console.log(
-        formatTable(
-          ['Benchmark', 'config', 'introspect', 'collect', 'cache', 'extract', 'evaluate'],
-          phaseRows,
-          ['left', 'right', 'right', 'right', 'right', 'right', 'right'],
+        formatTable(['Benchmark', 'Median', 'Min', 'Peak RSS', 'Notes'], mainRows, [
+          'left',
+          'right',
+          'right',
+          'right',
+          'left',
+        ]),
+      )
+
+      if (phaseRows.length > 0) {
+        console.log('\n### Phase Breakdown (`--stats --format json`)\n')
+        console.log(
+          formatTable(
+            ['Benchmark', 'config', 'introspect', 'collect', 'cache', 'extract', 'evaluate'],
+            phaseRows,
+            ['left', 'right', 'right', 'right', 'right', 'right', 'right'],
+          ),
+        )
+      }
+    }
+
+    const outcome = handleSaveAndCompare('check', opts, env, results)
+
+    if (opts.json) {
+      console.log(
+        JSON.stringify(
+          {
+            suite: 'check',
+            ...env,
+            results,
+            ...(outcome.saved ? { savedBaseline: outcome.saved } : {}),
+            ...(outcome.comparison ? { comparison: outcome.comparison } : {}),
+          },
+          null,
+          2,
         ),
       )
     }
-
-    handleSaveAndCompare('check', opts, env, results)
   }
 
   return { env, results }
@@ -422,5 +442,5 @@ export function runCheckSuite(opts) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const opts = parseArgs(process.argv)
-  runCheckSuite(opts)
+  await runCheckSuite(opts)
 }
