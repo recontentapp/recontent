@@ -51,7 +51,11 @@ export type LoadImportEdgeCacheOptions = {
   gitRoot?: string
   /** Set false when negated ignore patterns may expose gitignored files. Defaults to `true`. */
   allowGitFastPath?: boolean
-  /** Optional pre-computed HEAD + changed/untracked paths relative to `anchorRoot` (e.g. from `--affected`). */
+  /**
+   * Optional pre-computed HEAD + changed/untracked paths relative to `anchorRoot`
+   * (e.g. from `--affected`). Must reflect current working-tree status with no
+   * intervening async or slow work that could allow uncommitted edits.
+   */
   precomputedGit?: {
     head: string
     changed: ReadonlySet<string>

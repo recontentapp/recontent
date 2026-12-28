@@ -123,7 +123,7 @@ export type SnapshotBuildCache = ThemePrepCache & {
   tokens: WeakMap<TokenEntry, DocToken>
 }
 
-const activeBuildCaches = new WeakMap<ResolvedAnnotations, SnapshotBuildCache>()
+const activeBuildCaches = new WeakMap<ResolvedAnnotations, SnapshotBuildCache[]>()
 
 /** @internal */
 export function getActiveSnapshotBuildCache(
@@ -135,17 +135,21 @@ export function getActiveSnapshotBuildCache(
     return undefined
   }
 
-  const cache = activeBuildCaches.get(annotations)
+  const stack = activeBuildCaches.get(annotations)
 
-  if (!cache || cache.registry !== registry) {
+  if (!stack) {
     return undefined
   }
 
-  if (themes !== undefined && cache.themes !== themes) {
-    return undefined
+  for (let i = stack.length - 1; i >= 0; i--) {
+    const cache = stack[i]
+
+    if (cache.registry === registry && (themes === undefined || cache.themes === themes)) {
+      return cache
+    }
   }
 
-  return cache
+  return undefined
 }
 
 /**
@@ -161,15 +165,26 @@ export async function withSnapshotBuildCache<T>(
   themes: readonly ThemeAxis[],
   fn: () => Promise<T>,
 ): Promise<T> {
-  const prev = activeBuildCaches.get(annotations)
-  activeBuildCaches.set(annotations, { registry, themes, tokens: new WeakMap() })
+  const cache: SnapshotBuildCache = { registry, themes, tokens: new WeakMap() }
+  let stack = activeBuildCaches.get(annotations)
+
+  if (!stack) {
+    stack = []
+    activeBuildCaches.set(annotations, stack)
+  }
+
+  stack.push(cache)
 
   try {
     return await fn()
   } finally {
-    if (prev) {
-      activeBuildCaches.set(annotations, prev)
-    } else {
+    const idx = stack.lastIndexOf(cache)
+
+    if (idx !== -1) {
+      stack.splice(idx, 1)
+    }
+
+    if (stack.length === 0) {
       activeBuildCaches.delete(annotations)
     }
   }

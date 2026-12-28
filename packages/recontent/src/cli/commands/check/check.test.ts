@@ -12,6 +12,7 @@ import {
   runCli,
   useCliScratch,
 } from '../../../test-helpers/cli.js'
+import { loadCheckSource } from './affected-scope.js'
 import { formatTextReport } from './format.js'
 
 useCliScratch()
@@ -3135,7 +3136,7 @@ export function Page() {
     expect(helpRes.stdout).toContain('--affected-files <file>')
   })
 
-  test('summary timings show (cold)/(cached) introspection + Inlined nodes, and full check warms import-edges cache for --affected', () => {
+  test('summary timings show (cold)/(cached) introspection + Inlined nodes, and full check warms import-edges cache for --affected', async () => {
     const dir = makeScratchDir('check-summary-warm-cache')
     fs.mkdirSync(path.join(dir, 'ui'), { recursive: true })
     fs.mkdirSync(path.join(dir, 'src'), { recursive: true })
@@ -3237,6 +3238,26 @@ export function Page() {
     expect(typeof affectedJson.stats.timings.configMs).toBe('number')
     expect(typeof affectedJson.stats.timings.affectedMs).toBe('number')
     expect(typeof affectedJson.stats.timings.cacheMs).toBe('number')
+
+    // After introspection runs, loadCheckSource must not reuse a pre-introspection git status snapshot
+    const loadedAfterIntrospection = await loadCheckSource({
+      options: {
+        configPath: path.join(dir, 'recontent.config.ts'),
+        paths: [],
+        cwd: dir,
+        format: 'json',
+        failOn: 'error',
+        affected: 'HEAD',
+        cache: { version: '0.0.0-test' },
+      },
+      hasAffectedFlag: true,
+      existingAffectedFiles: undefined,
+      cwdGitRoot: dir,
+      preloadedBaselineFiles: undefined,
+      validationWarnings: [],
+    })
+    expect(loadedAfterIntrospection?.introspectionMs).toBeDefined()
+    expect(loadedAfterIntrospection?.precomputedGit).toBeUndefined()
   })
 
   test('field-test feedback CLI contracts: anatomy-owned ignore validation, monorepo --affected scoping, single-file cache skip, and relatedLocations output', () => {

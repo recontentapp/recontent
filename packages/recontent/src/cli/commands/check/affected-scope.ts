@@ -633,6 +633,10 @@ export async function loadCheckSource(params: {
         }
       }
 
+      // Introspection runs after git status was captured; do not reuse a pre-introspection
+      // working-tree snapshot for import-edge cache validation.
+      precomputedGit = undefined
+
       addIntrospectionDsIdentity({
         state: dsIdentity,
         introspection: project.config.introspection,

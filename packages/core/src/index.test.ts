@@ -426,6 +426,33 @@ describe('@recontentapp/core snapshot & edge boundary', () => {
 
     numEntry.$value.value = 5
     expect(buildToken(ctx, numEntry).values.default).toBe('5')
+
+    // Overlapping out-of-order scopes sharing annotations must not leave a stale cache active
+    let finishA!: () => void
+    let finishB!: () => void
+    const waitA = new Promise<void>((resolve) => {
+      finishA = resolve
+    })
+    const waitB = new Promise<void>((resolve) => {
+      finishB = resolve
+    })
+
+    const scopeA = withSnapshotBuildCache(annotations, registry, themes, async () => {
+      expect(buildToken(ctx, numEntry).values.default).toBe('5')
+      await waitA
+    })
+    const scopeB = withSnapshotBuildCache(annotations, registry, themes, async () => {
+      expect(buildToken(ctx, numEntry).values.default).toBe('5')
+      await waitB
+    })
+
+    finishA()
+    await scopeA
+    finishB()
+    await scopeB
+
+    numEntry.$value.value = 6
+    expect(buildToken(ctx, numEntry).values.default).toBe('6')
   })
 
   test('edge entrypoint dist/index.mjs has zero node:*, typescript, jiti, or oxc-parser imports', () => {
