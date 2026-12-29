@@ -3,9 +3,14 @@ import { ComponentInfo, isComponentDocumented, TypeInfo } from '../introspection
 import { PatternConfig, PatternSpec } from '../patterns/spec/model.js'
 import { isValidPatternSpec, validatePatternConfig } from '../patterns/spec/validate.js'
 import { ResolvedAnnotations, ThemeUsage } from '../plugins/types.js'
-import { pathKey } from '../token-model/guards.js'
-import { ThemeAxis, TokenRegistry } from '../token-model/registry.js'
-import { buildToken, DocToken, SnapshotThemeAxis } from './doc-token.js'
+import { ThemeAxis, TokenEntry, TokenRegistry } from '../token-model/registry.js'
+import {
+  buildToken,
+  DocToken,
+  getActiveSnapshotBuildCache,
+  SnapshotThemeAxis,
+  ThemePrepCache,
+} from './doc-token.js'
 
 /** Shared by the snapshot and every `recontent inspect --format json` output. */
 export const SCHEMA_VERSION = '7'
@@ -51,6 +56,31 @@ export function toSnapshotThemes(axes: readonly ThemeAxis[]): SnapshotThemeAxis[
   }))
 }
 
+export function getSortedRegistryEntries(
+  registry: TokenRegistry,
+  annotations?: ResolvedAnnotations,
+): { key: string; entry: TokenEntry }[] {
+  const buildCache = getActiveSnapshotBuildCache(annotations, registry)
+
+  if (buildCache?.sortedEntries) {
+    return buildCache.sortedEntries
+  }
+
+  const entries: { key: string; entry: TokenEntry }[] = []
+
+  for (const [key, entry] of registry) {
+    entries.push({ key, entry })
+  }
+
+  entries.sort((a, b) => numericCompare(a.key, b.key))
+
+  if (buildCache) {
+    buildCache.sortedEntries = entries
+  }
+
+  return entries
+}
+
 export function createSnapshot(
   config: { registry: TokenRegistry; themes: ThemeAxis[]; annotations?: ResolvedAnnotations },
   introspected?: Introspected,
@@ -60,15 +90,15 @@ export function createSnapshot(
 ): Snapshot {
   const resolvedAnnotations = annotations ?? config.annotations
   const tokenCtx = resolvedAnnotations ? { ...config, annotations: resolvedAnnotations } : config
+  const prep: ThemePrepCache = {}
 
   return {
     schemaVersion: SCHEMA_VERSION,
     kind: 'snapshot',
     themes: toSnapshotThemes(config.themes),
-    tokens: [...config.registry.values()]
-      .map((entry) => ({ key: pathKey(entry.path), entry }))
-      .toSorted((a, b) => numericCompare(a.key, b.key))
-      .map(({ entry }) => buildToken(tokenCtx, entry)),
+    tokens: getSortedRegistryEntries(config.registry, resolvedAnnotations).map(({ entry }) =>
+      buildToken(tokenCtx, entry, prep),
+    ),
     ...(resolvedAnnotations?.themes.length ? { themeUsage: resolvedAnnotations.themes } : {}),
     ...(resolvedAnnotations?.notes.length ? { notes: resolvedAnnotations.notes } : {}),
     ...(introspected ? { components: introspected.components, types: introspected.types } : {}),

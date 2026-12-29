@@ -1,9 +1,10 @@
 import path from 'node:path'
 import { performance } from 'node:perf_hooks'
 
-import ts from 'typescript'
+import type TS from 'typescript'
 
 import { Logger } from '../logger.js'
+import { findFileUpward, loadTs, ts } from '../ts-lazy.js'
 import { Analysis, IntrospectionWarning } from './analysis.js'
 import { findComponents, findReactNode } from './components.js'
 import { createImportResolver } from './imports.js'
@@ -27,7 +28,7 @@ export type IntrospectionResult = {
   types: TypeInfo[]
   warnings: IntrospectionWarning[]
   /** Pass back as `oldProgram` on the next run to reuse unchanged source files. */
-  program: ts.Program
+  program: TS.Program
   /**
    * Absolute paths of every file the TypeScript introspection result was computed from:
    * program source files (dependencies' declarations included), tsconfig files, entry
@@ -138,7 +139,7 @@ export function introspect(options: {
   config: IntrospectionConfigInput | NormalizedIntrospectionConfig
   root: string
   logger: Logger
-  oldProgram?: ts.Program
+  oldProgram?: TS.Program
   /** Optional pre-resolved inputs (avoids redundant `resolveInputs` from `loadIntrospection`). */
   resolvedInputs?: ReturnType<typeof resolveInputs>
   /**
@@ -147,6 +148,7 @@ export function introspect(options: {
    */
   checkOnly?: { props?: PatternPropRequirements }
 }): IntrospectionResult {
+  loadTs()
   const { config, root, logger, checkOnly } = options
   const { entries, tsconfigPath } = options.resolvedInputs ?? resolveInputs(config, root)
   const entryPaths = entries.map((item) => item.entry)
@@ -165,7 +167,7 @@ export function introspect(options: {
     (fileName) => (ts.sys.useCaseSensitiveFileNames ? fileName : fileName.toLowerCase()),
     program.getCompilerOptions(),
   )
-  const reactNodeByDir = new Map<string, ts.Type | undefined>()
+  const reactNodeByDir = new Map<string, TS.Type | undefined>()
   const entryReactNodes = entryPaths.map((entryPath) => {
     const dir = path.dirname(entryPath)
 
@@ -210,7 +212,7 @@ export function introspect(options: {
   }
 
   const components: ComponentInfo[] = []
-  const seen = new Map<string, { symbol: ts.Symbol; entry: string }>()
+  const seen = new Map<string, { symbol: TS.Symbol; entry: string }>()
   const checkPrefixEntries = checkOnly?.props ? Object.entries(checkOnly.props.prefixes) : []
 
   for (const [index, entrySpec] of entries.entries()) {
@@ -396,7 +398,7 @@ export function watchableFiles(
         const dir = path.dirname(entry)
 
         if (!packageJsonByDir.has(dir)) {
-          packageJsonByDir.set(dir, ts.findConfigFile(dir, ts.sys.fileExists, 'package.json'))
+          packageJsonByDir.set(dir, findFileUpward(dir, 'package.json'))
         }
 
         return path.dirname(packageJsonByDir.get(dir) ?? entry)

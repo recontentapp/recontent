@@ -1,7 +1,8 @@
 import path from 'node:path'
 
-import ts from 'typescript'
+import type TS from 'typescript'
 
+import { ts } from '../ts-lazy.js'
 import { Analysis, CachedPropJsDoc, CachedPropOccurrence, Candidate } from './analysis.js'
 import {
   defaultPropsDefaults,
@@ -25,7 +26,7 @@ import {
   isExternal,
   literalValues,
   oneLine,
-  printer,
+  getPrinter,
   resolvedText,
   typeParametersOf,
   typeText,
@@ -33,7 +34,7 @@ import {
 // oxlint-disable-next-line import/no-cycle
 import { declaredTypeId, referencesOfProperty } from './types.js' // oxcruise-ignore-line circular-dependencies -- shared recursion with types.ts
 
-type Occurrence = { symbol: ts.Symbol; type: ts.Type }
+type Occurrence = { symbol: TS.Symbol; type: TS.Type }
 
 function isWithinRoot(relativePath: string): boolean {
   return relativePath !== '..' && !relativePath.startsWith('../') && !path.isAbsolute(relativePath)
@@ -42,7 +43,7 @@ function isWithinRoot(relativePath: string): boolean {
 /** The project interface or alias a property is declared in; none for inline literals, mapped types and classes. */
 function declaringType(
   analysis: Analysis,
-  declaration: ts.Declaration | undefined,
+  declaration: TS.Declaration | undefined,
 ): string | undefined {
   for (let current = declaration?.parent; current; current = current.parent) {
     if (ts.isInterfaceDeclaration(current) || ts.isTypeAliasDeclaration(current)) {
@@ -60,9 +61,9 @@ function declaringType(
 
 function describePropOccurrence(
   analysis: Analysis,
-  property: ts.Symbol,
-  propType: ts.Type,
-  location: ts.Node,
+  property: TS.Symbol,
+  propType: TS.Type,
+  location: TS.Node,
 ): CachedPropOccurrence {
   const { checker } = analysis
   const declaration = declarationOf(property)
@@ -174,9 +175,9 @@ function describePropOccurrence(
   }
 }
 
-function propJsDoc(analysis: Analysis, symbol: ts.Symbol, component?: string): CachedPropJsDoc {
+function propJsDoc(analysis: Analysis, symbol: TS.Symbol, component?: string): CachedPropJsDoc {
   const cache = analysis.propJsDocCache
-  const key: ts.Node | ts.Symbol =
+  const key: TS.Node | TS.Symbol =
     symbol.declarations?.length === 1 ? symbol.declarations[0] : symbol
   const cached = cache?.get(key)
 
@@ -209,13 +210,13 @@ function propJsDoc(analysis: Analysis, symbol: ts.Symbol, component?: string): C
  */
 export function describeMembers(
   analysis: Analysis,
-  propsTypes: Set<ts.Type>,
-  location: ts.Node,
+  propsTypes: Set<TS.Type>,
+  location: TS.Node,
   defaults: Map<string, string>,
   component?: string,
 ): { props: PropInfo[]; inherits: InheritedProps[] } {
   const { checker } = analysis
-  const byName = new Map<string, { symbol: ts.Symbol }[]>()
+  const byName = new Map<string, { symbol: TS.Symbol }[]>()
 
   for (const member of propsTypes) {
     for (const property of checker.getPropertiesOfType(member)) {
@@ -226,11 +227,11 @@ export function describeMembers(
   }
 
   const props: PropInfo[] = []
-  const inherited: ts.Symbol[] = []
+  const inherited: TS.Symbol[] = []
   let picked: Set<string> | undefined
 
   for (const [name, occurrences] of byName) {
-    function describe(list: { symbol: ts.Symbol }[]): Occurrence[] {
+    function describe(list: { symbol: TS.Symbol }[]): Occurrence[] {
       return list.map(({ symbol }) => ({
         symbol,
         type: checker.getTypeOfSymbolAtLocation(symbol, location),
@@ -260,11 +261,11 @@ export function describeMembers(
 
     if (own.length > 1) {
       uniqueOwn = []
-      const seenReq = new Map<ts.Type, Set<ts.Declaration | ts.Symbol>>()
-      const seenOpt = new Map<ts.Type, Set<ts.Declaration | ts.Symbol>>()
+      const seenReq = new Map<TS.Type, Set<TS.Declaration | TS.Symbol>>()
+      const seenOpt = new Map<TS.Type, Set<TS.Declaration | TS.Symbol>>()
 
       for (const item of own) {
-        const key: ts.Declaration | ts.Symbol = declarationOf(item.symbol) ?? item.symbol
+        const key: TS.Declaration | TS.Symbol = declarationOf(item.symbol) ?? item.symbol
         const seenMap = item.symbol.flags & ts.SymbolFlags.Optional ? seenOpt : seenReq
         let keys = seenMap.get(item.type)
 
@@ -350,7 +351,7 @@ export function describeMembers(
   return { props, inherits: grouped }
 }
 
-function unwrapInlineImplementation(node: ts.Node | undefined): ImplementationNode | undefined {
+function unwrapInlineImplementation(node: TS.Node | undefined): ImplementationNode | undefined {
   let current = node
 
   while (current) {
@@ -394,7 +395,7 @@ function resolveComponentTarget(
   root: string,
   needImpl = true,
 ): {
-  located: ts.Declaration
+  located: TS.Declaration
   impl: ResolvedImplementation | undefined
   implInProject: boolean
   sourceFilePath: string
@@ -438,11 +439,11 @@ function resolveComponentTarget(
 }
 
 function collectCandidatePropsTypes(
-  checker: ts.TypeChecker,
+  checker: TS.TypeChecker,
   matches: Candidate['matches'],
-  located: ts.Declaration,
-): Set<ts.Type> {
-  const propsTypes = new Set<ts.Type>()
+  located: TS.Declaration,
+): Set<TS.Type> {
+  const propsTypes = new Set<TS.Type>()
 
   for (const { signature } of matches) {
     const parameter = signature.parameters[0]
@@ -492,7 +493,7 @@ export function describeComponent(
   const locatedSymbol = symbolOfDeclaration(checker, located)
   const implSymbol = implInProject ? impl?.symbol : undefined
   const docCandidates = [symbol, locatedSymbol, implSymbol].filter(
-    (candidateSymbol, index, list): candidateSymbol is ts.Symbol =>
+    (candidateSymbol, index, list): candidateSymbol is TS.Symbol =>
       candidateSymbol !== undefined && list.indexOf(candidateSymbol) === index,
   )
   const docSymbol =
@@ -550,7 +551,7 @@ export function describeComponentForCheck(
   }
 
   const propsTypes = collectCandidatePropsTypes(checker, candidate.matches, located)
-  const byName = new Map<string, ts.Symbol[]>()
+  const byName = new Map<string, TS.Symbol[]>()
   const inheritedSet = new Set<string>()
 
   for (const member of propsTypes) {
@@ -602,10 +603,10 @@ export function describeComponentForCheck(
 
     if (rawOwnTypes.length > 1) {
       ownTypes = []
-      const seenByType = new Map<ts.Type, Set<ts.Declaration | ts.Symbol>>()
+      const seenByType = new Map<TS.Type, Set<TS.Declaration | TS.Symbol>>()
 
       for (const item of rawOwnTypes) {
-        const key: ts.Declaration | ts.Symbol = declarationOf(item.symbol) ?? item.symbol
+        const key: TS.Declaration | TS.Symbol = declarationOf(item.symbol) ?? item.symbol
         let keys = seenByType.get(item.type)
 
         if (!keys) {
@@ -630,7 +631,7 @@ export function describeComponentForCheck(
         .map(({ symbol: property, type: propType }) => {
           const node = declaredTypeNode(property)
           const nodeText = node
-            ? oneLine(printer.printNode(ts.EmitHint.Unspecified, node, node.getSourceFile()))
+            ? oneLine(getPrinter().printNode(ts.EmitHint.Unspecified, node, node.getSourceFile()))
             : ''
 
           return `${nodeText} ${aliasText(checker, propType)}`

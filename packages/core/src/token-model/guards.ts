@@ -24,6 +24,33 @@ export function isTokenLeaf(value: unknown): value is RawToken | StampedToken {
   return isRawToken(value) || isStampedToken(value)
 }
 
+type CachedPathKey = { segments: readonly string[]; key: string }
+
+const pathKeyCache = new WeakMap<readonly string[], CachedPathKey>()
+
+function sameSegments(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) {
+    return false
+  }
+
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) {
+      return false
+    }
+  }
+
+  return true
+}
+
 export function pathKey(path: string[]): string {
-  return path.join('.')
+  const cached = pathKeyCache.get(path)
+
+  if (cached && sameSegments(cached.segments, path)) {
+    return cached.key
+  }
+
+  const key = path.join('.')
+  pathKeyCache.set(path, { segments: [...path], key })
+
+  return key
 }

@@ -1,5 +1,6 @@
-import ts from 'typescript'
+import type TS from 'typescript'
 
+import { ts } from '../ts-lazy.js'
 import { resolveAlias, Analysis, Candidate, Match } from './analysis.js'
 
 const PASCAL_CASE = /^[A-Z][A-Za-z0-9]*$/
@@ -12,11 +13,11 @@ const REACT_TYPES = /[\\/]@types[\\/]react[\\/](?:ts\d+\.\d+[\\/])?index\.d\.ts$
  * one would not be assignable to this one.
  */
 export function findReactNode(
-  program: ts.Program,
-  checker: ts.TypeChecker,
+  program: TS.Program,
+  checker: TS.TypeChecker,
   entry: string,
-  resolutionCache?: ts.ModuleResolutionCache,
-): ts.Type | undefined {
+  resolutionCache?: TS.ModuleResolutionCache,
+): TS.Type | undefined {
   const resolved = ts.resolveModuleName(
     'react',
     entry,
@@ -34,11 +35,11 @@ export function findReactNode(
   return symbol && checker.getDeclaredTypeOfSymbol(symbol)
 }
 
-function constituents(type: ts.Type): ts.Type[] {
+function constituents(type: TS.Type): TS.Type[] {
   return type.isUnion() ? type.types : [type]
 }
 
-function isReactClass(checker: ts.TypeChecker, type: ts.Type): boolean {
+function isReactClass(checker: TS.TypeChecker, type: TS.Type): boolean {
   const symbol = type.symbol
 
   if (
@@ -50,7 +51,7 @@ function isReactClass(checker: ts.TypeChecker, type: ts.Type): boolean {
     return true
   }
 
-  const target = type.isClassOrInterface() ? type : (type as ts.TypeReference).target
+  const target = type.isClassOrInterface() ? type : (type as TS.TypeReference).target
 
   return (
     target?.isClassOrInterface() &&
@@ -58,17 +59,28 @@ function isReactClass(checker: ts.TypeChecker, type: ts.Type): boolean {
   )
 }
 
-const NON_PROPS_PRIMITIVE_FLAGS =
-  ts.TypeFlags.StringLike |
-  ts.TypeFlags.NumberLike |
-  ts.TypeFlags.BooleanLike |
-  ts.TypeFlags.BigIntLike |
-  ts.TypeFlags.ESSymbolLike
+let cachedNonPropsPrimitiveFlags: number | undefined
+let cachedNonPropsPrimitiveOrNullishFlags: number | undefined
 
-const NON_PROPS_PRIMITIVE_OR_NULLISH_FLAGS =
-  NON_PROPS_PRIMITIVE_FLAGS | ts.TypeFlags.Undefined | ts.TypeFlags.Null | ts.TypeFlags.Void
+function getNonPropsPrimitiveFlags(): { primitive: number; primitiveOrNullish: number } {
+  if (cachedNonPropsPrimitiveFlags === undefined) {
+    cachedNonPropsPrimitiveFlags =
+      ts.TypeFlags.StringLike |
+      ts.TypeFlags.NumberLike |
+      ts.TypeFlags.BooleanLike |
+      ts.TypeFlags.BigIntLike |
+      ts.TypeFlags.ESSymbolLike
+    cachedNonPropsPrimitiveOrNullishFlags =
+      cachedNonPropsPrimitiveFlags | ts.TypeFlags.Undefined | ts.TypeFlags.Null | ts.TypeFlags.Void
+  }
 
-function hasValidPropsParameter(checker: ts.TypeChecker, signature: ts.Signature): boolean {
+  return {
+    primitive: cachedNonPropsPrimitiveFlags,
+    primitiveOrNullish: cachedNonPropsPrimitiveOrNullishFlags!,
+  }
+}
+
+function hasValidPropsParameter(checker: TS.TypeChecker, signature: TS.Signature): boolean {
   if (signature.parameters.length > 2) {
     return false
   }
@@ -80,24 +92,22 @@ function hasValidPropsParameter(checker: ts.TypeChecker, signature: ts.Signature
   }
 
   const rawType = checker.getTypeOfSymbol(first)
+  const { primitive, primitiveOrNullish } = getNonPropsPrimitiveFlags()
 
   // Reject plain helper functions like `FormatBadge(count: number): JSX.Element`.
-  if (rawType.flags & NON_PROPS_PRIMITIVE_FLAGS) {
+  if (rawType.flags & primitive) {
     return false
   }
 
   // Reject primitive/nullish-only unions like `'check' | 'close'`, `string | number`, or `count?: number`.
-  if (
-    rawType.isUnion() &&
-    rawType.types.every((m) => (m.flags & NON_PROPS_PRIMITIVE_OR_NULLISH_FLAGS) !== 0)
-  ) {
+  if (rawType.isUnion() && rawType.types.every((m) => (m.flags & primitiveOrNullish) !== 0)) {
     return false
   }
 
   return true
 }
 
-function isObjectRenderPart(checker: ts.TypeChecker, part: ts.Type): boolean {
+function isObjectRenderPart(checker: TS.TypeChecker, part: TS.Type): boolean {
   if (part.flags & ts.TypeFlags.Object) {
     return true
   }
@@ -115,7 +125,7 @@ function isObjectRenderPart(checker: ts.TypeChecker, part: ts.Type): boolean {
   return false
 }
 
-function isAssignableToReactNode(analysis: Analysis, type: ts.Type): boolean {
+function isAssignableToReactNode(analysis: Analysis, type: TS.Type): boolean {
   const { checker, reactNode } = analysis
   let byType = analysis.assignableToReactNodeCache?.get(reactNode)
 
@@ -142,7 +152,7 @@ function isAssignableToReactNode(analysis: Analysis, type: ts.Type): boolean {
  * Works the same for plain functions, `FC`, `memo`, `forwardRef`, `lazy` and
  * classes, because the checker has already resolved all of them.
  */
-export function componentSignatures(analysis: Analysis, type: ts.Type): Match[] {
+export function componentSignatures(analysis: Analysis, type: TS.Type): Match[] {
   const { checker } = analysis
   const matches: Match[] = []
 
@@ -155,7 +165,7 @@ export function componentSignatures(analysis: Analysis, type: ts.Type): Match[] 
       // `FC` returns `ReactNode | Promise<ReactNode>`, which only fits once awaited.
       // Check the synchronous return type first to avoid eagerly computing `getAwaitedType`.
       const returned = signature.getReturnType()
-      let renderable: ts.Type | undefined
+      let renderable: TS.Type | undefined
 
       if (isAssignableToReactNode(analysis, returned)) {
         renderable = returned
@@ -201,7 +211,7 @@ export function componentSignatures(analysis: Analysis, type: ts.Type): Match[] 
   return matches
 }
 
-function isObjectLike(checker: ts.TypeChecker, type: ts.Type): boolean {
+function isObjectLike(checker: TS.TypeChecker, type: TS.Type): boolean {
   const nonUndefined = constituents(type).filter(
     (member) => (member.flags & ts.TypeFlags.Undefined) === 0,
   )
@@ -218,7 +228,7 @@ function isObjectLike(checker: ts.TypeChecker, type: ts.Type): boolean {
 
 const MAX_SUBCOMPONENT_DEPTH = 4
 
-function isReactContextType(type: ts.Type): boolean {
+function isReactContextType(type: TS.Type): boolean {
   const symName = type.symbol?.name ?? type.aliasSymbol?.name
 
   return (
@@ -247,10 +257,10 @@ export function findComponents(
 
   function visit(
     name: string,
-    exported: ts.Symbol,
+    exported: TS.Symbol,
     depth: number,
-    seenSymbols: ReadonlySet<ts.Symbol>,
-    fallbackDeclaration?: ts.Declaration,
+    seenSymbols: ReadonlySet<TS.Symbol>,
+    fallbackDeclaration?: TS.Declaration,
   ) {
     if (skipped.has(name)) {
       logger.debug(`introspection: skipped excluded export ${name}.`)
@@ -342,7 +352,7 @@ export function findComponents(
     }
   }
 
-  const emptySeen = new Set<ts.Symbol>()
+  const emptySeen = new Set<TS.Symbol>()
 
   for (const exported of checker.getExportsOfModule(moduleSymbol)) {
     if (PASCAL_CASE.test(exported.name)) {

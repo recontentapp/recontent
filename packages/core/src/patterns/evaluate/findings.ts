@@ -8,7 +8,7 @@ import {
 } from '../spec/model.js'
 
 // Pure-JS synchronous SHA-256 (edge/browser-safe, zero node:crypto dependency).
-const SHA256_K = new Uint32Array([
+const SHA256_K = new Int32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
   0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
   0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
@@ -20,44 +20,102 @@ const SHA256_K = new Uint32Array([
 ])
 
 const TEXT_ENCODER = new TextEncoder()
+const HEX_BYTE: string[] = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'))
+const SHA256_W = new Int32Array(64)
+const SHA256_H = new Uint32Array(8)
+let sha256Scratch = new Uint8Array(512)
 
-export function sha256Hex(input: string): string {
-  const utf8 = TEXT_ENCODER.encode(input)
-  const bitLen = utf8.length * 8
-  const paddedLen = Math.ceil((utf8.length + 9) / 64) * 64
-  const buf = new Uint8Array(paddedLen)
-  buf.set(utf8)
-  buf[utf8.length] = 0x80
-  const view = new DataView(buf.buffer)
-  view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false)
-  view.setUint32(paddedLen - 4, bitLen >>> 0, false)
+function wordToHex(n: number): string {
+  return (
+    HEX_BYTE[n >>> 24] +
+    HEX_BYTE[(n >>> 16) & 0xff] +
+    HEX_BYTE[(n >>> 8) & 0xff] +
+    HEX_BYTE[n & 0xff]
+  )
+}
 
-  let h0 = 0x6a09e667
-  let h1 = 0xbb67ae85
-  let h2 = 0x3c6ef372
-  let h3 = 0xa54ff53a
-  let h4 = 0x510e527f
-  let h5 = 0x9b05688c
-  let h6 = 0x1f83d9ab
-  let h7 = 0x5be0cd19
+function sha256Core(input: string): void {
+  const strLen = input.length
+  let byteLen = strLen
+  let buf = sha256Scratch
+  let paddedLen = ((strLen + 72) >> 6) << 6
 
-  const w = new Uint32Array(64)
+  if (paddedLen > buf.length) {
+    buf = new Uint8Array(paddedLen)
+
+    if (paddedLen <= 4096) {
+      sha256Scratch = buf
+    }
+  }
+
+  let isAscii = true
+
+  for (let i = 0; i < strLen; i++) {
+    const c = input.charCodeAt(i)
+
+    if (c >= 0x80) {
+      isAscii = false
+      break
+    }
+
+    buf[i] = c
+  }
+
+  if (!isAscii) {
+    const utf8 = TEXT_ENCODER.encode(input)
+    byteLen = utf8.length
+    paddedLen = ((byteLen + 72) >> 6) << 6
+
+    if (paddedLen > buf.length) {
+      buf = new Uint8Array(paddedLen)
+
+      if (paddedLen <= 4096) {
+        sha256Scratch = buf
+      }
+    }
+
+    buf.set(utf8)
+  }
+
+  buf[byteLen] = 0x80
+  buf.fill(0, byteLen + 1, paddedLen - 8)
+
+  const bitLen = byteLen * 8
+  const hi = Math.floor(bitLen / 0x100000000)
+  const lo = bitLen >>> 0
+  buf[paddedLen - 8] = (hi >>> 24) & 0xff
+  buf[paddedLen - 7] = (hi >>> 16) & 0xff
+  buf[paddedLen - 6] = (hi >>> 8) & 0xff
+  buf[paddedLen - 5] = hi & 0xff
+  buf[paddedLen - 4] = (lo >>> 24) & 0xff
+  buf[paddedLen - 3] = (lo >>> 16) & 0xff
+  buf[paddedLen - 2] = (lo >>> 8) & 0xff
+  buf[paddedLen - 1] = lo & 0xff
+
+  let h0 = 0x6a09e667 | 0
+  let h1 = 0xbb67ae85 | 0
+  let h2 = 0x3c6ef372 | 0
+  let h3 = 0xa54ff53a | 0
+  let h4 = 0x510e527f | 0
+  let h5 = 0x9b05688c | 0
+  let h6 = 0x1f83d9ab | 0
+  let h7 = 0x5be0cd19 | 0
+
+  const w = SHA256_W
+  const K = SHA256_K
 
   for (let offset = 0; offset < paddedLen; offset += 64) {
     for (let i = 0; i < 16; i++) {
-      w[i] = view.getUint32(offset + i * 4, false)
+      const o = offset + (i << 2)
+      w[i] = (buf[o] << 24) | (buf[o + 1] << 16) | (buf[o + 2] << 8) | buf[o + 3]
     }
 
     for (let i = 16; i < 64; i++) {
-      const s0 =
-        ((w[i - 15] >>> 7) | (w[i - 15] << 25)) ^
-        ((w[i - 15] >>> 18) | (w[i - 15] << 14)) ^
-        (w[i - 15] >>> 3)
-      const s1 =
-        ((w[i - 2] >>> 17) | (w[i - 2] << 15)) ^
-        ((w[i - 2] >>> 19) | (w[i - 2] << 13)) ^
-        (w[i - 2] >>> 10)
-      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0
+      const w15 = w[i - 15]
+      const w2 = w[i - 2]
+      const s0 = ((w15 >>> 7) | (w15 << 25)) ^ ((w15 >>> 18) | (w15 << 14)) ^ (w15 >>> 3)
+      const s1 = ((w2 >>> 17) | (w2 << 15)) ^ ((w2 >>> 19) | (w2 << 13)) ^ (w2 >>> 10)
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0
     }
 
     let a = h0
@@ -72,32 +130,51 @@ export function sha256Hex(input: string): string {
     for (let i = 0; i < 64; i++) {
       const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))
       const ch = (e & f) ^ (~e & g)
-      const temp1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0
+      const temp1 = (h + S1 + ch + K[i] + w[i]) | 0
       const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10))
       const maj = (a & b) ^ (a & c) ^ (b & c)
-      const temp2 = (S0 + maj) >>> 0
+      const temp2 = (S0 + maj) | 0
 
       h = g
       g = f
       f = e
-      e = (d + temp1) >>> 0
+      e = (d + temp1) | 0
       d = c
       c = b
       b = a
-      a = (temp1 + temp2) >>> 0
+      a = (temp1 + temp2) | 0
     }
 
-    h0 = (h0 + a) >>> 0
-    h1 = (h1 + b) >>> 0
-    h2 = (h2 + c) >>> 0
-    h3 = (h3 + d) >>> 0
-    h4 = (h4 + e) >>> 0
-    h5 = (h5 + f) >>> 0
-    h6 = (h6 + g) >>> 0
-    h7 = (h7 + h) >>> 0
+    h0 = (h0 + a) | 0
+    h1 = (h1 + b) | 0
+    h2 = (h2 + c) | 0
+    h3 = (h3 + d) | 0
+    h4 = (h4 + e) | 0
+    h5 = (h5 + f) | 0
+    h6 = (h6 + g) | 0
+    h7 = (h7 + h) | 0
   }
 
-  return [h0, h1, h2, h3, h4, h5, h6, h7].map((n) => n.toString(16).padStart(8, '0')).join('')
+  SHA256_H[0] = h0 >>> 0
+  SHA256_H[1] = h1 >>> 0
+  SHA256_H[2] = h2 >>> 0
+  SHA256_H[3] = h3 >>> 0
+  SHA256_H[4] = h4 >>> 0
+  SHA256_H[5] = h5 >>> 0
+  SHA256_H[6] = h6 >>> 0
+  SHA256_H[7] = h7 >>> 0
+}
+
+export function sha256Hex16(input: string): string {
+  sha256Core(input)
+
+  return wordToHex(SHA256_H[0]) + wordToHex(SHA256_H[1])
+}
+
+export function sha256Hex8(input: string): string {
+  sha256Core(input)
+
+  return wordToHex(SHA256_H[0])
 }
 
 export function nodeLabel(node: CompositionNode): string {
@@ -134,9 +211,41 @@ export function extractFileFromSourceLoc(sourceLoc: string | undefined): string 
     return undefined
   }
 
-  const m = /:\d+(?::\d+)?$/.exec(sourceLoc)
+  const len = sourceLoc.length
+  let i = len - 1
 
-  return m ? sourceLoc.slice(0, m.index) : sourceLoc
+  while (i >= 0) {
+    const c = sourceLoc.charCodeAt(i)
+
+    if (c < 48 || c > 57) {
+      break
+    }
+
+    i -= 1
+  }
+
+  if (i === len - 1 || i < 0 || sourceLoc.charCodeAt(i) !== 58) {
+    return sourceLoc
+  }
+
+  const colon1 = i
+  let j = colon1 - 1
+
+  while (j >= 0) {
+    const c = sourceLoc.charCodeAt(j)
+
+    if (c < 48 || c > 57) {
+      break
+    }
+
+    j -= 1
+  }
+
+  if (j < colon1 - 1 && j >= 0 && sourceLoc.charCodeAt(j) === 58) {
+    return sourceLoc.slice(0, j)
+  }
+
+  return sourceLoc.slice(0, colon1)
 }
 
 export type PlaceholderValues = {
@@ -247,33 +356,48 @@ export function computeNodeContentHash(node: CompositionNode): string {
 
   if (node.kind !== 'custom') {
     if (node.props) {
-      const keys = Object.keys(node.props).toSorted()
+      const keys = Object.keys(node.props)
 
-      for (const k of keys) {
+      if (keys.length > 1) {
+        keys.sort()
+      }
+
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i]
         parts.push(`p:${k}=${JSON.stringify(node.props[k])}`)
       }
     }
 
     if (node.presentProps && node.presentProps.length > 0) {
-      const sorted = [...node.presentProps].toSorted()
+      const sorted = node.presentProps.length > 1 ? node.presentProps.toSorted() : node.presentProps
 
-      for (const p of sorted) {
-        parts.push(`dp:${p}`)
+      for (let i = 0; i < sorted.length; i++) {
+        parts.push(`dp:${sorted[i]}`)
       }
     }
 
     if (node.structuredProps) {
-      const keys = Object.keys(node.structuredProps).toSorted()
+      const keys = Object.keys(node.structuredProps)
 
-      for (const k of keys) {
+      if (keys.length > 1) {
+        keys.sort()
+      }
+
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i]
         parts.push(`sp:${k}=${serializeStructuredProp(node.structuredProps[k])}`)
       }
     }
 
     if (node.styleProps) {
-      const keys = Object.keys(node.styleProps).toSorted()
+      const keys = Object.keys(node.styleProps)
 
-      for (const k of keys) {
+      if (keys.length > 1) {
+        keys.sort()
+      }
+
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i]
         parts.push(`sty:${k}=${JSON.stringify(node.styleProps[k])}`)
       }
     }
@@ -283,10 +407,13 @@ export function computeNodeContentHash(node: CompositionNode): string {
     }
 
     if (node.inlineStyleProperties && node.inlineStyleProperties.length > 0) {
-      const sorted = [...node.inlineStyleProperties].toSorted()
+      const sorted =
+        node.inlineStyleProperties.length > 1
+          ? node.inlineStyleProperties.toSorted()
+          : node.inlineStyleProperties
 
-      for (const s of sorted) {
-        parts.push(`st:${s}`)
+      for (let i = 0; i < sorted.length; i++) {
+        parts.push(`st:${sorted[i]}`)
       }
     }
   }
@@ -303,7 +430,7 @@ export function computeNodeContentHash(node: CompositionNode): string {
     return ''
   }
 
-  return sha256Hex(parts.join('|')).slice(0, 8)
+  return sha256Hex8(parts.join('|'))
 }
 
 export function computeFindingFingerprint(params: {
@@ -315,7 +442,7 @@ export function computeFindingFingerprint(params: {
 }): string {
   const payload = `${params.patternId}|${params.ruleId}|${params.file ?? ''}|${params.structuralPath}|${params.siblingOrdinal}`
 
-  return `conf_${sha256Hex(payload).slice(0, 16)}`
+  return `conf_${sha256Hex16(payload)}`
 }
 
 export const MAX_CALL_SITE_LOCS = 20
@@ -379,6 +506,16 @@ export function attachCallSiteChain(
   }
 }
 
+function parseUint(str: string, start: number, end: number): number {
+  let n = 0
+
+  for (let i = start; i < end; i++) {
+    n = n * 10 + (str.charCodeAt(i) - 48)
+  }
+
+  return n
+}
+
 export function parseSourceLoc(sourceLoc?: string): {
   file?: string
   line?: number
@@ -388,26 +525,48 @@ export function parseSourceLoc(sourceLoc?: string): {
     return {}
   }
 
-  const lineColMatch = /:(\d+):(\d+)$/.exec(sourceLoc)
+  const len = sourceLoc.length
+  let i = len - 1
 
-  if (lineColMatch) {
+  while (i >= 0) {
+    const c = sourceLoc.charCodeAt(i)
+
+    if (c < 48 || c > 57) {
+      break
+    }
+
+    i -= 1
+  }
+
+  if (i === len - 1 || i < 0 || sourceLoc.charCodeAt(i) !== 58) {
+    return { file: sourceLoc }
+  }
+
+  const colon1 = i
+  let j = colon1 - 1
+
+  while (j >= 0) {
+    const c = sourceLoc.charCodeAt(j)
+
+    if (c < 48 || c > 57) {
+      break
+    }
+
+    j -= 1
+  }
+
+  if (j < colon1 - 1 && j >= 0 && sourceLoc.charCodeAt(j) === 58) {
     return {
-      file: sourceLoc.slice(0, lineColMatch.index),
-      line: Number(lineColMatch[1]),
-      column: Number(lineColMatch[2]),
+      file: sourceLoc.slice(0, j),
+      line: parseUint(sourceLoc, j + 1, colon1),
+      column: parseUint(sourceLoc, colon1 + 1, len),
     }
   }
 
-  const lineMatch = /:(\d+)$/.exec(sourceLoc)
-
-  if (lineMatch) {
-    return {
-      file: sourceLoc.slice(0, lineMatch.index),
-      line: Number(lineMatch[1]),
-    }
+  return {
+    file: sourceLoc.slice(0, colon1),
+    line: parseUint(sourceLoc, colon1 + 1, len),
   }
-
-  return { file: sourceLoc }
 }
 
 /**
@@ -419,13 +578,22 @@ export function sortFindings(findings: readonly ConformanceFinding[]): Conforman
   }
 
   const keyed = findings.map((finding) => {
-    const loc = parseSourceLoc(finding.sourceLoc)
+    let file = finding.file
+    let line = finding.line
+    let col = finding.column
+
+    if (file === undefined || line === undefined || col === undefined) {
+      const loc = parseSourceLoc(finding.sourceLoc)
+      file ??= loc.file
+      line ??= loc.line
+      col ??= loc.column
+    }
 
     return {
       finding,
-      file: finding.file ?? loc.file ?? '',
-      line: finding.line ?? loc.line ?? Number.POSITIVE_INFINITY,
-      col: finding.column ?? loc.column ?? Number.POSITIVE_INFINITY,
+      file: file ?? '',
+      line: line ?? Number.POSITIVE_INFINITY,
+      col: col ?? Number.POSITIVE_INFINITY,
       rule: finding.patternId ? `${finding.patternId}/${finding.ruleId}` : finding.ruleId,
     }
   })

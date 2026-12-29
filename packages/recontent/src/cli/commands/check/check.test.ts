@@ -12,6 +12,7 @@ import {
   runCli,
   useCliScratch,
 } from '../../../test-helpers/cli.js'
+import { loadCheckSource } from './affected-scope.js'
 import { formatTextReport } from './format.js'
 
 useCliScratch()
@@ -817,7 +818,12 @@ export default defineConfig({
       `export const A = () => <button style={{ color: 'red' }} />\n`,
     )
 
-    // 1a. `--affected` from subfolder detects modified tracked file
+    // 1a. `--affected` from subfolder detects modified tracked file and ignores `MM` entries with no net diff vs HEAD
+    const originalB = fs.readFileSync(path.join(projDir, 'b/b.tsx'), 'utf8')
+    fs.writeFileSync(path.join(projDir, 'b/b.tsx'), 'export const B = () => <button disabled />\n')
+    execFileSync('git', ['add', 'proj/b/b.tsx'], { cwd: repoDir })
+    fs.writeFileSync(path.join(projDir, 'b/b.tsx'), originalB)
+
     const affectedSub = runCli(['check', '--affected'], { cwd: projDir })
     expect(affectedSub.status).toBe(0)
     expect(affectedSub.stdout).toContain('a/a.tsx')
@@ -825,6 +831,7 @@ export default defineConfig({
     expect(affectedSub.stdout).toContain("color: 'red'")
     expect(affectedSub.stdout).toContain('^^^^^^^^^^^^')
     expect(affectedSub.stdout).not.toContain('b/b.tsx')
+    execFileSync('git', ['reset', '-q', 'HEAD', '--', 'proj/b/b.tsx'], { cwd: repoDir })
 
     // 1b. `--affected <existing folder>` treats the folder as a positional path (defaulting ref to HEAD),
     // while explicit `--affected=<folder>` exits 2 with a helpful hint.
@@ -3129,7 +3136,7 @@ export function Page() {
     expect(helpRes.stdout).toContain('--affected-files <file>')
   })
 
-  test('summary timings show (cold)/(cached) introspection + Inlined nodes, and full check warms import-edges cache for --affected', () => {
+  test('summary timings show (cold)/(cached) introspection + Inlined nodes, and full check warms import-edges cache for --affected', async () => {
     const dir = makeScratchDir('check-summary-warm-cache')
     fs.mkdirSync(path.join(dir, 'ui'), { recursive: true })
     fs.mkdirSync(path.join(dir, 'src'), { recursive: true })
@@ -3231,6 +3238,26 @@ export function Page() {
     expect(typeof affectedJson.stats.timings.configMs).toBe('number')
     expect(typeof affectedJson.stats.timings.affectedMs).toBe('number')
     expect(typeof affectedJson.stats.timings.cacheMs).toBe('number')
+
+    // After introspection runs, loadCheckSource must not reuse a pre-introspection git status snapshot
+    const loadedAfterIntrospection = await loadCheckSource({
+      options: {
+        configPath: path.join(dir, 'recontent.config.ts'),
+        paths: [],
+        cwd: dir,
+        format: 'json',
+        failOn: 'error',
+        affected: 'HEAD',
+        cache: { version: '0.0.0-test' },
+      },
+      hasAffectedFlag: true,
+      existingAffectedFiles: undefined,
+      cwdGitRoot: dir,
+      preloadedBaselineFiles: undefined,
+      validationWarnings: [],
+    })
+    expect(loadedAfterIntrospection?.introspectionMs).toBeDefined()
+    expect(loadedAfterIntrospection?.precomputedGit).toBeUndefined()
   })
 
   test('field-test feedback CLI contracts: anatomy-owned ignore validation, monorepo --affected scoping, single-file cache skip, and relatedLocations output', () => {

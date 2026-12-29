@@ -26,16 +26,41 @@ export const LAYER_TITLES = {
   components: 'Components',
 } as const
 
+const HTML_ESCAPE_TEST_RE = /[&<>"]/
+const HTML_ESCAPE_RE = /[&<>"]/g
+
 export function escapeHtml(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
+  if (!HTML_ESCAPE_TEST_RE.test(value)) {
+    return value
+  }
+
+  return value.replaceAll(HTML_ESCAPE_RE, (ch) => {
+    switch (ch) {
+      case '&': {
+        return '&amp;'
+      }
+      case '<': {
+        return '&lt;'
+      }
+      case '>': {
+        return '&gt;'
+      }
+      default: {
+        return '&quot;'
+      }
+    }
+  })
 }
 
+const SLUG_TEST_RE = /[^A-Za-z0-9_-]/
+const SLUG_RE = /[^A-Za-z0-9_-]+/g
+
 function slug(value: string): string {
-  return value.replaceAll(/[^A-Za-z0-9_-]+/g, '-')
+  if (!SLUG_TEST_RE.test(value)) {
+    return value
+  }
+
+  return value.replaceAll(SLUG_RE, '-')
 }
 
 /** The `components` token layer must not collide with the Components view. */
@@ -43,8 +68,10 @@ export function layerKey(layer: keyof typeof LAYER_TITLES) {
   return layer === 'components' ? 'layer-components' : layer
 }
 
+const SAFE_TOKEN_ID_RE = /^[A-Za-z0-9_.-]+$/
+
 function tokenId(path: string) {
-  return `t-${encodeURIComponent(path)}`
+  return SAFE_TOKEN_ID_RE.test(path) ? `t-${path}` : `t-${encodeURIComponent(path)}`
 }
 
 export function groupId(layer: string, path: string) {
@@ -115,8 +142,9 @@ function annotationsHtml(token: DocToken): string {
   }
 
   if (token.alias) {
+    const aliasId = tokenId(token.alias)
     parts.push(
-      `<a class="alias" href="#${escapeHtml(tokenId(token.alias))}" data-goto="${escapeHtml(tokenId(token.alias))}">→ ${escapeHtml(token.alias)}</a>`,
+      `<a class="alias" href="#${aliasId}" data-goto="${aliasId}">→ ${escapeHtml(token.alias)}</a>`,
     )
   }
 
@@ -137,17 +165,24 @@ const COPY_ICONS = `<svg class="ico-copy" viewBox="0 0 16 16" aria-hidden="true"
 
 function nameHtml(token: DocToken): string {
   const capsule = token.deprecated ? `<span class="capsule">Deprecated</span>` : ''
+  const escapedPath = escapeHtml(token.path)
 
-  return `<button type="button" class="copy-btn" data-copy-token title="Copy token name" aria-label="Copy token name ${escapeHtml(token.path)}"><code class="tname${token.deprecated ? ' is-deprecated' : ''}">${escapeHtml(token.path)}</code><span class="copy-ico" aria-hidden="true">${COPY_ICONS}</span></button><span class="pill">${escapeHtml(token.type)}</span>${capsule}`
+  return `<button type="button" class="copy-btn" data-copy-token title="Copy token name" aria-label="Copy token name ${escapedPath}"><code class="tname${token.deprecated ? ' is-deprecated' : ''}">${escapedPath}</code><span class="copy-ico" aria-hidden="true">${COPY_ICONS}</span></button><span class="pill">${token.type}</span>${capsule}`
 }
 
 function valueHtml(token: DocToken): string {
   // The default is the element's text; only theme overrides need to travel as data.
-  const { default: defaultValue = '', ...overrides } = token.values
-  const data =
-    Object.keys(overrides).length > 0
-      ? ` data-values="${escapeHtml(JSON.stringify(overrides))}"`
-      : ''
+  const values = token.values
+  const defaultValue = values.default ?? ''
+  let overrides: Record<string, string> | undefined
+
+  for (const key in values) {
+    if (key !== 'default') {
+      ;(overrides ??= {})[key] = values[key]
+    }
+  }
+
+  const data = overrides ? ` data-values="${escapeHtml(JSON.stringify(overrides))}"` : ''
 
   return `<button type="button" class="val-wrap copy-btn" data-copy-token title="Copy value" aria-label="Copy value"><span class="dot" title="Overridden by the selected theme"></span><code class="val"${data}>${escapeHtml(defaultValue)}</code><span class="copy-ico" aria-hidden="true">${COPY_ICONS}</span></button>`
 }
@@ -160,17 +195,19 @@ function searchAttrs(
   meta: string,
   swatch?: string,
 ): string {
-  const attrs = {
-    'data-search': [name, ...haystack].filter(Boolean).join(' '),
-    'data-kind': kind,
-    'data-name': name,
-    'data-meta': meta,
-    ...(swatch ? { 'data-swatch': swatch } : {}),
+  let search = name
+
+  for (let i = 0; i < haystack.length; i++) {
+    const item = haystack[i]
+
+    if (item) {
+      search = search ? `${search} ${item}` : item
+    }
   }
 
-  return Object.entries(attrs)
-    .map(([key, value]) => `${key}="${escapeHtml(value)}"`)
-    .join(' ')
+  const base = `data-search="${escapeHtml(search)}" data-kind="${kind}" data-name="${escapeHtml(name)}" data-meta="${escapeHtml(meta)}"`
+
+  return swatch ? `${base} data-swatch="${escapeHtml(swatch)}"` : base
 }
 
 function tokenSearchAttrs(token: DocToken): string {
@@ -186,7 +223,7 @@ function tokenSearchAttrs(token: DocToken): string {
 }
 
 function cardHtml(token: DocToken): string {
-  return `<div class="card" id="${escapeHtml(tokenId(token.path))}" ${tokenSearchAttrs(token)}>
+  return `<div class="card" id="${tokenId(token.path)}" ${tokenSearchAttrs(token)}>
   <div class="swatch">${previewHtml(token)}</div>
   <div class="card-body">
     <div class="name">${nameHtml(token)}</div>
@@ -197,7 +234,7 @@ function cardHtml(token: DocToken): string {
 }
 
 function rowHtml(token: DocToken): string {
-  return `<div class="row" id="${escapeHtml(tokenId(token.path))}" ${tokenSearchAttrs(token)}>
+  return `<div class="row" id="${tokenId(token.path)}" ${tokenSearchAttrs(token)}>
   <div class="row-main">
     <div class="name">${nameHtml(token)}</div>
     ${annotationsHtml(token)}

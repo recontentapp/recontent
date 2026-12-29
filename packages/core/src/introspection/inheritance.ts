@@ -1,15 +1,16 @@
 import path from 'node:path'
 
-import ts from 'typescript'
+import type TS from 'typescript'
 
 import { compareCodepoints } from '../patterns/spec/model.js'
+import { ts } from '../ts-lazy.js'
 import { Analysis, resolveAlias } from './analysis.js'
 import { InheritedProps } from './model.js'
 import { declarationOf, isExternal, literalValues, packageOf } from './type-text.js'
 
-type Origin = InheritedProps & { symbol?: ts.Symbol }
+type Origin = InheritedProps & { symbol?: TS.Symbol }
 
-function enclosingTypeDeclaration(node: ts.Node): ts.Declaration | undefined {
+function enclosingTypeDeclaration(node: TS.Node): TS.Declaration | undefined {
   for (let current = node.parent; current; current = current.parent) {
     if (
       ts.isInterfaceDeclaration(current) ||
@@ -24,11 +25,11 @@ function enclosingTypeDeclaration(node: ts.Node): ts.Declaration | undefined {
 }
 
 function ancestorsOf(
-  checker: ts.TypeChecker,
-  symbol: ts.Symbol,
-  cache?: Map<ts.Symbol, Set<ts.Symbol>>,
-  visiting = new Set<ts.Symbol>(),
-): Set<ts.Symbol> {
+  checker: TS.TypeChecker,
+  symbol: TS.Symbol,
+  cache?: Map<TS.Symbol, Set<TS.Symbol>>,
+  visiting = new Set<TS.Symbol>(),
+): Set<TS.Symbol> {
   const cached = cache?.get(symbol)
 
   if (cached) {
@@ -40,7 +41,7 @@ function ancestorsOf(
   }
 
   visiting.add(symbol)
-  const result = new Set<ts.Symbol>()
+  const result = new Set<TS.Symbol>()
   const declared = checker.getDeclaredTypeOfSymbol(symbol)
 
   if (declared.isClassOrInterface()) {
@@ -75,7 +76,7 @@ function compareOrigins(a: Pick<Origin, 'name' | 'package'>, b: Pick<Origin, 'na
  * an interface's bases into the most derived one present: `onClick` is
  * declared on `DOMAttributes` but reported under `ButtonHTMLAttributes`.
  */
-export function groupInherited(analysis: Analysis, symbols: ts.Symbol[]): InheritedProps[] {
+export function groupInherited(analysis: Analysis, symbols: TS.Symbol[]): InheritedProps[] {
   const { checker } = analysis
   const origins = new Map<string, Origin>()
 
@@ -89,7 +90,7 @@ export function groupInherited(analysis: Analysis, symbols: ts.Symbol[]): Inheri
     const file = declaration.getSourceFile()
     const owner = enclosingTypeDeclaration(declaration)
     const ownerName =
-      owner && 'name' in owner ? (owner.name as ts.Identifier | undefined) : undefined
+      owner && 'name' in owner ? (owner.name as TS.Identifier | undefined) : undefined
     const name =
       ownerName?.text ?? path.basename(file.fileName).replace(/\.d\.[cm]?ts$|\.[cm]?tsx?$/, '')
     const pkg = packageOf(file.fileName)
@@ -109,13 +110,13 @@ export function groupInherited(analysis: Analysis, symbols: ts.Symbol[]): Inheri
   }
 
   const all = [...origins.values()].toSorted(compareOrigins)
-  const ancestors = new Map<Origin, Set<ts.Symbol>>()
-  const strictAncestorSymbols = new Set<ts.Symbol>()
+  const ancestors = new Map<Origin, Set<TS.Symbol>>()
+  const strictAncestorSymbols = new Set<TS.Symbol>()
 
   for (const origin of all) {
     const set = origin.symbol
       ? ancestorsOf(checker, origin.symbol, analysis.ancestorsCache)
-      : new Set<ts.Symbol>()
+      : new Set<TS.Symbol>()
     ancestors.set(origin, set)
 
     for (const ancestorSym of set) {
@@ -136,7 +137,7 @@ export function groupInherited(analysis: Analysis, symbols: ts.Symbol[]): Inheri
     }
   }
 
-  const rootByAncestor = new Map<ts.Symbol, Origin>()
+  const rootByAncestor = new Map<TS.Symbol, Origin>()
 
   for (const root of roots) {
     for (const ancestorSym of ancestors.get(root)!) {
@@ -183,7 +184,7 @@ const TRANSPARENT = new Set([
  * the project never named. Only the project's own declarations are walked, and
  * the library types whose keys are not picked are not entered.
  */
-function pickedKeysForType(analysis: Analysis, rootType: ts.Type): Set<string> {
+function pickedKeysForType(analysis: Analysis, rootType: TS.Type): Set<string> {
   const cached = analysis.pickedKeysCache?.get(rootType)
 
   if (cached !== undefined) {
@@ -194,14 +195,14 @@ function pickedKeysForType(analysis: Analysis, rootType: ts.Type): Set<string> {
   const keys = new Set<string>()
   const seen = new Set<unknown>()
 
-  function isLibrary(symbol: ts.Symbol) {
+  function isLibrary(symbol: TS.Symbol) {
     return (
       !symbol.declarations?.length ||
       symbol.declarations.every((declaration) => isExternal(analysis, declaration.getSourceFile()))
     )
   }
 
-  function addKeys(type: ts.Type) {
+  function addKeys(type: TS.Type) {
     for (const value of literalValues(checker, type, analysis.literalValuesCache) ?? []) {
       if (typeof value === 'string') {
         keys.add(value)
@@ -210,7 +211,7 @@ function pickedKeysForType(analysis: Analysis, rootType: ts.Type): Set<string> {
   }
 
   /** The heritage clauses of a project interface or class, and the type of a project alias. */
-  function fromDeclarations(symbol: ts.Symbol) {
+  function fromDeclarations(symbol: TS.Symbol) {
     for (const declaration of symbol.declarations ?? []) {
       if (ts.isTypeAliasDeclaration(declaration)) {
         fromNode(declaration.type)
@@ -222,7 +223,7 @@ function pickedKeysForType(analysis: Analysis, rootType: ts.Type): Set<string> {
     }
   }
 
-  function fromNode(node: ts.Node): void {
+  function fromNode(node: TS.Node): void {
     if (ts.isParenthesizedTypeNode(node)) {
       return fromNode(node.type)
     }
@@ -264,7 +265,7 @@ function pickedKeysForType(analysis: Analysis, rootType: ts.Type): Set<string> {
     }
   }
 
-  function fromType(type: ts.Type): void {
+  function fromType(type: TS.Type): void {
     if (seen.has(type)) {
       return
     }
@@ -296,9 +297,9 @@ function pickedKeysForType(analysis: Analysis, rootType: ts.Type): Set<string> {
 
       if (
         type.flags & ts.TypeFlags.Object &&
-        (type as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference
+        (type as TS.ObjectType).objectFlags & ts.ObjectFlags.Reference
       ) {
-        checker.getTypeArguments(type as ts.TypeReference).forEach(fromType)
+        checker.getTypeArguments(type as TS.TypeReference).forEach(fromType)
       }
     }
   }
@@ -309,7 +310,7 @@ function pickedKeysForType(analysis: Analysis, rootType: ts.Type): Set<string> {
   return keys
 }
 
-export function pickedKeys(analysis: Analysis, propsTypes: Iterable<ts.Type>): Set<string> {
+export function pickedKeys(analysis: Analysis, propsTypes: Iterable<TS.Type>): Set<string> {
   const list = [...propsTypes]
 
   if (list.length === 1) {
@@ -339,20 +340,20 @@ const DEFERRED_POLY_WRAPPERS = new Set([
  */
 export function deferredLibraryInherits(
   analysis: Analysis,
-  propsTypes: Iterable<ts.Type>,
+  propsTypes: Iterable<TS.Type>,
 ): InheritedProps[] {
   const { checker } = analysis
   const found = new Map<string, InheritedProps>()
   const seen = new Set<unknown>()
 
-  function isLibrary(symbol: ts.Symbol): boolean {
+  function isLibrary(symbol: TS.Symbol): boolean {
     return (
       !symbol.declarations?.length ||
       symbol.declarations.every((declaration) => isExternal(analysis, declaration.getSourceFile()))
     )
   }
 
-  function fromDeclarations(symbol: ts.Symbol): void {
+  function fromDeclarations(symbol: TS.Symbol): void {
     for (const declaration of symbol.declarations ?? []) {
       if (ts.isTypeAliasDeclaration(declaration)) {
         fromNode(declaration.type)
@@ -364,7 +365,7 @@ export function deferredLibraryInherits(
     }
   }
 
-  function fromNode(node: ts.Node): void {
+  function fromNode(node: TS.Node): void {
     if (ts.isParenthesizedTypeNode(node)) {
       return fromNode(node.type)
     }
@@ -418,7 +419,7 @@ export function deferredLibraryInherits(
     }
   }
 
-  function fromType(type: ts.Type): void {
+  function fromType(type: TS.Type): void {
     if (seen.has(type)) {
       return
     }

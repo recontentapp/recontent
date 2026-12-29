@@ -1,8 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import ts from 'typescript'
+import type TS from 'typescript'
 
+import { findFileUpward, loadTs, ts } from '../ts-lazy.js'
 import {
   ImportPathConfig,
   IntrospectionConfigInput,
@@ -11,7 +12,7 @@ import {
 } from './model.js'
 import { createScopedParseConfigHost } from './tsconfig-match.js'
 
-function formatDiagnostic(diagnostic: ts.Diagnostic): string {
+function formatDiagnostic(diagnostic: TS.Diagnostic): string {
   return ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')
 }
 
@@ -62,7 +63,7 @@ export function resolveInputs(
   const firstEntry = entries[0].entry
   const tsconfigPath = config.tsconfig
     ? path.resolve(root, config.tsconfig)
-    : ts.findConfigFile(path.dirname(firstEntry), ts.sys.fileExists, 'tsconfig.json')
+    : findFileUpward(path.dirname(firstEntry), 'tsconfig.json')
 
   if (!tsconfigPath || !fs.existsSync(tsconfigPath)) {
     throw new Error(
@@ -81,9 +82,9 @@ export function resolveInputs(
  * TypeScript treat each one as changed and defeats `oldProgram`; handing back
  * the same object for an unchanged file is what lets a watch rebuild reuse it.
  */
-const sourceFiles = new Map<string, { mtimeMs: number; size: number; file: ts.SourceFile }>()
+const sourceFiles = new Map<string, { mtimeMs: number; size: number; file: TS.SourceFile }>()
 
-function createCachingHost(options: ts.CompilerOptions): ts.CompilerHost {
+function createCachingHost(options: TS.CompilerOptions): TS.CompilerHost {
   const host = ts.createCompilerHost(options)
   const getSourceFile = host.getSourceFile.bind(host)
   const origFileExists = host.fileExists.bind(host)
@@ -192,8 +193,9 @@ function createCachingHost(options: ts.CompilerOptions): ts.CompilerHost {
 export function createIntrospectionProgram(options: {
   entries: readonly string[]
   tsconfigPath: string
-  oldProgram?: ts.Program
-}): { program: ts.Program; configFiles: string[] } {
+  oldProgram?: TS.Program
+}): { program: TS.Program; configFiles: string[] } {
+  loadTs()
   const { entries, tsconfigPath } = options
   const ambientDtsFiles = new Set<string>()
   const source = ts.readJsonConfigFile(tsconfigPath, ts.sys.readFile)
@@ -237,7 +239,7 @@ export function createIntrospectionProgram(options: {
     }
   }
 
-  const compilerOptions: ts.CompilerOptions = {
+  const compilerOptions: TS.CompilerOptions = {
     ...parsed.options,
     jsx: parsed.options.jsx ?? ts.JsxEmit.ReactJSX,
     allowJs: true,

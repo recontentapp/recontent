@@ -243,6 +243,7 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
     notes,
     dsIdentity,
     affectedSeeds,
+    precomputedGit,
     anySeedInBaseline,
     isSeedRelevantCached,
     introspectionMs,
@@ -386,6 +387,7 @@ export async function runCheck(options: CheckOptions & { version?: string }): Pr
     importEdgeCache = loadImportEdgeCache(anchorRoot, {
       ...(anchorGitRoot ? { gitRoot: anchorGitRoot } : {}),
       allowGitFastPath: !hasNegatedIgnorePatterns,
+      ...(precomputedGit ? { precomputedGit } : {}),
     })
     cacheMs = Date.now() - cacheLoadStart
   }

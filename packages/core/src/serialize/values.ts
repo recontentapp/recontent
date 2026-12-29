@@ -407,14 +407,57 @@ export function serializeValueCss<T extends TokenType>(
   }
 }
 
+const UNSAFE_CSS_IDENT_TEST_RE = /[^A-Za-z0-9_-]/
+const UNSAFE_CSS_IDENT_RE = /[^A-Za-z0-9_-]/g
+
 function escapeCssIdentSegment(segment: string): string {
-  return segment.replaceAll(/[^A-Za-z0-9_-]/g, (ch) => `\\${ch}`)
+  if (!UNSAFE_CSS_IDENT_TEST_RE.test(segment)) {
+    return segment
+  }
+
+  return segment.replaceAll(UNSAFE_CSS_IDENT_RE, (ch) => `\\${ch}`)
+}
+
+type CachedCssPath = { segments: readonly string[]; escaped: string }
+
+const cssPathCache = new WeakMap<readonly string[], CachedCssPath>()
+
+function samePathSegments(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) {
+    return false
+  }
+
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) {
+      return false
+    }
+  }
+
+  return true
 }
 
 export function cssVarName(path: string[], prefix?: string): string {
-  const escaped = path.map(escapeCssIdentSegment)
+  const cached = cssPathCache.get(path)
+  let escaped: string
 
-  return `--${prefix ? `${prefix}-` : ''}${escaped.join('-')}`
+  if (cached && samePathSegments(cached.segments, path)) {
+    escaped = cached.escaped
+  } else {
+    let result = ''
+
+    for (let i = 0; i < path.length; i++) {
+      if (i > 0) {
+        result += '-'
+      }
+
+      result += escapeCssIdentSegment(path[i])
+    }
+
+    escaped = result
+    cssPathCache.set(path, { segments: [...path], escaped })
+  }
+
+  return prefix ? `--${prefix}-${escaped}` : `--${escaped}`
 }
 
 function dtcgAliasReference(path: string[]): string {

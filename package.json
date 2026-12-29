@@ -10,6 +10,11 @@
     "format": "oxfmt .",
     "format:check": "oxfmt --check .",
     "oxcruise": "oxcruise",
+    "bench": "node tasks/benchmark/run.mjs",
+    "bench:micro": "node tasks/benchmark/micro.mjs",
+    "bench:check": "node tasks/benchmark/check.mjs",
+    "bench:build": "node tasks/benchmark/build.mjs",
+    "bench:compare": "node tasks/benchmark/compare.mjs",
     "prepare": "lefthook install"
   },
   "devDependencies": {

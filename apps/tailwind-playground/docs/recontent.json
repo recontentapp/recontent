@@ -2058,6 +2058,7 @@
       "inherits": [],
       "references": [],
       "import": "import { Accordion } from \"@/ui\"",
+      "category": "Data display",
       "links": [
         "Accordion"
       ]
@@ -2944,7 +2945,8 @@
       ],
       "inherits": [],
       "references": [],
-      "import": "import { ContextMenu } from \"@/ui\""
+      "import": "import { ContextMenu } from \"@/ui\"",
+      "category": "Overlays"
     },
     {
       "name": "ContextMenu.Group",
@@ -2968,7 +2970,8 @@
       ],
       "inherits": [],
       "references": [],
-      "import": "import { ContextMenu } from \"@/ui\""
+      "import": "import { ContextMenu } from \"@/ui\"",
+      "category": "Overlays"
     },
     {
       "name": "ContextMenu.Item",
@@ -3061,7 +3064,8 @@
       "references": [
         "IconName"
       ],
-      "import": "import { ContextMenu } from \"@/ui\""
+      "import": "import { ContextMenu } from \"@/ui\"",
+      "category": "Overlays"
     },
     {
       "name": "ContextMenu.Separator",
@@ -3071,7 +3075,8 @@
       "props": [],
       "inherits": [],
       "references": [],
-      "import": "import { ContextMenu } from \"@/ui\""
+      "import": "import { ContextMenu } from \"@/ui\"",
+      "category": "Overlays"
     },
     {
       "name": "Dialog",
@@ -3188,6 +3193,7 @@
       "inherits": [],
       "references": [],
       "import": "import { Dialog } from \"@/ui\"",
+      "category": "Overlays",
       "links": [
         "Dialog",
         "Sheet"
@@ -3292,7 +3298,8 @@
       ],
       "inherits": [],
       "references": [],
-      "import": "import { DropdownMenu } from \"@/ui\""
+      "import": "import { DropdownMenu } from \"@/ui\"",
+      "category": "Overlays"
     },
     {
       "name": "DropdownMenu.Group",
@@ -3316,7 +3323,8 @@
       ],
       "inherits": [],
       "references": [],
-      "import": "import { DropdownMenu } from \"@/ui\""
+      "import": "import { DropdownMenu } from \"@/ui\"",
+      "category": "Overlays"
     },
     {
       "name": "DropdownMenu.Item",
@@ -3409,7 +3417,8 @@
       "references": [
         "IconName"
       ],
-      "import": "import { DropdownMenu } from \"@/ui\""
+      "import": "import { DropdownMenu } from \"@/ui\"",
+      "category": "Overlays"
     },
     {
       "name": "DropdownMenu.Separator",
@@ -3419,7 +3428,8 @@
       "props": [],
       "inherits": [],
       "references": [],
-      "import": "import { DropdownMenu } from \"@/ui\""
+      "import": "import { DropdownMenu } from \"@/ui\"",
+      "category": "Overlays"
     },
     {
       "name": "Empty",
@@ -4562,6 +4572,7 @@
       "inherits": [],
       "references": [],
       "import": "import { Sheet } from \"@/ui\"",
+      "category": "Overlays",
       "links": [
         "Dialog",
         "Sheet"

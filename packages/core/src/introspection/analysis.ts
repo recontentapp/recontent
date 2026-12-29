@@ -1,6 +1,7 @@
-import ts from 'typescript'
+import type ts from 'typescript'
 
 import type { Logger } from '../logger.js'
+import { ts as tsLib } from '../ts-lazy.js'
 import type { Documentation, TypeInfo } from './model.js'
 
 export type TypeDeclaration = ts.InterfaceDeclaration | ts.TypeAliasDeclaration | ts.EnumDeclaration
@@ -91,5 +92,5 @@ export type Candidate = {
 }
 
 export function resolveAlias(checker: ts.TypeChecker, symbol: ts.Symbol): ts.Symbol {
-  return symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol
+  return symbol.flags & tsLib.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol
 }

@@ -1,3 +1,5 @@
+import fs from 'node:fs'
+
 import {
   ComponentInfo,
   GuideInfo,
@@ -30,16 +32,29 @@ import { collectDefaultDsExcludes } from '../../utils/ds-excludes.js'
 import { exitWithError, summarizeDiagnostics } from '../../utils/exit.js'
 import { plural } from '../../utils/format.js'
 import { checkOutputFile, displayPath, writeOutputFile } from '../../utils/fs.js'
-import {
-  BuildOptions,
-  BuildOutcome,
-  BuildState,
-  partitionWatchTargets,
-  watchBuild,
-} from './watch.js'
+import type { BuildOptions, BuildOutcome, BuildState } from './watch.js'
+
+function partitionWatchTargets(targets: readonly string[]): {
+  files: string[]
+  dirs: string[]
+} {
+  const files: string[] = []
+  const dirs: string[] = []
+
+  for (const target of targets) {
+    if (fs.statSync(target, { throwIfNoEntry: false })?.isDirectory()) {
+      dirs.push(target)
+    } else {
+      files.push(target)
+    }
+  }
+
+  return { files, dirs }
+}
 
 export async function runBuild(options: BuildOptions): Promise<void> {
   if (options.watch) {
+    const { watchBuild } = await import('./watch.js')
     await watchBuild(options, executeBuild)
 
     return

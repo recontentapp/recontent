@@ -1,6 +1,6 @@
 import path from 'node:path'
 
-import ts from 'typescript'
+import type ts from 'typescript'
 
 import { loadConfig, resolveConfigPath } from './config/load.js'
 import { Config } from './config/types.js'
@@ -15,6 +15,7 @@ import { type ResolvedPatterns } from './patterns/spec/model.js'
 import { resolvePatterns } from './patterns/spec/validate.js'
 import { readSnapshot } from './snapshot/read.js'
 import { Introspected, Snapshot } from './snapshot/types.js'
+import { getTsVersion } from './ts-lazy.js'
 
 export type Project = {
   config: Config
@@ -85,7 +86,7 @@ export async function loadIntrospection(
     options.cache &&
     JSON.stringify({
       recontent: options.cache.version,
-      typescript: ts.version,
+      typescript: getTsVersion(),
       config: introspection,
       entries: entryPaths,
       tsconfigPath,
@@ -131,7 +132,7 @@ export async function loadIntrospection(
     options.checkOnly && options.cache
       ? JSON.stringify({
           recontent: options.cache.version,
-          typescript: ts.version,
+          typescript: getTsVersion(),
           config: introspection,
           entries: entryPaths,
           tsconfigPath,

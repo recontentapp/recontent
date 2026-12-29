@@ -140,7 +140,11 @@
       }
     },
     {
-      "files": ["packages/recontent/src/cli/**", "packages/core/src/logger.ts"],
+      "files": [
+        "packages/recontent/src/cli/**",
+        "packages/core/src/logger.ts",
+        "tasks/benchmark/**"
+      ],
       "rules": {
         "eslint/no-console": "off"
       }
@@ -307,7 +311,8 @@
     "**/*.gen.tsx",
     "**/*.gen.css.ts",
     "**/generated/**",
-    "packages/recontent/fixtures/**"
+    "packages/recontent/fixtures/**",
+    "tasks/benchmark/.cache/**"
   ],
   "jsPlugins": ["./tools/oxlint-plugin.mjs"]
 }

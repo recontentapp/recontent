@@ -1,11 +1,18 @@
 import path from 'node:path'
 
-import ts from 'typescript'
+import type TS from 'typescript'
 
+import { ts } from '../ts-lazy.js'
 import { Analysis } from './analysis.js'
 import { TypeParameterInfo } from './model.js'
 
-export const printer = ts.createPrinter({ removeComments: true })
+let cachedPrinter: TS.Printer | undefined
+
+export function getPrinter(): TS.Printer {
+  cachedPrinter ??= ts.createPrinter({ removeComments: true })
+
+  return cachedPrinter
+}
 
 export function oneLine(text: string): string {
   return text.replaceAll(/\s+/g, ' ').trim()
@@ -37,7 +44,7 @@ function lookupPackage(fileName: string): string | undefined {
   return first?.startsWith('@') && second ? `${first}/${second}` : first
 }
 
-export function isExternal(analysis: Analysis, file: ts.SourceFile): boolean {
+export function isExternal(analysis: Analysis, file: TS.SourceFile): boolean {
   const cached = analysis.externalFileCache?.get(file)
 
   if (cached !== undefined) {
@@ -54,7 +61,7 @@ export function isExternal(analysis: Analysis, file: ts.SourceFile): boolean {
   return result
 }
 
-export function declarationOf(symbol: ts.Symbol): ts.Declaration | undefined {
+export function declarationOf(symbol: TS.Symbol): TS.Declaration | undefined {
   return symbol.valueDeclaration ?? symbol.declarations?.[0]
 }
 
@@ -126,7 +133,7 @@ function stripUndefinedText(text: string): string {
 }
 
 /** Strips only `undefined` from a type (preserving `| null`). */
-function stripUndefined(_checker: ts.TypeChecker, type: ts.Type): ts.Type {
+function stripUndefined(_checker: TS.TypeChecker, type: TS.Type): TS.Type {
   if (!type.isUnion()) {
     return type
   }
@@ -144,9 +151,9 @@ function stripUndefined(_checker: ts.TypeChecker, type: ts.Type): ts.Type {
   return type
 }
 
-const typeParamRefsCache = new WeakMap<ts.TypeChecker, WeakMap<ts.TypeNode, ReadonlySet<string>>>()
+const typeParamRefsCache = new WeakMap<TS.TypeChecker, WeakMap<TS.TypeNode, ReadonlySet<string>>>()
 
-function referencedTypeParams(checker: ts.TypeChecker, node: ts.TypeNode): ReadonlySet<string> {
+function referencedTypeParams(checker: TS.TypeChecker, node: TS.TypeNode): ReadonlySet<string> {
   let byNode = typeParamRefsCache.get(checker)
 
   if (!byNode) {
@@ -161,7 +168,7 @@ function referencedTypeParams(checker: ts.TypeChecker, node: ts.TypeNode): Reado
   }
 
   const params = new Set<string>()
-  function visit(n: ts.Node): void {
+  function visit(n: TS.Node): void {
     if (ts.isTypeReferenceNode(n) && ts.isIdentifier(n.typeName)) {
       const sym = checker.getSymbolAtLocation(n.typeName)
 
@@ -180,10 +187,10 @@ function referencedTypeParams(checker: ts.TypeChecker, node: ts.TypeNode): Reado
 }
 
 function collectPresentTypeParams(
-  checker: ts.TypeChecker,
-  t: ts.Type,
+  checker: TS.TypeChecker,
+  t: TS.Type,
   present: Set<string>,
-  seen = new Set<ts.Type>(),
+  seen = new Set<TS.Type>(),
 ): void {
   if (seen.has(t)) {
     return
@@ -214,20 +221,20 @@ function collectPresentTypeParams(
   }
 
   if (t.flags & ts.TypeFlags.Index) {
-    collectPresentTypeParams(checker, (t as ts.IndexType).type, present, seen)
+    collectPresentTypeParams(checker, (t as TS.IndexType).type, present, seen)
   }
 
   if (t.flags & ts.TypeFlags.IndexedAccess) {
-    const indexed = t as ts.IndexedAccessType
+    const indexed = t as TS.IndexedAccessType
     collectPresentTypeParams(checker, indexed.objectType, present, seen)
     collectPresentTypeParams(checker, indexed.indexType, present, seen)
   }
 
   if (t.flags & ts.TypeFlags.Object) {
-    const objectFlags = (t as ts.ObjectType).objectFlags
+    const objectFlags = (t as TS.ObjectType).objectFlags
 
     if (objectFlags & ts.ObjectFlags.Reference) {
-      for (const a of checker.getTypeArguments(t as ts.TypeReference)) {
+      for (const a of checker.getTypeArguments(t as TS.TypeReference)) {
         collectPresentTypeParams(checker, a, present, seen)
       }
     }
@@ -253,9 +260,9 @@ function collectPresentTypeParams(
 
 /** True when `node` references any type parameter that has been instantiated away in `instantiated`. */
 export function hasInstantiatedTypeParam(
-  checker: ts.TypeChecker,
-  node: ts.TypeNode,
-  instantiated: ts.Type,
+  checker: TS.TypeChecker,
+  node: TS.TypeNode,
+  instantiated: TS.Type,
 ): boolean {
   const referenced = referencedTypeParams(checker, node)
 
@@ -276,7 +283,7 @@ export function hasInstantiatedTypeParam(
 }
 
 /** The type as written on the property, not a method's return type. */
-export function declaredTypeNode(symbol: ts.Symbol): ts.TypeNode | undefined {
+export function declaredTypeNode(symbol: TS.Symbol): TS.TypeNode | undefined {
   const declaration = declarationOf(symbol)
 
   return declaration &&
@@ -288,11 +295,11 @@ export function declaredTypeNode(symbol: ts.Symbol): ts.TypeNode | undefined {
 }
 
 export function typeText(
-  checker: ts.TypeChecker,
-  symbol: ts.Symbol,
-  propType: ts.Type,
+  checker: TS.TypeChecker,
+  symbol: TS.Symbol,
+  propType: TS.Type,
   optional: boolean,
-  location: ts.Node,
+  location: TS.Node,
   precomputedInstantiated?: boolean,
 ): string {
   const declaration = declarationOf(symbol)
@@ -303,7 +310,7 @@ export function typeText(
       : true
   const text =
     node && !instantiated
-      ? oneLine(printer.printNode(ts.EmitHint.Unspecified, node, node.getSourceFile()))
+      ? oneLine(getPrinter().printNode(ts.EmitHint.Unspecified, node, node.getSourceFile()))
       : checker.typeToString(
           optional ? stripUndefined(checker, propType) : propType,
           declaration ?? location,
@@ -314,7 +321,7 @@ export function typeText(
   return optional ? stripUndefinedText(text) : text
 }
 
-function containsIndexedAccess(node: ts.Node): boolean {
+function containsIndexedAccess(node: TS.Node): boolean {
   return ts.isIndexedAccessTypeNode(node) || !!ts.forEachChild(node, containsIndexedAccess)
 }
 
@@ -328,8 +335,8 @@ function containsIndexedAccess(node: ts.Node): boolean {
  */
 export function resolvedText(
   analysis: Analysis,
-  symbol: ts.Symbol,
-  type: ts.Type,
+  symbol: TS.Symbol,
+  type: TS.Type,
   declared: string,
 ): string | undefined {
   const { checker } = analysis
@@ -363,9 +370,9 @@ export function resolvedText(
 }
 
 export function typeParametersOf(
-  checker: ts.TypeChecker,
-  signature: ts.Signature,
-  location: ts.Node,
+  checker: TS.TypeChecker,
+  signature: TS.Signature,
+  location: TS.Node,
 ): TypeParameterInfo[] | undefined {
   const parameters = signature.getTypeParameters()
 
@@ -373,7 +380,7 @@ export function typeParametersOf(
     return undefined
   }
 
-  function render(type: ts.Type) {
+  function render(type: TS.Type) {
     return checker.typeToString(type, location, ts.TypeFormatFlags.NoTruncation)
   }
 
@@ -405,9 +412,9 @@ export function typeParametersOf(
 }
 
 export function literalValues(
-  checker: ts.TypeChecker,
-  type: ts.Type,
-  cache?: Map<ts.Type, (string | number | boolean)[] | undefined>,
+  checker: TS.TypeChecker,
+  type: TS.Type,
+  cache?: Map<TS.Type, (string | number | boolean)[] | undefined>,
 ): (string | number | boolean)[] | undefined {
   if (cache?.has(type)) {
     return cache.get(type)
@@ -463,7 +470,7 @@ export function inSourceOrder(values: (string | number | boolean)[], text: strin
     .map(({ value }) => value)
 }
 
-export function aliasText(checker: ts.TypeChecker, type: ts.Type): string {
+export function aliasText(checker: TS.TypeChecker, type: TS.Type): string {
   const alias = type.aliasSymbol ?? checker.getNonNullableType(type).aliasSymbol
   const declaration = alias?.declarations?.[0]
 

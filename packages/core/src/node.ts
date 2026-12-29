@@ -25,6 +25,7 @@ export {
   type BaselineFile,
 } from './patterns/baseline.js'
 export {
+  collectRuntimeModuleSpecifiers,
   extractCompositionFromFiles,
   isBarrelModuleSource,
   type ExtractCompositionTreeOptions,

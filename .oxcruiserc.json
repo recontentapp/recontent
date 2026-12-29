@@ -4,7 +4,8 @@
     "**/.vocs/**",
     "**/*.gen.ts",
     "**/generated/**",
-    "packages/recontent/fixtures/**"
+    "packages/recontent/fixtures/**",
+    "tasks/benchmark/.cache/**"
   ],
   "doNotFollow": ["packages/*/dist/**"],
   "categories": {
@@ -36,7 +37,13 @@
       "apps/docs/src/playground/engine/playground.worker.ts",
       "apps/docs/src/snippets/*.config.ts",
       "apps/docs/**/*.test.mjs",
-      "tools/oxlint-plugin.mjs"
+      "tools/oxlint-plugin.mjs",
+      "tasks/benchmark/run.mjs",
+      "tasks/benchmark/micro.mjs",
+      "tasks/benchmark/check.mjs",
+      "tasks/benchmark/build.mjs",
+      "tasks/benchmark/compare.mjs",
+      "tasks/benchmark/generate.mjs"
     ]
   },
   "forbid": [

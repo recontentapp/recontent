@@ -13,6 +13,7 @@ import {
   PluginDiagnostic,
   RecontentPlugin,
   sortPlugins,
+  withSnapshotBuildCache,
 } from '@recontentapp/core'
 
 import {
@@ -245,51 +246,53 @@ export async function runPlugins(
   // Keyed by position, not name: two instances of the same plugin must not share a path either.
   const owners = new Map<string, number>()
 
-  for (const [index, plugin] of plugins.entries()) {
-    if (!plugin.generate) {
-      continue
+  await withSnapshotBuildCache(annotations, config.registry, config.themes, async () => {
+    for (const [index, plugin] of plugins.entries()) {
+      if (!plugin.generate) {
+        continue
+      }
+
+      const pluginFiles = await callHook(plugin, 'generate', () =>
+        plugin.generate!(contextFor(plugin)),
+      )
+
+      for (const file of pluginFiles) {
+        const normalized = posixNormalize(file.path)
+
+        if (file.path.trim() === '' || normalized === '' || normalized === '.') {
+          throw new Error(
+            `Plugin "${plugin.name}" emitted an invalid empty file path: "${file.path}".`,
+          )
+        }
+
+        const resolved = posixResolve(options.root, normalized)
+        const relToRoot = posixRelative(options.root, resolved)
+
+        if (relToRoot === '..' || relToRoot.startsWith('../') || posixIsAbsolute(relToRoot)) {
+          throw new Error(
+            `Plugin "${plugin.name}" attempted to emit a file outside project root: "${file.path}".`,
+          )
+        }
+
+        // Resolved against the root so an absolute path inside it collides with its relative twin.
+        // Lowercased because macOS and Windows file systems are case-insensitive.
+        const key = resolved.toLowerCase()
+        const ownerIndex = owners.get(key)
+
+        if (ownerIndex !== undefined) {
+          const owner = plugins[ownerIndex]
+          throw new Error(
+            ownerIndex === index
+              ? `File path collision at "${normalized}": plugin "${plugin.name}" emitted this file twice.`
+              : `File path collision at "${normalized}": both plugin "${owner.name}" and plugin "${plugin.name}" emitted this file.`,
+          )
+        }
+
+        owners.set(key, index)
+        files.push(Object.freeze({ ...file, path: normalized }))
+      }
     }
-
-    const pluginFiles = await callHook(plugin, 'generate', () =>
-      plugin.generate!(contextFor(plugin)),
-    )
-
-    for (const file of pluginFiles) {
-      const normalized = posixNormalize(file.path)
-
-      if (file.path.trim() === '' || normalized === '' || normalized === '.') {
-        throw new Error(
-          `Plugin "${plugin.name}" emitted an invalid empty file path: "${file.path}".`,
-        )
-      }
-
-      const resolved = posixResolve(options.root, normalized)
-      const relToRoot = posixRelative(options.root, resolved)
-
-      if (relToRoot === '..' || relToRoot.startsWith('../') || posixIsAbsolute(relToRoot)) {
-        throw new Error(
-          `Plugin "${plugin.name}" attempted to emit a file outside project root: "${file.path}".`,
-        )
-      }
-
-      // Resolved against the root so an absolute path inside it collides with its relative twin.
-      // Lowercased because macOS and Windows file systems are case-insensitive.
-      const key = resolved.toLowerCase()
-      const ownerIndex = owners.get(key)
-
-      if (ownerIndex !== undefined) {
-        const owner = plugins[ownerIndex]
-        throw new Error(
-          ownerIndex === index
-            ? `File path collision at "${normalized}": plugin "${plugin.name}" emitted this file twice.`
-            : `File path collision at "${normalized}": both plugin "${owner.name}" and plugin "${plugin.name}" emitted this file.`,
-        )
-      }
-
-      owners.set(key, index)
-      files.push(Object.freeze({ ...file, path: normalized }))
-    }
-  }
+  })
 
   const frozenFiles = Object.freeze([...files])
 

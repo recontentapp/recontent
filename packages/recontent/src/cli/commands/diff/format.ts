@@ -28,8 +28,11 @@ import {
   ComponentsDiff,
   EntitiesDiff,
 } from './components.js'
+import { DIFF_SCHEMA_VERSION, DiffFormat, formatDiffError } from './format-shared.js'
 import { countPatternBreakingChanges, PatternChange, PatternsDiff } from './patterns.js'
 import { countTokenBreakingChanges, stableStringify, themeDiffMeta, TokenDiff } from './tokens.js'
+
+export { formatDiffError, type DiffFormat }
 
 type Diff = {
   tokens: TokenDiff
@@ -202,13 +205,6 @@ function diffCompositeMembers(
 function formatChangedLine(path: string, from: string, to: string): string[] {
   return [`# ${path}`, `- ${from}`, `+ ${to}`]
 }
-
-/** Versions the `--format json` documents of `recontent diff`, independently of the snapshot's. */
-const DIFF_SCHEMA_VERSION = '2'
-
-export type DiffFormat = 'markdown' | 'json'
-
-export const DIFF_FORMATS: readonly DiffFormat[] = ['markdown', 'json']
 
 function isImplicitSingleThemeDiff(themes: TokenDiff['themes']): boolean {
   const meta = themeDiffMeta(themes)
@@ -804,12 +800,4 @@ export function formatDiff(
   context: DiffContext = { config: '', rev: 'HEAD' },
 ): string {
   return format === 'json' ? formatDiffJson(diff, context) : formatDiffMarkdown(diff, context.rev)
-}
-
-export function formatDiffError(message: string): string {
-  return JSON.stringify(
-    { schemaVersion: DIFF_SCHEMA_VERSION, kind: 'error', errors: [{ message }] },
-    null,
-    2,
-  )
 }

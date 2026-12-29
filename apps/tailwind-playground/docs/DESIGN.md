@@ -271,6 +271,7 @@ Activate themes at runtime:
 ### Data display
 
 - **Accordion**: Stack of headings that each reveal a section of content.
+- **Accordion.Item**: One collapsible section of an `Accordion`.
 - **Avatar**: Picture of a person, with their initials as a fallback.
 - **Badge**: Short status or count attached to another element.
 - **Collapsible**: Shows and hides one section of content.
@@ -321,26 +322,22 @@ Activate themes at runtime:
 
 - **AlertDialog**: Modal confirmation that the user must answer before going on.
 - **ContextMenu**: Menu opened by right-clicking or long-pressing an area.
-- **Dialog**: Modal window that focuses the user on one task, like editing a record.
-- **DropdownMenu**: List of actions opened from a button.
-- **HoverCard**: Link that previews its destination on hover, like a user profile.
-- **Popover**: Floating panel anchored to its trigger, for a few related controls.
-- **Sheet**: Panel sliding from the edge of the screen, for long forms and details.
-- **Tooltip**: Label shown when hovering or focusing an element.
-
-### Other
-
-- **Accordion.Item**: One collapsible section of an `Accordion`.
 - **ContextMenu.CheckboxItem**: Menu item that toggles a setting, keeping the menu open.
 - **ContextMenu.Group**: Labelled set of related menu items.
 - **ContextMenu.Item**: Action in a menu.
 - **ContextMenu.Separator**: Line between groups of menu items.
+- **Dialog**: Modal window that focuses the user on one task, like editing a record.
 - **Dialog.Close**: Closes the enclosing `Dialog` or `Sheet` when its child is clicked.
+- **DropdownMenu**: List of actions opened from a button.
 - **DropdownMenu.CheckboxItem**: Menu item that toggles a setting, keeping the menu open.
 - **DropdownMenu.Group**: Labelled set of related menu items.
 - **DropdownMenu.Item**: Action in a menu.
 - **DropdownMenu.Separator**: Line between groups of menu items.
+- **HoverCard**: Link that previews its destination on hover, like a user profile.
+- **Popover**: Floating panel anchored to its trigger, for a few related controls.
+- **Sheet**: Panel sliding from the edge of the screen, for long forms and details.
 - **Sheet.Close**: Closes the enclosing `Dialog` or `Sheet` when its child is clicked.
+- **Tooltip**: Label shown when hovering or focusing an element.
 
 Run `recontent inspect components <Name>` for props, usage and examples.
 

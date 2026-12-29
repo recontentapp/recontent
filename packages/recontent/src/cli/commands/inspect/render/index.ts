@@ -1,5 +1,5 @@
 export { renderComponents, renderTypes, sharedDeclarations } from './components.js'
 export { renderGuides, renderPatterns, renderSearch } from './docs.js'
 export { renderOverview } from './overview.js'
-export { FORMATS, renderErrors, type Format, type InspectError } from './shared.js'
+export { renderErrors, type Format, type InspectError } from './shared.js'
 export { renderTokens } from './tokens.js'

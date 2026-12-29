@@ -11,8 +11,8 @@ import { PatternRule, PatternSeverityOverride, PatternSpec } from './patterns/sp
 import { formatAnatomySummary } from './patterns/spec/render.js'
 import { OutputFile, PluginContext, ThemeUsage } from './plugins/types.js'
 import { GradientResolver, serializeValueCss } from './serialize/values.js'
-import { buildToken, deprecation, DocToken } from './snapshot/doc-token.js'
-import { numericCompare, Snapshot } from './snapshot/types.js'
+import { buildToken, deprecation, DocToken, ThemePrepCache } from './snapshot/doc-token.js'
+import { getSortedRegistryEntries, Snapshot } from './snapshot/types.js'
 import { getEntry, resolveEntryValue } from './token-model/alias.js'
 import { expandedMembers } from './token-model/composite.js'
 import { pathKey } from './token-model/guards.js'
@@ -155,7 +155,7 @@ type Item = {
   ref?: string
 }
 
-function buildItem(ctx: PluginContext, entry: TokenEntry): Item {
+function buildItem(ctx: PluginContext, entry: TokenEntry, prep: ThemePrepCache): Item {
   const { group, section } = classify(entry)
   const key = entry.path.join('-')
   let ref: string | undefined
@@ -169,7 +169,7 @@ function buildItem(ctx: PluginContext, entry: TokenEntry): Item {
 
   return {
     entry,
-    token: buildToken(ctx, entry),
+    token: buildToken(ctx, entry, prep),
     ...(group ? { group } : {}),
     ...(section ? { section } : {}),
     key,
@@ -782,10 +782,10 @@ export function generateDesignMdFiles(
   ctx: PluginContext,
   options: DesignMdPluginOptions,
 ): OutputFile[] {
-  const items = [...ctx.registry.values()]
-    .map((entry) => ({ key: pathKey(entry.path), entry }))
-    .toSorted((a, b) => numericCompare(a.key, b.key))
-    .map(({ entry }) => buildItem(ctx, entry))
+  const prep: ThemePrepCache = {}
+  const items = getSortedRegistryEntries(ctx.registry, ctx.annotations).map(({ entry }) =>
+    buildItem(ctx, entry, prep),
+  )
   const components = ctx.components ?? []
   const guides = ctx.guides ?? []
   const patterns = ctx.patterns ?? []

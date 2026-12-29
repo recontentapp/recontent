@@ -22,11 +22,15 @@ import {
   collectAnatomyAncestorsForMatch,
   compileAnatomyNode,
 } from './anatomy.js'
+import { isElementLevelRule } from './findings.js'
 
 export type CompiledRule = {
   pattern: PatternSpec
   rule: PatternRule
   severity: 'info' | 'warning' | 'error'
+  elementLevel: boolean
+  upwardCallerDependent: boolean
+  downwardCallerDependent: boolean
   include?: RegExp[]
   exclude?: RegExp[]
   when?: CompiledSelector
@@ -657,6 +661,9 @@ export function compileRulesIndex(
                     pattern,
                     rule: syntheticRule,
                     severity: effectiveOwnedSeverity,
+                    elementLevel: false,
+                    upwardCallerDependent: true,
+                    downwardCallerDependent: false,
                     when: childWhen,
                     match: parentMatch,
                     ...(childStopAt ? { stopAt: childStopAt } : {}),
@@ -702,6 +709,9 @@ export function compileRulesIndex(
                     pattern,
                     rule: syntheticRule,
                     severity: effectiveOwnedSeverity,
+                    elementLevel: false,
+                    upwardCallerDependent: true,
+                    downwardCallerDependent: false,
                     when: childWhen,
                     match: parentMatch,
                     matchAncestorQueryIdx,
@@ -825,6 +835,27 @@ export function compileRulesIndex(
         pattern,
         rule,
         severity: effectiveSeverity,
+        elementLevel: isElementLevelRule(rule),
+        upwardCallerDependent:
+          assertion.kind === 'requiresAncestor' ||
+          assertion.kind === 'requiresParent' ||
+          assertion.kind === 'forbidsAncestor' ||
+          assertion.kind === 'forbidsParent' ||
+          assertion.kind === 'requiresSibling' ||
+          assertion.kind === 'forbidsSibling' ||
+          rule.condition?.ancestor !== undefined ||
+          rule.condition?.notAncestor !== undefined ||
+          rule.condition?.siblings !== undefined,
+        downwardCallerDependent:
+          assertion.kind === 'maxDescendants' ||
+          assertion.kind === 'minDescendants' ||
+          assertion.kind === 'requiresChild' ||
+          assertion.kind === 'forbidsChild' ||
+          assertion.kind === 'requiresDescendant' ||
+          assertion.kind === 'forbidsDescendant' ||
+          assertion.kind === 'siblingOrder' ||
+          assertion.kind === 'uniqueProp' ||
+          rule.condition?.descendants !== undefined,
         ...(rule.include && rule.include.length > 0
           ? { include: rule.include.map((p) => compileGlob(p)) }
           : {}),

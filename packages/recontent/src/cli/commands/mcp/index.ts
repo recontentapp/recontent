@@ -18,7 +18,7 @@ import {
   isSnapshotFilePath,
   resolveExtendedProject,
 } from '@recontentapp/core/node'
-import ts from 'typescript'
+import type ts from 'typescript'
 
 import { collectLocalImports } from '../../config-graph.js'
 import { displayPath } from '../../utils/fs.js'

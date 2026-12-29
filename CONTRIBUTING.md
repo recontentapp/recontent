@@ -42,14 +42,15 @@ and run oxcruise on commit.
 
 Run these from the repository root:
 
-| Script           | Does                                                      |
-| ---------------- | --------------------------------------------------------- |
-| `pnpm build`     | Build every package                                       |
-| `pnpm typecheck` | Type-check every package                                  |
-| `pnpm test`      | Run every test suite                                      |
-| `pnpm lint`      | Lint the repository (`pnpm lint:fix` to fix)              |
-| `pnpm format`    | Format the repository (`pnpm format:check`)               |
-| `pnpm oxcruise`  | Find unused files, exports, dependencies and graph issues |
+| Script           | Does                                                                                                                                                      |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm build`     | Build every package                                                                                                                                       |
+| `pnpm typecheck` | Type-check every package                                                                                                                                  |
+| `pnpm test`      | Run every test suite                                                                                                                                      |
+| `pnpm lint`      | Lint the repository (`pnpm lint:fix` to fix)                                                                                                              |
+| `pnpm format`    | Format the repository (`pnpm format:check`)                                                                                                               |
+| `pnpm oxcruise`  | Find unused files, exports, dependencies and graph issues                                                                                                 |
+| `pnpm bench`     | Run all performance benchmarks (`bench:micro`, `bench:check`, `bench:build`, `bench:compare`; see [tasks/benchmark/README.md](tasks/benchmark/README.md)) |
 
 Typecheck and tests rely on built packages, so run `pnpm build` first.
 

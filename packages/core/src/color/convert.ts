@@ -283,6 +283,19 @@ export function colorLuminance(colorSpace: ColorSpace, components: readonly Comp
   return Math.min(1, Math.max(0, xyz[1]))
 }
 
+/** Computes gamut-clamped sRGB and WCAG relative luminance from a single XYZ-D65 conversion. */
+export function toSrgbAndLuminance(
+  colorSpace: ColorSpace,
+  components: readonly Component[],
+): { srgb: Vec3; luminance: number } {
+  const xyz = toXyzD65(colorSpace, none0(components))
+
+  return {
+    srgb: clamp01(xyzD65ToSrgb(xyz)),
+    luminance: Math.min(1, Math.max(0, xyz[1])),
+  }
+}
+
 export function toSrgbHex(colorSpace: ColorSpace, components: readonly Component[]): string {
   const [r, g, b] = toSrgb(colorSpace, components)
   function toByte(n: number) {

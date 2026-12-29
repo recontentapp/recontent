@@ -25,6 +25,9 @@ export type OxcEcmaScriptModule = {
       localName: { kind: string; name: string | null }
     }[]
   }[]
+  dynamicImports?: readonly {
+    moduleRequest: { start: number; end: number }
+  }[]
 }
 
 export type OxcParseResult = {

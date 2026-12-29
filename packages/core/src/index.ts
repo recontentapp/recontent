@@ -259,6 +259,7 @@ export {
   buildToken,
   deprecation,
   resolveDocTokenValue,
+  withSnapshotBuildCache,
   type DocToken,
   type SnapshotThemeAxis,
 } from './snapshot/doc-token.js'

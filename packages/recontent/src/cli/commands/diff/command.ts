@@ -1,8 +1,7 @@
 import { Command, CommanderError, Option } from 'commander'
 
 import { CliContext, NO_CACHE_HELP } from '../../context.js'
-import { DIFF_FORMATS, DiffFormat, formatDiffError } from './format.js'
-import { runDiff } from './index.js'
+import { DIFF_FORMATS, type DiffFormat, formatDiffError } from './format-shared.js'
 
 export function registerDiffCommand(program: Command, cli: CliContext): void {
   program
@@ -51,6 +50,7 @@ export function registerDiffCommand(program: Command, cli: CliContext): void {
         }
 
         const { cwd, configPath, logLevel } = globals
+        const { runDiff } = await import('./index.js')
         await runDiff({
           cwd,
           configPath,

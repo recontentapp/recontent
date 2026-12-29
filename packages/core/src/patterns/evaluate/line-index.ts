@@ -4,11 +4,11 @@
  */
 export function buildLineStarts(code: string): number[] {
   const starts = [0]
+  let idx = code.indexOf('\n')
 
-  for (let i = 0; i < code.length; i++) {
-    if (code.charCodeAt(i) === 10) {
-      starts.push(i + 1)
-    }
+  while (idx !== -1) {
+    starts.push(idx + 1)
+    idx = code.indexOf('\n', idx + 1)
   }
 
   return starts

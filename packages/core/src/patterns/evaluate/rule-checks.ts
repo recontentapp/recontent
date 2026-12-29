@@ -39,7 +39,6 @@ import {
   PlaceholderValues,
   extractFileFromSourceLoc,
   formatUseInsteadSuggestion,
-  isElementLevelRule,
   nodeLabel,
   pathSegmentLabel,
 } from './findings.js'
@@ -645,6 +644,58 @@ export function checkUniquePropInList(
   return emitted
 }
 
+type EmitOverrides = {
+  message?: string
+  suggestion?: string
+  fix?: FindingFix
+  placeholders?: PlaceholderValues
+  styleOccurrence?: InlineStyleOccurrence
+  cssVarRef?: CssVarReference
+  propViolation?: {
+    prop: string
+    value?: string | number | boolean
+    annotateMessage?: boolean
+    uniqueSubKey?: string
+  }
+  relatedLocations?: readonly RelatedLocation[]
+  offendingLookup?: OffendingLookup
+  slotCallerScope?: SlotCallerScope
+  extraContextFiles?: readonly string[]
+  hasExternalCondition?: boolean
+}
+
+function emitRuleFinding(
+  ctx: EvalContext,
+  compiled: CompiledRule,
+  node: CompositionNode,
+  siblingOrdinal: number,
+  overrides?: EmitOverrides,
+): void {
+  const { pattern, rule, severity, condition } = compiled
+  pushFinding(ctx, {
+    pattern,
+    ruleId: rule.id,
+    severity,
+    message: overrides?.message ?? rule.message,
+    suggestion: overrides && 'suggestion' in overrides ? overrides.suggestion : rule.suggestion,
+    fix: overrides?.fix,
+    node,
+    siblingOrdinal,
+    elementLevel: compiled.elementLevel,
+    hasExternalCondition: condition !== undefined || overrides?.hasExternalCondition === true,
+    upwardCallerDependent: compiled.upwardCallerDependent,
+    downwardCallerDependent: compiled.downwardCallerDependent,
+    placeholders: overrides?.placeholders,
+    styleOccurrence: overrides?.styleOccurrence,
+    cssVarRef: overrides?.cssVarRef,
+    propViolation: overrides?.propViolation,
+    relatedLocations: overrides?.relatedLocations,
+    offendingLookup: overrides?.offendingLookup,
+    slotCallerScope: overrides?.slotCallerScope,
+    extraContextFiles: overrides?.extraContextFiles,
+  })
+}
+
 export function evaluateRuleOnNode(
   ctx: EvalContext,
   compiled: CompiledRule,
@@ -658,7 +709,8 @@ export function evaluateRuleOnNode(
     return
   }
 
-  const { pattern, rule, severity, when, condition } = compiled
+  const { pattern, rule, when, condition, upwardCallerDependent, downwardCallerDependent } =
+    compiled
 
   if (when && !matchesCompiledSelector(node, when)) {
     return
@@ -669,74 +721,14 @@ export function evaluateRuleOnNode(
   }
 
   const assertion = rule.assert
-  const elementLevel = isElementLevelRule(rule)
-  const upwardCallerDependent =
-    assertion.kind === 'requiresAncestor' ||
-    assertion.kind === 'requiresParent' ||
-    assertion.kind === 'forbidsAncestor' ||
-    assertion.kind === 'forbidsParent' ||
-    assertion.kind === 'requiresSibling' ||
-    assertion.kind === 'forbidsSibling' ||
-    rule.condition?.ancestor !== undefined ||
-    rule.condition?.notAncestor !== undefined ||
-    rule.condition?.siblings !== undefined
-  const downwardCallerDependent =
-    assertion.kind === 'maxDescendants' ||
-    assertion.kind === 'minDescendants' ||
-    assertion.kind === 'requiresChild' ||
-    assertion.kind === 'forbidsChild' ||
-    assertion.kind === 'requiresDescendant' ||
-    assertion.kind === 'forbidsDescendant' ||
-    assertion.kind === 'siblingOrder' ||
-    assertion.kind === 'uniqueProp' ||
-    rule.condition?.descendants !== undefined
 
   let emitted = false
   let skipped = false
   let matched = when !== undefined
 
-  function emit(overrides?: {
-    message?: string
-    suggestion?: string
-    fix?: FindingFix
-    placeholders?: PlaceholderValues
-    styleOccurrence?: InlineStyleOccurrence
-    cssVarRef?: CssVarReference
-    propViolation?: {
-      prop: string
-      value?: string | number | boolean
-      annotateMessage?: boolean
-      uniqueSubKey?: string
-    }
-    relatedLocations?: readonly RelatedLocation[]
-    offendingLookup?: OffendingLookup
-    slotCallerScope?: SlotCallerScope
-    extraContextFiles?: readonly string[]
-    hasExternalCondition?: boolean
-  }): void {
+  function emit(overrides?: EmitOverrides): void {
     emitted = true
-    pushFinding(ctx, {
-      pattern,
-      ruleId: rule.id,
-      severity,
-      message: overrides?.message ?? rule.message,
-      suggestion: overrides && 'suggestion' in overrides ? overrides.suggestion : rule.suggestion,
-      ...(overrides?.fix ? { fix: overrides.fix } : {}),
-      node,
-      siblingOrdinal,
-      elementLevel,
-      hasExternalCondition: Boolean(condition) || Boolean(overrides?.hasExternalCondition),
-      upwardCallerDependent,
-      downwardCallerDependent,
-      ...(overrides?.placeholders ? { placeholders: overrides.placeholders } : {}),
-      ...(overrides?.styleOccurrence ? { styleOccurrence: overrides.styleOccurrence } : {}),
-      ...(overrides?.cssVarRef ? { cssVarRef: overrides.cssVarRef } : {}),
-      ...(overrides?.propViolation ? { propViolation: overrides.propViolation } : {}),
-      ...(overrides?.relatedLocations ? { relatedLocations: overrides.relatedLocations } : {}),
-      ...(overrides?.offendingLookup ? { offendingLookup: overrides.offendingLookup } : {}),
-      ...(overrides?.slotCallerScope ? { slotCallerScope: overrides.slotCallerScope } : {}),
-      ...(overrides?.extraContextFiles ? { extraContextFiles: overrides.extraContextFiles } : {}),
-    })
+    emitRuleFinding(ctx, compiled, node, siblingOrdinal, overrides)
   }
 
   const includeRoot = when === undefined

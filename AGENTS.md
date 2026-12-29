@@ -8,6 +8,10 @@ Recontent is shipped as a command line interface (CLI) which can be executed by 
 
 - Rely on `build`, `typecheck`, `test`, `lint` & `format` scripts at the root level, do not infer technologies used for these tasks
 
+## Benchmarks
+
+- Back performance refactors or optimization claims with `pnpm bench:micro`, `pnpm bench:check`, or `pnpm bench:build` (`--save before` before the change, `--compare before` after `pnpm build`). See `tasks/benchmark/README.md`.
+
 ## Taste
 
 - Do not preserve complexity just because it already exists

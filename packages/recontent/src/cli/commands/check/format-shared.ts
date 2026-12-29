@@ -1,7 +1,7 @@
 import path from 'node:path'
 
-import { ConformanceFinding } from '@recontentapp/core'
-import { ExtractionDiagnostics } from '@recontentapp/core/node'
+import type { ConformanceFinding } from '@recontentapp/core'
+import type { ExtractionDiagnostics } from '@recontentapp/core/node'
 
 import { plural } from '../../utils/format.js'
 import { toPosix } from '../../utils/paths.js'

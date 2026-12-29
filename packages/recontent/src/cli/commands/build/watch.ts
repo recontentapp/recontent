@@ -3,7 +3,7 @@ import path from 'node:path'
 
 import { createLogger, LogLevel } from '@recontentapp/core'
 import { Components } from '@recontentapp/core/node'
-import ts from 'typescript'
+import type ts from 'typescript'
 
 import { collectLocalImports } from '../../config-graph.js'
 import { reportError } from '../../utils/exit.js'
