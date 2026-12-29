@@ -170,8 +170,8 @@ importers:
         specifier: 2.3.3
         version: 2.3.3
       oxcruise:
-        specifier: 0.9.0
-        version: 0.9.0
+        specifier: 0.10.0
+        version: 0.10.0
       oxfmt:
         specifier: 0.80.0
         version: 0.80.0
@@ -1882,54 +1882,54 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@oxcruise/binding-darwin-arm64@0.9.0':
-    resolution: {integrity: sha512-EY/jDO0P9TciHFBXvXhXB/tK5zWYeScu9l1f0weBydqhg7C0W9/aoFmovjoHGBBR1Hf+MJWq6osCd8yQtiURxQ==}
+  '@oxcruise/binding-darwin-arm64@0.10.0':
+    resolution: {integrity: sha512-Edas2HeX5lD5P6GZLWq9JYJP3dgwSanCI2n8i2QEyQToe07ZDXH/L3Ru6yhvHw0voT/523nxRm/pTjWUpr90+Q==}
     engines: {node: '>=22.18'}
     cpu: [arm64]
     os: [darwin]
 
-  '@oxcruise/binding-darwin-x64@0.9.0':
-    resolution: {integrity: sha512-IbtsGTcNB6u1ky+a6TrfFAa+qjasqOmWQ8jL5JoHkooQOb4LQJ+xhh4LoDtzMtbnI8efTV7M5kRr/LyhcdxG2Q==}
+  '@oxcruise/binding-darwin-x64@0.10.0':
+    resolution: {integrity: sha512-sh/seZJqsH0JAIix77d1DJpjM07Ylb4Yf2ia8gRpI2nwMQ+LRG0DvQvx0rJz94MOnEPqH6yUar5bHEYGmPILjg==}
     engines: {node: '>=22.18'}
     cpu: [x64]
     os: [darwin]
 
-  '@oxcruise/binding-linux-arm64-gnu@0.9.0':
-    resolution: {integrity: sha512-SsJ+hmdAkc7LZ7HV8FduTUn5DBzAs6k9FIZ2LKCpfOmJ3fYnJlD/OTxIcCVgf621GcqV7giU/0k4V/QbyN8TaQ==}
+  '@oxcruise/binding-linux-arm64-gnu@0.10.0':
+    resolution: {integrity: sha512-wLAEXGFemsnArtahrkxjImoB5ZmfooP+2Ev6Un4wfbTIGJI2AXzlMjhOcSIL6GXgWoOiowxeWzeYnTquGgK7kA==}
     engines: {node: '>=22.18'}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@oxcruise/binding-linux-arm64-musl@0.9.0':
-    resolution: {integrity: sha512-KFmL4YP5qJyVHzRw8AFrTVqDA1/I6OfCRK4Za8BTcosUX3Y6JunlkhaAQ4C72aMFekaq7wJu362LmK4clBdDBw==}
+  '@oxcruise/binding-linux-arm64-musl@0.10.0':
+    resolution: {integrity: sha512-qPRtzaK846eGo2xEZv43nCr1c8IHCYsvi8buZNpCWCFrpyQqqE7xpvDU/ihZKQ+yst00vW+L7fbKKQzZSXrYCg==}
     engines: {node: '>=22.18'}
     cpu: [arm64]
     os: [linux]
     libc: [musl]
 
-  '@oxcruise/binding-linux-x64-gnu@0.9.0':
-    resolution: {integrity: sha512-Fi/tb8DmMwozcksLQ8MFwuzYEFnT0JKsOcJ9OkVXXMfnqSn6ZJ70hssEblOSuoBQtabockbkhB154388aPT/Fg==}
+  '@oxcruise/binding-linux-x64-gnu@0.10.0':
+    resolution: {integrity: sha512-riBCJSX0nMJCpgjFLdTqSepLnir8RwItKBB8hx/m/ibrcgBVk5YVYWTU0lP5Ibfn21Nohl/A60zECGwRzQr+0w==}
     engines: {node: '>=22.18'}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@oxcruise/binding-linux-x64-musl@0.9.0':
-    resolution: {integrity: sha512-ee1rYPAKvber7ZiEVDzD+breVcOpeXBY6lTcESVAhbWj2q/94wjc4oFYxKmYjO7qhfc6B409flOW4E91G5VfPA==}
+  '@oxcruise/binding-linux-x64-musl@0.10.0':
+    resolution: {integrity: sha512-8Z9ndn6hYG3oQGFnTiKRmMVII/GQIrn1c9NJL4cWldC2UlGoFyC1V7EzX00E/K2vty4EBmdppMRfk7ajRkqQyA==}
     engines: {node: '>=22.18'}
     cpu: [x64]
     os: [linux]
     libc: [musl]
 
-  '@oxcruise/binding-win32-arm64-msvc@0.9.0':
-    resolution: {integrity: sha512-S6VD60sdwXWc4cI0kGRbEscVFOR/Is9OIwOYOiU1CKILipcfbUWQmvcW1Id92/omM2oc0fC4y8Aqzlzjhes0gg==}
+  '@oxcruise/binding-win32-arm64-msvc@0.10.0':
+    resolution: {integrity: sha512-eRtN+lo4ZINtgcGuex/DNHxUExPawKKf0OEC2gS9WRl3Ud4pu6WrvI/Zt1qlUaDnUnINkzu4v06mJyKjtIHNKw==}
     engines: {node: '>=22.18'}
     cpu: [arm64]
     os: [win32]
 
-  '@oxcruise/binding-win32-x64-msvc@0.9.0':
-    resolution: {integrity: sha512-zKbsfUA6FE3cw5SEpWY9KMd5MiHINP6KX5u+f66QApyV162hmGmaRl3r6wsITB/NrHR7D1Q47rXR6XeFYNiIQg==}
+  '@oxcruise/binding-win32-x64-msvc@0.10.0':
+    resolution: {integrity: sha512-XDx2eN2ySvOm0RWgt9LRH/MW2/thjbFc5bWjqLstIXD8p1eNtizgvPR56M6THguQGw3GnZD06pgP5sniaAbzkw==}
     engines: {node: '>=22.18'}
     cpu: [x64]
     os: [win32]
@@ -5869,8 +5869,8 @@ packages:
   oxc-resolver@11.21.2:
     resolution: {integrity: sha512-w5tLwYN3Zo24w5EeWJjJWZOwhYqTtC8PS2B1tIt7BZUuqTIcU07sQValbDw+rq7+AuAGzOHklgK+ifsy4lpXfw==}
 
-  oxcruise@0.9.0:
-    resolution: {integrity: sha512-vUFS8L6D2qgWeJUXLImpWQwaGxXGsVclYB9Qr1vxitKRa0GKvpwWIcLn4nnrA2C/mKfob0Wh/QF1Sa6U+w2o+Q==}
+  oxcruise@0.10.0:
+    resolution: {integrity: sha512-vcJ3K19r6PnIVFzk03PJa5hURwsV0hsAu/bMJQLu114LX62iL8sRP/aFG3FD5ReCfvNwK/rzJVbGdiA7wes7JQ==}
     engines: {node: '>=22.18'}
     hasBin: true
 
@@ -8598,28 +8598,28 @@ snapshots:
   '@oxc-resolver/binding-win32-x64-msvc@11.21.2':
     optional: true
 
-  '@oxcruise/binding-darwin-arm64@0.9.0':
+  '@oxcruise/binding-darwin-arm64@0.10.0':
     optional: true
 
-  '@oxcruise/binding-darwin-x64@0.9.0':
+  '@oxcruise/binding-darwin-x64@0.10.0':
     optional: true
 
-  '@oxcruise/binding-linux-arm64-gnu@0.9.0':
+  '@oxcruise/binding-linux-arm64-gnu@0.10.0':
     optional: true
 
-  '@oxcruise/binding-linux-arm64-musl@0.9.0':
+  '@oxcruise/binding-linux-arm64-musl@0.10.0':
     optional: true
 
-  '@oxcruise/binding-linux-x64-gnu@0.9.0':
+  '@oxcruise/binding-linux-x64-gnu@0.10.0':
     optional: true
 
-  '@oxcruise/binding-linux-x64-musl@0.9.0':
+  '@oxcruise/binding-linux-x64-musl@0.10.0':
     optional: true
 
-  '@oxcruise/binding-win32-arm64-msvc@0.9.0':
+  '@oxcruise/binding-win32-arm64-msvc@0.10.0':
     optional: true
 
-  '@oxcruise/binding-win32-x64-msvc@0.9.0':
+  '@oxcruise/binding-win32-x64-msvc@0.10.0':
     optional: true
 
   '@oxfmt/binding-android-arm-eabi@0.80.0':
@@ -12868,16 +12868,16 @@ snapshots:
       '@oxc-resolver/binding-win32-arm64-msvc': 11.21.2
       '@oxc-resolver/binding-win32-x64-msvc': 11.21.2
 
-  oxcruise@0.9.0:
+  oxcruise@0.10.0:
     optionalDependencies:
-      '@oxcruise/binding-darwin-arm64': 0.9.0
-      '@oxcruise/binding-darwin-x64': 0.9.0
-      '@oxcruise/binding-linux-arm64-gnu': 0.9.0
-      '@oxcruise/binding-linux-arm64-musl': 0.9.0
-      '@oxcruise/binding-linux-x64-gnu': 0.9.0
-      '@oxcruise/binding-linux-x64-musl': 0.9.0
-      '@oxcruise/binding-win32-arm64-msvc': 0.9.0
-      '@oxcruise/binding-win32-x64-msvc': 0.9.0
+      '@oxcruise/binding-darwin-arm64': 0.10.0
+      '@oxcruise/binding-darwin-x64': 0.10.0
+      '@oxcruise/binding-linux-arm64-gnu': 0.10.0
+      '@oxcruise/binding-linux-arm64-musl': 0.10.0
+      '@oxcruise/binding-linux-x64-gnu': 0.10.0
+      '@oxcruise/binding-linux-x64-musl': 0.10.0
+      '@oxcruise/binding-win32-arm64-msvc': 0.10.0
+      '@oxcruise/binding-win32-x64-msvc': 0.10.0
 
   oxfmt@0.80.0:
     dependencies:
