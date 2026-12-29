@@ -51,7 +51,7 @@
     "@swc/jest": "0.2.39",
     "@tailwindcss/node": "4.3.5",
     "@types/node": "24.19.4",
-    "@types/react": "19.3.3",
+    "@types/react": "19.3.4",
     "@typescript/native": "npm:typescript@7.0.2",
     "class-variance-authority": "0.7.1",
     "jest": "30.5.2",

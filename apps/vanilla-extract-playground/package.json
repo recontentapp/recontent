@@ -15,7 +15,7 @@
   },
   "devDependencies": {
     "@storybook/react-vite": "10.6.9",
-    "@types/react": "19.3.3",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@typescript/native": "npm:typescript@7.0.2",
     "@vanilla-extract/css": "1.21.3",
