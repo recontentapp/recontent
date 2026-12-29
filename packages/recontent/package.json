@@ -43,7 +43,7 @@
   },
   "devDependencies": {
     "@babel/core": "8.1.9",
-    "@base-ui/react": "1.9.0",
+    "@base-ui/react": "1.10.0",
     "@jest/globals": "30.5.2",
     "@stylexjs/babel-plugin": "0.19.2",
     "@stylexjs/stylex": "0.19.2",
