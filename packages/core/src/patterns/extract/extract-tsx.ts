@@ -523,10 +523,8 @@ export function extractCompositionFromFilesWithPlatform(
     if (/\.css\.ts$/i.test(filePath)) {
       const parsed = parseSync(filePath, code, { lang: 'ts', sourceType: 'module' })
 
-      if (parsed.errors.length > 0) {
-        for (const err of parsed.errors) {
-          diagnostics.parseErrors.push({ file: filePath, message: err.message })
-        }
+      for (const err of parsed.errors) {
+        diagnostics.parseErrors.push({ file: filePath, message: err.message })
       }
 
       diagnostics.filesParsed += 1

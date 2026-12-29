@@ -95,10 +95,8 @@ export function compileFile(options: {
   const parsed =
     preparsed ?? parseSync(filePath, code, { lang: langForFile(filePath), sourceType: 'module' })
 
-  if (parsed.errors.length > 0) {
-    for (const err of parsed.errors) {
-      diagnostics.parseErrors.push({ file: filePath, message: err.message })
-    }
+  for (const err of parsed.errors) {
+    diagnostics.parseErrors.push({ file: filePath, message: err.message })
   }
 
   const program = parsed.program as AstNode
