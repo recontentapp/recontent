@@ -18,7 +18,7 @@
   },
   "devDependencies": {
     "@base-ui/react": "1.10.0",
-    "@storybook/react-vite": "10.6.9",
+    "@storybook/react-vite": "11.1.2",
     "@tailwindcss/vite": "4.3.5",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
@@ -27,7 +27,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "recontent": "workspace:*",
-    "storybook": "10.6.9",
+    "storybook": "11.1.2",
     "tailwindcss": "4.3.5",
     "vite": "8.4.6"
   }
