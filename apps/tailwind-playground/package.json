@@ -29,6 +29,6 @@
     "recontent": "workspace:*",
     "storybook": "10.6.9",
     "tailwindcss": "4.3.5",
-    "vite": "8.4.0"
+    "vite": "8.4.6"
   }
 }
