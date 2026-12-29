@@ -25,7 +25,7 @@
     "@recontentapp/core": "workspace:*",
     "@types/node": "24.19.4",
     "@types/react": "19.3.4",
-    "@typescript/native": "npm:typescript@7.0.2",
+    "@typescript/native": "npm:typescript@7.1.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-server-dom-webpack": "19.3.1",

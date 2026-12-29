@@ -48,7 +48,7 @@
     "@swc/core": "1.16.32",
     "@swc/jest": "0.2.39",
     "@types/node": "24.19.4",
-    "@typescript/native": "npm:typescript@7.0.2",
+    "@typescript/native": "npm:typescript@7.1.2",
     "jest": "30.5.2",
     "tsdown": "0.23.13"
   }

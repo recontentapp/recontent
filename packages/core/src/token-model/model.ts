@@ -26,6 +26,17 @@ export type StampedToken<
   _alias?: string[]
 }
 
+/** Keys a scale carries besides its steps. */
+export type TokenScaleKey =
+  | '_kind'
+  | '$type'
+  | '_path'
+  | '_layer'
+  | 'describe'
+  | 'deprecate'
+  | 'extend'
+  | keyof TokenMetadata
+
 export type TokenScale<
   Key extends string | number = string | number,
   T extends TokenType = TokenType,

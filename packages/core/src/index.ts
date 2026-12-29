@@ -315,6 +315,7 @@ export type {
   TokenMetadata,
   TokenNode,
   TokenScale,
+  TokenScaleKey,
   TokenTree,
 } from './token-model/model.js'
 export {
