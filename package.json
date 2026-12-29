@@ -20,7 +20,7 @@
   "devDependencies": {
     "lefthook": "2.3.3",
     "oxcruise": "0.10.0",
-    "oxfmt": "0.80.0",
+    "oxfmt": "0.85.0",
     "oxlint": "1.95.0",
     "oxlint-tsgolint": "7.0.2009",
     "turbo": "2.11.17",
