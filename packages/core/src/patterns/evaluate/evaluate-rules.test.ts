@@ -2166,7 +2166,7 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
               id: 'r1',
               when: 'Button',
               condition: {
-                ancestor: { component: 'Box', stopAt: 'Modal' } as never,
+                ancestor: { component: 'Box', stopAt: 'Modal' },
               },
               assert: { kind: 'propConstraints', props: { variant: 'primary' } },
             },

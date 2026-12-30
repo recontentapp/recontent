@@ -24,6 +24,7 @@ import {
   TokenLayer,
   TokenMetadata,
   TokenScale,
+  TokenScaleKey,
   ThemeAxis,
   ThemeOverride,
   TokenGroups,
@@ -51,20 +52,24 @@ function metadataFields(source: TokenMetadata): TokenMetadata {
   }
 }
 
-type StampTree<T, Layer extends TokenLayer> =
-  T extends TokenScale<infer Key, infer Token, infer _Value>
-    ? TokenScale<
-        Key,
-        Token,
-        StampedToken<Token, Layer> & ChainableMethods<StampedToken<Token, Layer>>
-      >
-    : T extends RawToken<infer U> | StampedToken<infer U>
-      ? StampedToken<U, Layer> & ChainableMethods<StampedToken<U, Layer>>
-      : T extends { readonly _kind: 'group' }
-        ? TokenGroup<{ [K in Exclude<keyof T, TokenGroupKey>]: StampTree<T[K], Layer> }>
-        : T extends object
-          ? { [K in keyof T]: StampTree<T[K], Layer> }
-          : T
+type ScaleKeys<T> = Extract<Exclude<keyof T, TokenScaleKey>, string | number>
+
+type StampTree<T, Layer extends TokenLayer> = T extends {
+  readonly _kind: 'scale'
+  readonly $type: infer Token extends TokenType
+}
+  ? TokenScale<
+      ScaleKeys<T>,
+      Token,
+      StampedToken<Token, Layer> & ChainableMethods<StampedToken<Token, Layer>>
+    >
+  : T extends RawToken<infer U> | StampedToken<infer U>
+    ? StampedToken<U, Layer> & ChainableMethods<StampedToken<U, Layer>>
+    : T extends { readonly _kind: 'group' }
+      ? TokenGroup<{ [K in Exclude<keyof T, TokenGroupKey>]: StampTree<T[K], Layer> }>
+      : T extends object
+        ? { [K in keyof T]: StampTree<T[K], Layer> }
+        : T
 
 function stampToken<T extends TokenType, Layer extends TokenLayer>(
   token: RawToken<T> | StampedToken<T>,

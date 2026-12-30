@@ -7,6 +7,7 @@ import {
   TokenGroup,
   TokenGroupKey,
   TokenScale,
+  TokenScaleKey,
   ThemeOverride,
   TokenType,
 } from '@recontentapp/core'
@@ -21,18 +22,22 @@ type TokenTree = Record<string, unknown>
  * or a partial step map overriding individual steps. A leaf is either a raw value
  * or a stamped token, which the theme then aliases.
  */
-type ThemeInput<T> =
-  T extends TokenScale<infer Key, infer Type, infer _Value>
-    ? | TokenScale<Key, Type, RawToken<Type> | StampedToken<Type>>
-      | { [K in Key]?: RawToken<Type> | StampedToken<Type> }
-    : T extends RawToken<infer Type> | StampedToken<infer Type, infer _Layer>
-      ? RawToken<Type> | StampedToken<Type>
-      : T extends { readonly _kind: 'group' }
-        ? | { [Key in Exclude<keyof T, TokenGroupKey>]?: ThemeInput<T[Key]> }
-          | TokenGroup<{ [Key in Exclude<keyof T, TokenGroupKey>]?: ThemeInput<T[Key]> }>
-        : T extends object
-          ? { [Key in keyof T]?: ThemeInput<T[Key]> }
-          : never
+type ScaleKeys<T> = Extract<Exclude<keyof T, TokenScaleKey>, string | number>
+
+type ThemeInput<T> = T extends {
+  readonly _kind: 'scale'
+  readonly $type: infer Type extends TokenType
+}
+  ? | TokenScale<ScaleKeys<T>, Type, RawToken<Type> | StampedToken<Type>>
+    | { [K in ScaleKeys<T>]?: RawToken<Type> | StampedToken<Type> }
+  : T extends RawToken<infer Type> | StampedToken<infer Type, infer _Layer>
+    ? RawToken<Type> | StampedToken<Type>
+    : T extends { readonly _kind: 'group' }
+      ? | { [Key in Exclude<keyof T, TokenGroupKey>]?: ThemeInput<T[Key]> }
+        | TokenGroup<{ [Key in Exclude<keyof T, TokenGroupKey>]?: ThemeInput<T[Key]> }>
+      : T extends object
+        ? { [Key in keyof T]?: ThemeInput<T[Key]> }
+        : never
 
 type SameKeys<Left, Right> = [Left] extends [Right]
   ? [Right] extends [Left]
@@ -42,41 +47,46 @@ type SameKeys<Left, Right> = [Left] extends [Right]
 
 type ScaleKeyName<K> = K extends string | number ? `${K}` : never
 
-type ValidateThemeInput<Template, Override> =
-  Template extends TokenScale<infer ExpectedKeys, infer ExpectedType, infer _>
-    ? Override extends TokenScale<infer ActualKeys, infer ActualType, infer _Override>
-      ? SameKeys<ScaleKeyName<ActualKeys>, ScaleKeyName<ExpectedKeys>> extends true
-        ? ActualType extends ExpectedType
-          ? Override
-          : never
+type ValidateThemeInput<Template, Override> = Template extends {
+  readonly _kind: 'scale'
+  readonly $type: infer ExpectedType extends TokenType
+}
+  ? Override extends {
+      readonly _kind: 'scale'
+      readonly $type: infer ActualType extends TokenType
+    }
+    ? SameKeys<ScaleKeyName<ScaleKeys<Override>>, ScaleKeyName<ScaleKeys<Template>>> extends true
+      ? ActualType extends ExpectedType
+        ? Override
         : never
-      : Override extends object
-        ? {
-            [Key in keyof Override]: Key extends string | number
-              ? `${Key}` extends ScaleKeyName<ExpectedKeys>
-                ? Override[Key] extends
-                    | RawToken<ExpectedType>
-                    | StampedToken<ExpectedType>
-                    | undefined
-                  ? Override[Key]
-                  : never
+      : never
+    : Override extends object
+      ? {
+          [Key in keyof Override]: Key extends string | number
+            ? `${Key}` extends ScaleKeyName<ScaleKeys<Template>>
+              ? Override[Key] extends
+                  | RawToken<ExpectedType>
+                  | StampedToken<ExpectedType>
+                  | undefined
+                ? Override[Key]
                 : never
               : never
+            : never
+        }
+      : never
+  : Template extends RawToken | StampedToken
+    ? Override
+    : Template extends object
+      ? Override extends object
+        ? {
+            [Key in keyof Override]: Key extends keyof Template
+              ? ValidateThemeInput<Template[Key], Override[Key]>
+              : Key extends TokenGroupKey
+                ? Override[Key]
+                : never
           }
         : never
-    : Template extends RawToken | StampedToken
-      ? Override
-      : Template extends object
-        ? Override extends object
-          ? {
-              [Key in keyof Override]: Key extends keyof Template
-                ? ValidateThemeInput<Template[Key], Override[Key]>
-                : Key extends TokenGroupKey
-                  ? Override[Key]
-                  : never
-            }
-          : never
-        : never
+      : never
 
 function collectTokenPaths(
   node: unknown,
