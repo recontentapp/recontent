@@ -91,7 +91,7 @@ A `Next:` hint points to `--props` and `inspect types` for truncated details. `-
 
 Name and path matches appear first. Markdown notes indirect matches (`· matched in usage, prop size`), and JSON includes `matchedIn` on each hit. Zero matches exits `0` and suggests close names.
 
-Color searches match formatted output values, so `#ef4444` does not match an `oklch` or `hsl` token. Without `introspection`, `search` checks tokens (and `guides` / `patterns`, when configured).
+CSS color literals (`#hex`, `rgb()`, `hsl()`, `oklch()`) and `px`/`rem` dimensions (`14px`, `1rem`) also return exact and perceptually nearest active tokens in a `## Nearest tokens` table. Color matching compares values in OKLab across color spaces, so `#ef4444` matches `oklch` and `hsl` tokens; dimension matching converts `rem` at `16px`. Results rank exact matches first, then proximity, then layer (`system`, `components`, `ref`), capped at 5 tokens. Without `introspection`, `search` checks tokens (and `guides` / `patterns`, when configured).
 
 ## Documenting components
 
@@ -115,15 +115,15 @@ Markdown output lets coding agents use your design system accurately without rea
 
 `--format json` prints one JSON document containing **full details for the entire selection**, never a summary. For example, `recontent inspect tokens --format json` returns every token.
 
-| Command              | Document                                                                                                                                                                                                 |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `inspect`            | `{ schemaVersion, kind: "overview", config, tokens: { total, layers }, themes, themeUsage?, notes?, components?, types?, guides?, patterns? }` where `patterns` is `{ total, ids }`                      |
-| `inspect tokens`     | `{ schemaVersion, kind: "tokens", tokens }` with `layer`, `path`, `name`, `type`, `alias?`, `description?`, `deprecated?`, `cssVar`, `usage?`, and `values` (`default` plus differing themes)            |
-| `inspect components` | `{ schemaVersion, kind: "components", components, types, patterns? }` matching [ComponentInfo](/plugin-api#componentinfo), transitive [TypeInfo](/plugin-api#typeinfo), and matching `patterns` metadata |
-| `inspect types`      | `{ schemaVersion, kind: "types", types }` with selected types and transitive references                                                                                                                  |
-| `inspect guides`     | `{ schemaVersion, kind: "guides", guides }` with `id`, `title`, `description?`, `category?`, `order?`, `tags?`, `deprecated?`, `sourceFilePath`, and `content`                                           |
-| `inspect patterns`   | `{ schemaVersion, kind: "patterns", patterns }` containing full `PatternSpec` entries                                                                                                                    |
-| `inspect search`     | `{ schemaVersion, kind: "search", queries, tokens, components, types, guides, patterns, suggestions? }` with full hits plus `matchedIn`, and `suggestions` only on zero hits                             |
+| Command              | Document                                                                                                                                                                                                                                                                                      |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `inspect`            | `{ schemaVersion, kind: "overview", config, tokens: { total, layers }, themes, themeUsage?, notes?, components?, types?, guides?, patterns? }` where `patterns` is `{ total, ids }`                                                                                                           |
+| `inspect tokens`     | `{ schemaVersion, kind: "tokens", tokens }` with `layer`, `path`, `name`, `type`, `alias?`, `description?`, `deprecated?`, `cssVar`, `usage?`, and `values` (`default` plus differing themes)                                                                                                 |
+| `inspect components` | `{ schemaVersion, kind: "components", components, types, patterns? }` matching [ComponentInfo](/plugin-api#componentinfo), transitive [TypeInfo](/plugin-api#typeinfo), and matching `patterns` metadata                                                                                      |
+| `inspect types`      | `{ schemaVersion, kind: "types", types }` with selected types and transitive references                                                                                                                                                                                                       |
+| `inspect guides`     | `{ schemaVersion, kind: "guides", guides }` with `id`, `title`, `description?`, `category?`, `order?`, `tags?`, `deprecated?`, `sourceFilePath`, and `content`                                                                                                                                |
+| `inspect patterns`   | `{ schemaVersion, kind: "patterns", patterns }` containing full `PatternSpec` entries                                                                                                                                                                                                         |
+| `inspect search`     | `{ schemaVersion, kind: "search", queries, tokens, nearestTokens?, components, types, guides, patterns, suggestions? }` with full hits plus `matchedIn`, `nearestTokens` (`query`, `exact`, `distance`) for color or dimension literals, and `suggestions` only when both hit lists are empty |
 
 `schemaVersion` is `"7"` and bumps only on breaking schema changes.
 

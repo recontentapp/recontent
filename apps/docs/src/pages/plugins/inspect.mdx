@@ -5,7 +5,7 @@ description: 'Publish a snapshot of your design system so that apps and their ag
 
 # Inspect
 
-`inspect()` writes `recontent.json`, a snapshot of your tokens, themes, and—when configured—your components, types, guides, and composition patterns. Publish this snapshot with your package so consuming apps can run [`recontent inspect --from`](/cli/inspect#headless-design-system-consumers) and [`recontent check --from`](/cli/check) without your config file or source code.
+`inspect()` writes `recontent.json`, a snapshot of your tokens, themes, and—when configured—your components, types, guides, and composition patterns. Publish this snapshot with your package so consuming apps can run [`recontent inspect --from`](/cli/inspect#headless-design-system-consumers), [`recontent check --from`](/cli/check), and [`recontent diff --base`](/cli/diff) without your config file or source code.
 
 ```ts twoslash
 // [!include ~/snippets/inspect.config.ts]

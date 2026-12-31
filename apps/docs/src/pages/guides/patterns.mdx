@@ -13,7 +13,7 @@ Composition patterns codify how your components, props, and tokens fit together.
 
 ## Authoring helpers
 
-Recontent exports `definePattern`, `definePatterns`, and `createPatternHelpers` from `recontent`.
+Recontent exports `definePattern`, `definePatterns`, `createPatternHelpers`, and two starter presets (`tokenGuardrails`, `rawHtmlGuardrails`) from `recontent`.
 
 ### Type-safe component and prop names
 
@@ -24,10 +24,34 @@ import { createPatternHelpers } from 'recontent'
 
 import type * as DS from './src/components'
 
-export const { definePattern, definePatterns } = createPatternHelpers<typeof DS>()
+export const { definePattern, definePatterns, rawHtmlGuardrails } =
+  createPatternHelpers<typeof DS>()
 ```
 
 When you also configure [`introspection`](/config#introspection), `recontent build` and `recontent check` cross-check every pattern against introspected components and warn on unknown components, props, or literal values.
+
+### Starter presets
+
+Use `tokenGuardrails()` and `rawHtmlGuardrails()` for common token and HTML guardrails without writing rule boilerplate:
+
+```ts
+import { definePatterns, rawHtmlGuardrails, tokenGuardrails } from 'recontent'
+
+export const patterns = definePatterns({
+  patterns: [
+    tokenGuardrails({
+      inlineStyles: { properties: ['color', 'background', 'spacing'] },
+      validTokens: { severity: 'error' },
+    }),
+    rawHtmlGuardrails({
+      tags: { button: 'Button', input: 'Input', a: 'Link' },
+    }),
+  ],
+})
+```
+
+- `tokenGuardrails(options?)` combines `tokenOnlyStyles` (rule `token-only-styles`, default `"warning"`) and `validTokens` (rule `valid-tokens`, default `"error"`, `checkDeprecated: true`). Pass `false` or an options object to `inlineStyles` or `validTokens`; at least one must stay enabled. You can also set `id`, `name`, `category`, `status`, `description`, `include`, and `exclude`.
+- `rawHtmlGuardrails(options)` wraps `noRawHtml` (default `"warning"`). Pass `tags` as an array (with optional `useInstead`) or a `{ [tag]: ComponentName }` map. You can also set `id`, `name`, `category`, `status`, `description`, `severity`, `message`, `suggestion`, `include`, and `exclude`. The typed `rawHtmlGuardrails` from `createPatternHelpers<typeof DS>()` validates component names against `DS`.
 
 ### Single-rule shorthand
 
@@ -229,6 +253,44 @@ Current limitations:
 - `.module.css` and `.css.ts` declarations evaluate as file-level styles without linking classes to specific JSX elements.
 - `tsconfig.json` `references` (solution-style configs) and bundler-only aliases (Vite/Webpack) do not resolve during extraction.
 - Variable indirection for `style={obj}`, `className={cls}`, and `style(obj)` in `.css.ts` stays opaque.
+
+## Testing patterns
+
+Import `checkSnippet` from `recontent/testing` to unit-test custom patterns in memory with Jest, Vitest, or `node:test`. It runs the same extractor and evaluator as `recontent check` synchronously with no filesystem setup:
+
+```ts [patterns.test.ts]
+import { checkSnippet } from 'recontent/testing'
+import config from './recontent.config'
+
+test('flags nested Dialogs', () => {
+  const { findings } = checkSnippet({
+    config,
+    code: `
+      import { Dialog } from '@acme/ds'
+      export function Page() {
+        return <Dialog><Dialog /></Dialog>
+      }
+    `,
+  })
+
+  expect(findings).toHaveLength(1)
+  expect(findings[0].patternId).toBe('no-nested-dialog')
+})
+```
+
+| Option                          | Description                                                                                                                                  |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `code`, `filename?`             | Single in-memory TSX, JSX, or CSS snippet (`filename` defaults to `"App.tsx"`). Mutually exclusive with `files`.                             |
+| `files`                         | Map of relative file paths to TSX, JSX, or CSS source strings for multi-file and helper-inlining tests.                                      |
+| `patterns`                      | Array of `PatternSpec` objects or a `definePatterns(...)` object. Optional when `config` already defines `patterns`.                         |
+| `config`                        | Full `Config` from `defineConfig()`; supplies tokens, plugin annotations, DS import paths, and patterns automatically.                       |
+| `patternConfig`                 | Explicit wrapper, override, and inlining config (merges over `config.patterns` when both appear).                                            |
+| `tokens`, `notes`, `components` | Explicit token list, plugin notes, or introspected component metadata for default prop resolution.                                           |
+| `dsSpecifiers`                  | Module specifiers matching design system imports (auto-derived from `config.introspection` when omitted).                                    |
+| `allowBareComponents`           | Treat unimported PascalCase identifiers matching pattern components as DS components (`true` without `config`/`dsSpecifiers`, else `false`). |
+| `reportUnusedIgnoreDirectives`  | Report unused or unknown `recontent-ignore-*` directives: `"off"` (default), `"warning"`, or `"error"`.                                      |
+
+`checkSnippet` returns `{ report, findings, suppressedCount, diagnostics }`.
 
 ## Next
 

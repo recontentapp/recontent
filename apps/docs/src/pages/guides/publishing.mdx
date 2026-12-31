@@ -51,6 +51,7 @@ recontent inspect components Button --from @acme/design-system
 recontent inspect patterns --from @acme/design-system
 recontent inspect tokens system.color --from @acme/design-system --format json
 recontent check --from @acme/design-system              # verify app UI against published patterns
+recontent diff --base ./v1/recontent.json --head @acme/design-system # compare published snapshots
 ```
 
 To customize rule severities, add app-specific patterns, or configure `ignorePatterns`, create a local `recontent.config.ts` with [`extends`](/config#extends):

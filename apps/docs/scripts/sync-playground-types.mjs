@@ -48,7 +48,11 @@ const files = {
     '/node_modules/@recontentapp/core/dist',
     (rel) => !rel.endsWith('/node.d.mts'),
   ),
-  ...collectDts(recontentDist, '/node_modules/recontent/dist', (rel) => !rel.includes('/cli/')),
+  ...collectDts(
+    recontentDist,
+    '/node_modules/recontent/dist',
+    (rel) => !rel.includes('/cli/') && !rel.includes('/testing/'),
+  ),
 }
 
 fs.mkdirSync(path.dirname(outFile), { recursive: true })
