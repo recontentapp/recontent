@@ -210,7 +210,7 @@ export function renderSearch(
     hints = true,
   } = options
   const columns = defaultThemeColumns(themes)
-  const { tokens, components, types, guides, patterns, suggestions } = result
+  const { tokens, nearestTokens = [], components, types, guides, patterns, suggestions } = result
   const total = tokens.length + components.length + types.length + guides.length + patterns.length
 
   if (format === 'json') {
@@ -224,23 +224,71 @@ export function renderSearch(
         kind: 'search',
         queries,
         tokens: flat(tokens),
+        ...(nearestTokens.length > 0
+          ? {
+              nearestTokens: nearestTokens.map(({ item, query, exact, distance }) => ({
+                ...item,
+                query,
+                exact,
+                distance,
+              })),
+            }
+          : {}),
         components: flat(components),
         types: flat(types),
         guides: flat(guides),
         patterns: flat(patterns),
-        ...(total === 0 ? { suggestions } : {}),
+        ...(total === 0 && nearestTokens.length === 0 ? { suggestions } : {}),
       },
       null,
       2,
     )
   }
 
+  function nearestTokenLines(): string[] {
+    if (nearestTokens.length === 0) {
+      return []
+    }
+
+    const rows = nearestTokens.map(({ item, distance }) => {
+      const usage =
+        item.usage && item.usage.length > 0
+          ? item.usage.map((u) => code(u.syntax)).join(', ')
+          : code(item.cssVar)
+
+      return `| ${code(item.path)} | ${code(item.values.default ?? '')} | ${usage} | ${escapeText(distance)} |`
+    })
+
+    return [
+      '',
+      `## Nearest tokens (${nearestTokens.length})`,
+      '',
+      '| Token | Value | Usage | Match |',
+      '| --- | --- | --- | --- |',
+      ...rows,
+    ]
+  }
+
   const lines = [`# Search: ${queries.map(code).join(', ')}`, '']
 
-  if (total === 0) {
+  if (total === 0 && nearestTokens.length === 0) {
     const hint = suggestions.length > 0 ? ` Did you mean ${suggestions.map(code).join(', ')}?` : ''
 
     return withNext([...lines, `No matches.${hint}`], hints, [{ target: 'overview' }]).join('\n')
+  }
+
+  if (total === 0) {
+    const hasExactNearest = nearestTokens.some((hit) => hit.exact)
+    lines.push(
+      hasExactNearest
+        ? 'No text matches. Nearest active tokens:'
+        : 'No exact matches. Nearest active tokens:',
+      ...nearestTokenLines(),
+    )
+
+    return withNext(lines, hints, [{ target: 'tokens', query: [nearestTokens[0].item.path] }]).join(
+      '\n',
+    )
   }
 
   lines.push(`${plural(total, 'match', 'matches')}.`)
@@ -274,6 +322,10 @@ export function renderSearch(
         ),
       )
     }
+  }
+
+  if (nearestTokens.length > 0) {
+    lines.push(...nearestTokenLines())
   }
 
   const activeComponentHits = components.filter((hit) => !hit.item.deprecated)

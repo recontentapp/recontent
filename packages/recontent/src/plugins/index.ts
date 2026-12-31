@@ -99,6 +99,7 @@ export type { DocToken, Snapshot, SnapshotThemeAxis, ThemeCombination } from '@r
 
 export { contrast, type ContrastPluginOptions } from './contrast.js'
 export { css, type CssGeneratorOptions, type CssPluginOptions } from './css.js'
+export type { CssTypesOption } from './shared/css-types.js'
 export { dtcg, type DtcgPluginOptions } from './dtcg.js'
 export { inspect, type InspectPluginOptions } from './inspect.js'
 export { designMd, type DesignMdPluginOptions } from './design-md.js'

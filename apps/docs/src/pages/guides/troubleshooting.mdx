@@ -64,7 +64,7 @@ error: Not a valid git revision: "origin/main".
 error: Could not determine whether "origin/main" is an ancestor of HEAD: this looks like a shallow clone missing the required history. …
 ```
 
-`diff` requires the git history between the target revision and `HEAD`. In CI, pass `fetch-depth: 0` to `actions/checkout`; locally, run `git fetch --unshallow`. See [Catching breaking changes](/guides/diffs#github-actions).
+`diff` requires the git history between the target revision and `HEAD` in git mode. In CI, pass `fetch-depth: 0` to `actions/checkout`; locally, run `git fetch --unshallow`. Alternatively, pass `--base <snapshot>` to compare against a published `recontent.json` without git history. See [Catching breaking changes](/guides/diffs#github-actions).
 
 ## No plugins configured
 

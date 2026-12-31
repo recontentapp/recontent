@@ -22,11 +22,21 @@ import {
 } from '@recontentapp/core'
 
 import {
+  docMetaFrom,
   escapeString,
   formatTree,
+  formatTypeTree,
+  isSourceTypeValue,
+  isSourceValue,
   propertyAccess,
+  setTreeDoc,
   setTreeValue,
+  setTypeTreeDoc,
+  setTypeTreeValue,
+  sourceNodeToTypeNode,
   SourceTree,
+  SourceTypeTree,
+  SourceTypeValue,
   SourceValue,
 } from '../../ts-source.js'
 import { capitalize, entryPath, scaleExportsForConfig, ScaleExport } from './theme-module.js'
@@ -400,16 +410,20 @@ function emitScalarEntry(
   report: LossReporter,
 ): void {
   const themed = themedEntry(entry, override)
+  const doc = docMetaFrom(entry)
 
   if (
     themed.alias &&
     emitAliasReference(tree, entry, themed.alias, registry, override, themeName)
   ) {
+    setTreeDoc(tree, entryPath(entry), doc)
+
     return
   }
 
   const value = resolveEntryValue(registry, entry, override)
-  setTreeValue(tree, entryPath(entry), spec.scalar(entry.$type, value, report, entry.path))
+  const node = spec.scalar(entry.$type, value, report, entry.path)
+  setTreeValue(tree, entryPath(entry), doc ? { ...node, doc } : node)
 }
 
 function emitCompositeEntry(
@@ -422,11 +436,14 @@ function emitCompositeEntry(
   report: LossReporter,
 ): void {
   const themed = themedEntry(entry, override)
+  const doc = docMetaFrom(entry)
 
   if (
     themed.alias &&
     emitAliasReference(tree, entry, themed.alias, registry, override, themeName)
   ) {
+    setTreeDoc(tree, entryPath(entry), doc)
+
     return
   }
 
@@ -454,10 +471,197 @@ function emitCompositeEntry(
 
   const node = spec.composite(entry, resolvedValue, member, report)
   setTreeValue(tree, entryPath(entry), node)
+  setTreeDoc(tree, entryPath(entry), doc)
+}
+
+function noopReport(): void {}
+
+function buildResolvedTypeNode(
+  entry: TokenEntry,
+  registry: TokenRegistry,
+  override: ThemeOverride | undefined,
+  spec: ThemeTargetSpec,
+): SourceTypeTree | SourceTypeValue {
+  const value = resolveEntryValue(registry, entry, override)
+  const doc = docMetaFrom(entry)
+
+  if (!isCompositeType(entry.$type)) {
+    return sourceNodeToTypeNode(spec.scalar(entry.$type, value, noopReport, entry.path), doc)
+  }
+
+  const member: MemberLookup = (memberAlias: string[]) => ({
+    value: resolveEntryValue(registry, getEntry(registry, memberAlias), override),
+  })
+
+  return sourceNodeToTypeNode(spec.composite(entry, value, member, noopReport), doc)
+}
+
+function mergeTypeNodes(
+  nodes: readonly (SourceTypeTree | SourceTypeValue)[],
+): SourceTypeTree | SourceTypeValue {
+  const first = nodes[0]
+
+  if (nodes.length === 1) {
+    return first
+  }
+
+  const allSameShapeTrees =
+    !isSourceTypeValue(first) &&
+    nodes.every((n) => {
+      if (isSourceTypeValue(n)) {
+        return false
+      }
+
+      const keysA = Object.keys(first)
+      const keysB = Object.keys(n)
+
+      return keysA.length === keysB.length && keysA.every((k, idx) => k === keysB[idx])
+    })
+
+  if (allSameShapeTrees) {
+    const result = Object.create(null) as SourceTypeTree
+
+    for (const key of Object.keys(first)) {
+      result[key] = mergeTypeNodes(nodes.map((n) => (n as SourceTypeTree)[key]))
+    }
+
+    return result
+  }
+
+  const unique: string[] = []
+
+  for (const node of nodes) {
+    const tsType = isSourceTypeValue(node) ? node.tsType : formatTypeTree(node)
+
+    if (!unique.includes(tsType)) {
+      unique.push(tsType)
+    }
+  }
+
+  const doc = isSourceTypeValue(first) ? first.doc : undefined
+
+  return {
+    tsType: unique.join(' | '),
+    ...(doc ? { doc } : {}),
+  }
+}
+
+function applyGroupDocs(tree: SourceTree, config: GeneratorContext, layer: TokenLayer): void {
+  if (!config.groups) {
+    return
+  }
+
+  for (const group of config.groups.values()) {
+    if (group.layer !== layer) {
+      continue
+    }
+
+    const doc = docMetaFrom(group)
+
+    if (doc) {
+      setTreeDoc(tree, entryPath({ path: group.path, layer }), doc)
+    }
+  }
+}
+
+function applyGroupTypeDocs(
+  tree: SourceTypeTree,
+  config: GeneratorContext,
+  layer: TokenLayer,
+): void {
+  if (!config.groups) {
+    return
+  }
+
+  for (const group of config.groups.values()) {
+    if (group.layer !== layer) {
+      continue
+    }
+
+    const doc = docMetaFrom(group)
+
+    if (doc) {
+      setTypeTreeDoc(tree, entryPath({ path: group.path, layer }), doc)
+    }
+  }
+}
+
+function buildLayerTypeTree(
+  entries: readonly TokenEntry[],
+  config: GeneratorContext,
+  override: ThemeOverride | undefined,
+  spec: ThemeTargetSpec,
+  layer: TokenLayer,
+): SourceTypeTree {
+  const tree = Object.create(null) as SourceTypeTree
+
+  for (const entry of entries) {
+    setTypeTreeValue(
+      tree,
+      entryPath(entry),
+      buildResolvedTypeNode(entry, config.registry, override, spec),
+    )
+  }
+
+  applyGroupTypeDocs(tree, config, layer)
+
+  return tree
+}
+
+function buildThemeTypeTree(
+  entriesByLayer: Map<TokenLayer, TokenEntry[]>,
+  config: GeneratorContext,
+  override: ThemeOverride | undefined,
+  spec: ThemeTargetSpec,
+): SourceTypeTree {
+  const root = Object.create(null) as SourceTypeTree
+
+  for (const layer of LAYERS) {
+    root[layer] = buildLayerTypeTree(entriesByLayer.get(layer)!, config, override, spec, layer)
+  }
+
+  return root
+}
+
+function buildMultiAxisThemeTypeTree(
+  entriesByLayer: Map<TokenLayer, TokenEntry[]>,
+  config: GeneratorContext,
+  spec: ThemeTargetSpec,
+): SourceTypeTree {
+  const root = Object.create(null) as SourceTypeTree
+
+  for (const layer of LAYERS) {
+    const layerTree = Object.create(null) as SourceTypeTree
+
+    for (const entry of entriesByLayer.get(layer)!) {
+      const { relevantAxes } = analyzeReachable(entry, config.registry, config.themes)
+      const doc = docMetaFrom(entry)
+
+      if (relevantAxes.length === 0) {
+        setTypeTreeValue(
+          layerTree,
+          entryPath(entry),
+          buildResolvedTypeNode(entry, config.registry, undefined, spec),
+        )
+      } else {
+        const comboNodes = themeCombinations(relevantAxes).map((combo) =>
+          buildResolvedTypeNode(entry, config.registry, combo.override, spec),
+        )
+        const merged = mergeTypeNodes(comboNodes)
+        setTypeTreeValue(layerTree, entryPath(entry), merged)
+        setTypeTreeDoc(layerTree, entryPath(entry), doc)
+      }
+    }
+
+    applyGroupTypeDocs(layerTree, config, layer)
+    root[layer] = layerTree
+  }
+
+  return root
 }
 
 function isSourceValueNode(node: SourceTree | SourceValue): node is SourceValue {
-  return typeof (node as SourceValue).value === 'string'
+  return isSourceValue(node)
 }
 
 function sourceValueExpr(node: SourceValue): string {
@@ -850,6 +1054,8 @@ export function generateThemeSource(
   if (config.themes.length <= 1) {
     const singleAxis = config.themes[0]
     const themeNames = singleAxis ? Object.keys(singleAxis.contexts).toSorted() : []
+    const baseTypeTree = buildThemeTypeTree(entriesByLayer, config, undefined, spec)
+    lines.push(`export type BaseTheme = ${formatTypeTree(baseTypeTree)};`, '')
 
     for (const themeName of [undefined, ...themeNames]) {
       const override = themeName ? singleAxis?.contexts[themeName] : undefined
@@ -865,11 +1071,16 @@ export function generateThemeSource(
           }
         }
 
+        applyGroupDocs(tree, config, layer)
         lines.push(`const ${layerConstName(themeName, layer)} = ${formatTree(tree)} as const;`, '')
       }
 
+      const typeAnnotation =
+        themeName === undefined
+          ? 'BaseTheme'
+          : formatTypeTree(buildThemeTypeTree(entriesByLayer, config, override, spec))
       lines.push(
-        `export const ${themeConstName(themeName)} = { ref: ${layerConstName(themeName, 'ref')}, system: ${layerConstName(themeName, 'system')}, components: ${layerConstName(themeName, 'components')} };`,
+        `export const ${themeConstName(themeName)}: ${typeAnnotation} = { ref: ${layerConstName(themeName, 'ref')}, system: ${layerConstName(themeName, 'system')}, components: ${layerConstName(themeName, 'components')} };`,
         '',
       )
     }
@@ -878,6 +1089,9 @@ export function generateThemeSource(
   }
 
   // Multi-axis: emit base `theme` plus O(tokens + overrides) layered resolver.
+  const baseTypeTree = buildThemeTypeTree(entriesByLayer, config, undefined, spec)
+  lines.push(`export type BaseTheme = ${formatTypeTree(baseTypeTree)};`, '')
+
   for (const layer of LAYERS) {
     const tree = Object.create(null) as SourceTree
 
@@ -889,13 +1103,17 @@ export function generateThemeSource(
       }
     }
 
+    applyGroupDocs(tree, config, layer)
     lines.push(`const ${layerConstName(undefined, layer)} = ${formatTree(tree)} as const;`, '')
   }
 
   lines.push(
-    `export const theme = { ref: ${layerConstName(undefined, 'ref')}, system: ${layerConstName(undefined, 'system')}, components: ${layerConstName(undefined, 'components')} };`,
+    `export const theme: BaseTheme = { ref: ${layerConstName(undefined, 'ref')}, system: ${layerConstName(undefined, 'system')}, components: ${layerConstName(undefined, 'components')} };`,
     '',
   )
+
+  const multiTypeTree = buildMultiAxisThemeTypeTree(entriesByLayer, config, spec)
+  lines.push(`export type Theme = ${formatTypeTree(multiTypeTree)};`, '')
 
   const selectionFields = config.themes.map((axis) => {
     const prop = IDENTIFIER_RE.test(axis.name) ? axis.name : JSON.stringify(axis.name)
@@ -952,11 +1170,11 @@ export function generateThemeSource(
     `  return ${layerBodies.components} as const;`,
     '}',
     '',
-    'export function resolveTheme(selection: ThemeSelection = {}) {',
+    'export function resolveTheme(selection: ThemeSelection = {}): Theme {',
     '  const ref = buildRef(selection);',
     '  const system = buildSystem(ref, selection);',
     '  const components = buildComponents(ref, system, selection);',
-    '  return { ref, system, components };',
+    '  return { ref, system, components } as Theme;',
     '}',
     '',
   )

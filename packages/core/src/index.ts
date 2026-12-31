@@ -63,6 +63,7 @@ export {
 export { renderGuideMarkdown } from './guides/markdown.js'
 export {
   closestMatches,
+  findNearestTokens,
   parseThemeSpec,
   patternMatchesComponentName,
   SEARCH_SCOPES,
@@ -75,6 +76,7 @@ export {
   TOKEN_LAYERS,
   TOKEN_TYPES,
   type Hit,
+  type NearestTokenHit,
   type ParsedThemeSpec,
   type SearchResult,
   type SearchScope,
@@ -100,10 +102,19 @@ export {
   type DefinePatternHelper,
   type DefinePatternsHelper,
   type PatternHelpers,
+  type RawHtmlGuardrailsHelper,
   type UntypedPatternRuleInput,
   type UntypedRuleConditionInput,
   type UntypedSingleRulePatternInput,
 } from './patterns/spec/authoring.js'
+export {
+  rawHtmlGuardrails,
+  tokenGuardrails,
+  type RawHtmlGuardrailsOptions,
+  type TokenGuardrailsInlineStylesOptions,
+  type TokenGuardrailsOptions,
+  type TokenGuardrailsValidTokensOptions,
+} from './patterns/spec/presets.js'
 export {
   evaluatePatterns,
   sortFindings,

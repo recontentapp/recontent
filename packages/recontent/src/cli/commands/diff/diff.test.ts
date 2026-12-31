@@ -272,4 +272,148 @@ describe('recontent diff', () => {
       expect(result.stdout).toContain('Components were not compared: HEAD has no introspection')
     })
   })
+
+  describe('snapshot mode (--base / --head)', () => {
+    function writeSnapshotFile(dir: string, filename: string, content: object): string {
+      const target = path.join(dir, filename)
+      writeFileSync(target, JSON.stringify(content, null, 2))
+
+      return target
+    }
+
+    test('diffs two snapshot files with --base and --head (markdown, json, and --fail-on-breaking) without git or a config', () => {
+      const dir = makeScratchDir('diff-snapshots')
+      const baseSnap = writeSnapshotFile(dir, 'base.json', {
+        schemaVersion: '7',
+        kind: 'snapshot',
+        themes: [{ name: 'theme', default: 'default', contexts: ['dark'] }],
+        tokens: [
+          {
+            path: 'system.color.primary',
+            layer: 'system',
+            type: 'color',
+            cssVar: '--system-color-primary',
+            values: { default: '#2563eb', dark: '#60a5fa' },
+          },
+          {
+            path: 'system.color.removed',
+            layer: 'system',
+            type: 'color',
+            cssVar: '--system-color-removed',
+            values: { default: '#999999' },
+          },
+        ],
+      })
+      const headSnap = writeSnapshotFile(dir, 'head.json', {
+        schemaVersion: '7',
+        kind: 'snapshot',
+        themes: [{ name: 'theme', default: 'default', contexts: ['dark'] }],
+        tokens: [
+          {
+            path: 'system.color.primary',
+            layer: 'system',
+            type: 'color',
+            cssVar: '--system-color-primary',
+            values: { default: '#1d4ed8', dark: '#60a5fa' },
+          },
+          {
+            path: 'system.color.added',
+            layer: 'system',
+            type: 'color',
+            cssVar: '--system-color-added',
+            values: { default: '#16a34a' },
+          },
+        ],
+      })
+
+      const md = runCli(['--cwd', dir, 'diff', '--base', baseSnap, '--head', headSnap])
+      expect(md.status).toBe(0)
+      expect(md.stdout).toContain('## Breaking (1)')
+      expect(md.stdout).toContain('**removed** `system.color.removed`')
+      expect(md.stdout).toContain('## Added (1)')
+      expect(md.stdout).toContain('## Changed (1)')
+
+      const jsonRes = runCli([
+        '--cwd',
+        dir,
+        'diff',
+        '--base',
+        baseSnap,
+        '--head',
+        headSnap,
+        '--format',
+        'json',
+        '--fail-on-breaking',
+      ])
+      expect(jsonRes.status).toBe(1)
+      const parsed = JSON.parse(jsonRes.stdout)
+      expect(parsed.kind).toBe('diff')
+      expect(parsed.breaking).toBe(true)
+      expect(parsed.counts.tokens.removed).toBe(1)
+      expect(parsed.counts.tokens.added).toBe(1)
+      expect(parsed.counts.tokens.changed).toBe(1)
+    })
+
+    test('diffs local config against a --base snapshot without git history', () => {
+      const dir = makeScratchDir('diff-base-vs-config')
+      copyFixture('valid', dir)
+      const snapPath = writeSnapshotFile(dir, 'base.json', {
+        schemaVersion: '7',
+        kind: 'snapshot',
+        themes: [],
+        tokens: [
+          {
+            path: 'ref.color.brand.primary',
+            layer: 'ref',
+            type: 'color',
+            cssVar: '--ref-color-brand-primary',
+            values: { default: '#000000' },
+          },
+        ],
+      })
+
+      const res = runCli(['--cwd', dir, 'diff', '--base', snapPath, '--format', 'json'])
+      expect(res.status).toBe(0)
+      const parsed = JSON.parse(res.stdout)
+      expect(parsed.counts.tokens.changed).toBe(1)
+      expect(parsed.counts.tokens.added).toBeGreaterThan(0)
+    })
+
+    test('rejects invalid --base / --head flag combinations and labels failing snapshot options', () => {
+      const dir = makeScratchDir('diff-bad-flags')
+      copyFixture('valid', dir)
+
+      const headOnly = runCli(['--cwd', dir, 'diff', '--head', 'head.json'])
+      expect(headOnly.status).toBe(1)
+      expect(headOnly.stderr).toContain('--head')
+
+      const baseWithRev = runCli(['--cwd', dir, 'diff', 'HEAD', '--base', 'base.json'])
+      expect(baseWithRev.status).toBe(1)
+      expect(baseWithRev.stderr).toContain('--base')
+
+      const missingBasePkg = runCli(['--cwd', dir, 'diff', '--base', 'not-installed-ds-pkg'])
+      expect(missingBasePkg.status).toBe(1)
+      expect(missingBasePkg.stderr).toContain('--base:')
+      expect(missingBasePkg.stderr).not.toContain('--from:')
+
+      const validSnap = writeSnapshotFile(dir, 'ok.json', {
+        schemaVersion: '7',
+        kind: 'snapshot',
+        themes: [],
+        tokens: [],
+      })
+      const missingHeadPkg = runCli([
+        '--cwd',
+        dir,
+        'diff',
+        '--base',
+        validSnap,
+        '--head',
+        'not-installed-ds-pkg',
+      ])
+      expect(missingHeadPkg.status).toBe(1)
+      expect(missingHeadPkg.stderr).toContain('--head:')
+      expect(missingHeadPkg.stderr).not.toContain('--from:')
+    })
+  })
 })

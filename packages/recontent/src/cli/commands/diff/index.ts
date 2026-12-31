@@ -3,17 +3,24 @@ import os from 'node:os'
 import path from 'node:path'
 
 import {
+  collectPluginAnnotations,
+  createLogger,
+  createSnapshot,
   LogLevel,
   Introspected,
   diagnoseRegistry,
   mergeExtendedPatterns,
+  mergeExtendedSnapshot,
   resolvePatterns,
+  Snapshot,
 } from '@recontentapp/core'
 import {
   loadConfig,
   loadIntrospection,
   loadProject,
+  readSnapshot,
   resolveExtendedProject,
+  resolveProjectPatterns,
 } from '@recontentapp/core/node'
 
 import {
@@ -26,16 +33,20 @@ import {
 } from '../../git.js'
 import { exitWithError, reportError } from '../../utils/exit.js'
 import { plural } from '../../utils/format.js'
+import { displayPath } from '../../utils/fs.js'
 import { diffComponents, ComponentsDiff } from './components.js'
 import { countBreakingChanges, formatDiff, formatDiffError, DiffFormat } from './format.js'
 import { diffPatterns, PatternsDiff } from './patterns.js'
+import { diffSnapshotTokens } from './snapshot.js'
 import { diffConfigs } from './tokens.js'
 
 export type DiffOptions = {
   cwd: string
-  configPath: string
+  configPath?: string
   logLevel?: LogLevel
   rev?: string
+  base?: string
+  head?: string
   failOnBreaking?: boolean
   format?: DiffFormat
   /** Absent for `--no-cache`. Only the working tree's introspection is cached. */
@@ -45,7 +56,11 @@ export type DiffOptions = {
 /** With `--format json`, a failure is also an error document on stdout, where a script reads it. */
 export async function runDiff(options: DiffOptions): Promise<void> {
   try {
-    await diffAgainstRevision(options)
+    if (options.base !== undefined) {
+      await diffAgainstSnapshot(options)
+    } else {
+      await diffAgainstRevision(options)
+    }
   } catch (error) {
     if (options.format !== 'json') {
       throw error
@@ -57,9 +72,127 @@ export async function runDiff(options: DiffOptions): Promise<void> {
   }
 }
 
+async function diffAgainstSnapshot(options: DiffOptions): Promise<void> {
+  const baseLoaded = readSnapshot(options.base!, options.cwd, '--base')
+  const baseSnapshot = baseLoaded.snapshot
+  const baseLabel = baseLoaded.source
+  let headSnapshot: Snapshot
+  let headLabel: string
+  let logger = createLogger(options.logLevel)
+  let componentsNote: string | undefined
+
+  if (options.head !== undefined) {
+    const headLoaded = readSnapshot(options.head, options.cwd, '--head')
+    headSnapshot = headLoaded.snapshot
+    headLabel = headLoaded.source
+  } else {
+    if (!options.configPath) {
+      throw new Error('diff: a config file or --head snapshot is required.')
+    }
+
+    const headProject = await loadProject({
+      configPath: options.configPath,
+      logLevel: options.logLevel,
+    })
+    const { config: headConfig } = headProject
+    logger = headProject.logger
+    headLabel = displayPath(options.cwd, options.configPath)
+
+    for (const diagnostic of headConfig.diagnostics) {
+      logger.warn(diagnostic.message)
+    }
+
+    const brokenTokens = diagnoseRegistry(headConfig.registry, headConfig.themes)
+
+    if (brokenTokens.length > 0) {
+      for (const diagnostic of brokenTokens) {
+        logger.error(diagnostic.message)
+      }
+
+      throw new Error(`${brokenTokens.length} token error(s) in ${headLabel}`)
+    }
+
+    const headExtended = headConfig.extends ? resolveExtendedProject(headProject) : undefined
+    const annotations = collectPluginAnnotations(headConfig, headProject.root)
+    let headIntrospected: Introspected | undefined
+
+    if (baseSnapshot.components !== undefined) {
+      if (headConfig.introspection) {
+        const loaded = await loadIntrospection(headProject, { cache: options.cache })
+
+        for (const warning of loaded.warnings) {
+          logger.warn(warning.message)
+        }
+
+        headIntrospected = loaded.introspection
+      } else if (!headExtended?.snapshot.components) {
+        headIntrospected = { components: [], types: [] }
+      }
+    } else if (headConfig.introspection || headExtended?.snapshot.components) {
+      componentsNote = `Components were not compared: ${baseLabel} has no components in its snapshot.`
+    }
+
+    const localPatterns = headConfig.patterns ? resolveProjectPatterns(headProject) : undefined
+    const localSnapshot = createSnapshot(
+      headConfig,
+      headIntrospected,
+      undefined,
+      annotations,
+      localPatterns
+        ? { patterns: localPatterns.patterns, patternConfig: localPatterns.patternConfig }
+        : undefined,
+    )
+    headSnapshot = headExtended
+      ? mergeExtendedSnapshot(localSnapshot, headExtended.snapshot, localPatterns)
+      : localSnapshot
+  }
+
+  let components: ComponentsDiff | undefined
+
+  if (baseSnapshot.components !== undefined) {
+    components = diffComponents(
+      { components: baseSnapshot.components, types: baseSnapshot.types ?? [] },
+      { components: headSnapshot.components ?? [], types: headSnapshot.types ?? [] },
+    )
+  } else if (headSnapshot.components !== undefined && componentsNote === undefined) {
+    componentsNote = `Components were not compared: ${baseLabel} has no components in its snapshot.`
+  }
+
+  let patterns: PatternsDiff | undefined
+  const baseHasPatterns = Boolean(baseSnapshot.patterns?.length || baseSnapshot.patternConfig)
+  const headHasPatterns = Boolean(headSnapshot.patterns?.length || headSnapshot.patternConfig)
+
+  if (baseHasPatterns || headHasPatterns) {
+    patterns = diffPatterns(baseSnapshot.patterns ?? [], headSnapshot.patterns ?? [], {
+      baseOverrides: baseSnapshot.patternConfig?.overrides,
+      headOverrides: headSnapshot.patternConfig?.overrides,
+    })
+  }
+
+  const diff = {
+    snapshotTokens: diffSnapshotTokens(baseSnapshot, headSnapshot),
+    components,
+    componentsNote,
+    patterns,
+  }
+  const format = options.format ?? 'markdown'
+
+  if (format === 'markdown') {
+    logger.info(`Comparing ${headLabel} against ${baseLabel}`)
+  }
+
+  console.log(formatDiff(diff, format, { base: baseLabel, head: headLabel }))
+
+  const breaking = countBreakingChanges(diff)
+
+  if (options.failOnBreaking && breaking > 0) {
+    exitWithError(`${plural(breaking, 'breaking change')} found`)
+  }
+}
+
 async function diffAgainstRevision(options: DiffOptions): Promise<void> {
   const rev = options.rev ?? 'HEAD'
-  const configPath = options.configPath
+  const configPath = options.configPath!
   const configDir = path.dirname(configPath)
   const gitRoot = resolveGitRoot(configDir)
 

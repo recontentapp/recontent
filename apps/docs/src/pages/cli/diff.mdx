@@ -1,36 +1,48 @@
 ---
 title: 'diff'
-description: "Compare the config's tokens, components and types against a previous git revision."
+description: "Compare the config's tokens, components, types, and patterns against a git revision or published snapshot."
 ---
 
 # diff
 
-`recontent diff` compares your working tree's tokens and themes against an earlier git revision. When your config file sets [`introspection`](/config#introspection), `diff` compares component APIs and referenced prop types. When your config sets [`patterns`](/config#patterns) or [`extends`](/config#extends), `diff` also compares composition patterns, anatomies, and rules.
+`recontent diff` compares your working tree's tokens and themes against an earlier git revision or a published `recontent.json` snapshot (`--base`). You can also compare two snapshots directly with `--base` and `--head`. When your config file sets [`introspection`](/config#introspection) or the snapshot includes components, `diff` compares component APIs and referenced prop types. When your config sets [`patterns`](/config#patterns) or [`extends`](/config#extends), `diff` also compares composition patterns, anatomies, and rules.
 
 ```bash
 recontent diff [rev] [--fail-on-breaking] [--format <format>] [--no-cache]
+recontent diff --base <package|file> [--head <package|file>] [--fail-on-breaking] [--format <format>] [--no-cache]
 ```
 
 See [Catching breaking changes](/guides/diffs) for a walkthrough and GitHub Actions workflow.
 
 ## Arguments and options
 
-| Argument / option    | Description                                                                                        |
-| -------------------- | -------------------------------------------------------------------------------------------------- |
-| `[rev]`              | Git revision to compare against. Defaults to `HEAD` and must be an ancestor of `HEAD`.             |
-| `--fail-on-breaking` | Exit with code `1` when the diff finds a [breaking change](/guides/diffs#what-counts-as-breaking). |
-| `--format <format>`  | Output format: `markdown` (default) or `json`.                                                     |
-| `--no-cache`         | Bypass reading and writing the working tree's introspection cache (`rev` never uses the cache).    |
+| Argument / option        | Description                                                                                                                                               |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `[rev]`                  | Git revision to compare against. Defaults to `HEAD` and must be an ancestor of `HEAD`. Cannot combine with `--base`.                                      |
+| `--base <package\|file>` | Base snapshot (package name or path to `recontent.json`) to compare against instead of a git revision. Skips git history and historic config execution.   |
+| `--head <package\|file>` | Head snapshot (package name or path to `recontent.json`) to compare instead of the local config. Requires `--base` and cannot combine with `-c/--config`. |
+| `--fail-on-breaking`     | Exit with code `1` when the diff finds a [breaking change](/guides/diffs#what-counts-as-breaking).                                                        |
+| `--format <format>`      | Output format: `markdown` (default) or `json`.                                                                                                            |
+| `--no-cache`             | Bypass reading and writing the working tree's introspection cache (`rev` never uses the cache).                                                           |
 
 Supports the [global options](/cli#global-options) `-c`, `--cwd`, and `--log-level`.
 
 ## Requirements
+
+### Git mode (default)
 
 - The config file must live inside a git repository with at least one commit.
 - `rev` must be a valid git revision and an ancestor of `HEAD`. Recontent enforces this because diffing executes the config file at `rev`.
 - Local git history must include `rev`. In a shallow clone, fetch full history first.
 
 `diff` extracts the tree at `rev` into a temporary directory so local imports resolve cleanly, leaving your working tree and git state untouched.
+
+### Snapshot mode (`--base`)
+
+- `--base` and `--head` accept a package name (`@acme/design-system`) or a file path (`./dist/recontent.json`), using the same resolution rules as [`inspect --from`](/cli/inspect#headless-design-system-consumers).
+- Snapshot mode needs no git repository, works in shallow clones, and executes no historic config files.
+- Comparing two snapshots with `--base` and `--head` needs no local config file.
+- When the base snapshot omits components, `diff` skips component comparison and prints a note.
 
 ### Components
 
@@ -46,10 +58,10 @@ Limitations:
 
 ## Output
 
-`diff` writes results to **stdout**. In `markdown` mode, it prints `Comparing <config> against <rev>` to stderr so redirecting stdout captures clean markdown only.
+`diff` writes results to **stdout**. In `markdown` mode, it prints `Comparing <config> against <rev>` (or `Comparing <head> against <base>` in snapshot mode) to stderr so redirecting stdout captures clean markdown only.
 
-- `markdown`: Emits `# Tokens`, `# Components`, `# Types`, and `# Patterns` sections with **Breaking**, **Added**, **Removed**, and **Changed** subsections (tokens also include a `diff` block, **Metadata**, and **Themes**). Empty sections omit themselves. When nothing differs, it prints `No changes between the working tree and <rev>.`
-- `json`: Emits one JSON object containing `schemaVersion` (`"2"`), `kind: "diff"`, `config`, `rev`, `breaking` (boolean), `counts`, and nested diffs:
+- `markdown`: Emits `# Tokens`, `# Components`, `# Types`, and `# Patterns` sections with **Breaking**, **Added**, **Removed**, and **Changed** subsections (tokens also include a `diff` block, **Metadata**, and **Themes**). Empty sections omit themselves. When nothing differs, it prints `No changes between the working tree and <rev>.` (or `No changes between <head> and <base>.`).
+- `json`: Emits one JSON object containing `schemaVersion` (`"2"`), `kind: "diff"`, `config` and `rev` (git mode) or `base` and `head` (snapshot mode), `breaking` (boolean), `counts`, and nested diffs:
 
   | Field        | Contents                                                                                                                                                                                                                                    |
   | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -38,13 +38,16 @@ const TYPECHECK_COMPILER_OPTIONS: ts.CompilerOptions = {
   skipLibCheck: true,
 }
 
-/**
- * Typechecks generated source in-memory (no disk I/O, no module resolution -
- * generated files are import-free). Catches use-before-declaration
- * (TS2448/2454) and duplicate-identifier (TS2300) bugs in the alias-ordering
- * algorithm that assertParses (syntax-only) cannot see.
- */
-export function assertTypechecks(source: string, fileName = 'tokens.ts'): void {
+const STRICT_DECLARATIONS_COMPILER_OPTIONS: ts.CompilerOptions = {
+  ...TYPECHECK_COMPILER_OPTIONS,
+  skipLibCheck: false,
+  declaration: true,
+  isolatedDeclarations: true,
+  verbatimModuleSyntax: true,
+  erasableSyntaxOnly: true,
+}
+
+function runTypecheck(source: string, fileName: string, compilerOptions: ts.CompilerOptions): void {
   const sourceFile = ts.createSourceFile(fileName, source, ts.ScriptTarget.ESNext, true)
 
   const host: ts.CompilerHost = {
@@ -82,10 +85,11 @@ export function assertTypechecks(source: string, fileName = 'tokens.ts'): void {
     getDirectories: (name) => ts.sys.getDirectories(name),
   }
 
-  const program = ts.createProgram([fileName], TYPECHECK_COMPILER_OPTIONS, host)
+  const program = ts.createProgram([fileName], compilerOptions, host)
   const diagnostics = [
     ...program.getSyntacticDiagnostics(sourceFile),
     ...program.getSemanticDiagnostics(sourceFile),
+    ...(compilerOptions.declaration ? program.getDeclarationDiagnostics(sourceFile) : []),
   ]
 
   if (diagnostics.length > 0) {
@@ -96,6 +100,25 @@ export function assertTypechecks(source: string, fileName = 'tokens.ts'): void {
     })
     throw new Error(`Generated source failed to typecheck:\n${formatted}\n\n${source}`)
   }
+}
+
+/**
+ * Typechecks generated source in-memory (no disk I/O, no module resolution -
+ * generated files are import-free). Catches use-before-declaration
+ * (TS2448/2454) and duplicate-identifier (TS2300) bugs in the alias-ordering
+ * algorithm that assertParses (syntax-only) cannot see.
+ */
+export function assertTypechecks(source: string, fileName = 'tokens.ts'): void {
+  runTypecheck(source, fileName, TYPECHECK_COMPILER_OPTIONS)
+}
+
+/**
+ * Typechecks generated standalone TS/d.ts source under strict modern compiler
+ * flags (`isolatedDeclarations`, `declaration`, `verbatimModuleSyntax`,
+ * `erasableSyntaxOnly`).
+ */
+export function assertStrictDeclarations(source: string, fileName = 'tokens.ts'): void {
+  runTypecheck(source, fileName, STRICT_DECLARATIONS_COMPILER_OPTIONS)
 }
 
 /** A config holding only reference tokens, the shape most plugin specs need. */

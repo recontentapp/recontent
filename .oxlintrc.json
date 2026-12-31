@@ -25,7 +25,12 @@
     "jest/expect-expect": [
       "error",
       {
-        "assertFunctionNames": ["expect", "assertParses", "assertTypechecks"]
+        "assertFunctionNames": [
+          "expect",
+          "assertParses",
+          "assertTypechecks",
+          "assertStrictDeclarations"
+        ]
       }
     ],
     "import/no-cycle": "error",

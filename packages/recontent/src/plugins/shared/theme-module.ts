@@ -1,6 +1,13 @@
 import { pathKey, TokenLayer, TokenScaleMetadata, GeneratorContext } from '@recontentapp/core'
 
-import { propertyAccess, quotedKey } from '../../ts-source.js'
+import {
+  docMetaFrom,
+  formatDocComment,
+  GENERATED_TS_BANNER,
+  propertyAccess,
+  quotedKey,
+  typePropertyAccess,
+} from '../../ts-source.js'
 
 export type ScaleExport = {
   metadata: TokenScaleMetadata
@@ -52,32 +59,26 @@ export function scaleExportsForConfig(config: GeneratorContext): ScaleExport[] {
 }
 
 export function scaleDocComment(scale: TokenScaleMetadata): string {
-  const lines: string[] = []
-
-  if (scale.$description !== undefined) {
-    lines.push(...scale.$description.split(/\r?\n/))
-  }
-
-  if (scale.$deprecated !== undefined && scale.$deprecated !== false) {
-    lines.push(
-      typeof scale.$deprecated === 'string' ? `@deprecated ${scale.$deprecated}` : '@deprecated',
-    )
-  }
-
-  if (lines.length === 0) {
-    return ''
-  }
-
-  const body = lines.map((line) => ` * ${line.replaceAll('*/', '*\\/')}`.trimEnd())
-
-  return `/**\n${body.join('\n')}\n */\n`
+  return formatDocComment(docMetaFrom(scale))
 }
 
-export function generateScaleExports(scale: ScaleExport, root = 'vars'): string {
+export function generateScaleTypeExport(scale: ScaleExport): string {
   const type = scale.metadata.keys.map(quotedKey).join(' | ')
   const doc = scaleDocComment(scale.metadata)
 
-  return `${doc}export type ${scale.typeName} = ${type};\n\n${doc}export const ${scale.exportName} = ${propertyAccess(root, [scale.metadata.layer, ...entryPath({ path: scale.metadata.path, layer: scale.metadata.layer })])};`
+  return `${doc}export type ${scale.typeName} = ${type};`
+}
+
+export function generateScaleExports(scale: ScaleExport, root = 'vars', typeRoot?: string): string {
+  const typeDecl = generateScaleTypeExport(scale)
+  const doc = scaleDocComment(scale.metadata)
+  const segments = [
+    scale.metadata.layer,
+    ...entryPath({ path: scale.metadata.path, layer: scale.metadata.layer }),
+  ]
+  const annotation = typeRoot ? `: ${typePropertyAccess(typeRoot, segments)}` : ''
+
+  return `${typeDecl}\n\n${doc}export const ${scale.exportName}${annotation} = ${propertyAccess(root, segments)};`
 }
 
 /** The theme source `body` followed by the scale exports and the `themes` map (or `resolveTheme` types for multi-axis). */
@@ -88,13 +89,11 @@ export function generateThemeModule(
 ): string {
   if (config.themes.length > 1) {
     const lines = [
-      body,
-      ...scaleExports.map((scale) => `${generateScaleExports(scale, 'theme')}\n`),
-      'export type Theme = ReturnType<typeof resolveTheme>;',
-      'export type BaseTheme = typeof theme;',
+      `${GENERATED_TS_BANNER}${body}`,
+      ...scaleExports.map((scale) => `${generateScaleExports(scale, 'theme', 'BaseTheme')}\n`),
     ]
 
-    return `${lines.join('\n')}\n`
+    return `${lines.join('\n').trimEnd()}\n`
   }
 
   const singleAxis = config.themes[0]
@@ -102,13 +101,13 @@ export function generateThemeModule(
     'theme',
     ...(singleAxis ? Object.keys(singleAxis.contexts).toSorted() : []),
   ]
+  const themesType = themeConstNames.map((name) => `readonly ${name}: typeof ${name}`).join('; ')
   const lines = [
-    body,
-    ...scaleExports.map((scale) => `${generateScaleExports(scale, 'theme')}\n`),
-    `export const themes = { ${themeConstNames.join(', ')} } as const;`,
+    `${GENERATED_TS_BANNER}${body}`,
+    ...scaleExports.map((scale) => `${generateScaleExports(scale, 'theme', 'BaseTheme')}\n`),
+    `export const themes: { ${themesType} } = { ${themeConstNames.join(', ')} } as const;`,
     'export type ThemeName = keyof typeof themes;',
     'export type Theme = (typeof themes)[ThemeName];',
-    'export type BaseTheme = typeof theme;',
   ]
 
   return `${lines.join('\n')}\n`

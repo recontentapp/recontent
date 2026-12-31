@@ -307,6 +307,64 @@ function collectAnatomyStopAtComponents(target: Set<string>, node: PatternNode |
 }
 
 /**
+ * Collects component names referenced by patterns (including `stopAt` boundaries) and
+ * `patternConfig` transparent/unwrap/boundary lists into `target`.
+ */
+export function collectPatternKnownComponents(
+  target: Set<string>,
+  allPatterns: readonly PatternSpec[],
+  patternConfig?: PatternConfig,
+): void {
+  for (const pattern of allPatterns) {
+    for (const comp of pattern.relatedComponents) {
+      target.add(comp)
+    }
+
+    // `stopAt` boundaries are excluded from `relatedComponents`, but still need DS identity
+    // resolution when checking projects without `introspection`.
+    collectAnatomyStopAtComponents(target, pattern.anatomy)
+
+    for (const rule of pattern.rules) {
+      collectSelectorComponentNames(target, rule.condition?.descendants?.stopAt)
+
+      if (rule.condition?.ancestor && isAncestorConditionObject(rule.condition.ancestor)) {
+        collectSelectorComponentNames(target, rule.condition.ancestor.stopAt)
+      }
+
+      if (rule.condition?.notAncestor && isAncestorConditionObject(rule.condition.notAncestor)) {
+        collectSelectorComponentNames(target, rule.condition.notAncestor.stopAt)
+      }
+
+      visitPatternRuleAssertions(rule, {
+        onSelector(sel, role) {
+          if (role === 'stopAt') {
+            collectSelectorComponentNames(target, sel)
+          }
+        },
+      })
+    }
+  }
+
+  for (const comp of patternConfig?.transparentComponents ?? []) {
+    if (!comp.includes('*')) {
+      target.add(comp)
+    }
+  }
+
+  for (const comp of patternConfig?.unwrapComponents ?? []) {
+    if (!comp.includes('*')) {
+      target.add(comp)
+    }
+  }
+
+  for (const comp of patternConfig?.boundaryComponents ?? []) {
+    if (!comp.includes('*')) {
+      target.add(comp)
+    }
+  }
+}
+
+/**
  * Adds pattern-referenced, transparent, and boundary component names into `knownDsComponents`
  * and computes final `effectiveDsSpecifiers` / arrays for `extractCompositionFromFiles`.
  */
@@ -323,53 +381,7 @@ export function finalizeDsIdentity(
   defaultExcludedFiles?: ReadonlySet<string>
   defaultExcludedDirs?: ReadonlySet<string>
 } {
-  for (const pattern of allPatterns) {
-    for (const comp of pattern.relatedComponents) {
-      state.knownDsComponents.add(comp)
-    }
-
-    // `stopAt` boundaries are excluded from `relatedComponents`, but still need DS identity
-    // resolution when checking projects without `introspection`.
-    collectAnatomyStopAtComponents(state.knownDsComponents, pattern.anatomy)
-
-    for (const rule of pattern.rules) {
-      collectSelectorComponentNames(state.knownDsComponents, rule.condition?.descendants?.stopAt)
-
-      if (rule.condition?.ancestor && isAncestorConditionObject(rule.condition.ancestor)) {
-        collectSelectorComponentNames(state.knownDsComponents, rule.condition.ancestor.stopAt)
-      }
-
-      if (rule.condition?.notAncestor && isAncestorConditionObject(rule.condition.notAncestor)) {
-        collectSelectorComponentNames(state.knownDsComponents, rule.condition.notAncestor.stopAt)
-      }
-
-      visitPatternRuleAssertions(rule, {
-        onSelector(sel, role) {
-          if (role === 'stopAt') {
-            collectSelectorComponentNames(state.knownDsComponents, sel)
-          }
-        },
-      })
-    }
-  }
-
-  for (const comp of patternConfig?.transparentComponents ?? []) {
-    if (!comp.includes('*')) {
-      state.knownDsComponents.add(comp)
-    }
-  }
-
-  for (const comp of patternConfig?.unwrapComponents ?? []) {
-    if (!comp.includes('*')) {
-      state.knownDsComponents.add(comp)
-    }
-  }
-
-  for (const comp of patternConfig?.boundaryComponents ?? []) {
-    if (!comp.includes('*')) {
-      state.knownDsComponents.add(comp)
-    }
-  }
+  collectPatternKnownComponents(state.knownDsComponents, allPatterns, patternConfig)
 
   const hasExplicitDsIdentity =
     state.dsSpecifiers.size > 0 || state.dsEntryFiles.size > 0 || state.dsImportRoots.length > 0

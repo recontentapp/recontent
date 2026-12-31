@@ -30,21 +30,34 @@ import {
 } from './components.js'
 import { DIFF_SCHEMA_VERSION, DiffFormat, formatDiffError } from './format-shared.js'
 import { countPatternBreakingChanges, PatternChange, PatternsDiff } from './patterns.js'
+import {
+  countSnapshotTokenBreakingChanges,
+  formatSnapshotTokensMarkdown,
+  SnapshotTokenDiff,
+} from './snapshot.js'
 import { countTokenBreakingChanges, stableStringify, themeDiffMeta, TokenDiff } from './tokens.js'
 
 export { formatDiffError, type DiffFormat }
 
-type Diff = {
-  tokens: TokenDiff
+type Diff = (
+  | { tokens: TokenDiff; snapshotTokens?: undefined }
+  | { snapshotTokens: SnapshotTokenDiff; tokens?: undefined }
+) & {
   components?: ComponentsDiff
   /** Why they were not, when that is worth telling. */
   componentsNote?: string
   patterns?: PatternsDiff
 }
 
+function countDiffTokenBreakingChanges(diff: Diff): number {
+  return diff.snapshotTokens
+    ? countSnapshotTokenBreakingChanges(diff.snapshotTokens)
+    : countTokenBreakingChanges(diff.tokens)
+}
+
 export function countBreakingChanges(diff: Diff): number {
   return (
-    countTokenBreakingChanges(diff.tokens) +
+    countDiffTokenBreakingChanges(diff) +
     (diff.components ? countComponentBreakingChanges(diff.components) : 0) +
     (diff.patterns ? countPatternBreakingChanges(diff.patterns) : 0)
   )
@@ -685,9 +698,11 @@ function formatPatternsMarkdown(diff: PatternsDiff): string {
   return sections.join('\n\n')
 }
 
-function formatDiffMarkdown(diff: Diff, rev: string): string {
+function formatDiffMarkdown(diff: Diff, context: DiffContext): string {
   const sections: string[] = []
-  const tokens = formatTokensMarkdown(diff.tokens)
+  const tokens = diff.snapshotTokens
+    ? formatSnapshotTokensMarkdown(diff.snapshotTokens)
+    : formatTokensMarkdown(diff.tokens)
 
   if (tokens) {
     sections.push(`# Tokens\n\n${tokens}`)
@@ -723,7 +738,11 @@ function formatDiffMarkdown(diff: Diff, rev: string): string {
   }
 
   if (sections.length === 0) {
-    sections.push(`No changes between the working tree and ${rev}.`)
+    sections.push(
+      'base' in context
+        ? `No changes between ${context.head} and ${context.base}.`
+        : `No changes between the working tree and ${context.rev}.`,
+    )
   }
 
   if (diff.componentsNote) {
@@ -733,11 +752,16 @@ function formatDiffMarkdown(diff: Diff, rev: string): string {
   return sections.join('\n\n')
 }
 
-export type DiffContext = {
-  /** Config path, relative to the git root. */
-  config: string
-  rev: string
-}
+export type DiffContext =
+  | {
+      /** Config path, relative to the git root. */
+      config: string
+      rev: string
+    }
+  | {
+      base: string
+      head: string
+    }
 
 function entityCounts(diff: EntitiesDiff<unknown>) {
   return {
@@ -752,7 +776,8 @@ function entityCounts(diff: EntitiesDiff<unknown>) {
 // line) so stdout is a single self-contained JSON document.
 function formatDiffJson(diff: Diff, context: DiffContext): string {
   const breaking = countBreakingChanges(diff)
-  const { tokens, components, patterns } = diff
+  const { components, patterns } = diff
+  const tokens = diff.snapshotTokens ?? diff.tokens
 
   return JSON.stringify(
     {
@@ -768,7 +793,7 @@ function formatDiffJson(diff: Diff, context: DiffContext): string {
           retyped: tokens.retyped.length,
           changed: tokens.changed.length,
           metadata: tokens.metadata.length,
-          breaking: countTokenBreakingChanges(tokens),
+          breaking: countDiffTokenBreakingChanges(diff),
         },
         ...(components && {
           components: entityCounts(components.components),
@@ -799,5 +824,5 @@ export function formatDiff(
   format: DiffFormat = 'markdown',
   context: DiffContext = { config: '', rev: 'HEAD' },
 ): string {
-  return format === 'json' ? formatDiffJson(diff, context) : formatDiffMarkdown(diff, context.rev)
+  return format === 'json' ? formatDiffJson(diff, context) : formatDiffMarkdown(diff, context)
 }

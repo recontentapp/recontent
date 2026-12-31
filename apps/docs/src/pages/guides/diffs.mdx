@@ -1,11 +1,11 @@
 ---
 title: 'Catching breaking changes'
-description: 'Compare your tokens and components against a previous revision and fail CI on breaking changes.'
+description: 'Compare your tokens, components, and patterns against a git revision or published snapshot and fail CI on breaking changes.'
 ---
 
 # Catching breaking changes
 
-`recontent diff` compares your working tree's tokens against an earlier git revision and reports every change. Use it in pull requests to review token updates and block breaking removals or renames. When your config file sets [`introspection`](/config#introspection), `diff` compares component props and referenced types. When your config sets [`patterns`](/config#patterns) or [`extends`](/config#extends), `diff` also compares composition patterns, anatomies, and rules.
+`recontent diff` compares your working tree against an earlier git revision or a published `recontent.json` snapshot and reports every change. Use it in pull requests to review token updates and block breaking removals or renames. When your config file sets [`introspection`](/config#introspection), `diff` compares component props and referenced types. When your config sets [`patterns`](/config#patterns) or [`extends`](/config#extends), `diff` also compares composition patterns, anatomies, and rules.
 
 ```bash
 recontent diff main
@@ -147,9 +147,26 @@ jobs:
 
 Recontent writes markdown to stdout and progress messages to stderr, so redirecting stdout produces a clean PR comment file. Omit the comment step if you only need a CI gate.
 
+## Diffing against published snapshots
+
+Pass `--base` to compare your local config against a published `recontent.json` snapshot (package name or file path) without git history or historic config execution:
+
+```bash
+recontent diff --base @acme/design-system
+recontent diff --base ./release-v1/recontent.json --fail-on-breaking
+```
+
+Pass both `--base` and `--head` to compare two snapshots directly without a config file or git repository:
+
+```bash
+recontent diff --base ./v1/recontent.json --head ./v2/recontent.json
+```
+
+Snapshot mode works in shallow clones, release pipelines, and consumer repositories comparing two versions of a published design system.
+
 ## Only ancestors of HEAD
 
-Diffing executes the config file from the target revision. To avoid executing code from untrusted branches, `diff` accepts only ancestors of `HEAD`. It rejects unmerged branches with an explanation; merge or rebase first.
+In git mode, diffing executes the config file from the target revision. To avoid executing code from untrusted branches, `diff` accepts only ancestors of `HEAD`. It rejects unmerged branches with an explanation; merge or rebase first. Use `--base` to compare snapshots without executing historic configs.
 
 ## Machine-readable output
 
@@ -159,4 +176,4 @@ Pass `--format json` to print a single JSON document instead of markdown:
 recontent diff main --format json
 ```
 
-The JSON object contains `config`, `rev`, `breaking`, `counts`, and the nested `tokens` (including theme changes), `components`, `types`, and `patterns` diffs. See the [`diff` reference](/cli/diff#output) for the exact schema.
+The JSON object contains `config` and `rev` (or `base` and `head` in snapshot mode), `breaking`, `counts`, and the nested `tokens` (including theme changes), `components`, `types`, and `patterns` diffs. See the [`diff` reference](/cli/diff#output) for the exact schema.

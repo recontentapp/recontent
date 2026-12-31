@@ -483,6 +483,78 @@ describe('searchSnapshot', () => {
     const byTag = searchSnapshot({ ...snapshot, guides }, ['snackbar'], ['guides'])
     expect(byTag.guides.map((h) => [h.item.id, h.matchedIn])).toEqual([['toast', ['tag']]])
   })
+
+  test('finds perceptually nearest color and dimension tokens automatically without duplicating exact hits', () => {
+    const rich = {
+      ...snapshot,
+      tokens: [
+        ...snapshot.tokens,
+        token('ref.color.legacy', 'color', {
+          values: { default: '#2563ec' },
+          deprecated: 'Use system.color.accent.',
+        }),
+        token('system.spacing.md', 'dimension', { values: { default: '1rem' } }),
+        token('system.radius.md', 'dimension', { values: { default: '8px' } }),
+      ],
+    }
+
+    // Near hex color not matching any substring returns nearest active token (skipping deprecated)
+    const nearColor = searchSnapshot(rich, ['#2462ea'])
+    expect(nearColor.tokens).toEqual([])
+    expect(nearColor.nearestTokens?.map((n) => n.item.path)).toEqual(['system.color.accent'])
+    expect(nearColor.nearestTokens?.[0].exact).toBe(false)
+    expect(nearColor.nearestTokens?.[0].distance).toMatch(/^ΔE /)
+    expect(nearColor.suggestions).toEqual([])
+
+    // rgb() equivalent of #2563eb finds an exact perceptual match
+    const rgbExact = searchSnapshot(rich, ['rgb(37, 99, 235)'])
+    expect(rgbExact.nearestTokens?.[0]).toMatchObject({
+      item: { path: 'system.color.accent' },
+      exact: true,
+      distance: 'exact match',
+    })
+
+    // Dimension in px matches rem token exactly (16px == 1rem) and nearby px token
+    const dimSearch = searchSnapshot(rich, ['16px'])
+    expect(dimSearch.nearestTokens?.[0]).toMatchObject({
+      item: { path: 'system.spacing.md' },
+      exact: true,
+      distance: 'exact match',
+    })
+
+    const nearDim = searchSnapshot(rich, ['10px'])
+    expect(nearDim.nearestTokens?.map((n) => [n.item.path, n.distance])).toEqual([
+      ['system.radius.md', '±2px'],
+    ])
+
+    // Bare number without unit does NOT trigger dimension matching
+    const bareNumber = searchSnapshot(rich, ['16'])
+    expect(bareNumber.nearestTokens).toBeUndefined()
+
+    // Alpha differences are ranked below exact-alpha matches and never marked exact
+    const alphaSnapshot = {
+      ...snapshot,
+      tokens: [
+        token('system.color.a-opaque', 'color', { values: { default: '#000000' } }),
+        token('system.color.z-translucent', 'color', {
+          values: { default: 'rgba(0, 0, 0, 0.96)' },
+        }),
+      ],
+    }
+    const alphaHits = searchSnapshot(alphaSnapshot, ['rgb(0 0 0 / 0.96)']).nearestTokens
+    expect(alphaHits).toEqual([
+      expect.objectContaining({
+        item: expect.objectContaining({ path: 'system.color.z-translucent' }),
+        exact: true,
+        distance: 'exact match',
+      }),
+      expect.objectContaining({
+        item: expect.objectContaining({ path: 'system.color.a-opaque' }),
+        exact: false,
+        distance: 'Δα 0.04',
+      }),
+    ])
+  })
 })
 
 describe('selectGuides', () => {

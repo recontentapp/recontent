@@ -42,18 +42,19 @@ When multiple axes are configured, variants include the axis prefix (`mode-dark`
 tailwind(options: TailwindPluginOptions): RecontentPlugin
 ```
 
-| Option                | Type                                   | Default          | Description                                                                                                 |
-| --------------------- | -------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------- |
-| `outDir`              | `string`                               | required         | Output directory relative to the config file.                                                               |
-| `filename`            | `string`                               | `"tailwind.css"` | Name of the generated file.                                                                                 |
-| `theme`               | `object`                               | none             | Maps Tailwind namespaces to tokens. See [Namespaces](#namespaces).                                          |
-| `themeVariants`       | `boolean \| string[]`                  | `true`           | Emits `@custom-variant` per theme: `true` for all, a list of names, or `false`.                             |
-| `resetDefaults`       | `boolean \| "all" \| ThemeNamespace[]` | `false`          | Resets Tailwind defaults: `true` for namespaces in `theme`, an explicit list, or `"all"` (`--*: initial;`). |
-| `typographyUtilities` | `boolean`                              | `false`          | Emits a `text-<key>` utility that also sets `font-family` for each typography token.                        |
-| `layer`               | `string \| false`                      | `"theme"`        | Wraps CSS variables in `@layer <name>`, or disables layering with `false`.                                  |
-| `prefix`              | `string`                               | none             | Same as the [CSS plugin](/plugins/css#options).                                                             |
-| `themeSelector`       | `"class" \| "attribute"`               | `"class"`        | Same as the [CSS plugin](/plugins/css#options).                                                             |
-| `themeAttribute`      | `string`                               | `"data-theme"`   | Same as the [CSS plugin](/plugins/css#options).                                                             |
+| Option                | Type                                    | Default          | Description                                                                                                                       |
+| --------------------- | --------------------------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `outDir`              | `string`                                | required         | Output directory relative to the config file.                                                                                     |
+| `filename`            | `string`                                | `"tailwind.css"` | Name of the generated file.                                                                                                       |
+| `theme`               | `object`                                | none             | Maps Tailwind namespaces to tokens. See [Namespaces](#namespaces).                                                                |
+| `themeVariants`       | `boolean \| string[]`                   | `true`           | Emits `@custom-variant` per theme: `true` for all, a list of names, or `false`.                                                   |
+| `resetDefaults`       | `boolean \| "all" \| ThemeNamespace[]`  | `false`          | Resets Tailwind defaults: `true` for namespaces in `theme`, an explicit list, or `"all"` (`--*: initial;`).                       |
+| `typographyUtilities` | `boolean`                               | `false`          | Emits a `text-<key>` utility that also sets `font-family` for each typography token.                                              |
+| `layer`               | `string \| false`                       | `"theme"`        | Wraps CSS variables in `@layer <name>`, or disables layering with `false`.                                                        |
+| `prefix`              | `string`                                | none             | Same as the [CSS plugin](/plugins/css#options).                                                                                   |
+| `themeSelector`       | `"class" \| "attribute"`                | `"class"`        | Same as the [CSS plugin](/plugins/css#options).                                                                                   |
+| `themeAttribute`      | `string`                                | `"data-theme"`   | Same as the [CSS plugin](/plugins/css#options).                                                                                   |
+| `types`               | `boolean \| "css-vars" \| "types-only"` | `false`          | Emit companion `<stem>.ts` (`true` or `"css-vars"`) or `<stem>.d.ts` (`"types-only"`) with CSS variable and Tailwind type unions. |
 
 Plugin name: `recontent:tailwind`.
 
@@ -88,19 +89,24 @@ Except for shadows, each mapped variable points at the token's CSS variable (`--
 
 ## Emitted files
 
-| File                           | Content                                                                                                                                                                                   |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tailwind.css` (or `filename`) | In order: `@custom-variant` rules, `@theme` resets (with `resetDefaults`), token CSS variables and theme blocks (inside `@layer theme`), `@theme inline { … }`, and any `@utility` rules. |
+| File                                             | Content                                                                                                                                                                                   |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tailwind.css` (or `filename`)                   | In order: `@custom-variant` rules, `@theme` resets (with `resetDefaults`), token CSS variables and theme blocks (inside `@layer theme`), `@theme inline { … }`, and any `@utility` rules. |
+| `tailwind.ts` (when `types: true \| "css-vars"`) | Typed `cssVars`, `CssVars`, scale exports, `TokenPath`, `CssVarName` (including mapped `@theme` variables), and `Tailwind<Namespace>` key unions (`TailwindColor`, `TailwindRadius`, …).  |
+| `tailwind.d.ts` (when `types: "types-only"`)     | Zero-runtime declarations for `CssVars`, scale unions, `TokenPath`, `CssVarName`, and `Tailwind<Namespace>` unions.                                                                       |
+
+Companion TypeScript files start with `// Generated by recontent. Do not edit.`, preserve `.describe()` and `.deprecate()` as JSDoc comments, and pass strict `isolatedDeclarations`.
 
 ## Diagnostics
 
 Errors fail the build; Recontent prints warnings to stderr.
 
-| Severity | When                                                                                                                                                                     |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| error    | A token's type does not match its namespace, or a bare token appears outside `spacing`.                                                                                  |
-| error    | Two tokens map to the same variable, `text-<key>` clashes with `--color-<key>`, or an option (`layer`, `prefix`, `themeAttribute`, `theme`, `resetDefaults`) is invalid. |
-| warning  | You set `themeAttribute` without `themeSelector: "attribute"` (the plugin ignores it).                                                                                   |
-| warning  | A `spacing` key collides with a container size (`sm`, `md`, `lg`…), changing `max-w-*`, `w-*`, and `min-w-*`.                                                            |
-| warning  | A theme overrides a shadow, keeping it as a `var()` so opacity modifiers cannot apply.                                                                                   |
-| warning  | A theme name matches a built-in Tailwind variant (`sm`, `first`, `hover`…).                                                                                              |
+| Severity | When                                                                                                                                                                              |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| error    | A token's type does not match its namespace, or a bare token appears outside `spacing`.                                                                                           |
+| error    | Two tokens map to the same variable, `text-<key>` clashes with `--color-<key>`, or an option (`layer`, `prefix`, `themeAttribute`, `theme`, `resetDefaults`, `types`) is invalid. |
+| error    | A scale export name collides with a reserved export (`CssVars`, `CssVarName`, `TokenPath`, `Tailwind<Namespace>`) or another scale when `types` is active.                        |
+| warning  | You set `themeAttribute` without `themeSelector: "attribute"` (the plugin ignores it).                                                                                            |
+| warning  | A `spacing` key collides with a container size (`sm`, `md`, `lg`…), changing `max-w-*`, `w-*`, and `min-w-*`.                                                                     |
+| warning  | A theme overrides a shadow, keeping it as a `var()` so opacity modifiers cannot apply.                                                                                            |
+| warning  | A theme name matches a built-in Tailwind variant (`sm`, `first`, `hover`…).                                                                                                       |

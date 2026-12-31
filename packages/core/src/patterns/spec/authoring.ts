@@ -19,6 +19,7 @@ import {
   deriveRelatedComponents,
   isAncestorConditionObject,
 } from './model.js'
+import type { RawHtmlGuardrailsOptions } from './presets.js'
 
 /** Static properties on React/JS components that are NOT subcomponents. */
 type IgnoredStaticKey =
@@ -1506,14 +1507,19 @@ export type DefinePatternsHelper<DS extends Record<string, unknown>> = (
   input: TypedPatternConfigInput<DS>,
 ) => PatternsConfigInput
 
+export type RawHtmlGuardrailsHelper<DS extends Record<string, unknown>> = (
+  options: RawHtmlGuardrailsOptions<ExactComponentName<DS>>,
+) => PatternSpec
+
 export type PatternHelpers<DS extends Record<string, unknown>> = {
   definePattern: DefinePatternHelper<DS>
   definePatterns: DefinePatternsHelper<DS>
+  rawHtmlGuardrails: RawHtmlGuardrailsHelper<DS>
 }
 
 /**
- * Creates strongly-typed `definePattern` and `definePatterns` helpers bound to
- * your design system module exports (`typeof DS`).
+ * Creates strongly-typed `definePattern`, `definePatterns`, and `rawHtmlGuardrails`
+ * helpers bound to your design system module exports (`typeof DS`).
  * Zero runtime imports and zero codegen.
  */
 export function createPatternHelpers<DS extends Record<string, unknown>>(): PatternHelpers<DS> {
@@ -1523,6 +1529,31 @@ export function createPatternHelpers<DS extends Record<string, unknown>>(): Patt
     },
     definePatterns(input) {
       return input
+    },
+    rawHtmlGuardrails(options) {
+      const tags: string[] | Record<string, string> = Array.isArray(options.tags)
+        ? [...options.tags]
+        : Object.fromEntries(Object.entries(options.tags))
+
+      return definePattern({
+        id: options.id ?? 'raw-html-guardrails',
+        name: options.name ?? 'Raw HTML Guardrails',
+        category: options.category ?? 'action',
+        status: options.status ?? 'recommended',
+        description:
+          options.description ??
+          'Prevents raw HTML elements when design system components should be used instead.',
+        severity: options.severity ?? 'warning',
+        message: options.message ?? 'Use design system components instead of raw <{tag}> elements.',
+        ...(options.suggestion !== undefined ? { suggestion: options.suggestion } : {}),
+        ...(options.include !== undefined ? { include: options.include } : {}),
+        ...(options.exclude !== undefined ? { exclude: options.exclude } : {}),
+        assert: {
+          kind: 'noRawHtml',
+          tags,
+          ...(options.useInstead !== undefined ? { useInstead: options.useInstead } : {}),
+        },
+      })
     },
   }
 }

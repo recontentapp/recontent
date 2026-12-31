@@ -73,9 +73,12 @@ function nativeScalarSourceValue(
       }
     }
     case 'cubicBezier': {
+      const tuple = serializeCubicBezierNative(value as TokenTypeMap['cubicBezier']).join(', ')
+
       return {
-        value: `[${serializeCubicBezierNative(value as TokenTypeMap['cubicBezier']).join(', ')}]`,
+        value: `[${tuple}]`,
         source: true,
+        tsType: `readonly [${tuple}]`,
       }
     }
     case 'number': {
@@ -322,17 +325,36 @@ function nativeGradient(
     )
   }
 
-  const stops = flattenNativeGradientStops(value.stops, member).map((stop) => {
+  const stopEntries = flattenNativeGradientStops(value.stops, member).map((stop) => {
     const color = nativeMemberValue('color', stop.color, member, rootFontSize, warn)
     const position = nativeMemberValue('number', stop.position, member, rootFontSize, warn)
+    const colorRaw = nativeScalarSourceValue(
+      'color',
+      rawMemberValue(stop.color, member),
+      rootFontSize,
+      warn,
+    )
+    const positionRaw = nativeScalarSourceValue(
+      'number',
+      rawMemberValue(stop.position, member),
+      rootFontSize,
+      warn,
+    )
 
-    return `{ color: ${sourceValueText(color)}, position: ${sourceValueText(position)} }`
+    return {
+      expr: `{ color: ${sourceValueText(color)}, position: ${sourceValueText(position)} }`,
+      tsType: `{ readonly color: ${sourceValueText(colorRaw)}; readonly position: ${sourceValueText(positionRaw)} }`,
+    }
   })
 
   return {
     kind: { value: value.kind },
     angle: { value: value.angle },
-    stops: { value: `[${stops.join(', ')}]`, source: true },
+    stops: {
+      value: `[${stopEntries.map((s) => s.expr).join(', ')}]`,
+      source: true,
+      tsType: `readonly [${stopEntries.map((s) => s.tsType).join(', ')}]`,
+    },
   }
 }
 

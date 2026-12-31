@@ -11,6 +11,7 @@ import {
 } from '../index.js'
 import {
   assertParses,
+  assertStrictDeclarations,
   assertTypechecks,
   compositeConfig,
   refOnlyConfig,
@@ -32,8 +33,10 @@ describe('scales', () => {
     const { config } = scaleConfig()
     const [file] = generate(config)
     expect(file.content).toMatch(/export type RefSpacing = 0 \| 1 \| "0-5";/)
-    expect(file.content).toMatch(/export const refSpacing = theme\.ref\.spacing;/)
-    assertTypechecks(file.content)
+    expect(file.content).toMatch(
+      /export const refSpacing: BaseTheme\["ref"\]\["spacing"\] = theme\.ref\.spacing;/,
+    )
+    assertStrictDeclarations(file.content)
   })
 })
 
@@ -231,11 +234,11 @@ describe('rootFontSize option', () => {
 })
 
 describe('parses and typechecks', () => {
-  test('generated tokens.ts passes assertParses and assertTypechecks', () => {
+  test('generated tokens.ts passes assertParses and assertStrictDeclarations', () => {
     const { config } = compositeConfig()
     const [file] = generate(config)
     assertParses(file.content)
-    assertTypechecks(file.content)
+    assertStrictDeclarations(file.content)
   })
 
   test('a hand-written RN TextStyle union accepts the generated fontWeight literal type', () => {
@@ -288,6 +291,7 @@ const style: TextStyle = { fontWeight: theme.ref.typography.base.fontWeight };
 
     const [file] = generate(config)
     assertParses(file.content)
+    assertStrictDeclarations(file.content)
     assertTypechecks(
       `${file.content}\ntype Weight = "700" | "400";\nconst w: Weight = resolveTheme({ density: "compact" }).system.body.fontWeight;\nvoid w;\n`,
     )

@@ -24,6 +24,12 @@ import {
 } from '@recontentapp/core'
 
 import { outputPlugin } from './factory.js'
+import {
+  CssTypesOption,
+  cssTypesOptionDiagnostics,
+  generateCssTypesFile,
+  normalizeCssTypesMode,
+} from './shared/css-types.js'
 import { validateThemeAttribute } from './shared/theme-source.js'
 
 export type CssGeneratorOptions = {
@@ -333,18 +339,42 @@ export type CssPluginOptions = CssGeneratorOptions & {
   outDir: string
   /** Defaults to `tokens.css`. */
   filename?: string
+  /** Emit companion TypeScript output (`true` / `'css-vars'` emits `<stem>.ts`; `'types-only'` emits `<stem>.d.ts`). */
+  types?: CssTypesOption
 }
 
 export function generateCssFiles(
   config: GeneratorContext,
   options: CssPluginOptions,
 ): OutputFile[] {
-  return [
+  const filename = options.filename ?? 'tokens.css'
+  const files: OutputFile[] = [
     {
-      filename: options.filename ?? 'tokens.css',
+      filename,
       content: generateCss(config, options),
     },
   ]
+  const typesMode = normalizeCssTypesMode(options.types)
+
+  if (typesMode) {
+    const typeErrors = cssTypesOptionDiagnostics(options.types, config, 'css').filter(
+      (d) => d.severity === 'error',
+    )
+
+    if (typeErrors.length > 0) {
+      throw new Error(typeErrors[0].message)
+    }
+
+    files.push(
+      generateCssTypesFile(config, {
+        cssFilename: filename,
+        mode: typesMode,
+        prefix: options.prefix,
+      }),
+    )
+  }
+
+  return files
 }
 
 function selectorCollisionDiagnostics(
@@ -503,6 +533,7 @@ export function css(options: CssPluginOptions): RecontentPlugin {
     validate: (ctx) => [
       ...cssOptionDiagnostics(options, ctx?.themes ?? []),
       ...cssCollisionDiagnostics(ctx.registry, options.prefix),
+      ...cssTypesOptionDiagnostics(options.types, ctx, 'css'),
     ],
     annotate: (ctx: PluginAnnotationContext): PluginAnnotation => {
       const contexts = cssThemeContexts(ctx.themes, options)

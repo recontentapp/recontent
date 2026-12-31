@@ -1127,4 +1127,51 @@ describe('renderGuides', () => {
     expect(search).toContain('~~`legacy-alerts`~~ (Legacy Alerts)')
     expect(search).not.toContain('matched in title')
   })
+
+  test('renderSearch renders nearestTokens table in markdown and nearestTokens array in json', () => {
+    const accent = token('system.color.accent', 'color', {
+      cssVar: '--system-color-accent',
+      values: { default: '#2563eb' },
+      usage: [{ target: 'tailwind', syntax: 'bg-accent' }],
+    })
+    const result = {
+      tokens: [],
+      nearestTokens: [{ item: accent, query: '#2462ea', exact: false, distance: 'ΔE 0.004' }],
+      components: [],
+      types: [],
+      guides: [],
+      patterns: [],
+      suggestions: [],
+    }
+
+    const md = renderSearch(result, { format: 'markdown', queries: ['#2462ea'], themes: [] })
+    expect(md).toContain('No exact matches. Nearest active tokens:')
+    expect(md).toContain('## Nearest tokens (1)')
+    expect(md).toContain('| `system.color.accent` | `#2563eb` | `bg-accent` | ΔE 0.004 |')
+
+    const exactMd = renderSearch(
+      {
+        ...result,
+        nearestTokens: [
+          { item: accent, query: 'rgb(37, 99, 235)', exact: true, distance: 'exact match' },
+        ],
+      },
+      { format: 'markdown', queries: ['rgb(37, 99, 235)'], themes: [] },
+    )
+    expect(exactMd).toContain('No text matches. Nearest active tokens:')
+    expect(exactMd).not.toContain('No exact matches.')
+    expect(exactMd).toContain('| `system.color.accent` | `#2563eb` | `bg-accent` | exact match |')
+
+    const json = JSON.parse(
+      renderSearch(result, { format: 'json', queries: ['#2462ea'], themes: [] }),
+    )
+    expect(json.nearestTokens).toEqual([
+      expect.objectContaining({
+        path: 'system.color.accent',
+        query: '#2462ea',
+        exact: false,
+        distance: 'ΔE 0.004',
+      }),
+    ])
+  })
 })
