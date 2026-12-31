@@ -596,7 +596,7 @@ export function createMcpServer(options: {
     'search_design_system',
     {
       title: 'Search Design System',
-      description: `Case-insensitive substring search across ${searchSubjects.join(', ')}, with deprecated matches separated per section. Multiple queries match as a union (OR).`,
+      description: `Case-insensitive substring search across ${searchSubjects.join(', ')}, with deprecated matches separated per section. Multiple queries match as a union (OR). CSS color literals (#hex, rgb(), oklch()) and px/rem dimensions also return perceptually nearest active tokens.`,
       inputSchema: buildSearchInputSchema(activeScopes),
       annotations: READ_ONLY_ANNOTATIONS,
     },

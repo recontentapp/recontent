@@ -20,6 +20,7 @@ import {
 } from '@recontentapp/core'
 
 import {
+  escapeString,
   escapeTemplateLiteral,
   objectPropertyKey,
   propertyAccess,
@@ -118,7 +119,23 @@ function inlineComposite(
   }
   const template = serializeCompositeCss(type, value, resolve, resolveGradient)
 
-  return { value: `\`${template}\``, source: true }
+  const literalResolve: MemberResolver = (memberType, member) => {
+    const resolvedVal = member.alias ? lookup(member.alias).value : member.$value
+
+    if (memberType === 'shadow') {
+      return serializeCompositeCss(
+        'shadow',
+        resolvedVal as TokenTypeMap['shadow'],
+        literalResolve,
+        resolveGradient,
+      )
+    }
+
+    return serializeValueCss(memberType, resolvedVal as never)
+  }
+  const literal = serializeCompositeCss(type, value, literalResolve, resolveGradient)
+
+  return { value: `\`${template}\``, source: true, tsType: `'${escapeString(literal)}'` }
 }
 
 function expandedComposite(

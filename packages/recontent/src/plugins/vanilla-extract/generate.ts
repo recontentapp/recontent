@@ -16,11 +16,14 @@ import {
 } from '@recontentapp/core'
 
 import {
+  docMetaFrom,
   escapeString,
   escapeTemplateLiteral,
   formatTree,
+  GENERATED_TS_BANNER,
   propertyAccess,
   quotedKey,
+  setTreeDoc,
   setTreeValue,
   SourceTree,
 } from '../../ts-source.js'
@@ -131,10 +134,27 @@ function emptyLayerTrees(): SourceTree {
   return tree
 }
 
+function applyGroupDocs(tree: SourceTree, config: GeneratorContext): void {
+  if (!config.groups) {
+    return
+  }
+
+  for (const group of config.groups.values()) {
+    const doc = docMetaFrom(group)
+
+    if (doc) {
+      setTreeDoc(tree, [group.layer, ...entryPath({ path: group.path, layer: group.layer })], doc)
+    }
+  }
+}
+
 function contractTree(config: GeneratorContext): SourceTree {
   const tree = emptyLayerTrees()
 
   for (const entry of config.registry.values()) {
+    const doc = docMetaFrom(entry)
+    const basePath = [entry.layer, ...entryPath(entry)]
+
     if (isExpandedComposite(entry.$type)) {
       const type = entry.$type
 
@@ -142,14 +162,17 @@ function contractTree(config: GeneratorContext): SourceTree {
         type,
         entry.$value as TokenTypeMap[typeof type],
       )) {
-        setTreeValue(tree, [entry.layer, ...entryPath(entry), cssProperty], { value: '' })
+        setTreeValue(tree, [...basePath, cssProperty], { value: '' })
       }
 
+      setTreeDoc(tree, basePath, doc)
       continue
     }
 
-    setTreeValue(tree, [entry.layer, ...entryPath(entry)], { value: '' })
+    setTreeValue(tree, basePath, doc ? { value: '', doc } : { value: '' })
   }
+
+  applyGroupDocs(tree, config)
 
   return tree
 }
@@ -158,13 +181,18 @@ function valuesTree(config: GeneratorContext): SourceTree {
   const tree = emptyLayerTrees()
 
   for (const entry of config.registry.values()) {
+    const doc = docMetaFrom(entry)
+    const basePath = [entry.layer, ...entryPath(entry)]
+
     if (isExpandedComposite(entry.$type)) {
       setExpandedComposite(config, tree, entry)
+      setTreeDoc(tree, basePath, doc)
       continue
     }
 
     if (isCompositeType(entry.$type)) {
       setInlineComposite(config, tree, entry)
+      setTreeDoc(tree, basePath, doc)
       continue
     }
 
@@ -172,12 +200,16 @@ function valuesTree(config: GeneratorContext): SourceTree {
       ? {
           value: resolveVariableReference(config.registry, entry.alias),
           source: true as const,
+          ...(doc ? { doc } : {}),
         }
       : {
           value: serializeValueCss(entry.$type, entry.$value as TokenTypeMap[typeof entry.$type]),
+          ...(doc ? { doc } : {}),
         }
-    setTreeValue(tree, [entry.layer, ...entryPath(entry)], value)
+    setTreeValue(tree, basePath, value)
   }
+
+  applyGroupDocs(tree, config)
 
   return tree
 }
@@ -274,6 +306,7 @@ function generateVanillaExtractSource(
       : 'import { createTheme, createThemeContract } from "@vanilla-extract/css";'
 
   const lines = [
+    GENERATED_TS_BANNER.trimEnd(),
     imports,
     '',
     `export const vars = createThemeContract(${formatTree(contractTree(config), '', true)});`,

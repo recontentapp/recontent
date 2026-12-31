@@ -28,6 +28,13 @@ import {
   CssGeneratorOptions,
 } from './css.js'
 import { outputPlugin } from './factory.js'
+import {
+  CssTypesOption,
+  cssTypesOptionDiagnostics,
+  generateCssTypesFile,
+  normalizeCssTypesMode,
+  tailwindNamespaceTypeName,
+} from './shared/css-types.js'
 
 // Dot-separated CSS identifiers, e.g. `theme` or `base.tokens`.
 const CSS_LAYER_NAME_RE = /^[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*$/
@@ -101,6 +108,8 @@ export type TailwindPluginOptions = CssGeneratorOptions & {
   typographyUtilities?: boolean
   /** Wrap the generated `:root` and theme blocks in `@layer <name>`, or `false` to leave them unlayered. Defaults to `"theme"`. */
   layer?: string | false
+  /** Emit companion TypeScript output (`true` / `'css-vars'` emits `<stem>.ts`; `'types-only'` emits `<stem>.d.ts`). */
+  types?: CssTypesOption
 }
 
 const NAMESPACES: Record<ThemeNamespace, { prefix: string; types: readonly TokenType[] }> = {
@@ -259,6 +268,7 @@ type TailwindMapping = {
   utilities: Utility[]
   diagnostics: PluginDiagnostic[]
   tokenUsages: Record<string, TokenUsage[]>
+  namespaceKeys: Record<string, string[]>
 }
 
 function tailwindUsageFor(
@@ -431,6 +441,7 @@ function buildTailwindMapping(
   const utilities: Utility[] = []
   const diagnostics: PluginDiagnostic[] = []
   const tokenUsages: Record<string, TokenUsage[]> = {}
+  const namespaceKeys: Record<string, string[]> = {}
   function addUsage(entry: TokenEntry, syntaxes: string[]) {
     const key = pathKey(entry.path)
     const list = (tokenUsages[key] ??= [])
@@ -522,6 +533,16 @@ function buildTailwindMapping(
       }
 
       themeOwners.set(name, entry.path)
+
+      if (leaf.key.length > 0) {
+        const joinedKey = leaf.key.join('-')
+        const nsKeys = (namespaceKeys[namespace] ??= [])
+
+        if (!nsKeys.includes(joinedKey)) {
+          nsKeys.push(joinedKey)
+        }
+      }
+
       addUsage(
         entry,
         tailwindUsageFor(
@@ -704,7 +725,7 @@ function buildTailwindMapping(
     }
   }
 
-  return { themeDecls, utilities, diagnostics, tokenUsages }
+  return { themeDecls, utilities, diagnostics, tokenUsages, namespaceKeys }
 }
 
 function themeVariantRules(
@@ -786,7 +807,37 @@ export function generateTailwindFiles(
     blocks.push(formatRule(`@utility ${utility.name}`, utility.declarations))
   }
 
-  return [{ filename: options.filename ?? 'tailwind.css', content: `${blocks.join('\n\n')}\n` }]
+  const filename = options.filename ?? 'tailwind.css'
+  const files: OutputFile[] = [{ filename, content: `${blocks.join('\n\n')}\n` }]
+  const typesMode = normalizeCssTypesMode(options.types)
+
+  if (typesMode) {
+    const extraTypeNames = Object.entries(mapping.namespaceKeys)
+      .filter(([, keys]) => keys.length > 0)
+      .map(([ns]) => tailwindNamespaceTypeName(ns))
+    const typeErrors = cssTypesOptionDiagnostics(
+      options.types,
+      config,
+      'tailwind',
+      extraTypeNames,
+    ).filter((d) => d.severity === 'error')
+
+    if (typeErrors.length > 0) {
+      throw new Error(typeErrors[0].message)
+    }
+
+    files.push(
+      generateCssTypesFile(config, {
+        cssFilename: filename,
+        mode: typesMode,
+        prefix: options.prefix,
+        extraCssVars: Object.keys(mapping.themeDecls),
+        tailwindNamespaces: mapping.namespaceKeys,
+      }),
+    )
+  }
+
+  return files
 }
 
 export function tailwind(options: TailwindPluginOptions): RecontentPlugin {
@@ -806,11 +857,19 @@ export function tailwind(options: TailwindPluginOptions): RecontentPlugin {
     name: 'recontent:tailwind',
     outDir: options.outDir,
     dependsOn: ['tokens'],
-    validate: (ctx: PluginContext) => [
-      ...cssOptionDiagnostics(options, ctx?.themes ?? []),
-      ...cssCollisionDiagnostics(ctx.registry, options.prefix),
-      ...getMapping(ctx).diagnostics,
-    ],
+    validate: (ctx: PluginContext) => {
+      const mapping = getMapping(ctx)
+      const extraTypeNames = Object.entries(mapping.namespaceKeys)
+        .filter(([, keys]) => keys.length > 0)
+        .map(([ns]) => tailwindNamespaceTypeName(ns))
+
+      return [
+        ...cssOptionDiagnostics(options, ctx?.themes ?? []),
+        ...cssCollisionDiagnostics(ctx.registry, options.prefix),
+        ...mapping.diagnostics,
+        ...cssTypesOptionDiagnostics(options.types, ctx, 'tailwind', extraTypeNames),
+      ]
+    },
     annotate: (ctx: PluginAnnotationContext): PluginAnnotation => {
       let tokenUsages: Record<string, TokenUsage[]> = {}
 

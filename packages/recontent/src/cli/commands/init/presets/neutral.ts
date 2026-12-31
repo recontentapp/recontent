@@ -8,8 +8,9 @@ const source = `import {
   tokens,
 } from "recontent";
 
-const oklch = (l: number, c = 0, h = 0, alpha = 1) =>
-  tokens.color({ colorSpace: "oklch", components: [l, c, h], alpha });
+function oklch(l: number, c = 0, h = 0, alpha = 1) {
+  return tokens.color({ colorSpace: "oklch", components: [l, c, h], alpha });
+}
 
 const ref = defineReferenceTokens({
   color: {

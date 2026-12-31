@@ -12,6 +12,7 @@ import {
   defineTheme,
   tokens,
 } from '../index.js'
+import { assertStrictDeclarations } from '../test-helpers/fixtures.js'
 import { runPlugins } from './runner.js'
 import { generateTailwindFiles, tailwind } from './tailwind.js'
 function build() {
@@ -600,5 +601,43 @@ process.stdout.write(compiler.build(${JSON.stringify(candidates)}));`,
 
     expect(css).toContain('0px 2px 16px 0px')
     expect(css).not.toContain('0px 2px 4px 0px')
+  })
+})
+
+describe('types option', () => {
+  test('emits tailwind.ts ("css-vars") and tailwind.d.ts ("types-only") with Tailwind namespace unions and @theme vars', () => {
+    const fixture = build()
+    const cssVarsFiles = generateTailwindFiles(fixture.config, {
+      outDir: 'out',
+      types: true,
+      theme: {
+        color: fixture.system.colors,
+        radius: fixture.system.radius,
+        spacing: fixture.system.spacing.sm,
+      },
+    })
+
+    expect(cssVarsFiles.map((f) => f.filename)).toEqual(['tailwind.css', 'tailwind.ts'])
+    const tsFile = cssVarsFiles[1].content
+    expect(tsFile).toContain('export const cssVars: CssVars =')
+    expect(tsFile).toContain('export type TailwindColor = "accent" | "text-muted" | "nested-deep";')
+    expect(tsFile).toContain('export type TailwindRadius = "full";')
+    expect(tsFile).not.toContain('export type TailwindSpacing')
+    expect(tsFile).toContain('"--color-accent"')
+    expect(tsFile).toContain('"--spacing"')
+    assertStrictDeclarations(tsFile, 'tailwind.ts')
+
+    const dtsFiles = generateTailwindFiles(fixture.config, {
+      outDir: 'out',
+      types: 'types-only',
+      theme: {
+        color: fixture.system.colors,
+        radius: fixture.system.radius,
+      },
+    })
+    expect(dtsFiles.map((f) => f.filename)).toEqual(['tailwind.css', 'tailwind.d.ts'])
+    expect(dtsFiles[1].content).not.toContain('export const')
+    expect(dtsFiles[1].content).toContain('export type TailwindRadius = "full";')
+    assertStrictDeclarations(dtsFiles[1].content, 'tailwind.d.ts')
   })
 })

@@ -40,8 +40,12 @@ import {
  */
 
 import {
+  docMetaFrom,
+  DocMeta,
   escapeString,
   escapeTemplateLiteral,
+  formatDocComment,
+  GENERATED_TS_BANNER,
   objectPropertyKey,
   propertyAccess,
   quotedKey,
@@ -153,7 +157,7 @@ function buildKeyMap(config: GeneratorContext): Map<string, string> {
   return keys
 }
 
-type VarLine = { key: string; expression: string }
+type VarLine = { key: string; expression: string; doc?: DocMeta; derived?: boolean }
 
 function quoteLiteral(value: string): string {
   return `'${escapeString(value)}'`
@@ -282,6 +286,7 @@ function expandedVarLines(
 ): VarLine[] {
   const type = entry.$type as 'typography' | 'transition'
   const base = pathKey(entry.path)
+  const doc = docMetaFrom(entry)
 
   if (entry.alias) {
     // Reference the immediate alias target so theme overrides on intermediate tokens propagate.
@@ -299,7 +304,12 @@ function expandedVarLines(
           )
         }
 
-        return { key: flat, expression: derivedTemplate(`vars.${targetFlat}`) }
+        return {
+          key: flat,
+          expression: derivedTemplate(`vars.${targetFlat}`),
+          derived: true,
+          ...(doc ? { doc } : {}),
+        }
       },
     )
   }
@@ -311,12 +321,18 @@ function expandedVarLines(
       if (member.alias) {
         const reference = resolveVariableReference(keys, getEntry(config.registry, member.alias))
 
-        return { key: flat, expression: derivedTemplate(reference) }
+        return {
+          key: flat,
+          expression: derivedTemplate(reference),
+          derived: true,
+          ...(doc ? { doc } : {}),
+        }
       }
 
       return {
         key: flat,
         expression: quoteLiteral(serializeValueCss(memberType, member.$value)),
+        ...(doc ? { doc } : {}),
       }
     },
   )
@@ -329,11 +345,17 @@ function inlineCompositeVarLine(
 ): VarLine {
   const type = entry.$type as 'shadow' | 'border' | 'gradient'
   const flat = keys.get(pathKey(entry.path))!
+  const doc = docMetaFrom(entry)
 
   if (entry.alias) {
     const reference = resolveVariableReference(keys, getEntry(config.registry, entry.alias))
 
-    return { key: flat, expression: derivedTemplate(reference) }
+    return {
+      key: flat,
+      expression: derivedTemplate(reference),
+      derived: true,
+      ...(doc ? { doc } : {}),
+    }
   }
 
   const value = entry.$value as
@@ -361,7 +383,7 @@ function inlineCompositeVarLine(
   const plain = serializeCompositeCss(type, value, detectAndResolve, resolveGradient)
 
   if (!hasAlias) {
-    return { key: flat, expression: quoteLiteral(plain) }
+    return { key: flat, expression: quoteLiteral(plain), ...(doc ? { doc } : {}) }
   }
 
   const templateResolve: MemberResolver = (memberType, member) => {
@@ -373,7 +395,12 @@ function inlineCompositeVarLine(
   }
   const template = serializeCompositeCss(type, value, templateResolve, resolveGradient)
 
-  return { key: flat, expression: `() => \`${template}\`` }
+  return {
+    key: flat,
+    expression: `() => \`${template}\``,
+    derived: true,
+    ...(doc ? { doc } : {}),
+  }
 }
 
 function scalarVarLine(
@@ -382,16 +409,23 @@ function scalarVarLine(
   entry: TokenEntry,
 ): VarLine {
   const flat = keys.get(pathKey(entry.path))!
+  const doc = docMetaFrom(entry)
 
   if (entry.alias) {
     const reference = resolveVariableReference(keys, getEntry(config.registry, entry.alias))
 
-    return { key: flat, expression: derivedTemplate(reference) }
+    return {
+      key: flat,
+      expression: derivedTemplate(reference),
+      derived: true,
+      ...(doc ? { doc } : {}),
+    }
   }
 
   return {
     key: flat,
     expression: quoteLiteral(serializeValueCss(entry.$type, entry.$value)),
+    ...(doc ? { doc } : {}),
   }
 }
 
@@ -420,22 +454,28 @@ function formatVarLines(lines: readonly VarLine[], indent = '  '): string {
     return '{}'
   }
 
-  const body = lines.map(({ key, expression }) => `${indent}${key}: ${expression},`).join('\n')
+  const body = lines
+    .map(
+      ({ key, expression, doc }) =>
+        `${formatDocComment(doc, indent)}${indent}${key}: ${expression},`,
+    )
+    .join('\n')
 
   return `{\n${body}\n${indent.slice(2)}}`
 }
 
 function generateVarsSource(config: GeneratorContext, keys: Map<string, string>): string {
   const lines = tokenVarLines(config, keys)
+  const hasDerived = lines.some((line) => line.derived)
 
   return [
+    GENERATED_TS_BANNER.trimEnd(),
     // Derived entries (`() => \`${vars.other}\``) reference `vars` from inside
     // its own initializer. TS's real `defineVars` generic (unlike a plain
     // identity function) needs to fully resolve the argument's type to infer
     // the call's return type, which makes that self-reference circular and
-    // raises TS7022. `@ts-nocheck` is the standard escape hatch for generated
-    // files hitting inference limits like this one.
-    '// @ts-nocheck',
+    // raises TS7022. Only emit `@ts-nocheck` when derived entries exist.
+    ...(hasDerived ? ['// @ts-nocheck'] : []),
     'import * as stylex from "@stylexjs/stylex";',
     '',
     `export const vars = stylex.defineVars(${formatVarLines(lines)});`,
@@ -578,7 +618,7 @@ function generateThemesSource(
   maxCombinations = DEFAULT_MAX_COMBINATIONS,
 ): string {
   if (config.themes.length === 0) {
-    return 'export {};\n'
+    return `${GENERATED_TS_BANNER}export {};\n`
   }
 
   if (config.themes.length === 1) {
@@ -586,12 +626,13 @@ function generateThemesSource(
     const themeNames = Object.keys(axis.contexts).toSorted()
 
     if (themeNames.length === 0) {
-      return 'export {};\n'
+      return `${GENERATED_TS_BANNER}export {};\n`
     }
 
     validateThemeNames(themeNames, 'stylex')
 
     const lines = [
+      GENERATED_TS_BANNER.trimEnd(),
       'import * as stylex from "@stylexjs/stylex";',
       'import { vars } from "./tokens.stylex.js";',
       '',
@@ -616,6 +657,7 @@ function generateThemesSource(
   }
 
   const lines = [
+    GENERATED_TS_BANNER.trimEnd(),
     'import * as stylex from "@stylexjs/stylex";',
     'import { vars } from "./tokens.stylex.js";',
     '',
@@ -707,11 +749,13 @@ function generateScalesSource(config: GeneratorContext, keys: Map<string, string
   validateIdentifierGuards(config, 'stylex', scaleExports)
 
   if (scaleExports.length === 0) {
-    return 'export {};\n'
+    return `${GENERATED_TS_BANNER}export {};\n`
   }
 
   const needsVars = scaleExports.some((scale) => !isExpandedComposite(scale.metadata.type))
-  const lines = needsVars ? ['import { vars } from "./tokens.stylex.js";', ''] : []
+  const lines = needsVars
+    ? [GENERATED_TS_BANNER.trimEnd(), 'import { vars } from "./tokens.stylex.js";', '']
+    : [GENERATED_TS_BANNER.trimEnd(), '']
 
   for (const scale of scaleExports) {
     lines.push(generateScaleSource(keys, scale), '')

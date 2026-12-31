@@ -5,8 +5,9 @@ import { PATTERN_CATEGORIES, PATTERN_STATUSES, PatternSpec } from '../patterns/s
 import { DocToken, SnapshotThemeAxis } from '../snapshot/doc-token.js'
 import { TokenLayer } from '../token-model/model.js'
 import { TokenType } from '../token-model/values.js'
+import { findNearestTokens, NearestTokenHit } from './nearest-tokens.js'
 
-export { closestMatches }
+export { closestMatches, findNearestTokens, type NearestTokenHit }
 
 /** Every token type; the keys are checked against `TokenType` in both directions. */
 export const TOKEN_TYPES = Object.keys({
@@ -512,6 +513,8 @@ export type Hit<T> = { item: T; matchedIn: string[] }
 
 export type SearchResult = {
   tokens: Hit<DocToken>[]
+  /** Exact or perceptually closest active tokens when a query is a color or dimension literal. */
+  nearestTokens?: NearestTokenHit[]
   components: Hit<ComponentInfo>[]
   types: Hit<TypeInfo>[]
   guides: Hit<GuideInfo>[]
@@ -652,8 +655,15 @@ export function searchSnapshot(
   const patterns = snapshot.patterns ?? []
   const needles = queries.map((query) => query.toLowerCase())
   const active = new Set<SearchScope>(scope?.length ? scope : SEARCH_SCOPES)
+  const tokenHits = active.has('tokens') ? search(snapshot.tokens, needles, tokenFields) : []
+  const nearestTokens = active.has('tokens')
+    ? findNearestTokens(snapshot.tokens, queries, {
+        excludePaths: new Set(tokenHits.map((hit) => hit.item.path)),
+      })
+    : []
   const result: SearchResult = {
-    tokens: active.has('tokens') ? search(snapshot.tokens, needles, tokenFields) : [],
+    tokens: tokenHits,
+    ...(nearestTokens.length > 0 ? { nearestTokens } : {}),
     components: active.has('components')
       ? search(snapshot.components, needles, componentFields)
       : [],
@@ -667,6 +677,7 @@ export function searchSnapshot(
 
   if (
     result.tokens.length +
+      nearestTokens.length +
       result.components.length +
       result.types.length +
       result.guides.length +
