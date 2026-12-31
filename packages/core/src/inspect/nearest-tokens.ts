@@ -9,7 +9,7 @@ const LAYER_PRIORITY: Record<TokenLayer, number> = {
   ref: 2,
 }
 
-const DIM_WITH_UNIT_RE = /^(-?(?:\d+\.?\d*|\.\d+))\s*(px|rem)$/i
+const DIM_WITH_UNIT_RE = /^(-?(?:\d+(?:\.\d*)?|\.\d+))\s*(px|rem)$/i
 const EXACT_COLOR_EPSILON = 1e-4
 const MAX_SEARCH_COLOR_DELTA_E = 0.12
 const MAX_ALPHA_DIFF = 0.05
@@ -146,29 +146,44 @@ export function findNearestTokens(
           continue
         }
 
-        if (Math.abs(entry.alpha - targetColor.alpha) > MAX_ALPHA_DIFF) {
+        const alphaDiff = Math.abs(entry.alpha - targetColor.alpha)
+
+        if (alphaDiff > MAX_ALPHA_DIFF) {
           continue
         }
 
-        const dist = Math.hypot(
+        const colorDist = Math.hypot(
           entry.lab[0] - targetColor.lab[0],
           entry.lab[1] - targetColor.lab[1],
           entry.lab[2] - targetColor.lab[2],
         )
 
-        if (dist > MAX_SEARCH_COLOR_DELTA_E) {
+        if (colorDist > MAX_SEARCH_COLOR_DELTA_E) {
           continue
         }
 
-        const exact = dist <= EXACT_COLOR_EPSILON
+        const exact = colorDist <= EXACT_COLOR_EPSILON && alphaDiff <= EXACT_COLOR_EPSILON
+        const score = Math.hypot(colorDist, alphaDiff)
+        let distance: string
+
+        if (exact) {
+          distance = 'exact match'
+        } else if (colorDist <= EXACT_COLOR_EPSILON) {
+          distance = `Δα ${Number(alphaDiff.toFixed(3))}`
+        } else if (alphaDiff <= EXACT_COLOR_EPSILON) {
+          distance = `ΔE ${colorDist.toFixed(3)}`
+        } else {
+          distance = `ΔE ${colorDist.toFixed(3)}, Δα ${Number(alphaDiff.toFixed(3))}`
+        }
+
         record({
           hit: {
             item: entry.token,
             query,
             exact,
-            distance: exact ? 'exact match' : `ΔE ${dist.toFixed(3)}`,
+            distance,
           },
-          score: dist,
+          score,
           layerRank: entry.layerRank,
         })
       }

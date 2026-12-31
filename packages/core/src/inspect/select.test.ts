@@ -530,6 +530,30 @@ describe('searchSnapshot', () => {
     // Bare number without unit does NOT trigger dimension matching
     const bareNumber = searchSnapshot(rich, ['16'])
     expect(bareNumber.nearestTokens).toBeUndefined()
+
+    // Alpha differences are ranked below exact-alpha matches and never marked exact
+    const alphaSnapshot = {
+      ...snapshot,
+      tokens: [
+        token('system.color.a-opaque', 'color', { values: { default: '#000000' } }),
+        token('system.color.z-translucent', 'color', {
+          values: { default: 'rgba(0, 0, 0, 0.96)' },
+        }),
+      ],
+    }
+    const alphaHits = searchSnapshot(alphaSnapshot, ['rgb(0 0 0 / 0.96)']).nearestTokens
+    expect(alphaHits).toEqual([
+      expect.objectContaining({
+        item: expect.objectContaining({ path: 'system.color.z-translucent' }),
+        exact: true,
+        distance: 'exact match',
+      }),
+      expect.objectContaining({
+        item: expect.objectContaining({ path: 'system.color.a-opaque' }),
+        exact: false,
+        distance: 'Δα 0.04',
+      }),
+    ])
   })
 })
 

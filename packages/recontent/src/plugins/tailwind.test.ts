@@ -614,6 +614,7 @@ describe('types option', () => {
         color: fixture.system.colors,
         radius: fixture.system.radius,
         spacing: fixture.system.spacing.sm,
+        text: { heading: fixture.system.typography.heading },
       },
     })
 
@@ -622,8 +623,11 @@ describe('types option', () => {
     expect(tsFile).toContain('export const cssVars: CssVars =')
     expect(tsFile).toContain('export type TailwindColor = "accent" | "text-muted" | "nested-deep";')
     expect(tsFile).toContain('export type TailwindRadius = "full";')
+    expect(tsFile).toContain('export type TailwindText = "heading";')
+    expect(tsFile).toContain('export type TailwindFont = "heading";')
     expect(tsFile).not.toContain('export type TailwindSpacing')
     expect(tsFile).toContain('"--color-accent"')
+    expect(tsFile).toContain('"--font-heading"')
     expect(tsFile).toContain('"--spacing"')
     assertStrictDeclarations(tsFile, 'tailwind.ts')
 
@@ -633,11 +637,14 @@ describe('types option', () => {
       theme: {
         color: fixture.system.colors,
         radius: fixture.system.radius,
+        font: { sans: fixture.ref.fontFamily.body },
+        text: { heading: fixture.system.typography.heading },
       },
     })
     expect(dtsFiles.map((f) => f.filename)).toEqual(['tailwind.css', 'tailwind.d.ts'])
     expect(dtsFiles[1].content).not.toContain('export const')
     expect(dtsFiles[1].content).toContain('export type TailwindRadius = "full";')
+    expect(dtsFiles[1].content).toContain('export type TailwindFont = "sans" | "heading";')
     assertStrictDeclarations(dtsFiles[1].content, 'tailwind.d.ts')
   })
 })

@@ -109,4 +109,121 @@ describe('diffSnapshotTokens', () => {
     ])
     expect(countSnapshotTokenBreakingChanges(diff)).toBe(2)
   })
+
+  test('detects multi-axis combination-specific token changes against resolved fallbacks', () => {
+    const baseSnap: Snapshot = {
+      schemaVersion: '7',
+      kind: 'snapshot',
+      themes: [
+        { name: 'mode', default: 'light', contexts: ['dark', 'removedCtx'] },
+        { name: 'brand', default: 'core', contexts: ['acme'] },
+      ],
+      tokens: [
+        {
+          layer: 'system',
+          path: 'system.color.surface',
+          name: 'surface',
+          type: 'color',
+          cssVar: '--system-color-surface',
+          values: {
+            default: '#ffffff',
+            'mode=dark': '#111111',
+            'brand=acme': '#222222',
+            'mode=dark,brand=acme': '#333333',
+            'mode=removedCtx,brand=acme': '#444444',
+          },
+        },
+        {
+          layer: 'system',
+          path: 'system.color.unchangedCombo',
+          name: 'unchangedCombo',
+          type: 'color',
+          cssVar: '--system-color-unchanged-combo',
+          values: {
+            default: '#ffffff',
+            'mode=dark': '#111111',
+            'brand=acme': '#222222',
+            'mode=dark,brand=acme': '#555555',
+          },
+        },
+        {
+          layer: 'system',
+          path: 'system.color.oldAccent',
+          name: 'oldAccent',
+          type: 'color',
+          cssVar: '--system-color-old-accent',
+          values: {
+            default: '#0000ff',
+            'mode=dark,brand=acme': '#123456',
+          },
+        },
+      ],
+    }
+
+    const headSnap: Snapshot = {
+      schemaVersion: '7',
+      kind: 'snapshot',
+      themes: [
+        { name: 'mode', default: 'light', contexts: ['dark'] },
+        { name: 'brand', default: 'core', contexts: ['acme'] },
+      ],
+      tokens: [
+        {
+          layer: 'system',
+          path: 'system.color.surface',
+          name: 'surface',
+          type: 'color',
+          cssVar: '--system-color-surface',
+          values: {
+            default: '#ffffff',
+            'mode=dark': '#111111',
+            'brand=acme': '#222222',
+            // Combination key dropped: now resolves to fallback `#222222`
+          },
+        },
+        {
+          layer: 'system',
+          path: 'system.color.unchangedCombo',
+          name: 'unchangedCombo',
+          type: 'color',
+          cssVar: '--system-color-unchanged-combo',
+          values: {
+            default: '#ffffff',
+            'mode=dark': '#111111',
+            // Single-context fallback matches old explicit combination value `#555555`
+            'brand=acme': '#555555',
+          },
+        },
+        {
+          layer: 'system',
+          path: 'system.color.newAccent',
+          name: 'newAccent',
+          type: 'color',
+          cssVar: '--system-color-new-accent',
+          values: {
+            default: '#0000ff',
+            'mode=dark,brand=acme': '#654321',
+          },
+        },
+      ],
+    }
+
+    const diff = diffSnapshotTokens(baseSnap, headSnap)
+    expect(diff.themes.changedCombinations).toEqual({
+      'mode=dark,brand=acme': {
+        added: [],
+        removed: [],
+        changed: [
+          { key: 'system.color.surface', from: '#333333', to: '#222222' },
+          { key: 'system.color.newAccent', from: '#123456', to: '#654321' },
+        ],
+      },
+    })
+
+    const md = formatSnapshotTokensMarkdown(diff)
+    expect(md).toContain('- combination `mode=dark,brand=acme`')
+    expect(md).toContain('  - **changed** `system.color.surface`: #333333 -> #222222')
+    expect(md).toContain('  - **changed** `system.color.newAccent`: #123456 -> #654321')
+    expect(md).not.toContain('mode=removedCtx,brand=acme')
+  })
 })

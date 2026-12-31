@@ -541,6 +541,14 @@ function buildTailwindMapping(
         if (!nsKeys.includes(joinedKey)) {
           nsKeys.push(joinedKey)
         }
+
+        if (entry.$type === 'typography') {
+          const fontKeys = (namespaceKeys.font ??= [])
+
+          if (!fontKeys.includes(joinedKey)) {
+            fontKeys.push(joinedKey)
+          }
+        }
       }
 
       addUsage(

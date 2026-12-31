@@ -1,4 +1,10 @@
-import { code, DocToken, Snapshot, SnapshotThemeAxis } from '@recontentapp/core'
+import {
+  code,
+  DocToken,
+  resolveDocTokenValue,
+  Snapshot,
+  SnapshotThemeAxis,
+} from '@recontentapp/core'
 
 export type SnapshotThemeOverrideDiff = {
   added: { key: string; value: string }[]
@@ -17,6 +23,7 @@ export type SnapshotThemeDiff = {
   addedAxes: string[]
   removedAxes: string[]
   changedAxes: Record<string, SnapshotAxisDiff>
+  changedCombinations?: Record<string, SnapshotThemeOverrideDiff>
   orderChanged?: { from: string[]; to: string[] }
 }
 
@@ -171,6 +178,136 @@ function isImplicitSingleAxes(axes: readonly SnapshotThemeAxis[]): boolean {
   )
 }
 
+function diffSnapshotCombinations(
+  base: Snapshot,
+  head: Snapshot,
+  sharedAxisContexts: Map<string, Set<string>>,
+  renamedPaths: Map<string, string>,
+  removedPaths: Set<string>,
+): Record<string, SnapshotThemeOverrideDiff> | undefined {
+  if (sharedAxisContexts.size < 2) {
+    return undefined
+  }
+
+  const headAxes = head.themes
+
+  function parseSharedCombo(
+    rawKey: string,
+  ): { canonicalKey: string; selection: Record<string, string> } | undefined {
+    if (!rawKey.includes(',')) {
+      return undefined
+    }
+
+    const parts = rawKey.split(',')
+
+    if (parts.length < 2) {
+      return undefined
+    }
+
+    const selection: Record<string, string> = {}
+
+    for (const part of parts) {
+      const eq = part.indexOf('=')
+
+      if (eq <= 0) {
+        return undefined
+      }
+
+      const axisName = part.slice(0, eq)
+      const ctxName = part.slice(eq + 1)
+
+      if (!sharedAxisContexts.get(axisName)?.has(ctxName) || Object.hasOwn(selection, axisName)) {
+        return undefined
+      }
+
+      selection[axisName] = ctxName
+    }
+
+    const canonicalParts = headAxes
+      .filter((axis) => Object.hasOwn(selection, axis.name))
+      .map((axis) => `${axis.name}=${selection[axis.name]}`)
+
+    return { canonicalKey: canonicalParts.join(','), selection }
+  }
+
+  const baseByHeadPath = new Map<string, DocToken>()
+
+  for (const token of base.tokens) {
+    if (!removedPaths.has(token.path)) {
+      baseByHeadPath.set(renamedPaths.get(token.path) ?? token.path, token)
+    }
+  }
+
+  const headByPath = new Map(head.tokens.map((token) => [token.path, token]))
+  const combos = new Map<string, { selection: Record<string, string>; tokenPaths: Set<string> }>()
+
+  function recordTokenCombos(
+    tokens: readonly DocToken[],
+    mapPath: (path: string) => string | undefined,
+  ): void {
+    for (const token of tokens) {
+      const mappedPath = mapPath(token.path)
+
+      if (!mappedPath) {
+        continue
+      }
+
+      for (const key of Object.keys(token.values)) {
+        const parsed = parseSharedCombo(key)
+
+        if (!parsed) {
+          continue
+        }
+
+        let entry = combos.get(parsed.canonicalKey)
+
+        if (!entry) {
+          entry = { selection: parsed.selection, tokenPaths: new Set() }
+          combos.set(parsed.canonicalKey, entry)
+        }
+
+        entry.tokenPaths.add(mappedPath)
+      }
+    }
+  }
+
+  recordTokenCombos(base.tokens, (p) =>
+    removedPaths.has(p) ? undefined : (renamedPaths.get(p) ?? p),
+  )
+  recordTokenCombos(head.tokens, (p) => p)
+
+  const changedCombinations: Record<string, SnapshotThemeOverrideDiff> = {}
+
+  for (const [comboKey, { selection, tokenPaths }] of combos) {
+    const added: SnapshotThemeOverrideDiff['added'] = []
+    const removed: SnapshotThemeOverrideDiff['removed'] = []
+    const changed: SnapshotThemeOverrideDiff['changed'] = []
+
+    for (const tokenPath of tokenPaths) {
+      const baseToken = baseByHeadPath.get(tokenPath)
+      const headToken = headByPath.get(tokenPath)
+
+      if (baseToken && headToken) {
+        const from = resolveDocTokenValue(baseToken, base.themes, selection).value
+        const to = resolveDocTokenValue(headToken, head.themes, selection).value
+
+        if (from !== to) {
+          changed.push({ key: tokenPath, from, to })
+        }
+      } else if (headToken) {
+        const value = resolveDocTokenValue(headToken, head.themes, selection).value
+        added.push({ key: tokenPath, value })
+      }
+    }
+
+    if (added.length > 0 || removed.length > 0 || changed.length > 0) {
+      changedCombinations[comboKey] = { added, removed, changed }
+    }
+  }
+
+  return Object.keys(changedCombinations).length > 0 ? changedCombinations : undefined
+}
+
 function diffSnapshotThemes(
   base: Snapshot,
   head: Snapshot,
@@ -187,6 +324,7 @@ function diffSnapshotThemes(
   const addedAxes = headAxes.filter((axis) => !baseByName.has(axis.name)).map((axis) => axis.name)
   const removedAxes = baseAxes.filter((axis) => !headByName.has(axis.name)).map((axis) => axis.name)
   const changedAxes: Record<string, SnapshotAxisDiff> = {}
+  const sharedAxisContexts = new Map<string, Set<string>>()
 
   for (const baseAxis of baseAxes) {
     const headAxis = headByName.get(baseAxis.name)
@@ -197,6 +335,10 @@ function diffSnapshotThemes(
 
     const baseCtxSet = new Set(baseAxis.contexts)
     const headCtxSet = new Set(headAxis.contexts)
+    sharedAxisContexts.set(
+      baseAxis.name,
+      new Set(baseAxis.contexts.filter((name) => headCtxSet.has(name))),
+    )
     const addedContexts = headAxis.contexts.filter((name) => !baseCtxSet.has(name))
     const removedContexts = baseAxis.contexts.filter((name) => !headCtxSet.has(name))
     const changedContexts: Record<string, SnapshotThemeOverrideDiff> = {}
@@ -241,6 +383,14 @@ function diffSnapshotThemes(
     }
   }
 
+  const changedCombinations = diffSnapshotCombinations(
+    base,
+    head,
+    sharedAxisContexts,
+    renamedPaths,
+    removedPaths,
+  )
+
   const sharedBaseOrder = baseAxes.map((axis) => axis.name).filter((name) => headByName.has(name))
   const sharedHeadOrder = headAxes.map((axis) => axis.name).filter((name) => baseByName.has(name))
   const orderChanged =
@@ -252,6 +402,7 @@ function diffSnapshotThemes(
     addedAxes,
     removedAxes,
     changedAxes,
+    ...(changedCombinations ? { changedCombinations } : {}),
     ...(orderChanged ? { orderChanged } : {}),
   }
   const addedAxisContexts = Object.fromEntries(
@@ -464,10 +615,12 @@ export function formatSnapshotTokensMarkdown(diff: SnapshotTokenDiff): string {
       axisDiff.addedContexts.length > 0 ||
       Object.keys(axisDiff.changedContexts).length > 0,
   )
+  const changedCombinations = Object.entries(diff.themes.changedCombinations ?? {})
   const hasThemeSection =
     diff.themes.orderChanged !== undefined ||
     diff.themes.addedAxes.length > 0 ||
-    nonBreakingAxes.length > 0
+    nonBreakingAxes.length > 0 ||
+    changedCombinations.length > 0
 
   if (hasThemeSection) {
     const lines = ['## Themes', '']
@@ -542,6 +695,22 @@ export function formatSnapshotTokensMarkdown(diff: SnapshotTokenDiff): string {
             lines.push(`    - **changed** ${code(key)}: ${from} -> ${to}`)
           }
         }
+      }
+    }
+
+    for (const [comboKey, ovDiff] of changedCombinations) {
+      lines.push(`- combination ${code(comboKey)}`)
+
+      for (const { key, value } of ovDiff.added) {
+        lines.push(`  - **added** ${code(key)}: ${value}`)
+      }
+
+      for (const { key, value } of ovDiff.removed) {
+        lines.push(`  - **removed** ${code(key)} (was ${value})`)
+      }
+
+      for (const { key, from, to } of ovDiff.changed) {
+        lines.push(`  - **changed** ${code(key)}: ${from} -> ${to}`)
       }
     }
 

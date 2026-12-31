@@ -22,6 +22,8 @@ import {
   ExtractionDiagnostics,
 } from '@recontentapp/core/node'
 
+import { collectPatternKnownComponents } from '../cli/commands/check/source.js'
+
 type SnippetSourceInput =
   | {
       /** Single TSX/JSX/CSS snippet to check. */
@@ -115,6 +117,7 @@ function resolveSnippetInputs(input: CheckSnippetInput): {
   notes?: readonly string[]
   dsSpecifiers?: string[]
   dsImportRoots?: DsImportRoot[]
+  dsEntryFiles?: string[]
   knownDsComponents: string[]
   allowBareKnownComponents: boolean
 } {
@@ -148,12 +151,16 @@ function resolveSnippetInputs(input: CheckSnippetInput): {
 
   let dsSpecifiers = input.dsSpecifiers ? [...input.dsSpecifiers] : undefined
   let dsImportRoots: DsImportRoot[] | undefined
+  let dsEntryFiles: string[] | undefined
 
   if (!dsSpecifiers && input.config?.introspection) {
     const specs: string[] = []
     const roots: DsImportRoot[] = []
+    const entryFiles: string[] = []
 
     for (const entry of input.config.introspection.entries) {
+      entryFiles.push(entry.entry)
+
       if (typeof entry.importPath === 'string') {
         specs.push(entry.importPath)
       } else if (entry.importPath && typeof entry.importPath === 'object') {
@@ -171,22 +178,24 @@ function resolveSnippetInputs(input: CheckSnippetInput): {
     if (roots.length > 0) {
       dsImportRoots = roots
     }
+
+    if (entryFiles.length > 0) {
+      dsEntryFiles = entryFiles
+    }
   }
 
   const knownSet = new Set<string>()
-
-  for (const pattern of patterns) {
-    for (const name of pattern.relatedComponents) {
-      knownSet.add(name)
-    }
-  }
+  collectPatternKnownComponents(knownSet, patterns, mergedPatternConfig)
 
   for (const comp of input.components ?? []) {
     knownSet.add(comp.name)
   }
 
   const hasExplicitIdentity = Boolean(
-    input.dsSpecifiers?.length || dsSpecifiers?.length || dsImportRoots?.length,
+    input.dsSpecifiers?.length ||
+    dsSpecifiers?.length ||
+    dsImportRoots?.length ||
+    dsEntryFiles?.length,
   )
   const allowBareKnownComponents = input.allowBareComponents ?? !hasExplicitIdentity
 
@@ -198,6 +207,7 @@ function resolveSnippetInputs(input: CheckSnippetInput): {
     notes,
     dsSpecifiers,
     dsImportRoots,
+    dsEntryFiles,
     knownDsComponents: [...knownSet],
     allowBareKnownComponents,
   }
@@ -217,6 +227,7 @@ export function checkSnippet(input: CheckSnippetInput): CheckSnippetResult {
     notes,
     dsSpecifiers,
     dsImportRoots,
+    dsEntryFiles,
     knownDsComponents,
     allowBareKnownComponents,
   } = resolveSnippetInputs(input)
@@ -225,6 +236,7 @@ export function checkSnippet(input: CheckSnippetInput): CheckSnippetResult {
     files,
     ...(dsSpecifiers ? { dsSpecifiers } : {}),
     ...(dsImportRoots ? { dsImportRoots } : {}),
+    ...(dsEntryFiles ? { dsEntryFiles } : {}),
     knownDsComponents,
     patternConfig,
     allowBareKnownComponents,

@@ -278,7 +278,13 @@ export function renderSearch(
   }
 
   if (total === 0) {
-    lines.push('No exact matches. Nearest active tokens:', ...nearestTokenLines())
+    const hasExactNearest = nearestTokens.some((hit) => hit.exact)
+    lines.push(
+      hasExactNearest
+        ? 'No text matches. Nearest active tokens:'
+        : 'No exact matches. Nearest active tokens:',
+      ...nearestTokenLines(),
+    )
 
     return withNext(lines, hints, [{ target: 'tokens', query: [nearestTokens[0].item.path] }]).join(
       '\n',

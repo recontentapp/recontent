@@ -73,7 +73,7 @@ export async function runDiff(options: DiffOptions): Promise<void> {
 }
 
 async function diffAgainstSnapshot(options: DiffOptions): Promise<void> {
-  const baseLoaded = readSnapshot(options.base!, options.cwd)
+  const baseLoaded = readSnapshot(options.base!, options.cwd, '--base')
   const baseSnapshot = baseLoaded.snapshot
   const baseLabel = baseLoaded.source
   let headSnapshot: Snapshot
@@ -82,7 +82,7 @@ async function diffAgainstSnapshot(options: DiffOptions): Promise<void> {
   let componentsNote: string | undefined
 
   if (options.head !== undefined) {
-    const headLoaded = readSnapshot(options.head, options.cwd)
+    const headLoaded = readSnapshot(options.head, options.cwd, '--head')
     headSnapshot = headLoaded.snapshot
     headLabel = headLoaded.source
   } else {

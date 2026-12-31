@@ -1149,6 +1149,19 @@ describe('renderGuides', () => {
     expect(md).toContain('## Nearest tokens (1)')
     expect(md).toContain('| `system.color.accent` | `#2563eb` | `bg-accent` | ΔE 0.004 |')
 
+    const exactMd = renderSearch(
+      {
+        ...result,
+        nearestTokens: [
+          { item: accent, query: 'rgb(37, 99, 235)', exact: true, distance: 'exact match' },
+        ],
+      },
+      { format: 'markdown', queries: ['rgb(37, 99, 235)'], themes: [] },
+    )
+    expect(exactMd).toContain('No text matches. Nearest active tokens:')
+    expect(exactMd).not.toContain('No exact matches.')
+    expect(exactMd).toContain('| `system.color.accent` | `#2563eb` | `bg-accent` | exact match |')
+
     const json = JSON.parse(
       renderSearch(result, { format: 'json', queries: ['#2462ea'], themes: [] }),
     )

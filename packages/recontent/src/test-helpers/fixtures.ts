@@ -40,6 +40,7 @@ const TYPECHECK_COMPILER_OPTIONS: ts.CompilerOptions = {
 
 const STRICT_DECLARATIONS_COMPILER_OPTIONS: ts.CompilerOptions = {
   ...TYPECHECK_COMPILER_OPTIONS,
+  skipLibCheck: false,
   declaration: true,
   isolatedDeclarations: true,
   verbatimModuleSyntax: true,

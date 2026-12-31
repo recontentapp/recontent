@@ -379,7 +379,7 @@ describe('recontent diff', () => {
       expect(parsed.counts.tokens.added).toBeGreaterThan(0)
     })
 
-    test('rejects invalid --base / --head flag combinations', () => {
+    test('rejects invalid --base / --head flag combinations and labels failing snapshot options', () => {
       const dir = makeScratchDir('diff-bad-flags')
       copyFixture('valid', dir)
 
@@ -390,6 +390,30 @@ describe('recontent diff', () => {
       const baseWithRev = runCli(['--cwd', dir, 'diff', 'HEAD', '--base', 'base.json'])
       expect(baseWithRev.status).toBe(1)
       expect(baseWithRev.stderr).toContain('--base')
+
+      const missingBasePkg = runCli(['--cwd', dir, 'diff', '--base', 'not-installed-ds-pkg'])
+      expect(missingBasePkg.status).toBe(1)
+      expect(missingBasePkg.stderr).toContain('--base:')
+      expect(missingBasePkg.stderr).not.toContain('--from:')
+
+      const validSnap = writeSnapshotFile(dir, 'ok.json', {
+        schemaVersion: '7',
+        kind: 'snapshot',
+        themes: [],
+        tokens: [],
+      })
+      const missingHeadPkg = runCli([
+        '--cwd',
+        dir,
+        'diff',
+        '--base',
+        validSnap,
+        '--head',
+        'not-installed-ds-pkg',
+      ])
+      expect(missingHeadPkg.status).toBe(1)
+      expect(missingHeadPkg.stderr).toContain('--head:')
+      expect(missingHeadPkg.stderr).not.toContain('--from:')
     })
   })
 })

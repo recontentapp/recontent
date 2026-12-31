@@ -124,5 +124,36 @@ export function Outer() {
     })
     expect(multi.findings).toHaveLength(0)
     expect(multi.suppressedCount).toBe(1)
+
+    // `stopAt` components are recognized as known DS components in bare snippets
+    const noButtonInDialog = definePattern({
+      id: 'no-button-in-dialog',
+      severity: 'error',
+      when: 'Dialog',
+      assert: { kind: 'forbidsDescendant', match: 'Button', stopAt: 'Modal' },
+      message: 'Do not place Button directly inside Dialog.',
+    })
+    expect(
+      checkSnippet({
+        patterns: [noButtonInDialog],
+        code: `export const Page = () => <Dialog><Modal><Button /></Modal></Dialog>`,
+      }).findings,
+    ).toHaveLength(0)
+
+    // Config introspection `entry` files preserve DS component identity when imported relatively
+    const configWithEntry = defineConfig({
+      tokens: { ref: defineReferenceTokens({}) },
+      introspection: { entry: 'ds.ts', importPath: '@acme/ui' },
+      patterns: definePatterns({ patterns: [noNestedDialog] }),
+    })
+    const viaEntry = checkSnippet({
+      config: configWithEntry,
+      files: {
+        'ds.ts': `export function Dialog({ children }: { children?: unknown }) { return <div>{children}</div> }`,
+        'App.tsx': `import { Dialog } from './ds'\nexport const App = () => <Dialog><Dialog /></Dialog>`,
+      },
+    })
+    expect(viaEntry.findings).toHaveLength(1)
+    expect(viaEntry.findings[0].patternId).toBe('no-nested-dialog')
   })
 })
