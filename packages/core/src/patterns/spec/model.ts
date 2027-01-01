@@ -71,10 +71,10 @@ export type InlineStyleOccurrence = {
 }
 
 export type CssVarReference = {
-  /** Full CSS custom property name (`--...`), StyleX token ref (`vars.foo`), or Tailwind default utility (`bg-blue-500`). */
+  /** Full CSS custom property name (`--...`), StyleX token ref (`vars.foo`), Vanilla Extract token ref (`systemVars.colors.accent`), or Tailwind default utility (`bg-blue-500`). */
   name: string
   /** Reference flavor (defaults to `'css-var'`). */
-  kind?: 'css-var' | 'stylex-var' | 'tailwind-default'
+  kind?: 'css-var' | 'stylex-var' | 'vanilla-extract-var' | 'tailwind-default'
   /** Tailwind reset namespace when `kind === 'tailwind-default'`. */
   tailwindNamespace?: 'color' | 'text' | 'radius' | 'shadow' | 'font'
   /** CSS or JS style property where the variable is referenced (e.g. "color", "backgroundColor"). */
@@ -833,6 +833,13 @@ export type CoverageBreakdown = {
   nonVisual?: number
 }
 
+export type SkippedUnknownCheckSample = {
+  ruleId: string
+  patternId?: string
+  reason: 'unknownSubtree' | 'unknownAncestor'
+  sourceLoc?: string
+}
+
 export type ConformanceReport = {
   evaluatedAt: string
   patternCount: number
@@ -851,7 +858,11 @@ export type ConformanceReport = {
   counts: { error: number; warning: number; info: number; dismissed: number }
   matchedPatterns: { patternId: string; name: string; instances: number }[]
   findings: ConformanceFinding[]
-  skippedUnknownChecks?: { unknownSubtree: number; unknownAncestor: number }
+  skippedUnknownChecks?: {
+    unknownSubtree: number
+    unknownAncestor: number
+    samples?: SkippedUnknownCheckSample[]
+  }
   suppressedCount?: number
   /** Number of patterns with an unenforced anatomy whose root component appeared in checked files. */
   unenforcedAnatomiesEncountered?: number

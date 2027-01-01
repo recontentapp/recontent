@@ -208,6 +208,7 @@ export {
   type PropConstraint,
   type RelatedLocation,
   type ResolvedPatterns,
+  type SkippedUnknownCheckSample,
   type RuleCondition,
 } from './patterns/spec/model.js'
 export { mergeExtendedPatterns, mergeExtendedSnapshot } from './snapshot/merge.js'
@@ -223,6 +224,8 @@ export {
 } from './introspection/markdown.js'
 export {
   activeTypeReferences,
+  hasDocumentedParent,
+  inheritSubcomponentDocumentation,
   isComponentDocumented,
   typeClosure,
   type ComponentInfo,
@@ -259,6 +262,7 @@ export type {
   RecontentPlugin,
   ResolvedAnnotations,
   ThemeUsage,
+  TokenImport,
   TokenUsage,
 } from './plugins/types.js'
 

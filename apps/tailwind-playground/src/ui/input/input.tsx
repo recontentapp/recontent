@@ -1,4 +1,5 @@
 import { Input as BaseInput } from '@base-ui/react/input'
+import { Ref } from 'react'
 
 import { Icon, IconName } from '../icon/icon'
 import { cx } from '../lib/cx'
@@ -24,6 +25,8 @@ export type InputProps = {
   icon?: IconName
   /** @default false */
   disabled?: boolean
+  /** Ref forwarded to the underlying `<input>` element (e.g. to focus the first invalid field). */
+  ref?: Ref<HTMLInputElement>
 }
 
 /**
@@ -52,9 +55,11 @@ export function Input({
   name,
   icon,
   disabled = false,
+  ref,
 }: InputProps) {
   const input = (
     <BaseInput
+      ref={ref}
       type={type}
       value={value}
       defaultValue={defaultValue}

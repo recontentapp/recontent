@@ -19,6 +19,7 @@ import {
   Fixture,
 } from '../../test-helpers/fixtures.js'
 import { generateVanillaExtractFiles } from './generate.js'
+import { vanillaExtract } from './index.js'
 
 type GenerateInput = Fixture | { config: Config }
 
@@ -328,5 +329,62 @@ describe('scales, errors, files', () => {
       '/**\n       * @deprecated Use ref.color.brand.\n       */\n      "old": null,',
     )
     assertParses(file.content)
+  })
+
+  test('annotate emits spread syntax for expanded composites and tracks projectRelative vs importPath', () => {
+    const ref = defineReferenceTokens({
+      color: { black: tokens.color('#000000') },
+      fontFamily: { sans: tokens.fontFamily('Inter') },
+    })
+    const system = defineSystemTokens({
+      colors: { accent: ref.color.black },
+      typography: {
+        body: tokens.typography({
+          fontFamily: ref.fontFamily.sans,
+          fontSize: '14px',
+          fontWeight: 'regular',
+          lineHeight: 1.5,
+        }),
+      },
+      motion: {
+        fast: tokens.transition({ duration: '150ms', timingFunction: [0.2, 0, 0, 1] }),
+      },
+    })
+    const dark = defineTheme(system, { colors: { accent: tokens.color('#ffffff') } })
+    const config = defineConfig({ tokens: { ref, system }, themes: { dark } })
+    const ctx = {
+      registry: config.registry,
+      groups: config.groups,
+      themes: config.themes,
+      root: '/tmp',
+    }
+
+    const derived = vanillaExtract({ outDir: 'src/generated' }).annotate!(ctx)
+    expect(derived.tokens?.['system.colors.accent']).toEqual([
+      { target: 'vanilla-extract', syntax: 'systemVars.colors.accent' },
+    ])
+    expect(derived.tokens?.['system.typography.body']).toEqual([
+      { target: 'vanilla-extract', syntax: '...systemVars.typography.body' },
+    ])
+    expect(derived.tokens?.['system.motion.fast']).toEqual([
+      { target: 'vanilla-extract', syntax: '...systemVars.motion.fast' },
+    ])
+    expect(derived.tokenImport).toEqual({
+      target: 'vanilla-extract',
+      from: 'src/generated/tokens.css',
+      projectRelative: true,
+    })
+    expect(derived.themes?.projectRelative).toBe(true)
+
+    const explicit = vanillaExtract({
+      outDir: 'src/generated',
+      importPath: '@acme/tokens/tokens.css',
+    }).annotate!(ctx)
+    expect(explicit.tokenImport).toEqual({
+      target: 'vanilla-extract',
+      from: '@acme/tokens/tokens.css',
+    })
+    expect(explicit.themes?.from).toBe('@acme/tokens/tokens.css')
+    expect(explicit.themes?.projectRelative).toBeUndefined()
   })
 })

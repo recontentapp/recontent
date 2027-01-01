@@ -12,6 +12,7 @@ import {
   deprecatedBullet,
   escapeText,
   groupByCategory,
+  hasDocumentedParent,
   patternMatchesComponentName,
   renderComponentMarkdown,
   renderTypeMarkdown,
@@ -60,6 +61,132 @@ export function sharedDeclarations(components: ComponentInfo[]): Set<string> {
 }
 
 const BREVITY: Brevity = { maxValues: 12, maxTypeLength: 200 }
+const MAX_INLINE_UNION_VALUES = 50
+const NAMED_IMPORT_RE = /^import\s+\{\s*([^}]+)\s*\}\s+from\s+("[^"]+"|'[^']+')$/
+
+/**
+ * When multiple components in a compact batch share the exact same import specifier,
+ * hoists a single combined `Import:` line so it isn't repeated on every component.
+ */
+function sharedBatchImport(components: readonly ComponentInfo[]): string | undefined {
+  if (components.length <= 1) {
+    return undefined
+  }
+
+  let sharedFrom: string | undefined
+  const specifiers: string[] = []
+  const seen = new Set<string>()
+
+  for (const comp of components) {
+    if (!comp.import) {
+      return undefined
+    }
+
+    const match = NAMED_IMPORT_RE.exec(comp.import.trim())
+
+    if (!match) {
+      return undefined
+    }
+
+    const [, rawNames, from] = match
+
+    if (sharedFrom === undefined) {
+      sharedFrom = from
+    } else if (sharedFrom !== from) {
+      return undefined
+    }
+
+    for (const spec of rawNames
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)) {
+      if (!seen.has(spec)) {
+        seen.add(spec)
+        specifiers.push(spec)
+      }
+    }
+  }
+
+  if (!sharedFrom || specifiers.length === 0) {
+    return undefined
+  }
+
+  const label = /^["']\.\.?\//.test(sharedFrom) ? 'Import (relative to entry)' : 'Import'
+
+  return `${label}: ${code(`import { ${specifiers.join(', ')} } from ${sharedFrom}`)}`
+}
+
+function isPropShortened(prop: PropInfo, brevity: Brevity): boolean {
+  if (prop.values) {
+    return prop.values.length > brevity.maxValues
+  }
+
+  return (
+    prop.type.length > brevity.maxTypeLength ||
+    (prop.resolved !== undefined && prop.resolved.length > brevity.maxTypeLength)
+  )
+}
+
+/** Places namespace `.Root` (e.g. `Modal.Root`) before sibling subcomponents in detail views. */
+function orderDetailComponents(components: readonly ComponentInfo[]): ComponentInfo[] {
+  if (components.length <= 1) {
+    return [...components]
+  }
+
+  return [...components].toSorted((a, b) => {
+    const aDot = a.name.indexOf('.')
+    const bDot = b.name.indexOf('.')
+    const aRoot = aDot === -1 ? a.name : a.name.slice(0, aDot)
+    const bRoot = bDot === -1 ? b.name : b.name.slice(0, bDot)
+
+    if (aRoot !== bRoot) {
+      return a.name.localeCompare(b.name)
+    }
+
+    const aIsRoot = a.name === aRoot || a.name === `${aRoot}.Root`
+    const bIsRoot = b.name === bRoot || b.name === `${bRoot}.Root`
+
+    if (aIsRoot !== bIsRoot) {
+      return aIsRoot ? -1 : 1
+    }
+
+    return a.name.localeCompare(b.name)
+  })
+}
+
+function namespaceSiblingHints(
+  shown: readonly ComponentInfo[],
+  allComponents: readonly ComponentInfo[],
+): string[] {
+  const shownNames = new Set(shown.map((c) => c.name))
+  const hintedNamespaces = new Set<string>()
+  const hints: string[] = []
+
+  for (const comp of shown) {
+    if (!comp.name.endsWith('.Root')) {
+      continue
+    }
+
+    const ns = comp.name.slice(0, -'.Root'.length)
+
+    if (!ns || hintedNamespaces.has(ns) || shownNames.has(ns)) {
+      continue
+    }
+
+    const missingSiblings = allComponents
+      .filter((other) => other.name.startsWith(`${ns}.`) && !shownNames.has(other.name))
+      .map((other) => other.name)
+
+    if (missingSiblings.length > 0) {
+      hintedNamespaces.add(ns)
+      hints.push(
+        `Also in namespace ${code(ns)}: ${missingSiblings.map(code).join(', ')} (query ${code(ns)} for all).`,
+      )
+    }
+  }
+
+  return hints
+}
 
 /** Only the requested props: own ones in full, inherited ones as a row naming where they come from. */
 function onlyProps(component: ComponentInfo, names: string[]): PropInfo[] {
@@ -202,6 +329,8 @@ export function renderComponents(
     shared?: Set<string>
     /** Only these props, in full. */
     props?: string[]
+    /** Omit links, stories, examples, source paths, and inline type definitions in markdown detail views (keep usage notes). */
+    compact?: boolean
     deprecated?: boolean
     hints?: boolean
   },
@@ -214,6 +343,7 @@ export function renderComponents(
     patterns,
     shared = new Set(),
     props: only,
+    compact = false,
     deprecated: deprecatedOnly = false,
     hints = true,
   } = options
@@ -223,7 +353,11 @@ export function renderComponents(
   const relatedPatterns = summary ? [] : patternsForComponents(filtered, patterns)
 
   if (format === 'json') {
-    const shown = only ? filtered.map((component) => narrowed(component, only)) : filtered
+    const narrowedAll = only ? filtered.map((component) => narrowed(component, only)) : filtered
+    const narrowedMatching = only
+      ? narrowedAll.filter((c) => c.props.length > 0 || c.inherits.length > 0)
+      : narrowedAll
+    const shown = narrowedMatching.length > 0 ? narrowedMatching : narrowedAll
 
     return JSON.stringify(
       {
@@ -320,31 +454,90 @@ export function renderComponents(
     return 'No components.'
   }
 
-  const typeFiles = new Map(types.map((type) => [type.id, type.sourceFilePath]))
-  const views = filtered.map((component): ComponentView =>
-    only
-      ? { props: onlyProps(component, only), hideInherits: true, showDeprecatedInTable: true }
-      : compactView(component, shared, typeFiles),
-  )
-  const sections = filtered.map((component, index) =>
-    renderComponentMarkdown(component, 2, views[index]),
-  )
+  const ordered = orderDetailComponents(filtered)
+  const documentedNames = new Set(allComponents.filter((c) => c.documented).map((c) => c.name))
+  const detailComponents = only
+    ? (() => {
+        const matching = ordered.filter((component) => onlyProps(component, only).length > 0)
 
-  // Types the shown props name and that have members are worth their own table; the rest says as much in the props.
+        return matching.length > 0 ? matching : ordered
+      })()
+    : ordered
+  const hoistedImport = compact && !only ? sharedBatchImport(detailComponents) : undefined
+  const typeFiles = new Map(types.map((type) => [type.id, type.sourceFilePath]))
+  const views = detailComponents.map((component): ComponentView => {
+    const hideUndocumentedNotice = hasDocumentedParent(component.name, documentedNames)
+
+    if (only) {
+      return {
+        props: onlyProps(component, only),
+        hideInherits: true,
+        compact: true,
+        hideUsage: true,
+        hideUndocumentedNotice,
+        showDeprecatedInTable: true,
+      }
+    }
+
+    return {
+      ...compactView(component, shared, typeFiles),
+      ...(compact ? { compact: true } : {}),
+      ...(hoistedImport ? { hideImport: true } : {}),
+      ...(hideUndocumentedNotice ? { hideUndocumentedNotice: true } : {}),
+    }
+  })
+  const sections = [
+    ...(hoistedImport ? [hoistedImport] : []),
+    ...detailComponents.map((component, index) =>
+      renderComponentMarkdown(component, 2, views[index]),
+    ),
+  ]
+
+  const siblingHints = namespaceSiblingHints(detailComponents, allComponents)
+
+  if (siblingHints.length > 0) {
+    sections.push(...siblingHints)
+  }
+
+  // Types the shown props name and that have members (or were shortened literal unions like IconName)
+  // are worth their own section once; the rest are already shown in full inline in the props table.
+  const shortenedTypeIds = new Set<string>()
   const referenced = [
     ...new Set(
-      filtered.flatMap((component, index) =>
-        views[index]
+      detailComponents.flatMap((component, index) => {
+        const view = views[index]
+
+        return view
           .props!.filter((prop) => only || !prop.deprecated)
-          .flatMap((prop) => prop.references ?? []),
-      ),
+          .flatMap((prop) => {
+            const refs = prop.references ?? []
+
+            if (view.brevity && isPropShortened(prop, view.brevity)) {
+              for (const id of refs) {
+                shortenedTypeIds.add(id)
+              }
+            }
+
+            return refs
+          })
+      }),
     ),
   ]
   const closureTypes = only
     ? types
     : types.map((type) => ({ ...type, references: activeTypeReferences(type) }))
   const closure = typeClosure(referenced, closureTypes)
-  const direct = closure.filter((type) => referenced.includes(type.id) && type.members)
+  const direct =
+    compact && !only
+      ? []
+      : closure.filter(
+          (type) =>
+            referenced.includes(type.id) &&
+            (Boolean(type.members) ||
+              (shortenedTypeIds.has(type.id) &&
+                type.values !== undefined &&
+                type.values.length <= MAX_INLINE_UNION_VALUES)),
+        )
   const more = closure.filter((type) => !direct.includes(type))
 
   if (direct.length > 0) {
@@ -367,20 +560,23 @@ export function renderComponents(
 
   if (relatedPatterns.length > 0) {
     sections.push(
-      ['## Patterns', '', ...relatedPatterns.map((pattern) => patternLine(pattern))].join('\n'),
+      compact || detailComponents.length > 1
+        ? `Patterns: ${relatedPatterns.map((pattern) => code(pattern.id)).join(', ')}`
+        : ['## Patterns', '', ...relatedPatterns.map((pattern) => patternLine(pattern))].join('\n'),
     )
   }
 
   if (!only) {
-    const first = filtered[0]
+    const first = detailComponents[0]
     const nextHints: Hint[] = []
-    const allDeprecatedOrChildren = filtered.every(
+    const allDeprecatedOrChildren = detailComponents.every(
       (component) =>
         Boolean(component.deprecated) ||
         (Boolean(first.deprecated) && component.name.startsWith(`${first.name}.`)),
     )
     const deprecatedReplacement = allDeprecatedOrChildren
-      ? filtered.find((component) => component.deprecated && component.replacement)?.replacement
+      ? detailComponents.find((component) => component.deprecated && component.replacement)
+          ?.replacement
       : undefined
 
     if (deprecatedReplacement) {
@@ -388,17 +584,17 @@ export function renderComponents(
         replacementHint(deprecatedReplacement, 'components', { components: allComponents, types }),
       )
     } else {
-      const primaryIndex = filtered.findIndex((component) => !component.deprecated)
+      const primaryIndex = detailComponents.findIndex((component) => !component.deprecated)
       const targetIndex = primaryIndex >= 0 ? primaryIndex : 0
-      const target = filtered[targetIndex]
+      const target = detailComponents[targetIndex]
       const targetView = views[targetIndex]
       const targetViews =
-        primaryIndex >= 0 ? views.filter((_, index) => !filtered[index].deprecated) : views
+        primaryIndex >= 0 ? views.filter((_, index) => !detailComponents[index].deprecated) : views
       const collapsed = targetViews.flatMap((view) => view.collapsed ?? [])
-      const prop =
-        targetView.collapsed?.[0]?.props[0] ??
-        targetView.props!.find((item) => !item.deprecated)?.name ??
-        targetView.props![0]?.name
+      const shortenedProp = targetView.props!.find(
+        (item) => !item.deprecated && isPropShortened(item, BREVITY),
+      )?.name
+      const prop = targetView.collapsed?.[0]?.props[0] ?? shortenedProp
       const deprecatedTypeIds = new Set(
         types.filter((item) => item.deprecated).map((item) => item.id),
       )
@@ -420,6 +616,14 @@ export function renderComponents(
 
       if (relatedPatterns[0]) {
         nextHints.push({ target: 'patterns', query: [relatedPatterns[0].id] })
+      }
+
+      if (!compact && detailComponents.length >= 2) {
+        nextHints.push({
+          target: 'components',
+          query: detailComponents.slice(0, 3).map((c) => c.name),
+          compact: true,
+        })
       }
     }
 

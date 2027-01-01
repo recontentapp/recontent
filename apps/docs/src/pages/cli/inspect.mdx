@@ -9,8 +9,8 @@ description: 'Browse the tokens and components a project defines, for people, ag
 
 ```bash
 recontent inspect [--format <format>] [--from <package|file>] [--no-cache]
-recontent inspect tokens [path...] [--type <type>] [--theme <theme>] [--deprecated] [--format <format>]
-recontent inspect components [name...] [--category <category>] [--props <names...>] [--deprecated] [--undocumented] [--fail-on-undocumented] [--format <format>] [--no-cache]
+recontent inspect tokens [path...] [--layer <layer>] [--type <type>] [--theme <theme>] [--deprecated] [--compact] [--format <format>]
+recontent inspect components [name...] [--category <category>] [--props <names...>] [--deprecated] [--undocumented] [--fail-on-undocumented] [--compact] [--format <format>] [--no-cache]
 recontent inspect types [name...] [--deprecated] [--format <format>] [--no-cache]
 recontent inspect guides [id...] [--category <category>] [--deprecated] [--format <format>]
 recontent inspect patterns [id...] [--category <category>] [--component <name...>] [--status <status>] [--format <format>]
@@ -50,17 +50,21 @@ Every overview—even an empty one—ends with a `Next:` line suggesting the nex
 | `inspect patterns [id...]`     | One line per pattern.     | Each id matches a pattern by ID, printing anatomy, guidance, and active rules.  |
 | `inspect search <query...>`    | Requires a query.         | Searches tokens, components, types, guides, and patterns for every query.       |
 
+Every subcommand except `search` also accepts its singular alias (`token`, `component`, `type`, `guide`, `pattern`).
+
 Options for `tokens`:
 
 | Option            | Description                                                                                                                       |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `--layer <layer>` | Filter to one token layer (`ref`, `system`, or `components`).                                                                     |
 | `--type <type>`   | Filter to one token type (`color`, `dimension`). Unknown types exit with an error.                                                |
 | `--theme <theme>` | Show one theme or axis selection (`dark` or `brand=acme,mode=dark`) next to the default value. Unknown themes exit with an error. |
 | `--deprecated`    | Show only deprecated tokens.                                                                                                      |
+| `--compact`       | Omit `Type` and `Notes` columns and shorten composite values for large token tables.                                              |
 
-`components` also accepts `--props <name...>` to show selected props in full without truncation. Unknown prop names exit `2` with close suggestions, and inherited props (such as `id`) show a row naming their source. Both `components` and `guides` accept `--category <category>` to filter to a single category (case-insensitive; unknown categories exit `2` with suggestions).
+`components` also accepts `--props <name...>` to show selected props in full without truncation, and `--compact` to omit usage notes, links, stories, and examples when inspecting multiple components at once. Unknown prop names exit `2` with close suggestions, and inherited props (such as `id`) show a row naming their source. Both `components` and `guides` accept `--category <category>` to filter to a single category (case-insensitive; unknown categories exit `2` with suggestions).
 
-Pass `--undocumented` to list only components with neither `@usage` nor `@example`. Descriptions, props, `@link`, `@stories`, and `@category` do not count. Pass `--fail-on-undocumented` to exit `1` in CI when any selected component lacks both. `components`, `types`, and `guides` also accept `--deprecated` (combining with `--undocumented` or `--category` as an intersection). A valid filter matching nothing prints an empty result and exits `0`.
+Pass `--undocumented` to list only components with neither `@usage` nor `@example`. Descriptions, props, `@link`, `@stories`, and `@category` do not count, though dotted subcomponents (`Card.Header`, `Modal.Body`) inherit documented status from a documented parent or `.Root`. Pass `--fail-on-undocumented` to exit `1` in CI when any selected component lacks both. `components`, `types`, and `guides` also accept `--deprecated` (combining with `--undocumented` or `--category` as an intersection). A valid filter matching nothing prints an empty result and exits `0`.
 
 `patterns` accepts `--category <category>`, `--status <status>` (`candidate`, `recommended`, `required`, `deprecated`), and `--component <name...>` to filter to patterns involving one or more components. Unknown IDs, categories, or statuses exit `2` with close suggestions.
 
@@ -70,7 +74,7 @@ Pass `--undocumented` to list only components with neither `@usage` nor `@exampl
 
 Default markdown output stays compact so each component fits in a few KB:
 
-- **Tokens:** Prints path, type, value, CSS variable, notes (alias, description, deprecation), and theme overrides for active tokens, and moves deprecated tokens below in group and filter views.
+- **Tokens:** Prints path, type, value, CSS variable or plugin usage syntax (with module import hints when configured), notes (alias, description, deprecation), and theme overrides. Group and filter views move deprecated tokens below. Pass `--compact` to omit `Type` and `Notes` columns and shorten composite values.
 - **Components:** Prints the [import statement](/config#import-statements), source location, a table of **own** props with project type alias expansions, and matching composition patterns (`## Patterns`). Components with neither `@usage` nor `@example` carry an `undocumented` tag in summaries and search results, a notice in detail output, and a coverage count in the overview.
 - **Inherited library props:** Summarizes external attributes (such as `ButtonHTMLAttributes`) on an `Also accepts:` line instead of listing hundreds of rows (`--format json` includes every name).
 - **Shared project prop types:** Lists active shared prop types (such as `BoxProps`) on `Also accepts:` unless the component itself declares that type.

@@ -10,6 +10,25 @@ const DESIGN_SYSTEM_QUIPS = [
   'Design tokens in, pixel debates out.',
 ] as const
 
+export function shouldRenderCliHeader(
+  stream: { isTTY?: boolean } = process.stdout,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (!stream.isTTY) {
+    return false
+  }
+
+  if (env.NO_COLOR !== undefined && env.NO_COLOR !== '') {
+    return false
+  }
+
+  if (env.CI !== undefined && env.CI !== '' && env.CI !== '0' && env.CI !== 'false') {
+    return false
+  }
+
+  return true
+}
+
 export function renderCliHeader(
   version: string,
   stream: NodeJS.WriteStream = process.stdout,

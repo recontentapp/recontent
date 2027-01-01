@@ -5,6 +5,7 @@ import {
   RecontentPlugin,
   ResolvedAnnotations,
   ThemeUsage,
+  TokenImport,
   TokenUsage,
 } from './types.js'
 
@@ -62,6 +63,8 @@ export function collectPluginAnnotations(
 
   const prefixes: { plugin: string; prefix: string }[] = []
   const tokens: Record<string, TokenUsage[]> = {}
+  const tokenImports: TokenImport[] = []
+  const tokenImportSeen = new Set<string>()
   const themes: ThemeUsage[] = []
   const notes: string[] = []
   const noteSeen = new Set<string>()
@@ -126,6 +129,20 @@ export function collectPluginAnnotations(
       }
     }
 
+    const contributedImports = [
+      ...(annotation.tokenImport ? [annotation.tokenImport] : []),
+      ...(annotation.tokenImports ?? []),
+    ]
+
+    for (const entry of contributedImports) {
+      const importKey = `${entry.target}\0${entry.from}\0${entry.exports?.join(',') ?? ''}`
+
+      if (!tokenImportSeen.has(importKey)) {
+        tokenImportSeen.add(importKey)
+        tokenImports.push(entry)
+      }
+    }
+
     if (annotation.themes && Object.keys(annotation.themes.contexts).length > 0) {
       themes.push(annotation.themes)
     }
@@ -142,11 +159,15 @@ export function collectPluginAnnotations(
 
   const distinctPrefixes = new Set(prefixes.map((entry) => entry.prefix))
   const cssPrefix = prefixes.find((entry) => entry.prefix !== '')?.prefix
+  const emitsCssVars =
+    prefixes.length > 0 ? true : Object.keys(tokens).length > 0 ? false : undefined
 
   return {
     ...(cssPrefix !== undefined ? { cssPrefix } : {}),
     ...(distinctPrefixes.size > 1 ? { cssPrefixConflict: prefixes } : {}),
+    ...(emitsCssVars !== undefined ? { emitsCssVars } : {}),
     tokens,
+    ...(tokenImports.length > 0 ? { tokenImports } : {}),
     themes,
     notes,
   }

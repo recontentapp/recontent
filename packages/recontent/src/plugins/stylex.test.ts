@@ -261,7 +261,7 @@ describe('scales.ts', () => {
     expect(scalesFile.content).toMatch(/200: vars\.refColors200,/)
   })
 
-  test('a typographyScale (expanded composite) exports only the union type, no const map', () => {
+  test('a typographyScale (expanded composite) exports union type and composable stylex.create map', () => {
     const ref = defineReferenceTokens({
       color: { black: tokens.color('#000000') },
       fontFamily: { body: tokens.fontFamily('Arial') },
@@ -277,7 +277,22 @@ describe('scales.ts', () => {
     const files = generateStylexFiles(config)
     const scalesFile = file(files, 'scales.ts')
     expect(scalesFile.content).toMatch(/export type SystemTextStyles = "body";/)
-    expect(scalesFile.content).not.toMatch(/export const systemTextStyles/)
+    expect(scalesFile.content).toMatch(/export const systemTextStyles = stylex\.create\(\{/)
+    expect(scalesFile.content).toMatch(/fontFamily: vars\.systemTextStylesBodyFontFamily,/)
+    expect(scalesFile.content).toMatch(/fontSize: vars\.systemTextStylesBodyFontSize,/)
+    assertParses(scalesFile.content, 'scales.ts')
+    assertTypechecks(
+      scalesFile.content
+        .replace(
+          'import * as stylex from "@stylexjs/stylex";',
+          'declare const stylex: { create<T>(styles: T): T };',
+        )
+        .replace(
+          'import { vars } from "./tokens.stylex.js";',
+          'declare const vars: Record<string, string>;',
+        ),
+      'scales.ts',
+    )
   })
 
   test('every generated scales.ts in this suite passes assertParses and assertTypechecks', () => {
@@ -360,6 +375,45 @@ describe('StyleX compile test', () => {
       expect(css).toMatch(/0px 2px 4px 0px var\(--/)
       // dark theme overrides only the ref color var, one declaration
       expect(css).toMatch(/#111111/)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('generated composite typography scale in scales.ts compiles through @stylexjs/babel-plugin', () => {
+    const ref = defineReferenceTokens({
+      fontFamily: { sans: tokens.fontFamily('Inter, sans-serif') },
+    })
+    const system = defineSystemTokens({
+      typography: tokens.typographyScale({
+        heading: {
+          fontFamily: ref.fontFamily.sans,
+          fontSize: '24px',
+          fontWeight: 'semibold',
+          lineHeight: 1.25,
+        },
+      }),
+    })
+    const config = defineConfig({ tokens: { ref, system } })
+    const files = generateStylexFiles(config)
+    const jsScales = ts.transpileModule(file(files, 'scales.ts').content, {
+      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext },
+    }).outputText
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'recontent-stylex-typo-'))
+
+    try {
+      fs.writeFileSync(path.join(dir, 'tokens.stylex.js'), file(files, 'tokens.stylex.ts').content)
+      fs.writeFileSync(path.join(dir, 'scales.js'), jsScales)
+
+      const tokensResult = compile(path.join(dir, 'tokens.stylex.js'))
+      const scalesResult = compile(path.join(dir, 'scales.js'))
+      const css = stylexBabelPlugin.processStylexRules([
+        ...tokensResult.rules,
+        ...scalesResult.rules,
+      ])
+      expect(css).toMatch(/font-size:var\(--/)
+      expect(css).toMatch(/line-height:var\(--/)
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
     }
@@ -481,5 +535,110 @@ describe('StyleX compile test', () => {
 
     const aliasedFiles = generateFixture(aliasChainConfig())
     expect(file(aliasedFiles, 'tokens.stylex.ts').content).toContain('// @ts-nocheck')
+  })
+
+  test('annotate sets projectRelative when derived from outDir, and omits it when explicit importPath is configured', () => {
+    const ref = defineReferenceTokens({ color: { primary: tokens.color('#2563eb') } })
+    const system = defineSystemTokens({ colors: { accent: ref.color.primary } })
+    const dark = defineTheme(system, { colors: { accent: tokens.color('#60a5fa') } })
+    const config = defineConfig({ tokens: { ref, system }, themes: { dark } })
+    const ctx = {
+      registry: config.registry,
+      groups: config.groups,
+      themes: config.themes,
+      root: '/tmp',
+    }
+
+    const derived = stylex({ outDir: 'src/generated/stylex' }).annotate!(ctx)
+    expect(derived.tokenImport).toEqual({
+      target: 'stylex',
+      from: 'src/generated/stylex/tokens.stylex',
+      projectRelative: true,
+    })
+    expect(derived.themes?.from).toBe('src/generated/stylex/themes')
+    expect(derived.themes?.projectRelative).toBe(true)
+
+    const explicit = stylex({ outDir: 'src/generated/stylex', importPath: '@acme/tokens' })
+      .annotate!(ctx)
+    expect(explicit.tokenImport).toEqual({
+      target: 'stylex',
+      from: '@acme/tokens/tokens.stylex',
+    })
+    expect(explicit.themes?.from).toBe('@acme/tokens/themes')
+    expect(explicit.themes?.projectRelative).toBeUndefined()
+    expect(explicit.notes).toBeUndefined()
+
+    const multiAxis = defineConfig({
+      tokens: { ref, system },
+      themes: {
+        mode: defineThemeAxis({ default: 'light', contexts: { dark } }),
+        brand: defineThemeAxis({
+          default: 'sky',
+          contexts: {
+            violet: defineTheme(system, { colors: { accent: tokens.color('#7c3aed') } }),
+          },
+        }),
+      },
+    })
+    const multiNote = stylex({ outDir: 'src/generated/stylex' }).annotate!({
+      registry: multiAxis.registry,
+      groups: multiAxis.groups,
+      themes: multiAxis.themes,
+      root: '/tmp',
+    })
+    expect(multiNote.notes).toEqual([
+      'Multi-axis StyleX themes export `getTheme(selection?: ThemeSelection)` from `src/generated/stylex/themes` (axes: `mode`, `brand`).',
+    ])
+
+    const withTypography = defineConfig({
+      tokens: {
+        ref: defineReferenceTokens({
+          fontFamily: { sans: tokens.fontFamily('Inter, sans-serif') },
+        }),
+        system: defineSystemTokens({
+          typography: tokens.typographyScale({
+            heading: {
+              fontFamily: tokens.fontFamily('Inter, sans-serif'),
+              fontSize: '24px',
+              fontWeight: 'semibold',
+              lineHeight: 1.25,
+            },
+            body: {
+              fontFamily: tokens.fontFamily('Inter, sans-serif'),
+              fontSize: '14px',
+              fontWeight: 'regular',
+              lineHeight: 1.5,
+            },
+          }),
+        }),
+      },
+    })
+    const typoAnn = stylex({ outDir: 'src/generated/stylex' }).annotate!({
+      registry: withTypography.registry,
+      groups: withTypography.groups,
+      themes: withTypography.themes,
+      root: '/tmp',
+    })
+    expect(typoAnn.tokenImport).toEqual({
+      target: 'stylex',
+      from: 'src/generated/stylex/tokens.stylex',
+      projectRelative: true,
+      exports: ['vars'],
+    })
+    expect(typoAnn.tokenImports).toEqual([
+      {
+        target: 'stylex',
+        from: 'src/generated/stylex/scales',
+        projectRelative: true,
+        exports: ['systemTypography'],
+      },
+    ])
+    expect(typoAnn.tokens?.['system.typography.heading']?.[0]).toEqual({
+      target: 'stylex',
+      syntax: 'stylex.props(systemTypography.heading)',
+    })
+    expect(typoAnn.notes).toEqual([
+      'Composite scales (`systemTypography` (`heading`, `body`)) are exported as composable `stylex.create` maps from `src/generated/stylex/scales` (e.g. `stylex.props(systemTypography.heading)`).',
+    ])
   })
 })

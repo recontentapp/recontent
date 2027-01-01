@@ -312,6 +312,30 @@ export function mergeExtendedSnapshot(
       ? (mergeNamedRecords<TypeInfo>(extended.types, local.types, (t) => t.id) ?? [])
       : undefined
   const mergedNotes = unionStringArrays(extended.notes, local.notes)
+  const mergedTokenImports =
+    local.tokenImports || extended.tokenImports
+      ? (() => {
+          const seen = new Set<string>()
+          const out = []
+
+          for (const entry of [...(local.tokenImports ?? []), ...(extended.tokenImports ?? [])]) {
+            const key = `${entry.target}\0${entry.from}`
+
+            if (!seen.has(key)) {
+              seen.add(key)
+              out.push(entry)
+            }
+          }
+
+          return out.length > 0 ? out : undefined
+        })()
+      : undefined
+  const mergedEmitsCssVars =
+    local.emitsCssVars === true || extended.emitsCssVars === true
+      ? true
+      : local.emitsCssVars === false || extended.emitsCssVars === false
+        ? false
+        : undefined
   const mergedGuides = mergeGuides(extended.guides, local.guides)
 
   return {
@@ -320,6 +344,8 @@ export function mergeExtendedSnapshot(
     themes: mergeThemeAxes(extended.themes, local.themes),
     tokens: mergeTokens(extended.tokens, local.tokens),
     ...(effectiveThemeUsage ? { themeUsage: effectiveThemeUsage } : {}),
+    ...(mergedTokenImports ? { tokenImports: mergedTokenImports } : {}),
+    ...(mergedEmitsCssVars !== undefined ? { emitsCssVars: mergedEmitsCssVars } : {}),
     ...(mergedNotes ? { notes: mergedNotes } : {}),
     ...(mergedComponents !== undefined
       ? {

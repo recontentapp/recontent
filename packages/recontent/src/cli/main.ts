@@ -11,7 +11,7 @@ import { registerInitCommand } from './commands/init/command.js'
 import { registerInspectCommand } from './commands/inspect/command.js'
 import { registerMcpCommand } from './commands/mcp/command.js'
 import { createCliContext } from './context.js'
-import { renderCliHeader } from './utils/banner.js'
+import { renderCliHeader, shouldRenderCliHeader } from './utils/banner.js'
 
 function isBrokenPipeError(error: unknown): boolean {
   return Boolean(
@@ -60,9 +60,11 @@ program
   )
   .showHelpAfterError('(run with --help for usage)')
   .configureHelp({ showGlobalOptions: true })
-  .addHelpText('beforeAll', ({ error }) =>
-    renderCliHeader(packageJson.version, error ? process.stderr : process.stdout),
-  )
+  .addHelpText('beforeAll', ({ error }) => {
+    const stream = error ? process.stderr : process.stdout
+
+    return shouldRenderCliHeader(stream) ? renderCliHeader(packageJson.version, stream) : ''
+  })
   .exitOverride()
 
 // A bare `recontent` behaves like `recontent --help`: help on stdout, exit 0.

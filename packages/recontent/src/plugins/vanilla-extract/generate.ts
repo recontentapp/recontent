@@ -362,6 +362,8 @@ export type VanillaExtractPluginOptions = {
   outDir: string
   /** Defaults to `tokens.css.ts`. */
   filename?: string
+  /** Optional module or alias specifier for the generated token file (e.g. `"@acme/tokens/tokens.css"`), used in inspect/docs import hints instead of project-root-relative `outDir`. */
+  importPath?: string
 }
 
 export function generateVanillaExtractFiles(

@@ -812,7 +812,9 @@ describe('F. JSDoc', () => {
           path.join(tempRoot, 'src/index.tsx'),
           `
           import type { ReactNode } from 'react'
-          function Stepper(_props: { step: number }): ReactNode { return null }
+          export type StepTone = 'info' | 'warning'
+          type InternalMeta = { code: string }
+          function Stepper(_props: { step: number; tone?: StepTone; meta?: InternalMeta }): ReactNode { return null }
           const Header = Object.assign(function Header(_props: { title?: string }): ReactNode { return null }, { Stepper })
           export const Modal = Object.assign(function Modal(_props: { open?: boolean }): ReactNode { return null }, { Header })
           `,
@@ -830,6 +832,10 @@ describe('F. JSDoc', () => {
         )
         const stepper = result.components.find((c) => c.name === 'Modal.Header.Stepper')
         expect(stepper?.props.map((p) => p.name)).toContain('step')
+        expect(result.types.find((t) => t.name === 'StepTone')?.import).toBe(
+          'import type { StepTone } from "@acme/ds"',
+        )
+        expect(result.types.find((t) => t.name === 'InternalMeta')?.import).toBeUndefined()
       } finally {
         fs.rmSync(tempRoot, { recursive: true, force: true })
       }
@@ -1001,8 +1007,16 @@ describe('F. JSDoc', () => {
           }),
         )
         fs.writeFileSync(
+          path.join(tempRoot, 'src/Pill.stories.tsx'),
+          `export default { title: 'Pill' }\n`,
+        )
+        fs.writeFileSync(
+          path.join(tempRoot, 'src/Pill.example.tsx'),
+          `export function Example() { return null }\n`,
+        )
+        fs.writeFileSync(
           path.join(tempRoot, 'src/index.tsx'),
-          `import type { ReactNode } from 'react'\nexport function Pill(_props: { tone?: 'info' | 'warn'; label: string }): ReactNode { return null }\n`,
+          `import type { ReactNode } from 'react'\n/**\n * @stories ./Pill.stories.tsx\n * @example ./Pill.example.tsx\n */\nexport function Pill(_props: { tone?: 'info' | 'warn'; label: string }): ReactNode { return null }\n`,
         )
 
         const project = {
@@ -1025,6 +1039,9 @@ describe('F. JSDoc', () => {
         })
         expect(coldCheck.program).toBeDefined()
         expect(coldCheck.introspection.components[0].props).toEqual([])
+        // checkOnly still collects @stories and @example doc files in watch so check excludes them consistently
+        expect(coldCheck.watch).toContain(path.join(tempRoot, 'src/Pill.stories.tsx'))
+        expect(coldCheck.watch).toContain(path.join(tempRoot, 'src/Pill.example.tsx'))
         const cacheDir = path.join(tempRoot, '.recontent')
         const afterCheckFiles = fs.readdirSync(cacheDir).filter((f) => f.endsWith('.json'))
         expect(afterCheckFiles).toHaveLength(1)
@@ -1533,7 +1550,7 @@ describe('F. JSDoc', () => {
             'export type BannerProps = ({ title: string; dismissible: true; onDismiss: () => void } | { title: string; dismissible?: false; onDismiss?: never })',
             'export function Banner(_props: BannerProps) { return <div /> }',
             'export function DataList<T extends { id: string }, K extends keyof T = keyof T>(_props: { items: T[]; labelKey: K }) { return <ul /> }',
-            "export type BoxProps<T extends ElementType = 'div'> = { as?: T; children?: ReactNode } & Omit<ComponentPropsWithoutRef<T>, 'as' | 'children'>",
+            "export type BoxProps<T extends ElementType = 'div'> = { as?: T; children?: ReactNode } & Omit<ComponentPropsWithoutRef<T>, 'as' | 'children' | 'className' | 'style'>",
             "export function Box<T extends ElementType = 'div'>(_props: BoxProps<T>) { return <div /> }",
             '/**',
             ' * Card container.',
@@ -1573,16 +1590,38 @@ describe('F. JSDoc', () => {
           { name: 'K', constraint: 'keyof T', default: 'keyof T' },
         ])
 
-        // Polymorphic Box reports deferred ComponentPropsWithoutRef<T> in inherits
+        // Polymorphic Box reports deferred ComponentPropsWithoutRef<T> in inherits, preserving omitted non-own keys
         const box = map.get('Box')!
         expect(box.inherits).toEqual([
-          expect.objectContaining({ name: 'ComponentPropsWithoutRef<T>', package: '@types/react' }),
+          {
+            name: 'ComponentPropsWithoutRef<T>',
+            package: '@types/react',
+            props: [],
+            omitted: ['className', 'style'],
+          },
         ])
 
-        // Inline @example preserves relative indentation & subcomponent inherits @category
+        // Inline @example preserves relative indentation & subcomponent inherits @category and documented
         const card = map.get('Card')!
         expect(card.examples?.[0]?.code).toBe('<Card>\n  <Card.Body />\n</Card>')
         expect(map.get('Card.Body')?.category).toBe('Layout')
+        expect(map.get('Card.Body')?.documented).toBe(true)
+
+        // When package.json exists in root with a different name and no tsconfig path alias, warn on unresolvable bare importPath
+        fs.writeFileSync(
+          path.join(tempRoot, 'package.json'),
+          JSON.stringify({ name: 'playground-app', private: true }),
+        )
+        const warned = introspect({
+          config: { entry: 'src/index.tsx', importPath: '@unresolvable/ui' },
+          root: tempRoot,
+          logger,
+        })
+        expect(warned.warnings).toContainEqual(
+          expect.objectContaining({
+            message: expect.stringContaining('introspection.importPath "@unresolvable/ui"'),
+          }),
+        )
       } finally {
         fs.rmSync(tempRoot, { recursive: true, force: true })
       }

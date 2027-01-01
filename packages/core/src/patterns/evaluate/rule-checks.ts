@@ -13,6 +13,7 @@ import {
 } from '../spec/selector.js'
 import { CompiledAnatomyNode, evaluateAnatomy, expandListBranches } from './anatomy.js'
 import {
+  LOOP_UNBOUNDED_DESCENDANT_HINT,
   MUTUALLY_EXCLUSIVE_BRANCH_HINT,
   countIndependentOptionalMatchingBranches,
   evalScopedAncestor,
@@ -32,6 +33,7 @@ import {
   matchesRuleFileFilter,
   recordMatchedPattern,
   recordRulePatternNodeOutcome,
+  recordSkippedUnknownCheck,
 } from './eval-context.js'
 import {
   COMPONENT_NAME_RE,
@@ -58,6 +60,42 @@ import {
 const CSS_FILE_EXT_RE = /\.(?:css|scss|sass|less|pcss|styl)$/i
 const DEFAULT_VALID_TOKENS_MESSAGE =
   'CSS custom property references must use valid, non-deprecated design system tokens.'
+
+function defaultMatchedPropsNote(
+  node: CompositionNode,
+  selector: CompiledSelector | undefined,
+): string {
+  if (!selector || node.kind !== 'ds' || !node.defaultProps) {
+    return ''
+  }
+
+  const propEntries =
+    selector.propEntries ??
+    (selector.singlePropKey && selector.singlePropConstraint
+      ? [[selector.singlePropKey, selector.singlePropConstraint] as const]
+      : undefined)
+
+  if (!propEntries || propEntries.length === 0) {
+    return ''
+  }
+
+  const implicit: string[] = []
+
+  for (let i = 0; i < propEntries.length; i++) {
+    const [key] = propEntries[i]
+    const hasExplicit = Boolean(
+      (node.props && Object.hasOwn(node.props, key)) ||
+      (node.structuredProps && Object.hasOwn(node.structuredProps, key)) ||
+      node.presentProps?.includes(key),
+    )
+
+    if (!hasExplicit && Object.hasOwn(node.defaultProps, key)) {
+      implicit.push(`${key}=${JSON.stringify(node.defaultProps[key])}`)
+    }
+  }
+
+  return implicit.length > 0 ? ` (default ${implicit.join(', ')})` : ''
+}
 
 function findMatchingSiblingEntry(
   ctx: EvalContext,
@@ -645,6 +683,7 @@ export function checkUniquePropInList(
 }
 
 type EmitOverrides = {
+  severity?: 'error' | 'warning' | 'info'
   message?: string
   suggestion?: string
   fix?: FindingFix
@@ -675,7 +714,7 @@ function emitRuleFinding(
   pushFinding(ctx, {
     pattern,
     ruleId: rule.id,
-    severity,
+    severity: overrides?.severity ?? severity,
     message: overrides?.message ?? rule.message,
     suggestion: overrides && 'suggestion' in overrides ? overrides.suggestion : rule.suggestion,
     fix: overrides?.fix,
@@ -753,6 +792,8 @@ export function evaluateRuleOnNode(
       })
 
       if (count > max) {
+        const loopMatches =
+          assertion.kind === 'maxDescendants' ? new Set<CompositionNode>() : undefined
         const offendingNodes = collectMatchingScopedDescendants({
           root: node,
           match: compiled.match!,
@@ -766,17 +807,27 @@ export function evaluateRuleOnNode(
           includeNestedScopes: assertion.includeNestedScopes,
           includeRoot,
           inProp: compiled.inProp,
+          treatLoopAsUnbounded: assertion.kind === 'maxDescendants',
+          loopMatchesOut: loopMatches,
         })
         const relatedLabel =
           assertion.kind === 'maxDescendants' ? 'matching descendant' : 'forbidden descendant'
         const relatedLocations: RelatedLocation[] = []
 
+        let hasLoopMatch = false
+
         for (let i = 0; i < offendingNodes.length; i++) {
           const desc = offendingNodes[i]
+          const inLoop = Boolean(loopMatches?.has(desc))
+
+          if (inLoop) {
+            hasLoopMatch = true
+          }
 
           if (desc !== node && desc.sourceLoc) {
+            const defaultNote = defaultMatchedPropsNote(desc, compiled.match)
             relatedLocations.push({
-              message: `${relatedLabel} <${nodeLabel(desc)}>`,
+              message: `${relatedLabel} <${nodeLabel(desc)}>${defaultNote}${inLoop ? ' (inside a loop)' : ''}`,
               sourceLoc: desc.sourceLoc,
             })
           }
@@ -818,6 +869,12 @@ export function evaluateRuleOnNode(
             suggestion = suggestion
               ? `${suggestion} ${MUTUALLY_EXCLUSIVE_BRANCH_HINT}`
               : MUTUALLY_EXCLUSIVE_BRANCH_HINT
+          }
+
+          if (hasLoopMatch && !(suggestion !== undefined && /\bloop\b|\.map\b/i.test(suggestion))) {
+            suggestion = suggestion
+              ? `${suggestion} ${LOOP_UNBOUNDED_DESCENDANT_HINT}`
+              : LOOP_UNBOUNDED_DESCENDANT_HINT
           }
 
           emit({
@@ -874,7 +931,7 @@ export function evaluateRuleOnNode(
           skipped = true
 
           if (isNodeInMetricsScope(ctx, node)) {
-            ctx.skippedUnknownChecks.unknownSubtree += 1
+            recordSkippedUnknownCheck(ctx, 'unknownSubtree', rule.id, pattern.id, node)
           }
         } else {
           const slotCallerScope: SlotCallerScope = {
@@ -943,7 +1000,7 @@ export function evaluateRuleOnNode(
           skipped = true
 
           if (isNodeInMetricsScope(ctx, node)) {
-            ctx.skippedUnknownChecks.unknownSubtree += 1
+            recordSkippedUnknownCheck(ctx, 'unknownSubtree', rule.id, pattern.id, node)
           }
         } else {
           const slotCallerScope: SlotCallerScope = {
@@ -1007,7 +1064,7 @@ export function evaluateRuleOnNode(
           skipped = true
 
           if (isNodeInMetricsScope(ctx, node)) {
-            ctx.skippedUnknownChecks.unknownAncestor += 1
+            recordSkippedUnknownCheck(ctx, 'unknownAncestor', rule.id, pattern.id, node)
           }
         } else if (ancestorResult.stopped) {
           emit()
@@ -1018,7 +1075,7 @@ export function evaluateRuleOnNode(
           skipped = true
 
           if (isNodeInMetricsScope(ctx, node)) {
-            ctx.skippedUnknownChecks.unknownAncestor += 1
+            recordSkippedUnknownCheck(ctx, 'unknownAncestor', rule.id, pattern.id, node)
           }
         } else {
           emit()
@@ -1086,7 +1143,7 @@ export function evaluateRuleOnNode(
           skipped = true
 
           if (isNodeInMetricsScope(ctx, node)) {
-            ctx.skippedUnknownChecks.unknownAncestor += 1
+            recordSkippedUnknownCheck(ctx, 'unknownAncestor', rule.id, pattern.id, node)
           }
         } else {
           emit()
@@ -1237,7 +1294,7 @@ export function evaluateRuleOnNode(
           skipped = true
 
           if (isNodeInMetricsScope(ctx, node)) {
-            ctx.skippedUnknownChecks.unknownAncestor += 1
+            recordSkippedUnknownCheck(ctx, 'unknownAncestor', rule.id, pattern.id, node)
           }
         } else {
           const extraContextFiles = ctx.callerContextFilesOut
@@ -1430,16 +1487,17 @@ export function evaluateRuleOnNode(
                 occ.category,
                 rawValue,
                 styleContext,
+                occ.property,
               )
 
               let suggestion = rule.suggestion
               let fix: FindingFix | undefined
 
               if (tokenMatch) {
-                const tokenHint = tokenMatch.exact
+                const displayVal = tokenMatch.matchedValue ?? tokenMatch.token.values.default
+                suggestion = tokenMatch.exact
                   ? `Use ${tokenMatch.syntax} (${tokenMatch.token.path}) instead of ${rawValue}.`
-                  : `Nearest token: ${tokenMatch.syntax} (${tokenMatch.token.path}, ${tokenMatch.token.values.default}).`
-                suggestion = suggestion ? `${tokenHint} ${suggestion}` : tokenHint
+                  : `Nearest token: ${tokenMatch.syntax} (${tokenMatch.token.path}, ${displayVal}).`
 
                 if (tokenMatch.exact) {
                   fix = {
@@ -1448,6 +1506,12 @@ export function evaluateRuleOnNode(
                     description: `Replace ${rawValue} with ${tokenMatch.syntax} (${tokenMatch.token.path})`,
                   }
                 }
+              } else if (!suggestion) {
+                suggestion = ctx.tokenMatcher?.suggestCategoryFallback(
+                  occ.category,
+                  styleContext,
+                  occ.property,
+                )
               }
 
               emit({
@@ -1496,16 +1560,21 @@ export function evaluateRuleOnNode(
             ? ctx.tokenMatcher.checkStylexVar(ref.name, {
                 checkDeprecated: assertion.checkDeprecated,
               })
-            : ref.kind === 'tailwind-default' && ref.tailwindNamespace
-              ? ctx.tokenMatcher.checkTailwindDefaultUtility(ref.name, ref.tailwindNamespace)
-              : ctx.tokenMatcher.checkCssVar(ref.name, {
-                  prefixes: assertion.prefixes,
+            : ref.kind === 'vanilla-extract-var'
+              ? ctx.tokenMatcher.checkVanillaExtractVar(ref.name, {
                   checkDeprecated: assertion.checkDeprecated,
-                  context: styleContext,
                 })
+              : ref.kind === 'tailwind-default' && ref.tailwindNamespace
+                ? ctx.tokenMatcher.checkTailwindDefaultUtility(ref.name, ref.tailwindNamespace)
+                : ctx.tokenMatcher.checkCssVar(ref.name, {
+                    prefixes: assertion.prefixes,
+                    checkDeprecated: assertion.checkDeprecated,
+                    context: styleContext,
+                  })
 
         const hasCustomMessage =
           rule.message.trim().length > 0 && rule.message !== DEFAULT_VALID_TOKENS_MESSAGE
+        const hasTokenPlaceholder = hasCustomMessage && /\{(token|var)\}/.test(rule.message)
 
         if (result.status === 'unknown') {
           const didYouMean =
@@ -1516,7 +1585,9 @@ export function evaluateRuleOnNode(
             ? `Disabled utility "${ref.name}" (${result.reason}).${didYouMean}`
             : `Unknown design system token "${ref.name}".${didYouMean}`
           const message = hasCustomMessage
-            ? rule.message.replaceAll(/\{(token|var)\}/g, ref.name)
+            ? hasTokenPlaceholder
+              ? rule.message.replaceAll(/\{(token|var)\}/g, ref.name)
+              : `${rule.message} (${ref.name})${didYouMean}`
             : defaultUnknownMsg
           const suggestion =
             result.suggestions.length > 0
@@ -1546,13 +1617,15 @@ export function evaluateRuleOnNode(
         } else if (result.status === 'deprecated') {
           const reasonSuffix = result.reason ? `: ${result.reason}` : '.'
           const message = hasCustomMessage
-            ? rule.message.replaceAll(/\{(token|var)\}/g, ref.name)
+            ? hasTokenPlaceholder
+              ? rule.message.replaceAll(/\{(token|var)\}/g, ref.name)
+              : `${rule.message} (${ref.name}${result.reason ? `: ${result.reason}` : ''})`
             : `Deprecated design system token "${ref.name}" (${result.token.path})${reasonSuffix}`
           const suggestion = result.replacement
             ? `Use ${result.replacement.syntax} (${result.replacement.token.path}) instead.`
             : rule.suggestion
           const replacementVal =
-            ref.kind === 'stylex-var'
+            ref.kind === 'stylex-var' || ref.kind === 'vanilla-extract-var'
               ? result.replacement?.syntax
               : result.replacement?.token.cssVar
           const fix: FindingFix | undefined =
@@ -1574,6 +1647,37 @@ export function evaluateRuleOnNode(
             },
             cssVarRef: ref,
           })
+        } else if (result.status === 'valid' && ref.property) {
+          if (
+            ref.kind === 'vanilla-extract-var' &&
+            result.isCompositeObject &&
+            (result.token.type === 'typography' || result.token.type === 'transition')
+          ) {
+            emit({
+              message: `Composite ${result.token.type} token "${ref.name}" (${result.token.path}) cannot be assigned to CSS property "${ref.property}".`,
+              suggestion: `Spread it into the style object instead: ...${ref.name}`,
+              placeholders: {
+                prop: ref.property,
+                value: ref.name,
+              },
+              cssVarRef: ref,
+            })
+          } else {
+            const mismatch = ctx.tokenMatcher.checkTokenCategoryMismatch(result.token, ref.property)
+
+            if (mismatch) {
+              emit({
+                severity: 'warning',
+                message: `Token "${ref.name}" (${result.token.path}) is a ${mismatch.actualCategory} token used on ${mismatch.expectedCategory} property "${ref.property}".`,
+                suggestion: `Use a ${mismatch.expectedCategory === 'non-color' ? 'layout/dimension' : mismatch.expectedCategory} token for "${ref.property}" instead of ${result.token.path}.`,
+                placeholders: {
+                  prop: ref.property,
+                  value: ref.name,
+                },
+                cssVarRef: ref,
+              })
+            }
+          }
         }
       }
 
@@ -1650,8 +1754,15 @@ export function checkAnatomyOnNode(
         recordMatchedPattern(ctx, pattern)
       }
     } else {
-      if (inMetricsScope) {
-        ctx.skippedUnknownChecks.unknownSubtree += skippedMissing
+      if (inMetricsScope && skippedMissing > 0) {
+        recordSkippedUnknownCheck(
+          ctx,
+          'unknownSubtree',
+          'anatomy',
+          pattern.id,
+          node,
+          skippedMissing,
+        )
       }
 
       for (const violation of violations) {

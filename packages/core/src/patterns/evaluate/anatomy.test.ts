@@ -861,8 +861,14 @@ describe('Pattern anatomy enforcement & ownership', () => {
     expect(validFindings).toHaveLength(0)
     expect(swappedHeaderFindings).toHaveLength(1)
     expect(swappedHeaderFindings[0].message).toContain('out of order')
+    expect(swappedHeaderFindings[0].suggestion).toContain(
+      'Expected slot order inside Card: "header" (Card.Header) → "body" (Card.Body) → "footer" (Card.Footer).',
+    )
     expect(swappedFooterFindings).toHaveLength(1)
     expect(swappedFooterFindings[0].message).toContain('out of order')
+    expect(swappedFooterFindings[0].suggestion).toContain(
+      'Expected slot order inside Card: "header" (Card.Header) → "body" (Card.Body) → "footer" (Card.Footer).',
+    )
   })
 
   test('supports full NodeSelector fields (anyOf, htmlTag, style, hasChildren, ownedByParent) on anatomy nodes', () => {

@@ -81,15 +81,74 @@ export function getTsconfigAliases(cwd: string): Record<string, string> {
   return aliases
 }
 
+function findPackageJsonFor(entryFile: string, expectedName: string): string | undefined {
+  let dir = path.dirname(path.resolve(entryFile))
+
+  while (true) {
+    const candidate = path.join(dir, 'package.json')
+
+    if (fs.statSync(candidate, { throwIfNoEntry: false })?.isFile()) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(candidate, 'utf8')) as { name?: unknown }
+
+        if (parsed.name === expectedName) {
+          return candidate
+        }
+      } catch {
+        // Ignore unreadable package.json and continue upward.
+      }
+    }
+
+    const parent = path.dirname(dir)
+
+    if (parent === dir) {
+      return undefined
+    }
+
+    dir = parent
+  }
+}
+
+function collectExportedSubpaths(entryFile: string, pkgName: string): string[] {
+  const pkgJsonPath = findPackageJsonFor(entryFile, pkgName)
+
+  if (!pkgJsonPath) {
+    return [`${pkgName}/plugins`, `${pkgName}/patterns`, `${pkgName}/testing`]
+  }
+
+  try {
+    const parsed = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8')) as { exports?: unknown }
+
+    if (parsed.exports && typeof parsed.exports === 'object' && !Array.isArray(parsed.exports)) {
+      const subpaths: string[] = []
+
+      for (const key of Object.keys(parsed.exports)) {
+        if (key.startsWith('./') && !key.includes('*')) {
+          subpaths.push(`${pkgName}/${key.slice(2)}`)
+        }
+      }
+
+      if (subpaths.length > 0) {
+        return subpaths
+      }
+    }
+  } catch {
+    // Fall back to known subpaths if package.json cannot be parsed.
+  }
+
+  return [`${pkgName}/plugins`, `${pkgName}/patterns`, `${pkgName}/testing`]
+}
+
 function getRecontentAliases(configDir: string): Record<string, string> {
   const requireFromConfig = createRequire(
     pathToFileURL(path.join(configDir, '__recontent_loader__.js')).href,
   )
 
   try {
-    const aliases: Record<string, string> = { recontent: requireFromConfig.resolve('recontent') }
+    const entryFile = requireFromConfig.resolve('recontent')
+    const aliases: Record<string, string> = { recontent: entryFile }
 
-    for (const subpath of ['recontent/plugins', 'recontent/patterns']) {
+    for (const subpath of collectExportedSubpaths(entryFile, 'recontent')) {
       try {
         aliases[subpath] = requireFromConfig.resolve(subpath)
       } catch {

@@ -8,6 +8,7 @@ import {
   CoverageBreakdown,
   PatternConfig,
   PatternSpec,
+  SkippedUnknownCheckSample,
 } from '../spec/model.js'
 import { CompiledSelector, NameMatcher } from '../spec/selector.js'
 import { AnatomyBranchCacheEntry } from './anatomy.js'
@@ -113,6 +114,8 @@ export type EvalContext = {
   sharedNodeMemo: WeakMap<CompositionNode, MemoBucket>
   breakdown: CoverageBreakdown
   skippedUnknownChecks: { unknownSubtree: number; unknownAncestor: number }
+  skippedUnknownCheckSamples: SkippedUnknownCheckSample[]
+  seenSkippedSampleKeys: Set<string>
   matchedPatternCounts: Map<string, { name: string; instances: number }>
   rulePatternNodeStatus: Map<string, { pattern: PatternSpec; nodes: Map<CompositionNode, boolean> }>
   encounteredUnenforcedAnatomies: Set<string>
@@ -222,6 +225,41 @@ export function recordMatchedPattern(ctx: EvalContext, pattern: PatternSpec): vo
   } else {
     ctx.matchedPatternCounts.set(pattern.id, { name: pattern.name, instances: 1 })
   }
+}
+
+const MAX_SKIPPED_UNKNOWN_SAMPLES = 5
+
+export function recordSkippedUnknownCheck(
+  ctx: EvalContext,
+  reason: 'unknownSubtree' | 'unknownAncestor',
+  ruleId: string,
+  patternId: string | undefined,
+  node: CompositionNode,
+  count = 1,
+): void {
+  if (count <= 0) {
+    return
+  }
+
+  ctx.skippedUnknownChecks[reason] += count
+
+  if (ctx.skippedUnknownCheckSamples.length >= MAX_SKIPPED_UNKNOWN_SAMPLES) {
+    return
+  }
+
+  const key = `${patternId ?? ''}\0${ruleId}\0${reason}\0${node.sourceLoc ?? ''}`
+
+  if (ctx.seenSkippedSampleKeys.has(key)) {
+    return
+  }
+
+  ctx.seenSkippedSampleKeys.add(key)
+  ctx.skippedUnknownCheckSamples.push({
+    ruleId,
+    ...(patternId !== undefined ? { patternId } : {}),
+    reason,
+    ...(node.sourceLoc !== undefined ? { sourceLoc: node.sourceLoc } : {}),
+  })
 }
 
 export function recordRulePatternNodeOutcome(

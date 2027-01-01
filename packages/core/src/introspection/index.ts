@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import path from 'node:path'
 import { performance } from 'node:perf_hooks'
 
@@ -7,11 +8,12 @@ import { Logger } from '../logger.js'
 import { findFileUpward, loadTs, ts } from '../ts-lazy.js'
 import { Analysis, IntrospectionWarning } from './analysis.js'
 import { findComponents, findReactNode } from './components.js'
-import { createImportResolver } from './imports.js'
+import { createImportResolver, createTypeImportResolver } from './imports.js'
 import { PendingLinks } from './jsdoc.js'
 import {
   ComponentInfo,
   Documentation,
+  inheritSubcomponentDocumentation,
   IntrospectionConfigInput,
   NormalizedIntrospectionConfig,
   type PatternPropRequirements,
@@ -215,6 +217,81 @@ export function introspect(options: {
   const seen = new Map<string, { symbol: TS.Symbol; entry: string }>()
   const checkPrefixEntries = checkOnly?.props ? Object.entries(checkOnly.props.prefixes) : []
 
+  // Warn when a bare `introspection.importPath` doesn't match the project's package.json
+  // or resolve via tsconfig paths / module resolution, so agents aren't handed broken imports.
+  if (!checkOnly) {
+    const rootPkgPath = path.join(root, 'package.json')
+    let rootPkg: {
+      name?: unknown
+      dependencies?: Record<string, unknown>
+      devDependencies?: Record<string, unknown>
+      peerDependencies?: Record<string, unknown>
+      imports?: Record<string, unknown>
+    } | null = null
+
+    if (fs.existsSync(rootPkgPath)) {
+      try {
+        rootPkg = JSON.parse(fs.readFileSync(rootPkgPath, 'utf8'))
+      } catch {
+        rootPkg = null
+      }
+    }
+
+    if (rootPkg) {
+      const checkedImportPaths = new Set<string>()
+      const compilerOptions = program.getCompilerOptions()
+
+      for (const entrySpec of entries) {
+        if (typeof entrySpec.importPath !== 'string') {
+          continue
+        }
+
+        const spec = entrySpec.importPath.trim()
+
+        if (!spec || spec.startsWith('.') || spec.startsWith('/') || checkedImportPaths.has(spec)) {
+          continue
+        }
+
+        checkedImportPaths.add(spec)
+
+        const pkgName = spec.startsWith('@')
+          ? spec.split('/').slice(0, 2).join('/')
+          : spec.split('/')[0]
+        const matchesOwnPackage =
+          typeof rootPkg.name === 'string' &&
+          (spec === rootPkg.name || spec.startsWith(`${rootPkg.name}/`))
+        const matchesDep =
+          (rootPkg.dependencies && Object.hasOwn(rootPkg.dependencies, pkgName)) ||
+          (rootPkg.devDependencies && Object.hasOwn(rootPkg.devDependencies, pkgName)) ||
+          (rootPkg.peerDependencies && Object.hasOwn(rootPkg.peerDependencies, pkgName))
+        const matchesSubpathImport =
+          spec.startsWith('#') &&
+          rootPkg.imports !== undefined &&
+          Object.keys(rootPkg.imports).some((key) =>
+            key.endsWith('*') ? spec.startsWith(key.slice(0, -1)) : spec === key,
+          )
+
+        if (matchesOwnPackage || matchesDep || matchesSubpathImport) {
+          continue
+        }
+
+        const resolved = ts.resolveModuleName(
+          spec,
+          entrySpec.entry,
+          compilerOptions,
+          ts.sys,
+          resolutionCache,
+        )
+
+        if (!resolved.resolvedModule) {
+          analysis.warnings.push({
+            message: `introspection.importPath "${spec}" does not match package.json name or resolve via tsconfig paths; generated component imports may not resolve.`,
+          })
+        }
+      }
+    }
+  }
+
   for (const [index, entrySpec] of entries.entries()) {
     analysis.reactNode = entryReactNodes[index] ?? defaultReactNode
     const combinedExclude =
@@ -260,7 +337,8 @@ export function introspect(options: {
   components.sort((a, b) => a.name.localeCompare(b.name))
 
   // Subcomponents without an explicit `@category` inherit their parent component's category
-  // (e.g. `Card.Body` inherits from `Card`; `Modal.Header` inherits from `Modal.Root`).
+  // (e.g. `Card.Body` inherits from `Card`; `Modal.Header` inherits from `Modal.Root`),
+  // and inherit `documented` status when their parent or `.Root` has `@usage` or `@example`.
   if (!checkOnly) {
     const categoryByName = new Map<string, string>()
 
@@ -287,11 +365,34 @@ export function introspect(options: {
         }
       }
     }
+
+    inheritSubcomponentDocumentation(components)
   }
 
   const types = checkOnly ? [] : finishTypes(analysis, components)
 
   if (!checkOnly) {
+    if (types.length > 0) {
+      const typeResolvers = entries.map((entrySpec) =>
+        createTypeImportResolver(analysis, {
+          entry: entrySpec.entry,
+          root,
+          importPath: entrySpec.importPath,
+        }),
+      )
+
+      for (const type of types) {
+        for (const resolve of typeResolvers) {
+          const statement = resolve(type)
+
+          if (statement) {
+            type.import = statement
+            break
+          }
+        }
+      }
+    }
+
     resolveLinks(components, types, logger)
   }
 

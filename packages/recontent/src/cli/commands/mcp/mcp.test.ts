@@ -100,12 +100,9 @@ describe('recontent mcp', () => {
     expect(tools.map((tool: Reply) => tool.name)).toEqual([
       'get_design_system_overview',
       'get_tokens',
-      'list_components',
       'get_components',
       'get_component_types',
-      'list_guides',
       'get_guides',
-      'list_patterns',
       'get_patterns',
       'check_ui',
       'search_design_system',
@@ -117,8 +114,13 @@ describe('recontent mcp', () => {
     expect(overview).not.toContain('Next:')
     expect(overview).not.toContain('recontent inspect')
 
-    expect(text(await server.call('list_components'))).toContain('`Button`')
+    expect(text(await server.call('get_components'))).toContain('`Button`')
     expect(text(await server.call('get_components', { names: ['Button'] }))).toContain('variant')
+    const compactButton = text(
+      await server.call('get_components', { names: ['Button'], compact: true }),
+    )
+    expect(compactButton).toContain('variant')
+    expect(compactButton).not.toContain('### Examples')
 
     const emptySearch = await server.call('search_design_system', { queries: [' '] })
     expect(emptySearch.isError).toBe(true)
@@ -232,7 +234,7 @@ describe('recontent mcp', () => {
     expect(runCli(['--cwd', empty, 'mcp', '--from', '@acme/ds', '--no-cache']).status).toBe(1)
   })
 
-  test('serves guides via list_guides / get_guides and reloads when a guide file changes', async () => {
+  test('serves guides via get_guides (list & detail) and reloads when a guide file changes', async () => {
     const dir = makeScratchDir('mcp-guides')
     const guidesDir = path.join(dir, 'docs', 'guides')
     mkdirSync(guidesDir, { recursive: true })
@@ -248,7 +250,7 @@ describe('recontent mcp', () => {
 
     const server = startServer(['--cwd', dir])
     await server.request('initialize', INITIALIZE)
-    expect(text(await server.call('list_guides'))).toContain('`toast` — Toast API')
+    expect(text(await server.call('get_guides'))).toContain('`toast` — Toast API')
     expect(text(await server.call('get_guides', { ids: ['toast'] }))).toContain(
       'toast.success("Saved")',
     )
@@ -267,7 +269,7 @@ describe('recontent mcp', () => {
     expect((await server.close()).code).toBe(0)
   }, 60_000)
 
-  test('serves patterns via list_patterns / get_patterns and verifies snippets via check_ui', async () => {
+  test('serves patterns via get_patterns (list & detail) and verifies snippets via check_ui', async () => {
     const dir = makeScratchDir('mcp-patterns')
     writeFileSync(
       path.join(dir, 'recontent.config.ts'),
@@ -303,8 +305,8 @@ export default defineConfig({
     const server = startServer(['--cwd', dir])
     await server.request('initialize', INITIALIZE)
 
-    expect(text(await server.call('list_patterns'))).toContain('`no-nested-dialog`')
-    const taggedPatterns = text(await server.call('list_patterns', { tags: ['overlay'] }))
+    expect(text(await server.call('get_patterns'))).toContain('`no-nested-dialog`')
+    const taggedPatterns = text(await server.call('get_patterns', { tags: ['overlay'] }))
     expect(taggedPatterns).toContain('`no-nested-dialog`')
     expect(taggedPatterns).not.toContain('`no-raw-button`')
     expect(text(await server.call('get_patterns', { ids: ['no-nested-dialog'] }))).toContain(
@@ -356,6 +358,33 @@ export default defineConfig({
       }),
     )
     expect(cleanCheck).toContain('No conformance issues found')
+    expect(cleanCheck).toContain('100% DS coverage')
+
+    // Multi-path token queries with one typo return matched tokens plus an Unmatched queries note
+    const partialTokens = await server.call('get_tokens', {
+      paths: ['system.colors', 'system.colr'],
+    })
+    expect(partialTokens.isError).toBeFalsy()
+    expect(text(partialTokens)).toContain('system.colors.error')
+    expect(text(partialTokens)).toContain('## Unmatched queries')
+    expect(text(partialTokens)).toContain('Did you mean `system.colors`?')
+
+    // Unresolved DS imports in `files` snippets emit an explicit warning instead of a silent pass
+    const unresolvedCheck = text(
+      await server.call('check_ui', {
+        files: {
+          'WrongPath.tsx': `
+            import { Dialog } from './missing-components'
+            export function WrongPath() {
+              return <Dialog><Dialog /></Dialog>
+            }
+          `,
+        },
+      }),
+    )
+    expect(unresolvedCheck).toContain('Warnings:')
+    expect(unresolvedCheck).toContain('No design system imports resolved')
+    expect(unresolvedCheck).toContain('`Dialog`')
 
     // check_ui({ paths }) stays read-only (no .recontent/import-edges.json) and blocks symlink escapes
     mkdirSync(path.join(dir, 'src'), { recursive: true })
@@ -366,6 +395,60 @@ export default defineConfig({
     const pathCheck = text(await server.call('check_ui', { paths: ['src'] }))
     expect(pathCheck).toContain('No conformance issues found')
     expect(existsSync(path.join(dir, '.recontent/import-edges.json'))).toBe(false)
+
+    // includeCallers expands reverse importers so cross-file ancestor/descendant rules fire when checking a child helper.
+    writeFileSync(
+      path.join(dir, 'src/NestedChild.tsx'),
+      `import { Dialog } from 'design-system'\nexport function NestedChild() { return <Dialog /> }\n`,
+    )
+    writeFileSync(
+      path.join(dir, 'src/OuterCaller.tsx'),
+      `import { Dialog } from 'design-system'\nimport { NestedChild } from './NestedChild'\nexport function OuterCaller() { return <Dialog><NestedChild /></Dialog> }\n`,
+    )
+    // Unsupported file extensions in `files` explain why nothing was parsed
+    const badExtCheck = text(
+      await server.call('check_ui', {
+        files: {
+          'src/Draft': 'export const A = () => <div />',
+        },
+      }),
+    )
+    expect(badExtCheck).toContain('unsupported file extension')
+    expect(badExtCheck).toContain('`src/Draft`')
+    expect(badExtCheck).toContain('.tsx')
+
+    // Partial-scope `paths` emit an informational Note (not a Warning) about `includeCallers`
+    const childWithoutCallersRes = await server.call('check_ui', {
+      paths: ['src/NestedChild.tsx'],
+    })
+    const childWithoutCallers = text(childWithoutCallersRes)
+    expect(childWithoutCallers).toContain('No conformance issues found')
+    expect(childWithoutCallers).toContain('Notes:')
+    expect(childWithoutCallers).toContain('includeCallers: true')
+    expect(childWithoutCallers).not.toContain('Warnings:')
+    expect(childWithoutCallersRes.structuredContent.warnings).toEqual([])
+    expect(childWithoutCallersRes.structuredContent.notes).toEqual(
+      expect.arrayContaining([expect.stringContaining('includeCallers: true')]),
+    )
+    const childWithCallers = text(
+      await server.call('check_ui', { paths: ['src/NestedChild.tsx'], includeCallers: true }),
+    )
+    expect(childWithCallers).toContain('no-nested-dialog')
+
+    // When MCP runs from a parent directory with `-c <subdir>/recontent.config.ts`,
+    // `paths` resolves relative to the config directory (matching `files`).
+    const monorepoServer = startServer([
+      '--cwd',
+      path.dirname(dir),
+      '-c',
+      path.join(path.basename(dir), 'recontent.config.ts'),
+    ])
+    await monorepoServer.request('initialize', INITIALIZE)
+    const monorepoPathCheck = text(
+      await monorepoServer.call('check_ui', { paths: ['src/Page.tsx'] }),
+    )
+    expect(monorepoPathCheck).toContain('No conformance issues found')
+    expect((await monorepoServer.close()).code).toBe(0)
 
     const outsideDir = makeScratchDir('mcp-outside')
     const outsideFile = path.join(outsideDir, 'Secret.tsx')

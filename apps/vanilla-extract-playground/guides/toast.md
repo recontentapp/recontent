@@ -13,10 +13,12 @@ Use the imperative `toast` API for transient confirmation and background status 
 ## API
 
 ```ts
-import { toast } from '@acme/ds/toast'
+import { toast } from './components'
 
 // Confirmation after a mutation
-toast.success('Changes saved')
+toast.success('Changes saved', {
+  description: 'Updated settings are now active.',
+})
 
 // Actionable error with retry
 toast.error('Could not publish', {
@@ -31,6 +33,13 @@ toast.promise(saveDocument(doc), {
   error: 'Failed to save document',
 })
 ```
+
+Both `toast.success(title, options?)` and `toast.error(title, options?)` accept an optional `ToastOptions` object:
+
+| Option        | Type                                     | Notes                           |
+| ------------- | ---------------------------------------- | ------------------------------- |
+| `description` | `string`                                 | Optional secondary detail line. |
+| `action`      | `{ label: string; onClick: () => void }` | Optional single action button.  |
 
 ## Guidelines
 

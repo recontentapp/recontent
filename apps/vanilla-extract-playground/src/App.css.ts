@@ -102,26 +102,6 @@ export const pillRow = style({
   gap: systemVars.spacing[4],
 })
 
-export const pill = style({
-  border: systemVars.border.default,
-  borderRadius: systemVars.radius.element,
-  paddingInline: systemVars.spacing[8],
-  paddingBlock: systemVars.spacing[4],
-  backgroundColor: systemVars.colors.backgroundSurface,
-  color: systemVars.colors.textSecondary,
-  fontFamily: systemVars.typography.bodyFontFamily,
-  fontSize: systemVars.textScale.clickable.fontSize,
-  fontWeight: systemVars.textScale.clickable.fontWeight,
-  cursor: 'pointer',
-  selectors: {
-    '&[aria-pressed="true"]': {
-      backgroundColor: systemVars.colors.accent,
-      color: systemVars.colors.onAccent,
-      borderColor: 'transparent',
-    },
-  },
-})
-
 export const showcase = style({
   display: 'grid',
   gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',

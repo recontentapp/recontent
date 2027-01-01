@@ -191,6 +191,50 @@ function rawExampleTagTexts(symbol: TS.Symbol): string[] | undefined {
   return results.length > 0 ? results : undefined
 }
 
+/**
+ * Lightweight doc-file collector for `checkOnly` introspection: records existing
+ * `@usage`, `@example`, and `@stories` file paths into `analysis.docFiles` without
+ * reading file contents or expanding full JSDoc metadata, so `recontent check`
+ * consistently excludes DS stories and examples whether using the full or `-check` cache.
+ */
+export function collectDocFiles(analysis: Analysis, symbol: TS.Symbol): void {
+  const { checker } = analysis
+  const tags = symbol.getJsDocTags(checker)
+
+  function recordIfFile(file: string | undefined) {
+    if (!file) {
+      return
+    }
+
+    const absolute = resolveFile(symbol, file)
+
+    if (fs.statSync(absolute, { throwIfNoEntry: false })?.isFile()) {
+      analysis.docFiles.add(absolute)
+    }
+  }
+
+  for (const tag of tags) {
+    if (tag.name === 'usage' || tag.name === 'stories') {
+      recordIfFile(relativePath(ts.displayPartsToString(tag.text)))
+    }
+  }
+
+  const rawExamples = rawExampleTagTexts(symbol)
+  const exampleTexts =
+    rawExamples ??
+    tags
+      .filter((candidate) => candidate.name === 'example')
+      .map((candidate) => ts.displayPartsToString(candidate.text))
+
+  for (const text of exampleTexts) {
+    const parsed = parseExample(text)
+
+    if (parsed?.file) {
+      recordIfFile(parsed.file)
+    }
+  }
+}
+
 /** `component` is the component the symbol is, or belongs to, so that warnings about its documentation can be tied to it. */
 export function jsDoc(analysis: Analysis, symbol: TS.Symbol, component?: string): JsDoc {
   const { checker } = analysis

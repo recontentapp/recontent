@@ -55,6 +55,8 @@ export type ButtonProps = {
    * @default 'button'
    */
   type?: 'button' | 'submit' | 'reset'
+  /** ID of an external `<form>` to associate this button with (e.g. from a `Dialog` footer). */
+  form?: string
   onClick?: MouseEventHandler<HTMLButtonElement>
   children?: ReactNode
 }
@@ -84,6 +86,7 @@ export function Button({
   loading = false,
   disabled = false,
   type = 'button',
+  form,
   onClick,
   children,
   // Overlay triggers (`Dialog`, `DropdownMenu`, `Tooltip`…) clone the button to inject ARIA
@@ -96,6 +99,7 @@ export function Button({
     <button
       {...injected}
       type={type}
+      form={form}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       aria-label={label}

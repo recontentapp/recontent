@@ -165,13 +165,13 @@ Query tokens, props, types, guides and patterns on demand with `recontent inspec
 - `system-colors-accent` (`bg-accent`, `text-accent`): Hover and highlight background of interactive items.
 - `system-colors-accentForeground`: `bg-accent-foreground`, `text-accent-foreground`
 - `system-colors-background` (`bg-background`, `text-background`): Page background.
-- `system-colors-border` (`bg-border`, `text-border`): Default border and divider color.
+- `system-colors-border` (`border-border`, `bg-border`, `text-border`): Default border and divider color.
 - `system-colors-card` (`bg-card`, `text-card`): Raised containers such as cards and tables.
 - `system-colors-cardForeground`: `bg-card-foreground`, `text-card-foreground`
 - `system-colors-destructive` (`bg-destructive`, `text-destructive`): Irreversible or dangerous actions and errors.
 - `system-colors-destructiveForeground`: `bg-destructive-foreground`, `text-destructive-foreground`
 - `system-colors-foreground` (`bg-foreground`, `text-foreground`): Default text on `background`.
-- `system-colors-input` (`bg-input`, `text-input`): Border of form controls.
+- `system-colors-input` (`border-input`, `bg-input`, `text-input`): Border of form controls.
 - `system-colors-muted` (`bg-muted`, `text-muted`): Subdued backgrounds: skeletons, tracks, code.
 - `system-colors-mutedForeground` (`bg-muted-foreground`, `text-muted-foreground`): Secondary text such as descriptions and hints.
 - `system-colors-overlay` (`bg-overlay`, `text-overlay`): Backdrop behind modal surfaces.
@@ -179,7 +179,7 @@ Query tokens, props, types, guides and patterns on demand with `recontent inspec
 - `system-colors-popoverForeground`: `bg-popover-foreground`, `text-popover-foreground`
 - `system-colors-primary` (`bg-primary`, `text-primary`): Brand color for the main call to action on a surface.
 - `system-colors-primaryForeground`: `bg-primary-foreground`, `text-primary-foreground`
-- `system-colors-ring` (`bg-ring`, `text-ring`): Focus ring around keyboard-focused controls.
+- `system-colors-ring` (`ring-ring`, `bg-ring`, `text-ring`): Focus ring around keyboard-focused controls.
 - `system-colors-secondary` (`bg-secondary`, `text-secondary`): Low-emphasis filled controls.
 - `system-colors-secondaryForeground`: `bg-secondary-foreground`, `text-secondary-foreground`
 - `system-colors-success`: `bg-success`, `text-success`
@@ -285,7 +285,7 @@ Activate themes at runtime:
 - **Progress**: Completion of a task with a known duration, such as an upload.
 - **Skeleton**: Placeholder mirroring the layout of content that is loading.
 - **Spinner**: Indeterminate loading indicator.
-- **Toaster**: Renders the notifications created with `toast.success()` and friends. Mount it once, at the root of the app.
+- **Toaster**: Renders the notifications created with the imperative `toast` API (`import { toast, Toaster } from '@/ui'`: `toast.show`, `toast.success`, `toast.error`, `toast.dismiss`). Mount it once, at the root of the app.
 
 ### Forms
 
@@ -354,7 +354,7 @@ Run `recontent inspect components <Name>` for props, usage and examples.
   - Avoid when: Inline disclosures — use Collapsible or Accordion instead of floating overlays.
   - Rules: [error] Do not nest a Dialog or AlertDialog inside another modal overlay.; [error] Dialog.Close must be rendered inside a Dialog or Sheet.; [error] Sheet.Close must be rendered inside a Sheet.; [error] Do not nest a Tooltip inside another Tooltip.; [error] DropdownMenu subcomponents must be rendered inside a DropdownMenu.; [error] ContextMenu subcomponents must be rendered inside a ContextMenu.; [warning] Dialog footer should contain at most one primary or destructive Button.
 - **Raw HTML & Token Style Guardrails** (`styling-guardrails`, _action_, required): Prevents raw interactive HTML controls, hardcoded inline/Tailwind arbitrary values, and unknown or deprecated CSS custom properties.
-  - Rules: [warning] Use design system components instead of raw \<button, input, textarea, select, dialog\> elements.; [warning] Avoid hardcoded style values; use Recontent Tailwind token utilities instead.; [error] Use valid, non-deprecated design system CSS custom properties.
+  - Rules: [warning] Use design system components instead of raw \<button, input, textarea, select, dialog\> elements.; [warning] Avoid hardcoded style values; use Recontent Tailwind token utilities instead.; [error] Use valid, non-deprecated design system tokens and Tailwind utilities.
 
 Run `recontent inspect patterns <id>` for full pattern details, and `recontent check` to verify conformance.
 

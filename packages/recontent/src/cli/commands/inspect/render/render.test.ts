@@ -102,6 +102,27 @@ describe('renderComponents', () => {
       'markdown',
     )
     expect(allDocMd).toContain('## Components (2)\n\n2 documented.\n\n`Button`, `Card`')
+    expect(allDocMd).toContain('`recontent inspect components Button Card --compact`')
+
+    // Deferred inherits with omitted keys render explicit `except` list in Markdown
+    const boxMd = renderComponents(
+      [
+        component('Box', {
+          inherits: [
+            {
+              name: 'ComponentPropsWithoutRef<T>',
+              package: '@types/react',
+              props: [],
+              omitted: ['className', 'style'],
+            },
+          ],
+        }),
+      ],
+      { format: 'markdown', summary: false, types: [], compact: true, hints: false },
+    )
+    expect(boxMd).toContain(
+      'Also accepts: `ComponentPropsWithoutRef<T>` (except `className`, `style`; from @types/react)',
+    )
 
     const emptyMd = renderOverview(
       { config: 'recontent.config.ts', tokens: [], themes: [], components: [], types: [] },
@@ -414,7 +435,7 @@ describe('renderComponents', () => {
     })
     expect(legacyDetail).toContain('Next: `recontent inspect components Tabs`')
 
-    // Mixed selection prefers the active component and active types for Next.
+    // Mixed selection prefers the active component and active types for Next; omits --props when nothing is collapsed or shortened.
     const activeComp = component('Modern', {
       props: [
         prop('size', { references: ['OldSize'] }),
@@ -428,13 +449,17 @@ describe('renderComponents', () => {
       allComponents: [legacyComp, activeComp],
       types: [oldUnion, activeType],
     })
-    expect(mixedDetail).toContain('Next: `recontent inspect components Modern --props size`')
-    expect(mixedDetail).toContain('`recontent inspect types ActiveShape`')
+    expect(mixedDetail).not.toContain('--props')
+    expect(mixedDetail).toContain('Next: `recontent inspect types ActiveShape`')
 
-    // Prop hint comes from the target component's own view while type hint still checks sibling collapsed types.
+    // Prop hint appears when a prop is collapsed or shortened; type hint still checks sibling collapsed types.
     const parentComp = component('Parent', {
       sourceFilePath: 'src/Parent.tsx',
-      props: [prop('label')],
+      props: [
+        prop('label', {
+          values: Array.from({ length: 15 }, (_, i) => `opt-${i}`),
+        }),
+      ],
     })
     const childComp = component('Parent.Item', {
       sourceFilePath: 'src/ParentItem.tsx',
@@ -449,6 +474,105 @@ describe('renderComponents', () => {
     expect(parentChildDetail).toContain(
       'Next: `recontent inspect components Parent --props label` · `recontent inspect types BaseProps`',
     )
+
+    // compact mode omits usage/links/stories/examples/source, hoists shared imports, and compacts patterns;
+    // --props drops non-matching subcomponents; Modal.Root orders first and hints siblings.
+    const modalRoot = component('Modal.Root', {
+      description: 'Modal root.',
+      import: 'import { Modal } from "@acme/ui"',
+      usage: 'Compose Modal.Root with Modal.Header.',
+      examples: [{ title: 'Basic', code: '<Modal.Root />' }],
+      stories: ['src/Modal.stories.tsx'],
+      externalLinks: [{ title: 'ARIA', url: 'https://example.com' }],
+      props: [prop('open'), prop('onClose')],
+    })
+    const modalBody = component('Modal.Body', {
+      description: 'Body slot.',
+      import: 'import { Modal } from "@acme/ui"',
+      props: [prop('children'), prop('item', { type: 'ItemSpec', references: ['ItemSpec'] })],
+      references: ['ItemSpec'],
+    })
+    const itemSpecType = typeInfo('ItemSpec', [], {
+      sourceFilePath: 'src/modal.tsx',
+      members: [prop('id'), prop('label')],
+    })
+    const modalSep = component('Modal.Separator', { description: 'Divider.', props: [] })
+    const compactOut = renderComponents([modalBody, modalRoot], {
+      format: 'markdown',
+      summary: false,
+      allComponents: [modalBody, modalRoot, modalSep],
+      types: [itemSpecType],
+      patterns: [
+        {
+          schemaVersion: '1',
+          id: 'modal-composition',
+          name: 'Modal Composition',
+          status: 'recommended',
+          description: 'Enforces modal slots.',
+          relatedComponents: ['Modal.Root'],
+          rules: [],
+        },
+      ],
+      compact: true,
+    })
+    expect(compactOut.indexOf('## Modal.Root')).toBeLessThan(compactOut.indexOf('## Modal.Body'))
+    expect(compactOut.startsWith('Import: `import { Modal } from "@acme/ui"`')).toBe(true)
+    expect(compactOut.match(/Import:/g)).toHaveLength(1)
+    expect(compactOut).not.toContain('Source:')
+    expect(compactOut).toContain('### Usage')
+    expect(compactOut).not.toContain('### Examples')
+    expect(compactOut).not.toContain('### Stories')
+    expect(compactOut).not.toContain('### Links')
+    expect(compactOut).not.toContain('No usage notes or examples yet')
+    expect(compactOut).toContain('| `open` |')
+    expect(compactOut).not.toContain('Usage notes omitted (compact)')
+    expect(compactOut).not.toContain('## Types')
+    expect(compactOut).toContain('More types: `ItemSpec`')
+    expect(compactOut).toContain('Patterns: `modal-composition`')
+    expect(compactOut).not.toContain('## Patterns')
+
+    // Multi-component non-compact queries still compact the Patterns footer to avoid repeating full summaries.
+    const multiFullOut = renderComponents([modalBody, modalRoot], {
+      format: 'markdown',
+      summary: false,
+      allComponents: [modalBody, modalRoot, modalSep],
+      types: [],
+      patterns: [
+        {
+          schemaVersion: '1',
+          id: 'modal-composition',
+          name: 'Modal Composition',
+          status: 'recommended',
+          description: 'Enforces modal slots.',
+          relatedComponents: ['Modal.Root'],
+          rules: [],
+        },
+      ],
+    })
+    expect(multiFullOut).toContain('Patterns: `modal-composition`')
+    expect(multiFullOut).not.toContain('## Patterns')
+
+    const rootOnlyOut = renderComponents([modalRoot], {
+      format: 'markdown',
+      summary: false,
+      allComponents: [modalBody, modalRoot, modalSep],
+      types: [],
+    })
+    expect(rootOnlyOut).toContain(
+      'Also in namespace `Modal`: `Modal.Body`, `Modal.Separator` (query `Modal` for all).',
+    )
+
+    const propsFilteredOut = renderComponents([modalRoot, modalBody, modalSep], {
+      format: 'markdown',
+      summary: false,
+      allComponents: [modalRoot, modalBody, modalSep],
+      types: [],
+      props: ['open'],
+    })
+    expect(propsFilteredOut).toContain('## Modal.Root')
+    expect(propsFilteredOut).not.toContain('## Modal.Body')
+    expect(propsFilteredOut).not.toContain('## Modal.Separator')
+    expect(propsFilteredOut).not.toContain('### Examples')
 
     // Wrapper components whose only props come from a shared type keep them inline instead of hiding all props.
     const wrapperOnlyShared = component('WrapperBadge', {
@@ -542,23 +666,52 @@ describe('renderComponents, compactly', () => {
     expect(output.length).toBeLessThan(type.length)
   })
 
-  test('the Types section holds the object types the props name; the others are only listed', () => {
-    const item = typeInfo('Item', [], { members: [prop('id')] })
+  test('the Types section holds object types and shortened literal unions; small unions stay in More types', () => {
+    const iconValues = Array.from({ length: 20 }, (_, i) => `icon-${i}`)
+    const item = typeInfo('Item', ['IconName'], {
+      members: [
+        prop('id'),
+        prop('icon', { type: 'IconName', references: ['IconName'], values: iconValues }),
+      ],
+    })
     const tone = typeInfo('Tone', [], { values: ['a', 'b'] })
+    const iconName = typeInfo('IconName', [], {
+      kind: 'type',
+      values: iconValues,
+      import: 'import type { IconName } from "@acme/ui"',
+    })
     const withTypes = component('T', {
-      props: [prop('item', { references: ['Item'] }), prop('tone', { references: ['Tone'] })],
-      references: ['Item', 'Tone'],
+      props: [
+        prop('item', { references: ['Item'] }),
+        prop('tone', { references: ['Tone'], values: ['a', 'b'] }),
+        prop('icon', { type: 'IconName', references: ['IconName'], values: iconValues }),
+      ],
+      references: ['Item', 'Tone', 'IconName'],
     })
     const output = renderComponents([withTypes], {
       format: 'markdown',
       summary: false,
-      types: [item, tone],
+      types: [item, tone, iconName],
     })
+    expect(output).toContain('| `icon` | `IconName` (20 values) |')
     expect(output).toContain('## Types')
     expect(output).toContain('### Item')
+    expect(output).toContain('### IconName')
+    expect(output).toContain('Import: `import type { IconName } from "@acme/ui"`')
+    expect(output).toContain('"icon-19"')
     expect(output).not.toContain('### Tone')
     expect(output).toContain('More types: `Tone`')
     expect(output).toMatch(/Next: .*recontent inspect types/)
+
+    // `--props icon` still expands the full literal union in the prop table.
+    const fullIconProp = renderComponents([withTypes], {
+      format: 'markdown',
+      summary: false,
+      types: [item, tone, iconName],
+      props: ['icon'],
+    })
+    expect(fullIconProp).toContain('"icon-19"')
+    expect(fullIconProp).not.toContain('(20 values)')
   })
 })
 
@@ -838,9 +991,9 @@ describe('renderSearch', () => {
         '',
         '## Tokens (1)',
         '',
-        '| Token | Type | Value | dark | CSS variable | Notes |',
-        '| --- | --- | --- | --- | --- | --- |',
-        '| `system.color.danger` | color | `#ef4444` | — | `var(--system-color-danger)` |  |',
+        '| Token | Type | Value | CSS variable | Notes |',
+        '| --- | --- | --- | --- | --- |',
+        '| `system.color.danger` | color | `#ef4444` | `var(--system-color-danger)` |  |',
         '',
         '## Components (2)',
         '',
@@ -870,6 +1023,210 @@ describe('renderSearch', () => {
     expect(
       renderTokens([], { format: 'markdown', themes: [], summary: true, hints: false }),
     ).not.toContain('Next:')
+
+    // Token tables drop all-empty theme columns, omit CSS variable when emitsCssVars is false,
+    // and hoist JS token imports into a concise header above a Usage column.
+    const veTable = renderTokens(
+      [
+        token('system.spacing.4', 'dimension', {
+          values: { default: '4px', 'density=compact': '3px' },
+          usage: [{ target: 'vanilla-extract', syntax: 'systemVars.spacing[4]' }],
+          alias: 'ref.spacing.4',
+        }),
+        token('system.textScale.body', 'typography', {
+          values: { default: 'fontFamily: Inter, fontSize: 14px' },
+          usage: [{ target: 'vanilla-extract', syntax: '...systemVars.textScale.body' }],
+        }),
+      ],
+      {
+        format: 'markdown',
+        themes: [
+          { name: 'mode', default: 'light', contexts: ['dark'] },
+          { name: 'density', default: 'comfortable', contexts: ['compact'] },
+        ],
+        summary: false,
+        emitsCssVars: false,
+        tokenImports: [{ target: 'vanilla-extract', from: 'src/generated/tokens.css' }],
+        hints: false,
+      },
+    )
+    expect(veTable).toContain(
+      'Import (vanilla-extract): `import { systemVars } from "src/generated/tokens.css"`',
+    )
+    expect(veTable).toContain('| Token | Type | Value | density=compact | Usage | Notes |')
+    expect(veTable).not.toContain('mode=dark')
+    expect(veTable).not.toContain('CSS variable')
+    expect(veTable).toContain(
+      '| `system.spacing.4` | dimension | `4px` | `3px` | `systemVars.spacing[4]` | → `ref.spacing.4` |',
+    )
+
+    // Large multi-theme token tables collapse sparse theme columns into a single Theme overrides column.
+    const manyTokens = Array.from({ length: 22 }, (_, i) =>
+      token(`system.spacing.${i}`, 'dimension', {
+        values: {
+          default: `${i}px`,
+          ...(i === 0 ? { 'mode=dark': '1px' } : {}),
+          ...(i === 1 ? { 'density=compact': '0px' } : {}),
+        },
+      }),
+    )
+    const compactTable = renderTokens(manyTokens, {
+      format: 'markdown',
+      themes: [
+        { name: 'mode', default: 'light', contexts: ['dark'] },
+        { name: 'density', default: 'comfortable', contexts: ['compact'] },
+      ],
+      summary: false,
+      hints: false,
+    })
+    expect(compactTable).toContain(
+      '| Token | Type | Value | Theme overrides | CSS variable | Notes |',
+    )
+    expect(compactTable).toContain('mode=dark: `1px`')
+    expect(compactTable).toContain('density=compact: `0px`')
+
+    // Large token tables where every token has Usage omit the redundant CSS variable column,
+    // and 3+ StyleX composite usages compact to brace notation.
+    const manyUsageTokens = Array.from({ length: 22 }, (_, i) =>
+      token(`system.colors.c${i}`, 'color', {
+        usage: [{ target: 'tailwind', syntax: `bg-c${i}` }],
+      }),
+    )
+    const usageTable = renderTokens(manyUsageTokens, {
+      format: 'markdown',
+      themes: [],
+      summary: false,
+      hints: false,
+    })
+    expect(usageTable).toContain('CSS variables omitted for brevity')
+    expect(usageTable).toContain('| Token | Type | Value | Usage | Notes |')
+    expect(usageTable).not.toContain('| CSS variable |')
+
+    const stylexTypoTable = renderTokens(
+      [
+        token('system.typography.body', 'typography', {
+          values: {
+            default:
+              'fontFamily: ref.fontFamily.sans, fontSize: 14px, fontWeight: 400, letterSpacing: 0px, lineHeight: 1.5',
+          },
+          alias: 'ref.typography.body',
+          usage: [
+            { target: 'stylex', syntax: 'stylex.props(systemTypography.body)' },
+            { target: 'stylex', syntax: 'vars.systemTypographyBodyFontFamily' },
+            { target: 'stylex', syntax: 'vars.systemTypographyBodyFontSize' },
+            { target: 'stylex', syntax: 'vars.systemTypographyBodyLineHeight' },
+          ],
+        }),
+      ],
+      {
+        format: 'markdown',
+        themes: [],
+        summary: false,
+        emitsCssVars: false,
+        tokenImports: [
+          {
+            target: 'stylex',
+            from: 'src/generated/stylex/tokens.stylex',
+            projectRelative: true,
+            exports: ['vars'],
+          },
+          {
+            target: 'stylex',
+            from: 'src/generated/stylex/scales',
+            projectRelative: true,
+            exports: ['systemTypography'],
+          },
+        ],
+        hints: false,
+      },
+    )
+    expect(stylexTypoTable).toContain(
+      'Import (stylex, project-root-relative): `import { vars } from "src/generated/stylex/tokens.stylex"`',
+    )
+    expect(stylexTypoTable).toContain(
+      'Import (stylex, project-root-relative): `import { systemTypography } from "src/generated/stylex/scales"`',
+    )
+    expect(stylexTypoTable).toContain(
+      '`stylex.props(systemTypography.body)`, `vars.systemTypographyBody{FontFamily, FontSize, LineHeight}`',
+    )
+
+    // Compact token rendering shortens composite typography & transition values (preserving commas
+    // inside cubic-bezier), omits redundant alias arrows, and drops Type/Notes columns.
+    const compactTypoTable = renderTokens(
+      [
+        token('system.typography.body', 'typography', {
+          values: {
+            default:
+              'fontFamily: ref.fontFamily.sans, fontSize: 14px, fontWeight: 400, letterSpacing: 0px, lineHeight: 1.5',
+          },
+          alias: 'ref.typography.body',
+          usage: [{ target: 'tailwind', syntax: 'text-body' }],
+        }),
+        token('system.transitionScale.fast', 'transition', {
+          values: {
+            default:
+              'transitionDuration: 100ms, transitionDelay: 0ms, transitionTimingFunction: cubic-bezier(0.24, 1, 0.4, 1)',
+          },
+          usage: [{ target: 'vanilla-extract', syntax: '...systemVars.transitionScale.fast' }],
+        }),
+      ],
+      { format: 'markdown', themes: [], summary: false, compact: true, hints: false },
+    )
+    expect(compactTypoTable).toContain('| Token | Value | Usage |')
+    expect(compactTypoTable).not.toContain('| Type |')
+    expect(compactTypoTable).not.toContain('| Notes |')
+    expect(compactTypoTable).toContain('`14px/1.5 · 400 · sans`')
+    expect(compactTypoTable).toContain('`100ms cubic-bezier(0.24, 1, 0.4, 1)`')
+    expect(compactTypoTable).not.toContain('→ `ref.typography.body`')
+
+    // Bare top-level tokens like `system.spacing` keep their full 2-segment group name in summaries.
+    const bareGroupSummary = renderTokens([token('system.spacing', 'dimension')], {
+      format: 'markdown',
+      themes: [],
+      summary: true,
+      hints: false,
+    })
+    expect(bareGroupSummary).toContain('| `system.spacing` | system | 1 |')
+
+    // Relative component import paths are labeled as relative to the entry directory.
+    const relativeImportComp = renderComponents(
+      [
+        component('Button', { import: 'import { Button } from "./components"' }),
+        component('Card', { import: 'import { Card } from "./components"' }),
+      ],
+      { format: 'markdown', summary: false, types: [], compact: true, hints: false },
+    )
+    expect(relativeImportComp).toContain(
+      'Import (relative to entry): `import { Button, Card } from "./components"`',
+    )
+
+    // Overview surfaces theme import path + base class and per-layer token groups.
+    const richOverview = renderOverview(
+      {
+        config: 'recontent.config.ts',
+        tokens: [
+          token('system.colors.accent', 'color'),
+          token('system.typography.body', 'fontFamily'),
+          token('sticker.paddingX', 'dimension', { layer: 'components' }),
+        ],
+        themes: [{ name: 'mode', default: 'light', contexts: ['dark'] }],
+        themeUsage: [
+          {
+            target: 'vanilla-extract',
+            from: 'src/generated/tokens.css',
+            contexts: { default: 'themeClass', dark: 'darkThemeClass' },
+          },
+        ],
+      },
+      'markdown',
+      false,
+    )
+    expect(richOverview).toContain(
+      'Theme activation (vanilla-extract, from `src/generated/tokens.css`): `default` → `themeClass`, `dark` → `darkThemeClass`',
+    )
+    expect(richOverview).toContain('| Layer | Tokens | Groups | Types |')
+    expect(richOverview).toContain('`system.colors`, `system.typography`')
+    expect(richOverview).toContain('| components | 1 | `sticker` | dimension 1 |')
     expect(
       renderComponents([component('W', { props: [prop('tone')] })], {
         format: 'markdown',

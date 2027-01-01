@@ -5,7 +5,7 @@ import { cardRoot, cardSection } from './primitives.css'
 export type CardProps = {
   /** Visual elevation surface. */
   elevation?: 'flat' | 'raised'
-  /** Optional footer slot rendered below the body. */
+  /** Optional shorthand footer slot rendered below `children`. Prefer a `<CardFooter>` child when following `card-section-layout`. */
   footer?: ReactNode
   children?: ReactNode
 } & HTMLAttributes<HTMLDivElement>

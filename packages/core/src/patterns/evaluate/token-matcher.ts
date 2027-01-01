@@ -31,9 +31,131 @@ const TEXT_SPACING_RE = /letter.?spac|word.?spac/i
 const FONT_SIZE_RE = /font.?size|text.?size|typography|type.?scale/i
 const BORDER_RE = /border|stroke|outline/i
 const DIM_LITERAL_RE = /^(-?(?:\d+\.?\d*|\.\d+))\s*(px|rem)?$/i
+const COMPOSITE_FONT_SIZE_RE = /\bfontSize:\s*([^,]+)/i
+
+const PROP_SPACING_RE =
+  /^(?:(?:padding|margin)(?:(?:Top|Right|Bottom|Left|Inline|InlineStart|InlineEnd|Block|BlockStart|BlockEnd)|(?:-(?:top|right|bottom|left|inline|inline-start|inline-end|block|block-start|block-end)))?|gap|rowGap|columnGap|row-gap|column-gap)$/
+const PROP_RADIUS_RE =
+  /^(?:border(?:TopLeft|TopRight|BottomLeft|BottomRight|StartStart|StartEnd|EndStart|EndEnd)?Radius|border(?:-(?:top-left|top-right|bottom-left|bottom-right|start-start|start-end|end-start|end-end))?-radius)$/
+const PROP_COLOR_OR_BG_RE =
+  /^(?:color|background|backgroundColor|background-color|fill|stroke|outlineColor|outline-color|border(?:(?:Top|Right|Bottom|Left|Inline|InlineStart|InlineEnd|Block|BlockStart|BlockEnd)?Color|(?:-(?:top|right|bottom|left|inline|inline-start|inline-end|block|block-start|block-end))?-color))$/
+const PROP_NON_COLOR_LAYOUT_RE =
+  /^(?:(?:padding|margin)(?:(?:Top|Right|Bottom|Left|Inline|InlineStart|InlineEnd|Block|BlockStart|BlockEnd)|(?:-(?:top|right|bottom|left|inline|inline-start|inline-end|block|block-start|block-end)))?|gap|rowGap|columnGap|row-gap|column-gap|border(?:TopLeft|TopRight|BottomLeft|BottomRight|StartStart|StartEnd|EndStart|EndEnd)?Radius|border(?:-(?:top-left|top-right|bottom-left|bottom-right|start-start|start-end|end-start|end-end))?-radius|fontSize|font-size|lineHeight|line-height|letterSpacing|letter-spacing|fontWeight|font-weight|fontFamily|font-family|width|minWidth|maxWidth|min-width|max-width|height|minHeight|maxHeight|min-height|max-height|zIndex|z-index)$/
+
+type ColorRole = 'text' | 'background' | 'border' | 'other'
+
+const COLOR_ROLE_TEXT_RE = /(?:^|[._-])(?:text|fg|foreground|ink|label|on[A-Z]|on[-_])/i
+const COLOR_ROLE_BG_RE =
+  /(?:^|[._-])(?:bg|background|surface|canvas|card|panel|backdrop|overlay|muted)/i
+const COLOR_ROLE_BORDER_RE = /(?:^|[._-])(?:border|stroke|outline|divider|ring)/i
+
+function classifyColorTokenRoles(tokenPath: string): Set<ColorRole> {
+  const roles = new Set<ColorRole>()
+
+  if (COLOR_ROLE_TEXT_RE.test(tokenPath)) {
+    roles.add('text')
+  }
+
+  if (COLOR_ROLE_BG_RE.test(tokenPath)) {
+    roles.add('background')
+  }
+
+  if (COLOR_ROLE_BORDER_RE.test(tokenPath)) {
+    roles.add('border')
+  }
+
+  return roles
+}
+
+function inferPropertyColorRole(
+  category?: InlineStyleProperty,
+  property?: string,
+  rawValue?: string,
+): ColorRole {
+  if (rawValue) {
+    const twPrefix = TW_COLOR_PREFIX_RE.exec(rawValue)?.[1]?.toLowerCase()
+
+    if (twPrefix) {
+      if (twPrefix === 'bg') {
+        return 'background'
+      }
+
+      if (twPrefix === 'text' || twPrefix === 'caret' || twPrefix === 'decoration') {
+        return 'text'
+      }
+
+      if (
+        twPrefix === 'border' ||
+        twPrefix === 'ring' ||
+        twPrefix === 'outline' ||
+        twPrefix === 'divide' ||
+        twPrefix === 'stroke'
+      ) {
+        return 'border'
+      }
+
+      return 'other'
+    }
+  }
+
+  if (property) {
+    const lower = property.toLowerCase()
+
+    if (lower.startsWith('background')) {
+      return 'background'
+    }
+
+    if (
+      lower.startsWith('border') ||
+      lower.startsWith('outline') ||
+      lower === 'stroke' ||
+      lower.startsWith('columnrule')
+    ) {
+      return 'border'
+    }
+
+    if (
+      lower === 'color' ||
+      lower === 'caretcolor' ||
+      lower === 'textdecorationcolor' ||
+      lower === 'textemphasiscolor'
+    ) {
+      return 'text'
+    }
+  }
+
+  if (category === 'background') {
+    return 'background'
+  }
+
+  if (category === 'border') {
+    return 'border'
+  }
+
+  if (category === 'color') {
+    return 'text'
+  }
+
+  return 'other'
+}
+
+function colorRoleRank(entryRoles: ReadonlySet<ColorRole>, targetRole: ColorRole): 0 | 1 | 2 {
+  if (targetRole === 'other') {
+    return 1
+  }
+
+  if (entryRoles.has(targetRole)) {
+    return 0
+  }
+
+  return entryRoles.size === 0 ? 1 : 2
+}
 
 /** Perceptual OKLab distance threshold for suggesting a nearest DS color token. */
 const MAX_COLOR_DELTA_E = 0.06
+/** Slightly wider threshold for semantic-role-matched system tokens (e.g. textPrimary/textSecondary). */
+const MAX_ROLE_MATCHED_SYSTEM_DELTA_E = 0.12
+const COLOR_ROLE_DELTA_PENALTY = 0.06
 const EXACT_COLOR_EPSILON = 1e-4
 const EXACT_DIM_EPSILON_PX = 0.01
 
@@ -42,6 +164,7 @@ type IndexedColorToken = {
   lab: [number, number, number]
   alpha: number
   layerRank: number
+  roles: Set<ColorRole>
 }
 
 type IndexedDimensionToken = {
@@ -58,10 +181,12 @@ export type TokenMatch = {
   syntax: string
   /** CSS `var(--...)` reference for CSS contexts. */
   cssUsage: string
+  /** Computed value for computed scale utilities (e.g. `12px` for Tailwind `p-3` from a `0.25rem` base unit). */
+  matchedValue?: string
 }
 
 export type CssVarCheckResult =
-  | { status: 'valid'; token: DocToken }
+  | { status: 'valid'; token: DocToken; isCompositeObject?: boolean }
   | {
       status: 'deprecated'
       token: DocToken
@@ -74,6 +199,54 @@ export type CssVarCheckResult =
       reason?: string
     }
   | { status: 'ignored' }
+
+const CSS_SPACING_TO_TW_PREFIX: Record<string, string> = {
+  padding: 'p',
+  paddingtop: 'pt',
+  'padding-top': 'pt',
+  paddingright: 'pr',
+  'padding-right': 'pr',
+  paddingbottom: 'pb',
+  'padding-bottom': 'pb',
+  paddingleft: 'pl',
+  'padding-left': 'pl',
+  paddinginline: 'px',
+  'padding-inline': 'px',
+  paddingblock: 'py',
+  'padding-block': 'py',
+  margin: 'm',
+  margintop: 'mt',
+  'margin-top': 'mt',
+  marginright: 'mr',
+  'margin-right': 'mr',
+  marginbottom: 'mb',
+  'margin-bottom': 'mb',
+  marginleft: 'ml',
+  'margin-left': 'ml',
+  margininline: 'mx',
+  'margin-inline': 'mx',
+  marginblock: 'my',
+  'margin-block': 'my',
+  gap: 'gap',
+  rowgap: 'gap-y',
+  'row-gap': 'gap-y',
+  columngap: 'gap-x',
+  'column-gap': 'gap-x',
+}
+
+function inferTailwindSpacingPrefix(property: string | undefined): string | undefined {
+  if (!property) {
+    return undefined
+  }
+
+  return CSS_SPACING_TO_TW_PREFIX[property.toLowerCase()]
+}
+
+function formatComputedPx(px: number): string {
+  const rounded = Math.round(px * 100) / 100
+
+  return `${rounded}px`
+}
 
 function parsedColorToOklab(
   parsed: ParsedCssColor,
@@ -144,8 +317,26 @@ function formatTokenUsage(
   token: DocToken,
   context: 'js' | 'css' | 'tailwind' = 'js',
   rawValue?: string,
+  property?: string,
 ): string {
-  const cssUsage = `var(${token.cssVar})`
+  const propLower = property?.toLowerCase().replaceAll('-', '')
+  const typographyCssSub =
+    token.type === 'typography' && propLower
+      ? propLower === 'fontsize'
+        ? 'font-size'
+        : propLower === 'fontfamily'
+          ? 'font-family'
+          : propLower === 'fontweight'
+            ? 'font-weight'
+            : propLower === 'lineheight'
+              ? 'line-height'
+              : propLower === 'letterspacing'
+                ? 'letter-spacing'
+                : undefined
+      : undefined
+  const cssUsage = typographyCssSub
+    ? `var(${token.cssVar}-${typographyCssSub})`
+    : `var(${token.cssVar})`
 
   if (context === 'css') {
     return cssUsage
@@ -159,12 +350,10 @@ function formatTokenUsage(
         const colorPrefix = TW_COLOR_PREFIX_RE.exec(rawValue)?.[1]?.toLowerCase()
 
         if (colorPrefix) {
-          const baseColor = twUsages.find(
-            (u) => u.syntax.startsWith('bg-') || u.syntax.startsWith('text-'),
-          )
+          const baseColor = twUsages.find((u) => /^(?:bg|text|border|ring)-/.test(u.syntax))
 
           if (baseColor) {
-            const key = baseColor.syntax.replace(/^(?:bg|text)-/, '')
+            const key = baseColor.syntax.replace(/^(?:bg|text|border|ring)-/, '')
 
             return `${colorPrefix}-${key}`
           }
@@ -188,7 +377,7 @@ function formatTokenUsage(
   }
 
   if (token.usage && token.usage.length > 0) {
-    const jsPreferred = token.usage.find((u) => {
+    const jsCandidates = token.usage.filter((u) => {
       const target = u.target.toLowerCase()
 
       if (target.includes('tailwind')) {
@@ -198,8 +387,16 @@ function formatTokenUsage(
       return !target.includes('css') || target.includes('vanilla')
     })
 
-    if (jsPreferred) {
-      return jsPreferred.syntax
+    if (jsCandidates.length > 0) {
+      if (propLower && jsCandidates.length > 1) {
+        const matched = jsCandidates.find((u) => u.syntax.toLowerCase().endsWith(propLower))
+
+        if (matched) {
+          return matched.syntax
+        }
+      }
+
+      return jsCandidates[0].syntax
     }
 
     const nonTailwind = token.usage.find((u) => !u.target.toLowerCase().includes('tailwind'))
@@ -244,11 +441,8 @@ function deriveTailwindThemeVars(token: DocToken): {
 
     const firstToken = syntax.split(/\s+/)[0] ?? ''
 
-    if (
-      token.type === 'color' &&
-      (firstToken.startsWith('bg-') || firstToken.startsWith('text-'))
-    ) {
-      const key = firstToken.replace(/^(?:bg|text)-/, '')
+    if (token.type === 'color' && /^(?:bg|text|border|ring)-/.test(firstToken)) {
+      const key = firstToken.replace(/^(?:bg|text|border|ring)-/, '')
       cssVars.push(`--color-${key}`)
       addNsKey('color', key)
     } else if (firstToken.startsWith('rounded-')) {
@@ -427,12 +621,78 @@ function extractCssVarPrefix(varName: string): string | undefined {
   return undefined
 }
 
+const TSHIRT_SCALE_ORDER = [
+  '4xs',
+  '3xs',
+  '2xs',
+  'xs',
+  'sm',
+  'md',
+  'lg',
+  'xl',
+  '2xl',
+  '3xl',
+  '4xl',
+  '5xl',
+  '6xl',
+  '7xl',
+] as const
+
+const TSHIRT_SCALE_RANK = new Map<string, number>(
+  TSHIRT_SCALE_ORDER.map((key, index) => [key, index]),
+)
+
+const COMPOSITE_JS_SUB_PROPERTIES: Partial<Record<DocToken['type'], readonly string[]>> = {
+  typography: ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing'],
+  transition: ['transitionDuration', 'transitionTimingFunction', 'transitionDelay'],
+}
+
+const VE_LAYER_ROOT_TO_PREFIX: readonly [string, string][] = [
+  ['systemVars', 'vars.system'],
+  ['refVars', 'vars.ref'],
+  ['componentVars', 'vars.components'],
+]
+
+function rankScaleSuggestions(
+  prefix: string,
+  requestedKey: string,
+  knownKeys: ReadonlySet<string>,
+  limit = 3,
+): string[] {
+  const targetRank = TSHIRT_SCALE_RANK.get(requestedKey)
+
+  if (targetRank === undefined) {
+    return []
+  }
+
+  const ranked: { key: string; dist: number; rank: number }[] = []
+
+  for (const key of knownKeys) {
+    const rank = TSHIRT_SCALE_RANK.get(key)
+
+    if (rank !== undefined) {
+      ranked.push({ key, dist: Math.abs(rank - targetRank), rank })
+    }
+  }
+
+  if (ranked.length === 0) {
+    return []
+  }
+
+  ranked.sort((a, b) => a.dist - b.dist || a.rank - b.rank)
+
+  return ranked.slice(0, limit).map((entry) => `${prefix}-${entry.key}`)
+}
+
 export class TokenMatcher {
   private readonly tokens: readonly DocToken[]
   private readonly byCssVar = new Map<string, DocToken>()
   private readonly activeCssVars: string[] = []
   private readonly byStylexSyntax = new Map<string, DocToken>()
   private readonly activeStylexSyntaxes: string[] = []
+  private readonly byVanillaExtractSyntax = new Map<string, DocToken>()
+  private readonly vanillaExtractCompositeRoots = new Set<string>()
+  private readonly activeVanillaExtractSyntaxes: string[] = []
   private readonly byPath = new Map<string, DocToken>()
   private readonly inferredPrefixes: string[]
   private readonly hasTailwindTokens: boolean
@@ -440,6 +700,7 @@ export class TokenMatcher {
   private readonly tailwindKeysByNamespace = new Map<string, Set<string>>()
   private readonly tailwindResetNamespaces: Set<string>
   private readonly colorTokens: IndexedColorToken[] = []
+  private hasSystemColorTokens = false
   private readonly dimensionTokens: IndexedDimensionToken[] = []
   private readonly dimensionByCategory = new Map<InlineStyleProperty, IndexedDimensionToken[]>()
   private readonly uncategorizedDimensions: IndexedDimensionToken[] = []
@@ -507,6 +768,46 @@ export class TokenMatcher {
 
             if (token.deprecated === undefined) {
               this.activeStylexSyntaxes.push(u.syntax)
+            }
+          } else if (targetLower === 'vanilla-extract') {
+            const normalized = u.syntax.startsWith('...') ? u.syntax.slice(3) : u.syntax
+            const jsSubs = COMPOSITE_JS_SUB_PROPERTIES[token.type]
+            const isCompositeRoot = u.syntax.startsWith('...') || Boolean(jsSubs)
+            const registerVeSyntax = (
+              expr: string,
+              suggestable: boolean,
+              compositeRoot = false,
+            ) => {
+              this.byVanillaExtractSyntax.set(expr, token)
+
+              if (compositeRoot) {
+                this.vanillaExtractCompositeRoots.add(expr)
+              }
+
+              if (suggestable && token.deprecated === undefined) {
+                this.activeVanillaExtractSyntaxes.push(expr)
+              }
+
+              for (const [layerRoot, varsPrefix] of VE_LAYER_ROOT_TO_PREFIX) {
+                if (expr.startsWith(`${layerRoot}.`) || expr.startsWith(`${layerRoot}[`)) {
+                  const varsExpr = `${varsPrefix}${expr.slice(layerRoot.length)}`
+                  this.byVanillaExtractSyntax.set(varsExpr, token)
+
+                  if (compositeRoot) {
+                    this.vanillaExtractCompositeRoots.add(varsExpr)
+                  }
+
+                  break
+                }
+              }
+            }
+
+            registerVeSyntax(normalized, true, isCompositeRoot)
+
+            if (jsSubs) {
+              for (const sub of jsSubs) {
+                registerVeSyntax(`${normalized}.${sub}`, false)
+              }
             }
           } else if (targetLower.includes('tailwind')) {
             hasTwUsage = true
@@ -576,11 +877,16 @@ export class TokenMatcher {
       const parsed = colorToOklab(defaultValue)
 
       if (parsed) {
+        if (token.layer === 'system' || token.layer === 'components') {
+          this.hasSystemColorTokens = true
+        }
+
         this.colorTokens.push({
           token,
           lab: parsed.lab,
           alpha: parsed.alpha,
           layerRank: LAYER_PRIORITY[token.layer] ?? 2,
+          roles: classifyColorTokenRoles(token.path),
         })
       }
     }
@@ -596,13 +902,42 @@ export class TokenMatcher {
     for (let i = 0; i < this.tokens.length; i++) {
       const token = this.tokens[i]
 
-      if (token.deprecated !== undefined || token.type !== 'dimension') {
+      if (token.deprecated !== undefined) {
         continue
       }
 
       const defaultValue = token.values.default
 
       if (!defaultValue) {
+        continue
+      }
+
+      if (token.type === 'typography') {
+        const fontSizeMatch = COMPOSITE_FONT_SIZE_RE.exec(defaultValue)
+        const px = fontSizeMatch ? parseDimensionPx(fontSizeMatch[1], true) : null
+
+        if (px !== null) {
+          const entry: IndexedDimensionToken = {
+            token,
+            px,
+            categories: new Set<InlineStyleProperty>(['typography']),
+            layerRank: LAYER_PRIORITY[token.layer] ?? 2,
+          }
+          this.dimensionTokens.push(entry)
+          let bucket = this.dimensionByCategory.get('typography')
+
+          if (!bucket) {
+            bucket = []
+            this.dimensionByCategory.set('typography', bucket)
+          }
+
+          bucket.push(entry)
+        }
+
+        continue
+      }
+
+      if (token.type !== 'dimension') {
         continue
       }
 
@@ -634,6 +969,66 @@ export class TokenMatcher {
         }
       }
     }
+  }
+
+  /**
+   * Detects high-confidence mismatches between a token's semantic category and the CSS property
+   * it is assigned to (e.g. a radius token on `marginBlock`, or a color token on `fontSize`).
+   * Uncategorized generic dimension tokens are intentionally ignored to avoid false positives.
+   */
+  checkTokenCategoryMismatch(
+    token: DocToken,
+    property: string | undefined,
+  ): { actualCategory: string; expectedCategory: string } | undefined {
+    if (!property) {
+      return undefined
+    }
+
+    if (token.type === 'color') {
+      if (PROP_NON_COLOR_LAYOUT_RE.test(property)) {
+        return { actualCategory: 'color', expectedCategory: 'non-color' }
+      }
+
+      return undefined
+    }
+
+    if (token.type === 'fontFamily') {
+      if (
+        PROP_COLOR_OR_BG_RE.test(property) ||
+        PROP_SPACING_RE.test(property) ||
+        PROP_RADIUS_RE.test(property)
+      ) {
+        return { actualCategory: 'fontFamily', expectedCategory: 'non-fontFamily' }
+      }
+
+      return undefined
+    }
+
+    if (token.type === 'shadow') {
+      if (
+        PROP_COLOR_OR_BG_RE.test(property) ||
+        PROP_SPACING_RE.test(property) ||
+        PROP_RADIUS_RE.test(property)
+      ) {
+        return { actualCategory: 'shadow', expectedCategory: 'non-shadow' }
+      }
+
+      return undefined
+    }
+
+    if (token.type === 'dimension') {
+      const cats = classifyDimensionToken(token)
+
+      if (cats.has('radius') && !cats.has('spacing') && PROP_SPACING_RE.test(property)) {
+        return { actualCategory: 'radius', expectedCategory: 'spacing' }
+      }
+
+      if (cats.has('spacing') && !cats.has('radius') && PROP_RADIUS_RE.test(property)) {
+        return { actualCategory: 'spacing', expectedCategory: 'radius' }
+      }
+    }
+
+    return undefined
   }
 
   /** Checks a StyleX `vars.<key>` token reference against registered StyleX tokens. */
@@ -679,6 +1074,55 @@ export class TokenMatcher {
     return { status: 'unknown', suggestions }
   }
 
+  /** Checks a Vanilla Extract `systemVars.*` / `componentVars.*` / `refVars.*` / `vars.*` reference. */
+  checkVanillaExtractVar(
+    syntax: string,
+    options?: { checkDeprecated?: boolean },
+  ): CssVarCheckResult {
+    if (this.byVanillaExtractSyntax.size === 0) {
+      return { status: 'ignored' }
+    }
+
+    const normalized = syntax.startsWith('...') ? syntax.slice(3) : syntax
+    const token = this.byVanillaExtractSyntax.get(normalized)
+
+    if (token) {
+      if (token.deprecated !== undefined && options?.checkDeprecated !== false) {
+        const reason = typeof token.deprecated === 'string' ? token.deprecated : undefined
+        const replacementToken = this.findDeprecationReplacement(token, reason)
+
+        return {
+          status: 'deprecated',
+          token,
+          ...(reason ? { reason } : {}),
+          ...(replacementToken
+            ? {
+                replacement: {
+                  token: replacementToken,
+                  syntax: formatTokenUsage(replacementToken, 'js'),
+                  cssUsage: `var(${replacementToken.cssVar})`,
+                },
+              }
+            : {}),
+        }
+      }
+
+      return this.vanillaExtractCompositeRoots.has(normalized)
+        ? { status: 'valid', token, isCompositeObject: true }
+        : { status: 'valid', token }
+    }
+
+    const cacheKey = `ve\0${normalized}`
+    let suggestions = this.unknownSuggestionsCache.get(cacheKey)
+
+    if (!suggestions) {
+      suggestions = closestMatches(normalized, this.activeVanillaExtractSyntaxes)
+      this.unknownSuggestionsCache.set(cacheKey, suggestions)
+    }
+
+    return { status: 'unknown', suggestions }
+  }
+
   /** Checks a Tailwind default-scale utility against configured `resetDefaults`. */
   checkTailwindDefaultUtility(
     utility: string,
@@ -693,32 +1137,49 @@ export class TokenMatcher {
     let prefix: string
 
     if (namespace === 'radius') {
-      const m = /^(rounded(?:-[trblse]{1,2})?)-(.+)$/.exec(utility)
+      const m = /^(rounded(?:-(?:tl|tr|bl|br|ss|se|es|ee|[trblse]))?)(?:-(.+))?$/.exec(utility)
       prefix = m?.[1] ?? 'rounded'
-      key = m?.[2] ?? utility
+      key = m?.[2] ?? ''
+    } else if (namespace === 'shadow') {
+      const dashIdx = utility.indexOf('-')
+      prefix = dashIdx >= 0 ? utility.slice(0, dashIdx) : utility
+      key = dashIdx >= 0 ? utility.slice(dashIdx + 1) : ''
     } else {
       const dashIdx = utility.indexOf('-')
       prefix = dashIdx >= 0 ? utility.slice(0, dashIdx) : utility
       key = dashIdx >= 0 ? utility.slice(dashIdx + 1) : utility
     }
 
-    if (knownKeys?.has(key)) {
+    if (key && knownKeys?.has(key)) {
       return { status: 'ignored' }
     }
 
-    const candidates = knownKeys ? [...knownKeys].map((k) => `${prefix}-${k}`) : []
+    const candidates = knownKeys
+      ? [...knownKeys].toSorted((a, b) => a.localeCompare(b)).map((k) => `${prefix}-${k}`)
+      : []
     const cacheKey = `tw-reset\0${namespace}\0${utility}`
     let suggestions = this.unknownSuggestionsCache.get(cacheKey)
 
     if (!suggestions) {
-      suggestions = candidates.length > 0 ? closestMatches(utility, candidates) : []
+      const scaleSuggestions = key && knownKeys ? rankScaleSuggestions(prefix, key, knownKeys) : []
+      suggestions =
+        scaleSuggestions.length > 0
+          ? scaleSuggestions
+          : candidates.length > 0
+            ? closestMatches(utility, candidates)
+            : []
       this.unknownSuggestionsCache.set(cacheKey, suggestions)
     }
+
+    const availableSuffix =
+      suggestions.length === 0 && candidates.length > 0
+        ? `; available: ${candidates.slice(0, 10).join(', ')}${candidates.length > 10 ? `, +${candidates.length - 10} more` : ''}`
+        : ''
 
     return {
       status: 'unknown',
       suggestions,
-      reason: `Tailwind default "${namespace}" scale is disabled by resetDefaults`,
+      reason: `Tailwind default "${namespace}" scale is disabled by resetDefaults${availableSuffix}`,
     }
   }
 
@@ -824,7 +1285,12 @@ export class TokenMatcher {
   }
 
   /** Finds the exact or perceptually nearest DS color token for a CSS color literal. */
-  matchColor(rawValue: string, context: 'js' | 'css' | 'tailwind' = 'js'): TokenMatch | undefined {
+  matchColor(
+    rawValue: string,
+    context: 'js' | 'css' | 'tailwind' = 'js',
+    category?: InlineStyleProperty,
+    property?: string,
+  ): TokenMatch | undefined {
     this.ensureColorIndex()
 
     if (this.colorTokens.length === 0) {
@@ -832,7 +1298,8 @@ export class TokenMatcher {
     }
 
     const preferTailwind = context === 'tailwind' && this.hasTailwindTokens
-    const cacheKey = `${preferTailwind ? 'tw' : 'std'}\0${rawValue}`
+    const targetRole = inferPropertyColorRole(category, property, rawValue)
+    const cacheKey = `${preferTailwind ? 'tw' : 'std'}\0${targetRole}\0${rawValue}`
     let raw = this.rawColorMatchCache.get(cacheKey)
 
     if (raw === undefined) {
@@ -852,8 +1319,49 @@ export class TokenMatcher {
         return undefined
       }
 
-      let bestExact: IndexedColorToken | undefined
-      let bestNear: { entry: IndexedColorToken; dist: number } | undefined
+      type ExactCand = { entry: IndexedColorToken; roleRank: 0 | 1 | 2 }
+      type NearCand = { entry: IndexedColorToken; score: number; dist: number; roleRank: 0 | 1 | 2 }
+
+      let bestSemanticExact: ExactCand | undefined
+      let bestRefExact: ExactCand | undefined
+      let bestSemanticNear: NearCand | undefined
+      let bestRefNear: NearCand | undefined
+
+      function isBetterExact(cand: ExactCand, cur: ExactCand | undefined): boolean {
+        if (!cur) {
+          return true
+        }
+
+        if (cand.entry.layerRank !== cur.entry.layerRank) {
+          return cand.entry.layerRank < cur.entry.layerRank
+        }
+
+        if (cand.roleRank !== cur.roleRank) {
+          return cand.roleRank < cur.roleRank
+        }
+
+        return cand.entry.token.path < cur.entry.token.path
+      }
+
+      function isBetterNear(cand: NearCand, cur: NearCand | undefined): boolean {
+        if (!cur) {
+          return true
+        }
+
+        if (Math.abs(cand.score - cur.score) > 1e-5) {
+          return cand.score < cur.score
+        }
+
+        if (cand.entry.layerRank !== cur.entry.layerRank) {
+          return cand.entry.layerRank < cur.entry.layerRank
+        }
+
+        if (cand.roleRank !== cur.roleRank) {
+          return cand.roleRank < cur.roleRank
+        }
+
+        return cand.entry.token.path < cur.entry.token.path
+      }
 
       for (const entry of this.colorTokens) {
         if (preferTailwind && !hasTailwindUsage(entry.token)) {
@@ -869,36 +1377,64 @@ export class TokenMatcher {
           entry.lab[1] - target.lab[1],
           entry.lab[2] - target.lab[2],
         )
+        const roleRank = colorRoleRank(entry.roles, targetRole)
+        const isSemanticLayer = entry.layerRank < 2
 
         if (dist <= EXACT_COLOR_EPSILON) {
-          if (
-            !bestExact ||
-            entry.layerRank < bestExact.layerRank ||
-            (entry.layerRank === bestExact.layerRank && entry.token.path < bestExact.token.path)
-          ) {
-            bestExact = entry
+          const cand: ExactCand = { entry, roleRank }
+
+          if (isSemanticLayer) {
+            if (isBetterExact(cand, bestSemanticExact)) {
+              bestSemanticExact = cand
+            }
+          } else if (isBetterExact(cand, bestRefExact)) {
+            bestRefExact = cand
           }
-        } else if (dist <= MAX_COLOR_DELTA_E) {
-          if (
-            !bestNear ||
-            dist < bestNear.dist - 1e-5 ||
-            (Math.abs(dist - bestNear.dist) <= 1e-5 &&
-              (entry.layerRank < bestNear.entry.layerRank ||
-                (entry.layerRank === bestNear.entry.layerRank &&
-                  entry.token.path < bestNear.entry.token.path)))
-          ) {
-            bestNear = { entry, dist }
+        } else {
+          const threshold =
+            isSemanticLayer && roleRank === 0 ? MAX_ROLE_MATCHED_SYSTEM_DELTA_E : MAX_COLOR_DELTA_E
+
+          if (dist <= threshold) {
+            const cand: NearCand = {
+              entry,
+              dist,
+              roleRank,
+              score: dist + roleRank * COLOR_ROLE_DELTA_PENALTY,
+            }
+
+            if (isSemanticLayer) {
+              if (isBetterNear(cand, bestSemanticNear)) {
+                bestSemanticNear = cand
+              }
+            } else if (isBetterNear(cand, bestRefNear)) {
+              bestRefNear = cand
+            }
           }
         }
       }
 
-      const winner = bestExact ?? bestNear?.entry
-      raw = winner
-        ? {
-            token: winner.token,
-            exact: bestExact !== undefined && (extracted.standalone || preferTailwind),
-          }
-        : null
+      // Prefer semantic (`system` / `components`) tokens over raw `ref` tokens whenever a
+      // semantic match exists within threshold so product code does not bypass dark-mode/theme layers.
+      let winner: IndexedColorToken | undefined
+      let isExact = false
+
+      if (bestSemanticExact) {
+        winner = bestSemanticExact.entry
+        isExact = extracted.standalone || preferTailwind
+      } else if (bestSemanticNear) {
+        winner = bestSemanticNear.entry
+        isExact = false
+      } else if (bestRefExact) {
+        winner = bestRefExact.entry
+        // Avoid auto-replacing product literals with raw `ref` tokens when semantic `system`
+        // color tokens exist in the design system.
+        isExact = !this.hasSystemColorTokens && (extracted.standalone || preferTailwind)
+      } else if (bestRefNear) {
+        winner = bestRefNear.entry
+        isExact = false
+      }
+
+      raw = winner ? { token: winner.token, exact: isExact } : null
       this.rawColorMatchCache.set(cacheKey, raw)
     }
 
@@ -919,27 +1455,51 @@ export class TokenMatcher {
     rawValue: string,
     category: InlineStyleProperty,
     context: 'js' | 'css' | 'tailwind' = 'js',
+    property?: string,
   ): TokenMatch | undefined {
-    // Tailwind base spacing multiplier match (e.g., `p-[16px]` -> `p-4` when base is `0.25rem`).
-    if (context === 'tailwind' && category === 'spacing' && this.tailwindBaseSpacing) {
-      const twPrefix = TW_SPACING_PREFIX_RE.exec(rawValue)?.[1]?.toLowerCase()
-      const extracted = extractDimensionFromCssValue(rawValue)
+    // Tailwind base spacing multiplier match (e.g., `p-[16px]` -> `p-4`, `p-[13px]` -> `p-3`,
+    // or inline `style={{ padding: '12px' }}` -> `p-3` when base is `0.25rem`).
+    if (category === 'spacing' && this.tailwindBaseSpacing) {
+      const twPrefix =
+        context === 'tailwind'
+          ? TW_SPACING_PREFIX_RE.exec(rawValue)?.[1]?.toLowerCase()
+          : context === 'js' && this.hasTailwindTokens
+            ? inferTailwindSpacingPrefix(property)
+            : undefined
+      const extracted = twPrefix ? extractDimensionFromCssValue(rawValue) : undefined
 
       if (twPrefix && extracted) {
         const targetPx = parseDimensionPx(extracted.dim)
 
         if (targetPx !== null && targetPx > 0) {
-          const steps = targetPx / this.tailwindBaseSpacing.px
+          const basePx = this.tailwindBaseSpacing.px
+          const steps = targetPx / basePx
           const halfSteps = Math.round(steps * 2)
 
           if (halfSteps > 0 && Math.abs(steps * 2 - halfSteps) < 0.01) {
-            const stepLabel = halfSteps % 2 === 0 ? String(halfSteps / 2) : String(halfSteps / 2)
+            const stepCount = halfSteps / 2
+            const stepLabel = String(stepCount)
 
             return {
               token: this.tailwindBaseSpacing.token,
-              exact: true,
+              exact: context === 'tailwind',
               syntax: `${twPrefix}-${stepLabel}`,
               cssUsage: `var(${this.tailwindBaseSpacing.token.cssVar})`,
+              matchedValue: formatComputedPx(stepCount * basePx),
+            }
+          }
+
+          const nearestStep = Math.round(steps)
+          const nearestPx = nearestStep * basePx
+          const maxDiff = Math.abs(targetPx) <= 2 ? 0 : Math.max(2, Math.abs(targetPx) * 0.15)
+
+          if (nearestStep > 0 && maxDiff > 0 && Math.abs(nearestPx - targetPx) <= maxDiff) {
+            return {
+              token: this.tailwindBaseSpacing.token,
+              exact: false,
+              syntax: `${twPrefix}-${nearestStep}`,
+              cssUsage: `var(${this.tailwindBaseSpacing.token.cssVar})`,
+              matchedValue: formatComputedPx(nearestPx),
             }
           }
         }
@@ -1037,9 +1597,58 @@ export class TokenMatcher {
     return {
       token: raw.token,
       exact: raw.exact,
-      syntax: formatTokenUsage(raw.token, context, rawValue),
-      cssUsage: `var(${raw.token.cssVar})`,
+      syntax: formatTokenUsage(raw.token, context, rawValue, property),
+      cssUsage: formatTokenUsage(raw.token, 'css', rawValue, property),
     }
+  }
+
+  /**
+   * Returns a concise fallback hint pointing to relevant system tokens when a hardcoded value
+   * has no exact or perceptually close token match.
+   */
+  suggestCategoryFallback(
+    category: InlineStyleProperty,
+    context: 'js' | 'css' | 'tailwind' = 'js',
+    property?: string,
+  ): string | undefined {
+    if (category !== 'color' && category !== 'background') {
+      return undefined
+    }
+
+    this.ensureColorIndex()
+
+    if (this.colorTokens.length === 0) {
+      return undefined
+    }
+
+    const preferTailwind = context === 'tailwind' && this.hasTailwindTokens
+    const targetRole = inferPropertyColorRole(category, property)
+    const candidates = this.colorTokens
+      .filter((entry) => entry.layerRank < 2 && (!preferTailwind || hasTailwindUsage(entry.token)))
+      .toSorted((a, b) => {
+        const rankA = colorRoleRank(a.roles, targetRole)
+        const rankB = colorRoleRank(b.roles, targetRole)
+
+        if (rankA !== rankB) {
+          return rankA - rankB
+        }
+
+        if (a.layerRank !== b.layerRank) {
+          return a.layerRank - b.layerRank
+        }
+
+        return a.token.path < b.token.path ? -1 : a.token.path > b.token.path ? 1 : 0
+      })
+
+    if (candidates.length === 0) {
+      return undefined
+    }
+
+    const examples = candidates
+      .slice(0, 4)
+      .map((entry) => formatTokenUsage(entry.token, context, undefined, property))
+
+    return `Use a design system color token (e.g. ${examples.join(', ')}) or inspect system.colors.`
   }
 
   /** Matches a hardcoded inline/CSS style occurrence to the best DS token (if any). */
@@ -1047,13 +1656,14 @@ export class TokenMatcher {
     category: InlineStyleProperty,
     rawValue: string | undefined,
     context: 'js' | 'css' | 'tailwind' = 'js',
+    property?: string,
   ): TokenMatch | undefined {
     if (!rawValue) {
       return undefined
     }
 
     if (category === 'color' || category === 'background') {
-      return this.matchColor(rawValue, context)
+      return this.matchColor(rawValue, context, category, property)
     }
 
     if (
@@ -1062,7 +1672,7 @@ export class TokenMatcher {
       category === 'typography' ||
       category === 'border'
     ) {
-      return this.matchDimension(rawValue, category, context)
+      return this.matchDimension(rawValue, category, context, property)
     }
 
     return undefined

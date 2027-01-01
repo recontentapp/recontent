@@ -1121,6 +1121,10 @@
       "usage": [
         {
           "target": "tailwind",
+          "syntax": "border-border"
+        },
+        {
+          "target": "tailwind",
           "syntax": "bg-border"
         },
         {
@@ -1253,6 +1257,10 @@
       "description": "Border of form controls.",
       "cssVar": "--system-colors-input",
       "usage": [
+        {
+          "target": "tailwind",
+          "syntax": "border-input"
+        },
         {
           "target": "tailwind",
           "syntax": "bg-input"
@@ -1434,6 +1442,10 @@
       "description": "Focus ring around keyboard-focused controls.",
       "cssVar": "--system-colors-ring",
       "usage": [
+        {
+          "target": "tailwind",
+          "syntax": "ring-ring"
+        },
         {
           "target": "tailwind",
           "syntax": "bg-ring"
@@ -1967,6 +1979,7 @@
       }
     }
   ],
+  "emitsCssVars": true,
   "notes": [
     "Tailwind default scales are reset for: color, radius, shadow, text, font."
   ],
@@ -2029,7 +2042,7 @@
       "name": "Accordion.Item",
       "sourceFilePath": "src/ui/accordion/accordion.tsx",
       "description": "One collapsible section of an `Accordion`.",
-      "documented": false,
+      "documented": true,
       "props": [
         {
           "name": "children",
@@ -2452,6 +2465,12 @@
           "defaultValue": "false"
         },
         {
+          "name": "form",
+          "type": "string",
+          "required": false,
+          "description": "ID of an external `<form>` to associate this button with (e.g. from a `Dialog` footer)."
+        },
+        {
           "name": "icon",
           "type": "IconName",
           "values": [
@@ -2476,6 +2495,7 @@
             "trash",
             "pencil",
             "copy",
+            "refresh",
             "download",
             "upload",
             "inbox",
@@ -2913,7 +2933,7 @@
       "name": "ContextMenu.CheckboxItem",
       "sourceFilePath": "src/ui/menu/menu-items.tsx",
       "description": "Menu item that toggles a setting, keeping the menu open.",
-      "documented": false,
+      "documented": true,
       "props": [
         {
           "name": "checked",
@@ -2952,7 +2972,7 @@
       "name": "ContextMenu.Group",
       "sourceFilePath": "src/ui/menu/menu-items.tsx",
       "description": "Labelled set of related menu items.",
-      "documented": false,
+      "documented": true,
       "props": [
         {
           "name": "children",
@@ -2977,7 +2997,7 @@
       "name": "ContextMenu.Item",
       "sourceFilePath": "src/ui/menu/menu-items.tsx",
       "description": "Action in a menu.",
-      "documented": false,
+      "documented": true,
       "props": [
         {
           "name": "children",
@@ -3025,6 +3045,7 @@
             "trash",
             "pencil",
             "copy",
+            "refresh",
             "download",
             "upload",
             "inbox",
@@ -3071,7 +3092,7 @@
       "name": "ContextMenu.Separator",
       "sourceFilePath": "src/ui/menu/menu-items.tsx",
       "description": "Line between groups of menu items.",
-      "documented": false,
+      "documented": true,
       "props": [],
       "inherits": [],
       "references": [],
@@ -3177,7 +3198,7 @@
       "name": "Dialog.Close",
       "sourceFilePath": "src/ui/dialog/dialog.tsx",
       "description": "Closes the enclosing `Dialog` or `Sheet` when its child is clicked.",
-      "documented": false,
+      "documented": true,
       "props": [
         {
           "name": "children",
@@ -3266,7 +3287,7 @@
       "name": "DropdownMenu.CheckboxItem",
       "sourceFilePath": "src/ui/menu/menu-items.tsx",
       "description": "Menu item that toggles a setting, keeping the menu open.",
-      "documented": false,
+      "documented": true,
       "props": [
         {
           "name": "checked",
@@ -3305,7 +3326,7 @@
       "name": "DropdownMenu.Group",
       "sourceFilePath": "src/ui/menu/menu-items.tsx",
       "description": "Labelled set of related menu items.",
-      "documented": false,
+      "documented": true,
       "props": [
         {
           "name": "children",
@@ -3330,7 +3351,7 @@
       "name": "DropdownMenu.Item",
       "sourceFilePath": "src/ui/menu/menu-items.tsx",
       "description": "Action in a menu.",
-      "documented": false,
+      "documented": true,
       "props": [
         {
           "name": "children",
@@ -3378,6 +3399,7 @@
             "trash",
             "pencil",
             "copy",
+            "refresh",
             "download",
             "upload",
             "inbox",
@@ -3424,7 +3446,7 @@
       "name": "DropdownMenu.Separator",
       "sourceFilePath": "src/ui/menu/menu-items.tsx",
       "description": "Line between groups of menu items.",
-      "documented": false,
+      "documented": true,
       "props": [],
       "inherits": [],
       "references": [],
@@ -3498,6 +3520,7 @@
             "trash",
             "pencil",
             "copy",
+            "refresh",
             "download",
             "upload",
             "inbox",
@@ -3780,6 +3803,7 @@
             "trash",
             "pencil",
             "copy",
+            "refresh",
             "download",
             "upload",
             "inbox",
@@ -3891,6 +3915,7 @@
             "trash",
             "pencil",
             "copy",
+            "refresh",
             "download",
             "upload",
             "inbox",
@@ -3927,6 +3952,12 @@
           "type": "string",
           "required": false,
           "description": "Example value, never a substitute for a label."
+        },
+        {
+          "name": "ref",
+          "type": "Ref<HTMLInputElement>",
+          "required": false,
+          "description": "Ref forwarded to the underlying `<input>` element (e.g. to focus the first invalid field)."
         },
         {
           "name": "type",
@@ -4556,7 +4587,7 @@
       "name": "Sheet.Close",
       "sourceFilePath": "src/ui/dialog/dialog.tsx",
       "description": "Closes the enclosing `Dialog` or `Sheet` when its child is clicked.",
-      "documented": false,
+      "documented": true,
       "props": [
         {
           "name": "children",
@@ -5032,6 +5063,7 @@
           "values": [
             "lead",
             "body",
+            "label",
             "caption",
             "code"
           ],
@@ -5124,7 +5156,7 @@
       "stories": [
         "src/ui/toast/toaster.stories.tsx"
       ],
-      "description": "Renders the notifications created with `toast.success()` and friends. Mount it once, at the\nroot of the app.",
+      "description": "Renders the notifications created with the imperative `toast` API (`import { toast, Toaster } from '@/ui'`: `toast.show`, `toast.success`, `toast.error`, `toast.dismiss`). Mount it once, at the root of the app.",
       "examples": [
         {
           "title": "Setup",
@@ -5225,6 +5257,7 @@
             "trash",
             "pencil",
             "copy",
+            "refresh",
             "download",
             "upload",
             "inbox",
@@ -5435,6 +5468,7 @@
         }
       ],
       "references": [],
+      "import": "import type { BreadcrumbItem } from \"@/ui\"",
       "links": [
         "Breadcrumb"
       ]
@@ -5453,7 +5487,8 @@
         "ghost",
         "link"
       ],
-      "references": []
+      "references": [],
+      "import": "import type { ButtonVariant } from \"@/ui\""
     },
     {
       "id": "DialogCloseProps",
@@ -5518,6 +5553,7 @@
         "trash",
         "pencil",
         "copy",
+        "refresh",
         "download",
         "upload",
         "inbox",
@@ -5531,7 +5567,8 @@
         "sun",
         "moon"
       ],
-      "references": []
+      "references": [],
+      "import": "import type { IconName } from \"@/ui\""
     },
     {
       "id": "MenuCheckboxItemProps",
@@ -5646,6 +5683,7 @@
             "trash",
             "pencil",
             "copy",
+            "refresh",
             "download",
             "upload",
             "inbox",
@@ -5720,6 +5758,7 @@
         }
       ],
       "references": [],
+      "import": "import type { RadioOption } from \"@/ui\"",
       "links": [
         "RadioGroup"
       ]
@@ -5752,6 +5791,7 @@
         }
       ],
       "references": [],
+      "import": "import type { SelectOption } from \"@/ui\"",
       "links": [
         "Select"
       ]
@@ -5827,7 +5867,8 @@
           "required": true
         }
       ],
-      "references": []
+      "references": [],
+      "import": "import type { TabItem } from \"@/ui\""
     },
     {
       "id": "TableColumn",
@@ -5876,6 +5917,7 @@
         }
       ],
       "references": [],
+      "import": "import type { TableColumn } from \"@/ui\"",
       "links": [
         "Table"
       ]
@@ -5919,6 +5961,7 @@
             "trash",
             "pencil",
             "copy",
+            "refresh",
             "download",
             "upload",
             "inbox",
@@ -5955,6 +5998,7 @@
       "references": [
         "IconName"
       ],
+      "import": "import type { ToggleGroupOption } from \"@/ui\"",
       "links": [
         "ToggleGroup"
       ]
@@ -5989,7 +6033,7 @@
         "colors"
       ],
       "sourceFilePath": "guides/theming.md",
-      "content": "Tokens live in three layers in `recontent.config.ts`:\n\n1. **Reference** (`ref`): raw palettes and scales, such as `ref.color.gray.500`. Never used in\n   components directly.\n2. **System** (`system`): roles that themes remap, such as `system.colors.primary`. Components\n   only use these.\n3. **Components** (`components`): sizes owned by one component, such as `dialog.width.md`.\n\n## Tokens as utilities\n\nThe Tailwind plugin maps system tokens to Tailwind namespaces, and **resets Tailwind's default\ncolors, radii, shadows and text sizes**: `bg-blue-500` or `text-sm` do not exist here, so every\nclass comes from a token.\n\n| Utility                                   | Token                          |\n| ----------------------------------------- | ------------------------------ |\n| `bg-primary`, `text-muted-foreground`     | `system.colors.*`              |\n| `p-4`, `gap-2`, `h-9`                     | `system.spacing` (4 × 0.25rem) |\n| `rounded-md`, `rounded-xl`                | `system.radius.*`              |\n| `text-title`, `text-body`, `text-caption` | `system.typography.*`          |\n| `shadow-sm`, `shadow-lg`                  | `system.shadow.*`              |\n| `duration-fast`, `ease-standard`          | `system.motion.*`              |\n| `max-w-dialog-md`, `max-w-sheet`          | `components.dialog.width.*`, … |\n\nTypography utilities set the family, size, line height, letter spacing and weight at once:\n`text-heading` is all you need for a section title.\n\n## Composing themes\n\nTwo independent axes compose in order: `mode` first, then `brand`. Mode only remaps neutrals\n(surfaces, text, borders); brand only remaps `primary` and `ring`. Any combination works, and the\ncontrast plugin fails the build if one of them drops below WCAG AA.\n\nEach theme also gets a Tailwind variant, for the rare style that must differ beyond token values:\n\n```tsx\n<img className=\"mode-dark:opacity-80\" src={logo} alt=\"Acme\" />\n```\n\n## Adding a color role\n\n1. Add the role to `system.colors` in `recontent.config.ts`, aliasing a `ref` color.\n2. Override it in the `dark` theme if the light value does not work on dark surfaces.\n3. Add a contrast rule if it pairs with a foreground color.\n4. Run `pnpm dev:tokens`: `bg-<role>` and `text-<role>` are now available."
+      "content": "Tokens live in three layers in `recontent.config.ts`:\n\n1. **Reference** (`ref`): raw palettes and scales, such as `ref.color.gray.500`. Never used in\n   components directly.\n2. **System** (`system`): roles that themes remap, such as `system.colors.primary`. Components\n   only use these.\n3. **Components** (`components`): sizes owned by one component, such as `dialog.width.md`.\n\n## Tokens as utilities\n\nThe Tailwind plugin maps system tokens to Tailwind namespaces, and **resets Tailwind's default\ncolors, radii, shadows and text sizes**: `bg-blue-500` or `text-sm` do not exist here, so every\nclass comes from a token.\n\n| Utility                                   | Token                          |\n| ----------------------------------------- | ------------------------------ |\n| `bg-primary`, `text-muted-foreground`     | `system.colors.*`              |\n| `p-4`, `gap-2`, `h-9`                     | `system.spacing` (4 × 0.25rem) |\n| `rounded-md`, `rounded-xl`                | `system.radius.*`              |\n| `text-title`, `text-body`, `text-caption` | `system.typography.*`          |\n| `shadow-sm`, `shadow-lg`                  | `system.shadow.*`              |\n| `duration-fast`, `ease-standard`          | `system.motion.*`              |\n| `max-w-dialog-md`, `max-w-sheet`          | `components.dialog.width.*`, … |\n\nTypography utilities set the family, size, line height, letter spacing and weight at once:\n`text-heading` is all you need for a section title.\n\nSpacing uses a single base unit (`system.spacing` = `0.25rem`). Stick to even multiples (`gap-2`,\n`p-4`, `gap-6`, `py-8`) for consistent rhythm across layouts.\n\n## Composing themes\n\nTwo independent axes compose in order: `mode` first, then `brand`. Mode only remaps neutrals\n(surfaces, text, borders); brand only remaps `primary` and `ring`. Any combination works, and the\ncontrast plugin fails the build if one of them drops below WCAG AA.\n\nApply theme classes (`.mode-dark`, `.brand-teal`, `.brand-rose`) on `<html>` (`document.documentElement`)\nrather than an inner wrapper `<div>`. Overlays (`Dialog`, `AlertDialog`, `Select`, `Tooltip`,\n`Toaster`) portal to `document.body`, so classes scoped only to an inner container will not style\nportaled overlays.\n\nEach theme also gets a Tailwind variant, for the rare style that must differ beyond token values:\n\n```tsx\n<img className=\"mode-dark:opacity-80\" src={logo} alt=\"Acme\" />\n```\n\n## Adding a color role\n\n1. Add the role to `system.colors` in `recontent.config.ts`, aliasing a `ref` color.\n2. Override it in the `dark` theme if the light value does not work on dark surfaces.\n3. Add a contrast rule if it pairs with a foreground color.\n4. Run `pnpm dev:tokens`: `bg-<role>` and `text-<role>` are now available."
     },
     {
       "id": "forms",
@@ -6021,7 +6065,7 @@
         "extending"
       ],
       "sourceFilePath": "guides/composition.md",
-      "content": "## Small, documented props\n\nComponents expose a few props, each documented, instead of every HTML attribute. There is no\n`className` or `style` escape hatch: if a component cannot express what you need, the design\nsystem is missing something, and the fix belongs here rather than in a one-off override.\n\nContent goes through dedicated slots:\n\n```tsx\n<Card\n  title=\"Custom domain\"\n  description=\"Serve your workspace from your own domain.\"\n  action={<Badge>Pro</Badge>}\n  footer={<Button>Verify</Button>}\n>\n  …\n</Card>\n```\n\n## Overlay triggers\n\n`Dialog`, `Sheet`, `AlertDialog`, `Popover`, `DropdownMenu` and `Tooltip` take the element that\nopens them as `trigger` (or `children` for `Tooltip`). The overlay injects ARIA attributes, event\nhandlers and a ref into that element, so pass a `Button` (which accepts them) rather than wrapping\nit in a `div`:\n\n```tsx\n<Dialog trigger={<Button variant=\"outline\">Edit profile</Button>} title=\"Edit profile\">\n  …\n</Dialog>\n```\n\nInside a `Dialog` or a `Sheet`, wrap buttons that should close it in `Dialog.Close` or\n`Sheet.Close`. To open an overlay from elsewhere, omit `trigger` and control `open` and\n`onOpenChange`.\n\n## Compound components\n\nLists with rich items are compound: `Accordion.Item`, `DropdownMenu.Item`,\n`DropdownMenu.Group`, `ContextMenu.Item`. Lists of plain values take an array instead:\n`options` on `Select`, `RadioGroup` and `ToggleGroup`, `tabs` on `Tabs`, `items` on\n`Breadcrumb`, `columns` and `rows` on `Table`.\n\n## Data-driven tables\n\n`Table` is generic over its row type: columns declared as `TableColumn<Invoice>[]` get a typed\n`cell(invoice)`, so renaming a field fails the build instead of rendering an empty column."
+      "content": "## Small, documented props\n\nComponents expose a few props, each documented, instead of every HTML attribute. There is no\n`className` or `style` escape hatch: if a component cannot express what you need, the design\nsystem is missing something, and the fix belongs here rather than in a one-off override.\n\nContent goes through dedicated slots:\n\n```tsx\n<Card\n  title=\"Custom domain\"\n  description=\"Serve your workspace from your own domain.\"\n  action={<Badge>Pro</Badge>}\n  footer={<Button>Verify</Button>}\n>\n  …\n</Card>\n```\n\n## Overlay triggers\n\n`Dialog`, `Sheet`, `AlertDialog`, `Popover`, `DropdownMenu` and `Tooltip` take the element that\nopens them as `trigger` (or `children` for `Tooltip`). The overlay injects ARIA attributes, event\nhandlers and a ref into that element, so pass a `Button` (which accepts them) rather than wrapping\nit in a `div`:\n\n```tsx\n<Dialog trigger={<Button variant=\"outline\">Edit profile</Button>} title=\"Edit profile\">\n  …\n</Dialog>\n```\n\nTo label an icon-only overlay trigger with a `Tooltip`, place `<Tooltip>` **inside** the overlay's\n`trigger` prop so the overlay's ARIA attributes, handlers, and ref merge cleanly onto the `Button`:\n\n```tsx\n<DropdownMenu\n  trigger={\n    <Tooltip content=\"Workspace options\">\n      <Button variant=\"ghost\" icon=\"ellipsis\" label=\"Workspace options\" />\n    </Tooltip>\n  }\n>\n  …\n</DropdownMenu>\n```\n\nInside a `Dialog` or a `Sheet`, wrap buttons that should close it in `Dialog.Close` or\n`Sheet.Close`. To open an overlay from elsewhere, omit `trigger` and control `open` and\n`onOpenChange`.\n\n## Compound components\n\nLists with rich items are compound: `Accordion.Item`, `DropdownMenu.Item`,\n`DropdownMenu.Group`, `ContextMenu.Item`. Lists of plain values take an array instead:\n`options` on `Select`, `RadioGroup` and `ToggleGroup`, `tabs` on `Tabs`, `items` on\n`Breadcrumb`, `columns` and `rows` on `Table`.\n\n## Data-driven tables\n\n`Table` is generic over its row type: columns declared as `TableColumn<Invoice>[]` get a typed\n`cell(invoice)`, so renaming a field fails the build instead of rendering an empty column."
     },
     {
       "id": "toasts",
@@ -6617,7 +6661,7 @@
         {
           "id": "valid-tokens",
           "severity": "error",
-          "message": "Use valid, non-deprecated design system CSS custom properties.",
+          "message": "Use valid, non-deprecated design system tokens and Tailwind utilities.",
           "assert": {
             "kind": "validTokens",
             "checkDeprecated": true

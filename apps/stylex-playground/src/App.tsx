@@ -1,6 +1,3 @@
-import * as stylex from '@stylexjs/stylex'
-import { useState } from 'react'
-
 import {
   Badge,
   Banner,
@@ -13,7 +10,10 @@ import {
   Modal,
   Stack,
   Toolbar,
-} from './components'
+} from '@stylex-playground/ui'
+import * as stylex from '@stylexjs/stylex'
+import { useState } from 'react'
+
 import { ModalActions } from './demos/ModalActions'
 import { refColorNeutral, refColorPrimary } from './generated/stylex/scales'
 import { getTheme } from './generated/stylex/themes'

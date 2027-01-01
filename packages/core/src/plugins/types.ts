@@ -36,8 +36,23 @@ export type TokenUsage = {
 
 export type ThemeUsage = {
   target: string
-  /** Runtime activation per context key (e.g. `dark` or `mode=dark` -> `".mode-dark"`, `"[data-mode=\"dark\"]"`, `"darkTheme"`). */
+  /** Optional module import path for JS/TS theme activation exports (e.g. `"src/generated/tokens.css"`). */
+  from?: string
+  /** True when `from` is a project-root-relative path (derived from `outDir`) rather than a package/alias specifier. */
+  projectRelative?: boolean
+  /** Runtime activation per context key (e.g. `default`, `dark`, or `mode=dark` -> `".mode-dark"`, `"themeClass"`, `"modeThemes.dark"`). */
   contexts: Record<string, string>
+}
+
+export type TokenImport = {
+  /** Short target identifier matching `TokenUsage['target']` (e.g. `"vanilla-extract"`, `"stylex"`). */
+  target: string
+  /** Module specifier / relative path where consumers import the generated token contract (e.g. `"src/generated/tokens.css"`). */
+  from: string
+  /** True when `from` is a project-root-relative path (derived from `outDir`) rather than a package/alias specifier. */
+  projectRelative?: boolean
+  /** Optional allow-list of exported identifiers from `from` when one target splits imports across files (e.g. `tokens.stylex` vs `scales`). */
+  exports?: string[]
 }
 
 export type PluginAnnotation = {
@@ -45,6 +60,10 @@ export type PluginAnnotation = {
   cssPrefix?: string
   /** Consumer syntax per dotted token path (`"system.colors.primary"` -> usages). */
   tokens?: Record<string, TokenUsage[]>
+  /** Module import path for generated token contracts contributed by this plugin. */
+  tokenImport?: TokenImport
+  /** Additional module import paths when a plugin splits generated token contracts across multiple files. */
+  tokenImports?: TokenImport[]
   /** Runtime theme activation syntax contributed by this plugin. */
   themes?: ThemeUsage
   /** Concise target-level conventions surfaced in `DESIGN.md` and `inspect` overview. */
@@ -55,7 +74,10 @@ export type ResolvedAnnotations = {
   cssPrefix?: string
   /** Conflicting prefixes detected across multiple plugins (surfaced as validation diagnostics). */
   cssPrefixConflict?: { plugin: string; prefix: string }[]
+  /** Whether any configured plugin emits CSS custom properties (`false` when output plugins emit JS/native tokens without CSS vars; omitted when no output plugins annotate tokens). */
+  emitsCssVars?: boolean
   tokens: Record<string, TokenUsage[]>
+  tokenImports?: TokenImport[]
   themes: ThemeUsage[]
   notes: string[]
 }

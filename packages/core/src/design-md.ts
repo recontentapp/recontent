@@ -380,8 +380,9 @@ function themeActivationLines(themeUsage: readonly ThemeUsage[] = []): string[] 
       continue
     }
 
+    const fromSuffix = entry.from ? ` (from ${code(entry.from)})` : ''
     rows.push(
-      `- **${escapeText(entry.target)}**: ${pairs.map(([ctx, syntax]) => `${code(ctx)} → ${code(syntax)}`).join(', ')}`,
+      `- **${escapeText(entry.target)}**${fromSuffix}: ${pairs.map(([ctx, syntax]) => `${code(ctx)} → ${code(syntax)}`).join(', ')}`,
     )
   }
 

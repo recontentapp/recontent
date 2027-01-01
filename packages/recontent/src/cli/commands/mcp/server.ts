@@ -13,6 +13,7 @@ import { InspectExecution, InspectTarget } from '../inspect/index.js'
 export type CheckUiInput = {
   files?: Record<string, string>
   paths?: string[]
+  includeCallers?: boolean
   patterns?: string[]
   rules?: string[]
 }
@@ -46,13 +47,21 @@ export type CheckUiStructuredContent = {
     warning: number
     info: number
   }
+  dsCoveragePct?: number
   suppressedCount?: number
   skippedUnknownChecks?: {
     unknownSubtree: number
     unknownAncestor: number
+    samples?: {
+      ruleId: string
+      patternId?: string
+      reason: 'unknownSubtree' | 'unknownAncestor'
+      sourceLoc?: string
+    }[]
   }
   findings: CheckUiStructuredFinding[]
   warnings: string[]
+  notes?: string[]
 }
 
 export type CheckUiExecution =
@@ -80,30 +89,34 @@ function buildInstructions(
     ...(hasPatterns ? ['patterns'] : []),
   ]
   parts.push(
-    `Call \`get_design_system_overview\` first to see ${overviewItems.join(', ')}, or \`search_design_system\` to find items by keyword, CSS variable, or raw value.`,
+    `Call \`get_design_system_overview\` first to see ${overviewItems.join(', ')}, or \`search_design_system\` (pass \`queries: [...]\`) to find items by keyword, CSS variable, or raw value.`,
+  )
+
+  parts.push(
+    'Call `get_tokens` with specific `paths` (or `compact: true` for large layers) to inspect token values, CSS variables, and usage syntax.',
   )
 
   if (hasComponents) {
     parts.push(
-      'Always call `get_components` before using a component to verify its exact import, props, and usage notes.',
+      'Always call `get_components` before using a component to verify its exact import, props, and usage notes (omit `names` to browse by category; pass `compact: true` when querying many components at once).',
     )
   }
 
   if (hasPatterns) {
     parts.push(
-      'Call `list_patterns` / `get_patterns` before composing multi-component UI to follow documented anatomy and composition rules.',
+      'Call `get_patterns` (omit `ids` to list) before composing multi-component UI to follow documented anatomy and composition rules.',
     )
   }
 
   if (hasGuides) {
     parts.push(
-      'Check `list_guides` / `get_guides` for non-component APIs, hooks, patterns, and design system conventions.',
+      'Check `get_guides` (omit `ids` to list) for non-component APIs, hooks, patterns, and design system conventions.',
     )
   }
 
   if (hasCheckUi) {
     parts.push(
-      'After drafting or editing UI, call `check_ui` (with in-memory `files` snippets or workspace `paths`) to verify conformance and fix any violations.',
+      'After writing or editing UI files in the workspace, call `check_ui` with `paths` to verify conformance and fix any violations (use in-memory `files` only for short snippets when not writing to disk).',
     )
   }
 
@@ -127,7 +140,9 @@ const tokensInputSchema = z.strictObject({
   paths: z
     .array(z.string().min(1))
     .optional()
-    .describe('Exact token paths or group prefixes (e.g. ["system.color", "system.spacing.sm"]).'),
+    .describe(
+      'Layer names ("system", "components"), group prefixes ("system.colors", "button"), or exact token paths. Prefer specific groups over an entire large layer.',
+    ),
   layer: z
     .enum(TOKEN_LAYERS)
     .optional()
@@ -147,36 +162,52 @@ const tokensInputSchema = z.strictObject({
     .boolean()
     .optional()
     .describe('When true, return only deprecated tokens; when false, exclude deprecated tokens.'),
-})
-
-const listComponentsInputSchema = z.strictObject({
-  category: z.string().min(1).optional().describe('Filter to components in this category.'),
-  deprecated: z
+  compact: z
     .boolean()
     .optional()
     .describe(
-      'When true, return only deprecated components; when false, exclude deprecated components.',
-    ),
-  undocumented: z
-    .boolean()
-    .optional()
-    .describe(
-      'When true, return only undocumented components (no usage notes or examples); when false, return only documented components.',
+      'When true, omit Type/Notes columns and shorten composite values to keep large token tables concise.',
     ),
 })
 
-const getComponentsInputSchema = z.strictObject({
-  names: z
-    .array(z.string().min(1))
-    .min(1)
-    .describe('Component names to inspect (e.g. ["Button"] or ["Tabs"]).'),
-  props: z
-    .array(z.string().min(1))
-    .optional()
-    .describe(
-      'Return only these prop names in full without truncation (includes deprecated, inherited, and shared props).',
-    ),
-})
+const getComponentsInputSchema = z
+  .strictObject({
+    names: z
+      .array(z.string().min(1))
+      .min(1)
+      .optional()
+      .describe(
+        'Component names or namespace prefixes to inspect (e.g. ["Button"], ["Tabs"], or ["Modal"]). Omit to list all components grouped by category.',
+      ),
+    props: z
+      .array(z.string().min(1))
+      .optional()
+      .describe(
+        'Return only these prop names in full without truncation (requires `names`; includes deprecated, inherited, and shared props).',
+      ),
+    compact: z
+      .boolean()
+      .optional()
+      .describe(
+        'When true, omit links, stories, examples, and inline type definitions (keep import, description, usage notes, props table, referenced type names, and related patterns). Recommended when inspecting many components at once.',
+      ),
+    category: z.string().min(1).optional().describe('Filter to components in this category.'),
+    deprecated: z
+      .boolean()
+      .optional()
+      .describe(
+        'When true, return only deprecated components; when false, exclude deprecated components.',
+      ),
+    undocumented: z
+      .boolean()
+      .optional()
+      .describe(
+        'When true, return only undocumented components (no usage notes or examples); when false, return only documented components.',
+      ),
+  })
+  .refine((v) => v.props === undefined || v.names !== undefined, {
+    message: 'Provide `names` when filtering by `props`.',
+  })
 
 const getComponentTypesInputSchema = z.strictObject({
   names: z
@@ -189,7 +220,14 @@ const getComponentTypesInputSchema = z.strictObject({
     .describe('When true, return only deprecated types; when false, exclude deprecated types.'),
 })
 
-const listGuidesInputSchema = z.strictObject({
+const getGuidesInputSchema = z.strictObject({
+  ids: z
+    .array(z.string().min(1))
+    .min(1)
+    .optional()
+    .describe(
+      'Guide IDs or path prefixes to inspect in full (e.g. ["toast"] or ["patterns"]). Query 1–2 guides at a time when guides are long to avoid truncated output. Omit to list all guides grouped by category.',
+    ),
   category: z.string().min(1).optional().describe('Filter to guides in this category.'),
   deprecated: z
     .boolean()
@@ -197,14 +235,14 @@ const listGuidesInputSchema = z.strictObject({
     .describe('When true, return only deprecated guides; when false, exclude deprecated guides.'),
 })
 
-const getGuidesInputSchema = z.strictObject({
+const getPatternsInputSchema = z.strictObject({
   ids: z
     .array(z.string().min(1))
     .min(1)
-    .describe('Guide IDs or path prefixes to inspect in full (e.g. ["toast"] or ["patterns"]).'),
-})
-
-const listPatternsInputSchema = z.strictObject({
+    .optional()
+    .describe(
+      'Pattern IDs to inspect in full (e.g. ["destructive-confirm-dialog"]). Omit to list patterns with category, status, rule counts, and anatomy summaries.',
+    ),
   category: z
     .enum(PATTERN_CATEGORIES)
     .optional()
@@ -225,27 +263,26 @@ const listPatternsInputSchema = z.strictObject({
     .describe('Filter by pattern status (candidate, recommended, required, deprecated).'),
 })
 
-const getPatternsInputSchema = z.strictObject({
-  ids: z
-    .array(z.string().min(1))
-    .min(1)
-    .describe('Pattern IDs to inspect in full (e.g. ["destructive-confirm-dialog"]).'),
-})
-
 const checkUiInputSchema = z
   .strictObject({
-    files: z
-      .record(z.string().min(1), z.string())
-      .optional()
-      .describe(
-        'In-memory map of relative file paths to TSX/JSX/CSS source text (e.g. { "ConfirmDelete.tsx": "..." }) for fast pre-write self-verification.',
-      ),
     paths: z
       .array(z.string().min(1))
       .min(1)
       .optional()
       .describe(
-        'Workspace-relative file or directory paths to check on disk (resolves local helper imports within the selected paths and workspace, without reverse-caller expansion across unrelated files).',
+        'Preferred for workspace files: config-directory-relative file or directory paths to check on disk after writing/editing (e.g. ["src/App.tsx"]; resolves local helper imports; set `includeCallers: true` to also expand reverse importers for cross-file caller/ancestor rules).',
+      ),
+    files: z
+      .record(z.string().min(1), z.string())
+      .optional()
+      .describe(
+        'In-memory map of config-directory-relative file paths to TSX/JSX/CSS source text (e.g. { "src/ConfirmDelete.tsx": "..." }) — use only for short snippets or when you cannot write to disk (avoid duplicating full files you are about to write).',
+      ),
+    includeCallers: z
+      .boolean()
+      .optional()
+      .describe(
+        'When true with `paths`, expands reverse importers across the workspace (like `recontent check --affected-files`) so cross-file caller/ancestor rules are evaluated accurately.',
       ),
     patterns: z
       .array(z.string().min(1))
@@ -258,6 +295,9 @@ const checkUiInputSchema = z
   })
   .refine((v) => !(v.files !== undefined && v.paths !== undefined), {
     message: 'Provide either `files` or `paths`, not both.',
+  })
+  .refine((v) => !(v.includeCallers === true && v.paths === undefined), {
+    message: '`includeCallers` requires `paths`.',
   })
   .refine(
     (v) =>
@@ -276,11 +316,22 @@ const checkUiOutputSchema = z.object({
     warning: z.number().int().nonnegative(),
     info: z.number().int().nonnegative(),
   }),
+  dsCoveragePct: z.number().min(0).max(100).optional(),
   suppressedCount: z.number().int().nonnegative().optional(),
   skippedUnknownChecks: z
     .object({
       unknownSubtree: z.number().int().nonnegative(),
       unknownAncestor: z.number().int().nonnegative(),
+      samples: z
+        .array(
+          z.object({
+            ruleId: z.string(),
+            patternId: z.string().optional(),
+            reason: z.enum(['unknownSubtree', 'unknownAncestor']),
+            sourceLoc: z.string().optional(),
+          }),
+        )
+        .optional(),
     })
     .optional(),
   findings: z.array(
@@ -313,6 +364,7 @@ const checkUiOutputSchema = z.object({
     }),
   ),
   warnings: z.array(z.string()),
+  notes: z.array(z.string()).optional(),
 })
 
 function buildSearchInputSchema(scopes: [SearchScope, ...SearchScope[]]) {
@@ -425,8 +477,16 @@ export function createMcpServer(options: {
       inputSchema: tokensInputSchema,
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    ({ paths = [], layer, type, theme, deprecated }) =>
-      run({ kind: 'tokens', paths, layer, type, theme, deprecated }),
+    ({ paths = [], layer, type, theme, deprecated, compact }) =>
+      run({
+        kind: 'tokens',
+        paths,
+        layer,
+        type,
+        theme,
+        deprecated,
+        ...(compact !== undefined ? { compact } : {}),
+      }),
   )
 
   const componentTools: ReturnType<McpServer['registerTool']>[] = []
@@ -434,27 +494,24 @@ export function createMcpServer(options: {
   if (hasComponents || dynamicCapabilities) {
     componentTools.push(
       server.registerTool(
-        'list_components',
-        {
-          title: 'List Components',
-          description:
-            'List active design system components grouped by category (with prop counts, status tags, and short descriptions), with deprecated components separated below. Use this to browse before calling get_components.',
-          inputSchema: listComponentsInputSchema,
-          annotations: READ_ONLY_ANNOTATIONS,
-        },
-        ({ category, deprecated, undocumented }) =>
-          run({ kind: 'components', names: [], category, deprecated, undocumented }),
-      ),
-      server.registerTool(
         'get_components',
         {
-          title: 'Get Component Details',
+          title: 'Get Components',
           description:
-            'Get full documentation for one or more components: import statement, source location, usage notes, examples, active props table, deprecated props list, related composition patterns, and directly referenced types. A parent name like "Tabs" also includes subcomponents like "Tabs.Item".',
+            'List active/deprecated components grouped by category when called without `names`, or inspect one or more components in full (import statement, props table, usage notes, examples, related patterns, referenced types). A parent or namespace prefix like "Tabs" or "Modal" includes all subcomponents ("Tabs.Item", "Modal.Root", "Modal.Header", etc.). Pass `compact: true` when inspecting multiple components to omit links, stories, examples, and inline type definitions (keeps usage notes).',
           inputSchema: getComponentsInputSchema,
           annotations: READ_ONLY_ANNOTATIONS,
         },
-        ({ names, props }) => run({ kind: 'components', names, props }),
+        ({ names = [], props, compact, category, deprecated, undocumented }) =>
+          run({
+            kind: 'components',
+            names,
+            ...(props !== undefined ? { props } : {}),
+            ...(compact !== undefined ? { compact } : {}),
+            ...(category !== undefined ? { category } : {}),
+            ...(deprecated !== undefined ? { deprecated } : {}),
+            ...(undocumented !== undefined ? { undocumented } : {}),
+          }),
       ),
       server.registerTool(
         'get_component_types',
@@ -475,26 +532,21 @@ export function createMcpServer(options: {
   if (hasGuides || dynamicCapabilities) {
     guideTools.push(
       server.registerTool(
-        'list_guides',
-        {
-          title: 'List Guides',
-          description:
-            'List active free-form documentation guides (non-component APIs, hooks, patterns, conventions) grouped by category, with deprecated guides separated below. Use this to browse before calling get_guides.',
-          inputSchema: listGuidesInputSchema,
-          annotations: READ_ONLY_ANNOTATIONS,
-        },
-        ({ category, deprecated }) => run({ kind: 'guides', ids: [], category, deprecated }),
-      ),
-      server.registerTool(
         'get_guides',
         {
-          title: 'Get Guide Details',
+          title: 'Get Guides',
           description:
-            'Get the full Markdown documentation for one or more guides by ID or path prefix (e.g. ["toast"] or ["patterns"]).',
+            'List free-form documentation guides grouped by category when called without `ids`, or get the full Markdown documentation for one or more guides by ID or path prefix (e.g. ["toast"] or ["patterns"]).',
           inputSchema: getGuidesInputSchema,
           annotations: READ_ONLY_ANNOTATIONS,
         },
-        ({ ids }) => run({ kind: 'guides', ids }),
+        ({ ids = [], category, deprecated }) =>
+          run({
+            kind: 'guides',
+            ids,
+            ...(category !== undefined ? { category } : {}),
+            ...(deprecated !== undefined ? { deprecated } : {}),
+          }),
       ),
     )
   }
@@ -504,34 +556,23 @@ export function createMcpServer(options: {
   if (hasPatterns || dynamicCapabilities) {
     patternTools.push(
       server.registerTool(
-        'list_patterns',
-        {
-          title: 'List Composition Patterns',
-          description:
-            'List composition patterns and conformance rules with category, status, rule counts, and anatomy summaries. Filter by category, components, tags, or status.',
-          inputSchema: listPatternsInputSchema,
-          annotations: READ_ONLY_ANNOTATIONS,
-        },
-        ({ category, components, tags, status }) =>
-          run({
-            kind: 'patterns',
-            ids: [],
-            category,
-            components,
-            tags,
-            status,
-          }),
-      ),
-      server.registerTool(
         'get_patterns',
         {
-          title: 'Get Pattern Details',
+          title: 'Get Composition Patterns',
           description:
-            'Get full documentation for one or more composition patterns by ID: anatomy, when to / not to use guidance, related components, and enforceable rules.',
+            'List composition patterns and conformance rules when called without `ids` (with optional category, components, tags, or status filters), or get full documentation for one or more patterns by ID (anatomy, when to/not to use guidance, related components, enforceable rules).',
           inputSchema: getPatternsInputSchema,
           annotations: READ_ONLY_ANNOTATIONS,
         },
-        ({ ids }) => run({ kind: 'patterns', ids }),
+        ({ ids = [], category, components, tags, status }) =>
+          run({
+            kind: 'patterns',
+            ids,
+            ...(category !== undefined ? { category } : {}),
+            ...(components !== undefined ? { components } : {}),
+            ...(tags !== undefined ? { tags } : {}),
+            ...(status !== undefined ? { status } : {}),
+          }),
       ),
     )
   }
@@ -545,7 +586,7 @@ export function createMcpServer(options: {
         {
           title: 'Check UI Conformance',
           description:
-            'Verify TSX/JSX/CSS snippets (via `files`) or workspace files (via `paths`) against the design system composition patterns and tokens. Returns findings with locations, messages, suggestions, and structured fix hints.',
+            'Verify workspace files (via `paths`, preferred after writing/editing) or short in-memory TSX/JSX/CSS snippets (via `files`) against the design system composition patterns and tokens. Returns findings with locations, messages, suggestions, and structured fix hints.',
           inputSchema: checkUiInputSchema,
           outputSchema: checkUiOutputSchema,
           annotations: READ_ONLY_ANNOTATIONS,

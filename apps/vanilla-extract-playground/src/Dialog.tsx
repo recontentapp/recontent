@@ -5,6 +5,8 @@ import { dialog, dialogBody, dialogFooter, dialogHeader } from './primitives.css
 export type DialogProps = {
   /** Whether the dialog is open. */
   open?: boolean
+  /** Called when the dialog requests dismissal (for example, pressing Escape). */
+  onClose?: () => void
   children?: ReactNode
 } & HTMLAttributes<HTMLDivElement>
 
@@ -24,12 +26,26 @@ export type DialogFooterProps = {
   children?: ReactNode
 } & HTMLAttributes<HTMLDivElement>
 
-function DialogRoot({ open = true, className, children, ...props }: DialogProps) {
+function DialogRoot({
+  open = true,
+  onClose,
+  onKeyDown,
+  className,
+  children,
+  ...props
+}: DialogProps) {
   return (
     <div
       {...props}
       role="dialog"
       data-open={open}
+      onKeyDown={(event) => {
+        onKeyDown?.(event)
+
+        if (!event.defaultPrevented && event.key === 'Escape') {
+          onClose?.()
+        }
+      }}
       className={className ? `${dialog} ${className}` : dialog}
     >
       {children}

@@ -179,6 +179,43 @@ export function formatAnatomySummary(node: PatternNode): string {
   return formatAnatomyNode(node, true)
 }
 
+function formatRuleDetails(rule: PatternRule): { message: string; details: string } {
+  let message = rule.message
+  const parts: string[] = []
+
+  if (rule.assert.kind === 'noRawHtml') {
+    const rawTags = rule.assert.tags
+
+    if (Array.isArray(rawTags)) {
+      if (rawTags.length > 0 && message.includes('{tag}')) {
+        message = message.replaceAll('{tag}', rawTags.join(', '))
+      }
+    } else {
+      const entries = Object.entries(rawTags)
+
+      if (entries.length > 0) {
+        if (message.includes('{tag}')) {
+          message = message.replaceAll('{tag}', entries.map(([tag]) => tag).join(', '))
+        }
+
+        const mapped = entries
+          .filter(([, replacement]) => Boolean(replacement))
+          .map(([tag, replacement]) => `${inlineCode(`<${tag}>`)} → ${inlineCode(replacement)}`)
+
+        if (mapped.length > 0) {
+          parts.push(`_Replacements:_ ${mapped.join(', ')}.`)
+        }
+      }
+    }
+  } else if (rule.assert.kind === 'tokenOnlyStyles' && rule.assert.properties?.length) {
+    parts.push(
+      `_Checked properties:_ ${rule.assert.properties.map(inlineCode).join(', ')}. _Allowed:_ zero values (\`0\`), CSS keywords (\`none\`, \`auto\`, \`transparent\`, \`currentColor\`), and layout sizing (\`width\`/\`minWidth\`/\`maxWidth\`/\`height\`).`,
+    )
+  }
+
+  return { message, details: parts.length > 0 ? ` ${parts.join(' ')}` : '' }
+}
+
 export function renderPatternMarkdown(
   pattern: PatternSpec,
   overrides?: Readonly<Record<string, PatternSeverityOverride>>,
@@ -245,9 +282,10 @@ export function renderPatternMarkdown(
     lines.push('', '### Rules', '')
 
     for (const { rule, severity } of activeRules) {
+      const { message, details } = formatRuleDetails(rule)
       const suggestion = rule.suggestion ? ` _Suggestion:_ ${escapeText(rule.suggestion)}` : ''
       lines.push(
-        `- **[${severity}]** ${inlineCode(rule.id)}: ${escapeText(rule.message)}${suggestion}`,
+        `- **[${severity}]** ${inlineCode(rule.id)}: ${escapeText(message)}${details}${suggestion}`,
       )
     }
   }

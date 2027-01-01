@@ -715,19 +715,48 @@ function generateThemesSource(
 }
 
 /**
- * A scale export is a plain object literal mapping each scale key to
- * `vars.<flatKey>`. Composite scale types (typography/transition) expand
- * into multiple flat vars with no single combined reference, so only their
- * union type is exported — consumers switch on the key and read the
- * per-property vars directly.
+ * A scalar scale export maps each scale key to `vars.<flatKey>`. Expanded
+ * composite scales (`typography`, `transition`) emit a composable
+ * `stylex.create({ ... })` map binding every CSS sub-property to its flat
+ * `vars.*` token so consumers can pass `stylex.props(systemTypography.heading)`
+ * instead of repeating 5 individual properties.
  */
-function generateScaleSource(keys: Map<string, string>, scale: ScaleExport): string {
+function generateScaleSource(
+  config: GeneratorContext,
+  keys: Map<string, string>,
+  scale: ScaleExport,
+): string {
   const type = scale.metadata.keys.map(quotedKey).join(' | ')
   const doc = scaleDocComment(scale.metadata)
   const typeDeclaration = `${doc}export type ${scale.typeName} = ${type};`
 
   if (isExpandedComposite(scale.metadata.type)) {
-    return typeDeclaration
+    const styleEntries = scale.metadata.keys.map((key) => {
+      const tokenPath = [...scale.metadata.path, key]
+      const base = pathKey(tokenPath)
+      const entry = config.registry.get(base)
+      const typeKey = scale.metadata.type as 'typography' | 'transition'
+
+      if (!entry) {
+        throw new Error(`Missing token entry for composite scale member: ${base}`)
+      }
+
+      const props = expandedMembers(typeKey, entry.$value as TokenTypeMap[typeof typeKey]).map(
+        ({ cssProperty }) => {
+          const flat = keys.get(`${base}.${cssProperty}`)
+
+          if (!flat) {
+            throw new Error(`Missing generated StyleX key for scale member: ${base}.${cssProperty}`)
+          }
+
+          return `    ${cssProperty}: vars.${flat},`
+        },
+      )
+
+      return `  ${quotedKey(key)}: {\n${props.join('\n')}\n  },`
+    })
+
+    return `${typeDeclaration}\n\n${doc}export const ${scale.exportName} = stylex.create({\n${styleEntries.join('\n')}\n});`
   }
 
   const entries = scale.metadata.keys.map((key) => {
@@ -752,13 +781,16 @@ function generateScalesSource(config: GeneratorContext, keys: Map<string, string
     return `${GENERATED_TS_BANNER}export {};\n`
   }
 
-  const needsVars = scaleExports.some((scale) => !isExpandedComposite(scale.metadata.type))
-  const lines = needsVars
-    ? [GENERATED_TS_BANNER.trimEnd(), 'import { vars } from "./tokens.stylex.js";', '']
-    : [GENERATED_TS_BANNER.trimEnd(), '']
+  const hasComposite = scaleExports.some((scale) => isExpandedComposite(scale.metadata.type))
+  const lines = [
+    GENERATED_TS_BANNER.trimEnd(),
+    ...(hasComposite ? ['import * as stylex from "@stylexjs/stylex";'] : []),
+    'import { vars } from "./tokens.stylex.js";',
+    '',
+  ]
 
   for (const scale of scaleExports) {
-    lines.push(generateScaleSource(keys, scale), '')
+    lines.push(generateScaleSource(config, keys, scale), '')
   }
 
   return lines.join('\n')
@@ -766,6 +798,8 @@ function generateScalesSource(config: GeneratorContext, keys: Map<string, string
 
 export type StylexPluginOptions = {
   outDir: string
+  /** Optional module or alias prefix for generated files (e.g. `"@acme/tokens"`), used in inspect/docs import hints instead of project-root-relative `outDir`. */
+  importPath?: string
   /** Maximum number of multi-axis theme combinations to materialize (default: 64). */
   maxCombinations?: number
 }
@@ -809,12 +843,30 @@ export function stylex(options: StylexPluginOptions): RecontentPlugin {
     annotate: (ctx: PluginAnnotationContext): PluginAnnotation => {
       const { keys } = collectKeyMap(ctx)
       const tokens: Record<string, TokenUsage[]> = {}
+      const compositeScales = scaleExportsForConfig(ctx).filter((scale) =>
+        isExpandedComposite(scale.metadata.type),
+      )
+      const compositeScaleSyntax = new Map<string, string>()
+
+      for (const scale of compositeScales) {
+        for (const key of scale.metadata.keys) {
+          compositeScaleSyntax.set(
+            pathKey([...scale.metadata.path, key]),
+            `stylex.props(${propertyAccess(scale.exportName, [key])})`,
+          )
+        }
+      }
 
       for (const entry of ctx.registry.values()) {
         const base = pathKey(entry.path)
 
         if (isExpandedComposite(entry.$type)) {
           const usages: TokenUsage[] = []
+          const scaleSyntax = compositeScaleSyntax.get(base)
+
+          if (scaleSyntax) {
+            usages.push({ target: 'stylex', syntax: scaleSyntax })
+          }
 
           for (const { cssProperty } of expandedMembers(
             entry.$type,
@@ -856,9 +908,86 @@ export function stylex(options: StylexPluginOptions): RecontentPlugin {
         }
       }
 
+      const explicitImport = options.importPath?.trim().replace(/\/+$/, '')
+      const outDir = options.outDir.replaceAll('\\', '/').replace(/\/+$/, '')
+      const base = explicitImport || outDir
+      const projectRelative = !explicitImport
+      const rawImport = base ? `${base}/tokens.stylex` : 'tokens.stylex'
+      const themesImport = base ? `${base}/themes` : 'themes'
+      const scalesImport = base ? `${base}/scales` : 'scales'
+
+      const notes: string[] = []
+
+      if (ctx.themes.length > 1) {
+        const axesList = ctx.themes.map((axis) => `\`${axis.name}\``).join(', ')
+        notes.push(
+          `Multi-axis StyleX themes export \`getTheme(selection?: ThemeSelection)\` from \`${themesImport}\` (axes: ${axesList}).`,
+        )
+      }
+
+      if (compositeScales.length > 0) {
+        const MAX_SCALE_KEYS_SHOWN = 8
+        const scaleDescriptions = compositeScales.map((scale) => {
+          const shownKeys = scale.metadata.keys
+            .slice(0, MAX_SCALE_KEYS_SHOWN)
+            .map((key) => `\`${key}\``)
+          const extra =
+            scale.metadata.keys.length > MAX_SCALE_KEYS_SHOWN
+              ? `, +${scale.metadata.keys.length - MAX_SCALE_KEYS_SHOWN} more`
+              : ''
+
+          return shownKeys.length > 0
+            ? `\`${scale.exportName}\` (${shownKeys.join(', ')}${extra})`
+            : `\`${scale.exportName}\``
+        })
+        const sample = compositeScales[0]
+        const sampleKey = sample.metadata.keys[0]
+        const sampleUsage =
+          sampleKey !== undefined
+            ? ` (e.g. \`stylex.props(${propertyAccess(sample.exportName, [sampleKey])})\`)`
+            : ''
+        notes.push(
+          `Composite scales (${scaleDescriptions.join('; ')}) are exported as composable \`stylex.create\` maps from \`${scalesImport}\`${sampleUsage}.`,
+        )
+      }
+
+      const hasCompositeScales = compositeScales.length > 0
+
       return {
-        ...(Object.keys(tokens).length > 0 ? { tokens } : {}),
-        ...(Object.keys(contexts).length > 0 ? { themes: { target: 'stylex', contexts } } : {}),
+        ...(Object.keys(tokens).length > 0
+          ? {
+              tokenImport: {
+                target: 'stylex',
+                from: rawImport,
+                ...(projectRelative ? { projectRelative: true } : {}),
+                ...(hasCompositeScales ? { exports: ['vars'] } : {}),
+              },
+              ...(hasCompositeScales
+                ? {
+                    tokenImports: [
+                      {
+                        target: 'stylex',
+                        from: scalesImport,
+                        ...(projectRelative ? { projectRelative: true } : {}),
+                        exports: compositeScales.map((scale) => scale.exportName),
+                      },
+                    ],
+                  }
+                : {}),
+              tokens,
+            }
+          : {}),
+        ...(Object.keys(contexts).length > 0
+          ? {
+              themes: {
+                target: 'stylex',
+                from: themesImport,
+                ...(projectRelative ? { projectRelative: true } : {}),
+                contexts,
+              },
+            }
+          : {}),
+        ...(notes.length > 0 ? { notes } : {}),
       }
     },
     generate: (ctx) => generateStylexFiles(ctx, options),

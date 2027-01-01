@@ -12,17 +12,28 @@ Import generated token contracts from `src/generated/tokens.css.ts` rather than 
 
 ## Using tokens in vanilla-extract
 
+Import `systemVars` (or `componentVars` / `vars`) from `src/generated/tokens.css.ts`:
+
 ```ts
 import { style } from '@vanilla-extract/css'
 
-import { vars } from './generated/tokens.css'
+import { systemVars } from './generated/tokens.css'
 
 export const card = style({
-  backgroundColor: vars.system.colors.backgroundCard,
-  color: vars.system.colors.textPrimary,
-  padding: vars.system.spacing[16],
-  borderRadius: vars.system.radius.container,
-  boxShadow: vars.system.elevationScale.sm,
+  backgroundColor: systemVars.colors.backgroundCard,
+  color: systemVars.colors.textPrimary,
+  padding: systemVars.spacing[16],
+  borderRadius: systemVars.radius.container,
+  boxShadow: systemVars.elevationScale.sm,
+})
+
+// Composite typography (`textScale`) and transition (`transitionScale`) tokens
+// are nested objects — spread them into `style(...)`. Place overrides such as
+// `fontFamily` *after* the spread so TypeScript does not report TS2783.
+export const codeCaption = style({
+  ...systemVars.textScale['tiny-caption'],
+  fontFamily: systemVars.typography.codeFontFamily,
+  color: systemVars.colors.textSecondary,
 })
 ```
 
@@ -36,4 +47,14 @@ Three independent theme axes compose in resolution order:
 | `brand`   | `neutral`     | `cobalt`, `emerald` |
 | `density` | `comfortable` | `compact`           |
 
-Apply theme classes to the document root or any subtree container. Avoid reading raw colors directly from `ref` in product code—use `system` tokens so dark mode and brand overrides work automatically.
+Apply `themeClass` on the app root (or any standalone themed subtree) alongside optional axis overrides imported from `src/generated/tokens.css.ts`:
+
+```tsx
+import { brandThemes, densityThemes, modeThemes, themeClass } from './generated/tokens.css'
+
+;<div className={`${themeClass} ${modeThemes.dark} ${brandThemes.cobalt} ${densityThemes.compact}`}>
+  ...
+</div>
+```
+
+Avoid reading raw colors directly from `ref` in product code—use `system` tokens so dark mode and brand overrides work automatically.

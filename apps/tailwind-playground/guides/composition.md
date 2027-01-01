@@ -40,6 +40,21 @@ it in a `div`:
 </Dialog>
 ```
 
+To label an icon-only overlay trigger with a `Tooltip`, place `<Tooltip>` **inside** the overlay's
+`trigger` prop so the overlay's ARIA attributes, handlers, and ref merge cleanly onto the `Button`:
+
+```tsx
+<DropdownMenu
+  trigger={
+    <Tooltip content="Workspace options">
+      <Button variant="ghost" icon="ellipsis" label="Workspace options" />
+    </Tooltip>
+  }
+>
+  …
+</DropdownMenu>
+```
+
 Inside a `Dialog` or a `Sheet`, wrap buttons that should close it in `Dialog.Close` or
 `Sheet.Close`. To open an overlay from elsewhere, omit `trigger` and control `open` and
 `onOpenChange`.

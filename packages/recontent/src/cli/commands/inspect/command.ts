@@ -1,3 +1,4 @@
+import { TOKEN_LAYERS, TokenLayer } from '@recontentapp/core'
 import { Command, CommanderError, Option } from 'commander'
 
 import { CliContext, NO_CACHE_HELP, Source } from '../../context.js'
@@ -24,25 +25,15 @@ export function registerInspectCommand(program: Command, cli: CliContext): void 
       'after',
       `
 Start with \`recontent inspect\` for an overview, then drill down:
-  recontent inspect tokens [path...]       groups with counts; a path shows one token or everything under it
-  recontent inspect components [name...]   one line per component; a name shows its import, props and the
-                                           types they reference, long lists shortened and props shared with
-                                           other components summarized. --props <name...> shows those props in full
-  recontent inspect types [name...]        one line per project type; a name shows its members or values
-  recontent inspect guides [id...]         one line per guide; an id shows the full guide markdown
-  recontent inspect patterns [id...]       one line per composition pattern; an id shows its anatomy and rules
-  recontent inspect search <query...>      tokens, components, types, guides and patterns whose names, descriptions,
-                                           usage notes, content or values contain any query (a color, a CSS variable, "toast")
+  recontent inspect tokens [path...]       groups or tokens; prefer specific groups or --compact
+  recontent inspect components [name...]   list or inspect components (--compact for batches, --props <name...>)
+  recontent inspect types [name...]        list or inspect referenced TypeScript types
+  recontent inspect guides [id...]         list or read guides (1–2 ids at a time when long)
+  recontent inspect patterns [id...]       list or inspect composition patterns and rules
+  recontent inspect search <query...>      search by keyword, CSS variable, or raw value
 
-Output is markdown by default. --format json returns full detail for the whole selection
-(never a summary) under { schemaVersion, kind, ... }, with data on stdout and logs on stderr.
-Without a config, browse a design system installed as a dependency: --from <package|file> reads the
-snapshot its maintainers publish with the inspect() plugin (a package's package.json "recontent" field,
-or a path to a recontent.json). It replaces -c/--config and --no-cache, and works with every command above.
-
-An unknown path, name, type or theme exits 2 and suggests the closest matches; with --format json
-the errors are also printed on stdout as { schemaVersion, kind: "error", errors }. Exit 1 is for a
-broken project, or when --fail-on-undocumented finds undocumented components.`,
+Use --format json for structured output and --from <package|file> to inspect a published snapshot.
+Exit codes: 0 ok, 1 broken project or --fail-on-undocumented, 2 unknown name/path (with suggestions).`,
     )
 
   async function runInspectTarget(
@@ -96,17 +87,31 @@ broken project, or when --fail-on-undocumented finds undocumented components.`,
 
   inspect
     .command('tokens [path...]')
-    .description('List token groups, or the tokens at or under the given dotted paths')
+    .alias('token')
+    .description(
+      'List token groups, or tokens at dotted paths (prefer specific groups or --compact for large layers)',
+    )
+    .addOption(new Option('--layer <layer>', 'Only tokens in this layer').choices(TOKEN_LAYERS))
     .option('--type <type>', 'Only tokens of this type (e.g. color)')
     .option(
       '--theme <theme>',
       'Show values for this theme or axis selection only (e.g. dark or brand=acme,mode=dark)',
     )
     .option('--deprecated', 'Only deprecated tokens')
+    .option(
+      '--compact',
+      'Omit Type/Notes columns and shorten composite values to keep large token tables concise',
+    )
     .action(
       async (
         paths: string[],
-        options: { type?: string; theme?: string; deprecated?: boolean },
+        options: {
+          layer?: TokenLayer
+          type?: string
+          theme?: string
+          deprecated?: boolean
+          compact?: boolean
+        },
         command: Command,
       ) => {
         await runInspectTarget(
@@ -118,8 +123,9 @@ broken project, or when --fail-on-undocumented finds undocumented components.`,
 
   inspect
     .command('components [name...]')
+    .alias('component')
     .description(
-      'List components, or the props of the given components (Tabs also matches Tabs.Item)',
+      'List components, or the props of the given components (Tabs matches Tabs.Item; Modal matches Modal.*)',
     )
     .option('--category <category>', 'Only components in this category')
     .option('--deprecated', 'Only deprecated components')
@@ -132,6 +138,10 @@ broken project, or when --fail-on-undocumented finds undocumented components.`,
       '--props <names...>',
       'Only these props, shown in full without shortening (includes deprecated, inherited, and shared props)',
     )
+    .option(
+      '--compact',
+      'Omit links, stories, examples, source paths, and inline type definitions (keep import, description, usage notes, props, and patterns)',
+    )
     .action(
       async (
         names: string[],
@@ -141,6 +151,7 @@ broken project, or when --fail-on-undocumented finds undocumented components.`,
           undocumented?: boolean
           failOnUndocumented?: boolean
           props?: string[]
+          compact?: boolean
         },
         command: Command,
       ) => {
@@ -153,6 +164,7 @@ broken project, or when --fail-on-undocumented finds undocumented components.`,
               deprecated: options.deprecated,
               undocumented: options.undocumented,
               props: options.props,
+              compact: options.compact,
             },
             failOnUndocumented: options.failOnUndocumented,
           },
@@ -163,6 +175,7 @@ broken project, or when --fail-on-undocumented finds undocumented components.`,
 
   inspect
     .command('types [name...]')
+    .alias('type')
     .description('List the project types that components reference, or the given types in full')
     .option('--deprecated', 'Only deprecated types')
     .action(async (names: string[], options: { deprecated?: boolean }, command: Command) => {
@@ -174,7 +187,10 @@ broken project, or when --fail-on-undocumented finds undocumented components.`,
 
   inspect
     .command('guides [id...]')
-    .description('List free-form documentation guides, or print the given guides in full')
+    .alias('guide')
+    .description(
+      'List free-form documentation guides, or print full markdown (query 1–2 ids at a time when long)',
+    )
     .option('--category <category>', 'Only guides in this category')
     .option('--deprecated', 'Only deprecated guides')
     .action(
@@ -199,6 +215,7 @@ broken project, or when --fail-on-undocumented finds undocumented components.`,
 
   inspect
     .command('patterns [id...]')
+    .alias('pattern')
     .description('List composition patterns, or print the given patterns in full')
     .option('--category <category>', 'Only patterns in this category')
     .option('--component <name...>', 'Only patterns involving these components')

@@ -40,7 +40,10 @@ const styles = stylex.create({
 export type BadgeTone = 'neutral' | 'accent' | 'danger' | 'success' | 'warning'
 
 export type BadgeProps = {
-  /** Semantic color tone. Default is inferred from destructuring without `@default`. */
+  /**
+   * Semantic color tone.
+   * @default 'neutral'
+   */
   tone?: BadgeTone
   children: ReactNode
 }

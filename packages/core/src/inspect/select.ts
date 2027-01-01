@@ -220,22 +220,10 @@ export function selectTokens(
     errors.push(...parseThemeSpec(query.theme, themes).errors)
   }
 
-  let selected = tokens
-
-  if (query.paths.length > 0) {
-    const selectors = tokenSelectors(tokens)
-
-    for (const path of query.paths) {
-      if (!selectors.has(path)) {
-        errors.push(unknown('token or group', path, selectors))
-      }
-    }
-
-    selected = tokens.filter((token) => query.paths.some((path) => matches(path, token.path)))
-  }
+  let pool = tokens
 
   if (query.layer !== undefined) {
-    selected = selected.filter((token) => token.layer === query.layer)
+    pool = pool.filter((token) => token.layer === query.layer)
   }
 
   if (query.type !== undefined) {
@@ -243,7 +231,31 @@ export function selectTokens(
       errors.push(unknown('token type', query.type, TOKEN_TYPES))
     }
 
-    selected = selected.filter((token) => token.type === query.type)
+    pool = pool.filter((token) => token.type === query.type)
+  }
+
+  let selected = pool
+
+  if (query.paths.length > 0) {
+    const selectors = tokenSelectors(pool)
+    function isLayerSelector(p: string): p is TokenLayer {
+      return (
+        (TOKEN_LAYERS as readonly string[]).includes(p) &&
+        (query.layer === undefined || query.layer === p)
+      )
+    }
+
+    for (const path of query.paths) {
+      if (!selectors.has(path) && !isLayerSelector(path)) {
+        errors.push(unknown('token or group', path, selectors))
+      }
+    }
+
+    selected = pool.filter((token) =>
+      query.paths.some(
+        (path) => matches(path, token.path) || (isLayerSelector(path) && token.layer === path),
+      ),
+    )
   }
 
   if (query.deprecated === true) {
@@ -286,8 +298,15 @@ export function selectComponents(
       }
     }
 
+    const exactComponentNames = new Set(components.map((component) => component.name))
+    const hasPropsFilter = Boolean(query.props?.length)
+
     selected = components.filter((component) =>
-      query.names.some((name) => matches(name, component.name)),
+      query.names.some((name) =>
+        hasPropsFilter && exactComponentNames.has(name)
+          ? component.name === name
+          : matches(name, component.name),
+      ),
     )
   }
 
@@ -337,7 +356,42 @@ export function selectComponents(
 
       for (const prop of query.props) {
         if (!known.has(prop)) {
-          errors.push(unknown('prop', prop, known))
+          const err = unknown('prop', prop, known)
+
+          if (err.suggestions.length === 0 && known.size > 0) {
+            if (selected.length > 1) {
+              const grouped = selected
+                .map((component) => {
+                  const compProps = [
+                    ...new Set([
+                      ...component.props.map((p) => p.name),
+                      ...component.inherits.flatMap((group) => group.props),
+                    ]),
+                  ].toSorted((a, b) => a.localeCompare(b))
+
+                  if (compProps.length === 0) {
+                    return undefined
+                  }
+
+                  const shown = compProps.slice(0, 10)
+                  const extra = compProps.length > 10 ? `, … (+${compProps.length - 10} more)` : ''
+
+                  return `${component.name}: ${shown.map((p) => `\`${p}\``).join(', ')}${extra}`
+                })
+                .filter((entry): entry is string => entry !== undefined)
+
+              if (grouped.length > 0) {
+                err.message += ` Available props — ${grouped.join('; ')}.`
+              }
+            } else {
+              const available = [...known].toSorted((a, b) => a.localeCompare(b))
+              const shown = available.slice(0, 20)
+              const extra = available.length > 20 ? `, … (+${available.length - 20} more)` : ''
+              err.message += ` Available props: ${shown.map((p) => `\`${p}\``).join(', ')}${extra}.`
+            }
+          }
+
+          errors.push(err)
         }
       }
     }

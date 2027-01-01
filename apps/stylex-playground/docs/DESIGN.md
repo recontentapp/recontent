@@ -90,6 +90,9 @@ Atomic StyleX React components with multi-axis themes, typed patterns, and intro
 
 Keys mirror token paths and CSS variables: `system-borderWidth` is `system.borderWidth` (`--system-borderWidth`).
 
+- Multi-axis StyleX themes export `getTheme(selection?: ThemeSelection)` from `src/generated/stylex/themes` (axes: `mode`, `brand`, `density`).
+- Composite scales (`systemTypography` (`heading`, `subheading`, `body`, `caption`, `code`)) are exported as composable `stylex.create` maps from `src/generated/stylex/scales` (e.g. `stylex.props(systemTypography.heading)`).
+
 Query tokens, props, types, guides and patterns on demand with `recontent inspect` (or over MCP with `recontent mcp`).
 
 ## Colors
@@ -143,11 +146,11 @@ Query tokens, props, types, guides and patterns on demand with `recontent inspec
 - `ref-fontFamily-sans`: `"-apple-system", BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, sans-serif` (`vars.refFontFamilySans`)
 - `system-fontFamily`: `"-apple-system", BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, sans-serif` (`vars.systemFontFamily`)
 - `system-fontFamilyMono`: `SF Mono, Monaco, Consolas, monospace` (`vars.systemFontFamilyMono`)
-- `system-typography-body`: `vars.systemTypographyBodyFontFamily`, `vars.systemTypographyBodyFontSize`, `vars.systemTypographyBodyFontWeight`, `vars.systemTypographyBodyLetterSpacing`, `vars.systemTypographyBodyLineHeight`
-- `system-typography-caption`: `vars.systemTypographyCaptionFontFamily`, `vars.systemTypographyCaptionFontSize`, `vars.systemTypographyCaptionFontWeight`, `vars.systemTypographyCaptionLetterSpacing`, `vars.systemTypographyCaptionLineHeight`
-- `system-typography-code`: `vars.systemTypographyCodeFontFamily`, `vars.systemTypographyCodeFontSize`, `vars.systemTypographyCodeFontWeight`, `vars.systemTypographyCodeLetterSpacing`, `vars.systemTypographyCodeLineHeight`
-- `system-typography-heading`: `vars.systemTypographyHeadingFontFamily`, `vars.systemTypographyHeadingFontSize`, `vars.systemTypographyHeadingFontWeight`, `vars.systemTypographyHeadingLetterSpacing`, `vars.systemTypographyHeadingLineHeight`
-- `system-typography-subheading`: `vars.systemTypographySubheadingFontFamily`, `vars.systemTypographySubheadingFontSize`, `vars.systemTypographySubheadingFontWeight`, `vars.systemTypographySubheadingLetterSpacing`, `vars.systemTypographySubheadingLineHeight`
+- `system-typography-body`: `stylex.props(systemTypography.body)`, `vars.systemTypographyBodyFontFamily`, `vars.systemTypographyBodyFontSize`, `vars.systemTypographyBodyFontWeight`, `vars.systemTypographyBodyLetterSpacing`, `vars.systemTypographyBodyLineHeight`
+- `system-typography-caption`: `stylex.props(systemTypography.caption)`, `vars.systemTypographyCaptionFontFamily`, `vars.systemTypographyCaptionFontSize`, `vars.systemTypographyCaptionFontWeight`, `vars.systemTypographyCaptionLetterSpacing`, `vars.systemTypographyCaptionLineHeight`
+- `system-typography-code`: `stylex.props(systemTypography.code)`, `vars.systemTypographyCodeFontFamily`, `vars.systemTypographyCodeFontSize`, `vars.systemTypographyCodeFontWeight`, `vars.systemTypographyCodeLetterSpacing`, `vars.systemTypographyCodeLineHeight`
+- `system-typography-heading`: `stylex.props(systemTypography.heading)`, `vars.systemTypographyHeadingFontFamily`, `vars.systemTypographyHeadingFontSize`, `vars.systemTypographyHeadingFontWeight`, `vars.systemTypographyHeadingLetterSpacing`, `vars.systemTypographyHeadingLineHeight`
+- `system-typography-subheading`: `stylex.props(systemTypography.subheading)`, `vars.systemTypographySubheadingFontFamily`, `vars.systemTypographySubheadingFontSize`, `vars.systemTypographySubheadingFontWeight`, `vars.systemTypographySubheadingLetterSpacing`, `vars.systemTypographySubheadingLineHeight`
 
 ## Layout
 
@@ -216,7 +219,7 @@ Spacing and container density across components.
 
 Activate themes at runtime:
 
-- **stylex**: `mode=dark` → `getTheme({ mode: "dark" })`, `brand=violet` → `getTheme({ brand: "violet" })`, `density=compact` → `getTheme({ density: "compact" })`
+- **stylex** (from `src/generated/stylex/themes`): `mode=dark` → `getTheme({ mode: "dark" })`, `brand=violet` → `getTheme({ brand: "violet" })`, `density=compact` → `getTheme({ density: "compact" })`
 
 ## Components
 
@@ -264,7 +267,7 @@ Run `recontent inspect components <Name>` for props, usage and examples.
 
 - **Card & Toolbar Composition** (`card-and-toolbar`, _layout_, recommended): Enforces Card slot hierarchy across transparent Box/Stack wrappers, Toolbar group and separator structure, and deprecation of LegacyButton.
   - Anatomy: `Card > Card.Header? + Card.Body + Card.Footer?`
-  - Rules: [warning] Card slots must appear in order: Card.Header, Card.Body, Card.Footer.; [warning] Card should contain at most one primary Button.; [error] Toolbar.Button must be placed inside a Toolbar.Group.; [warning] Do not place two Toolbar.Separator elements directly next to each other.; [error] Each Toolbar.Button inside a Toolbar must have a unique `value`.; [error] Icon-only Button must provide an `aria-label` prop.; [warning] LegacyButton is deprecated; use Button instead.
+  - Rules: [warning] Card slots must appear in order: Card.Header, Card.Body, Card.Footer.; [warning] Card should contain at most one primary Button.; [error] Toolbar.Button must be placed inside a Toolbar.Group.; [warning] Do not place two Toolbar.Separator elements directly next to each other.; [error] Each Toolbar.Button inside a Toolbar must have a unique `value`.; [error] Icon-only Button or Toolbar.Button must provide an `aria-label` prop.; [warning] LegacyButton is deprecated; use Button instead.
 - **Modal Composition** (`modal-composition`, _overlay_, recommended): Enforces strict Header → Body → Footer anatomy on namespace-exported Modal.Root, including destructive confirmation ordering and nested Modal.Header.Badge.
   - Anatomy: `Modal.Root > (Modal.Header > Modal.Header.Badge?) + Modal.Body + (Modal.Footer > Button[secondary|ghost] + Button[destructive])`
   - Avoid when: Inline expandable content — use Disclosure instead.

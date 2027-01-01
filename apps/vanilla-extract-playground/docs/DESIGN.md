@@ -291,24 +291,24 @@ Query tokens, props, types, guides and patterns on demand with `recontent inspec
 
 - `ref-fontFamily-mono`: `SF Mono, Monaco, Consolas, monospace` (`refVars.fontFamily.mono`)
 - `ref-fontFamily-sans`: `"-apple-system", BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, sans-serif` (`refVars.fontFamily.sans`)
-- `system-textScale-clickable`: `systemVars.textScale.clickable`
-- `system-textScale-heading-branding-page`: `systemVars.textScale["heading-branding-page"]`
-- `system-textScale-heading-branding-page-l`: `systemVars.textScale["heading-branding-page-l"]`
-- `system-textScale-heading-page`: `systemVars.textScale["heading-page"]`
-- `system-textScale-heading-page-l`: `systemVars.textScale["heading-page-l"]`
-- `system-textScale-heading-section-1`: `systemVars.textScale["heading-section-1"]`
-- `system-textScale-heading-section-2`: `systemVars.textScale["heading-section-2"]`
-- `system-textScale-heading-section-3`: `systemVars.textScale["heading-section-3"]`
-- `system-textScale-heading-section-4`: `systemVars.textScale["heading-section-4"]`
-- `system-textScale-paragraph-body-l`: `systemVars.textScale["paragraph-body-l"]`
-- `system-textScale-paragraph-body-l-strong`: `systemVars.textScale["paragraph-body-l-strong"]`
-- `system-textScale-paragraph-body-m`: `systemVars.textScale["paragraph-body-m"]`
-- `system-textScale-paragraph-body-m-strong`: `systemVars.textScale["paragraph-body-m-strong"]`
-- `system-textScale-paragraph-body-xl`: `systemVars.textScale["paragraph-body-xl"]`
-- `system-textScale-paragraph-body-xl-strong`: `systemVars.textScale["paragraph-body-xl-strong"]`
-- `system-textScale-tiny-caption`: `systemVars.textScale["tiny-caption"]`
-- `system-textScale-tiny-caption-strong`: `systemVars.textScale["tiny-caption-strong"]`
-- `system-textScale-tiny-subcaption`: `systemVars.textScale["tiny-subcaption"]`
+- `system-textScale-clickable`: `...systemVars.textScale.clickable`
+- `system-textScale-heading-branding-page`: `...systemVars.textScale["heading-branding-page"]`
+- `system-textScale-heading-branding-page-l`: `...systemVars.textScale["heading-branding-page-l"]`
+- `system-textScale-heading-page`: `...systemVars.textScale["heading-page"]`
+- `system-textScale-heading-page-l`: `...systemVars.textScale["heading-page-l"]`
+- `system-textScale-heading-section-1`: `...systemVars.textScale["heading-section-1"]`
+- `system-textScale-heading-section-2`: `...systemVars.textScale["heading-section-2"]`
+- `system-textScale-heading-section-3`: `...systemVars.textScale["heading-section-3"]`
+- `system-textScale-heading-section-4`: `...systemVars.textScale["heading-section-4"]`
+- `system-textScale-paragraph-body-l`: `...systemVars.textScale["paragraph-body-l"]`
+- `system-textScale-paragraph-body-l-strong`: `...systemVars.textScale["paragraph-body-l-strong"]`
+- `system-textScale-paragraph-body-m`: `...systemVars.textScale["paragraph-body-m"]`
+- `system-textScale-paragraph-body-m-strong`: `...systemVars.textScale["paragraph-body-m-strong"]`
+- `system-textScale-paragraph-body-xl`: `...systemVars.textScale["paragraph-body-xl"]`
+- `system-textScale-paragraph-body-xl-strong`: `...systemVars.textScale["paragraph-body-xl-strong"]`
+- `system-textScale-tiny-caption`: `...systemVars.textScale["tiny-caption"]`
+- `system-textScale-tiny-caption-strong`: `...systemVars.textScale["tiny-caption-strong"]`
+- `system-textScale-tiny-subcaption`: `...systemVars.textScale["tiny-subcaption"]`
 - `system-typography-bodyFontFamily`: `"-apple-system", BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, sans-serif` (`systemVars.typography.bodyFontFamily`)
 - `system-typography-codeFontFamily`: `SF Mono, Monaco, Consolas, monospace` (`systemVars.typography.codeFontFamily`)
 
@@ -472,7 +472,7 @@ Layout spacing, corner radii, and component density.
 
 Activate themes at runtime:
 
-- **vanilla-extract**: `mode=dark` → `modeThemes.dark`, `brand=cobalt` → `brandThemes.cobalt`, `brand=emerald` → `brandThemes.emerald`, `density=compact` → `densityThemes.compact`
+- **vanilla-extract** (from `src/generated/tokens.css`): `default` → `themeClass`, `mode=dark` → `modeThemes.dark`, `brand=cobalt` → `brandThemes.cobalt`, `brand=emerald` → `brandThemes.emerald`, `density=compact` → `densityThemes.compact`
 
 ## Components
 

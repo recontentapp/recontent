@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-import { Sticker } from './components'
+import { Button, Sticker } from './components'
 
 import {
   axisGroup,
@@ -18,7 +18,6 @@ import {
   header,
   page,
   panel,
-  pill,
   pillRow,
   showcase,
   title,
@@ -70,15 +69,15 @@ export function App() {
             <span className={axisLabel}>Mode</span>
             <div className={pillRow}>
               {modes.map((option) => (
-                <button
+                <Button
                   key={option}
-                  type="button"
-                  className={pill}
+                  variant={mode === option ? 'primary' : 'secondary'}
+                  size="sm"
                   aria-pressed={mode === option}
                   onClick={() => setMode(option)}
                 >
                   {option}
-                </button>
+                </Button>
               ))}
             </div>
           </div>
@@ -87,15 +86,15 @@ export function App() {
             <span className={axisLabel}>Brand</span>
             <div className={pillRow}>
               {brands.map((option) => (
-                <button
+                <Button
                   key={option}
-                  type="button"
-                  className={pill}
+                  variant={brand === option ? 'primary' : 'secondary'}
+                  size="sm"
                   aria-pressed={brand === option}
                   onClick={() => setBrand(option)}
                 >
                   {option}
-                </button>
+                </Button>
               ))}
             </div>
           </div>
@@ -104,15 +103,15 @@ export function App() {
             <span className={axisLabel}>Density</span>
             <div className={pillRow}>
               {densities.map((option) => (
-                <button
+                <Button
                   key={option}
-                  type="button"
-                  className={pill}
+                  variant={density === option ? 'primary' : 'secondary'}
+                  size="sm"
                   aria-pressed={density === option}
                   onClick={() => setDensity(option)}
                 >
                   {option}
-                </button>
+                </Button>
               ))}
             </div>
           </div>

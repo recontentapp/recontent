@@ -190,16 +190,13 @@ Also accepts: \`ButtonHTMLAttributes\` (288 props from @types/react)`),
     language: 'sh' as const,
     code: lines(`$ recontent mcp
 
-# MCP stdio server ready (11 read-only tools)
+# MCP stdio server ready (8 read-only tools)
 
 → get_design_system_overview()
 → get_tokens({ layer: "system", theme: "dark" })
-→ list_components({ category: "Actions" })
-→ get_components({ names: ["Button"] })
+→ get_components({ names: ["Button"], compact: true })
 → get_component_types({ names: ["SelectOption"] })
-→ list_guides({ category: "Patterns" })
 → get_guides({ ids: ["toast"] })
-→ list_patterns({ components: ["Dialog"] })
 → get_patterns({ ids: ["destructive-confirm-dialog"] })
 → check_ui({ paths: ["src/App.tsx"] })
 → search_design_system({ queries: ["danger", "#ef4444"] })`),

@@ -874,6 +874,105 @@ describe('Style extraction, Tailwind arbitrary values & token matching', () => {
 
     // Local non-DS CSS variable is ignored
     expect(report.findings.find((f) => f.styleValue === '--local-custom-var')).toBeUndefined()
+
+    // Semantic role & layer ranking: `color: '#111827'` prefers `textPrimary` over `accent`,
+    // `backgroundColor: '#ffffff'` prefers `backgroundCard` over `onAccent`, and semantic `system`
+    // tokens take priority over raw `ref` exact matches without emitting a refVars auto-fix.
+    const layeredTokens: DocToken[] = [
+      {
+        layer: 'ref',
+        path: 'ref.color.primary.600',
+        name: '600',
+        type: 'color',
+        cssVar: '--ref-color-primary-600',
+        values: { default: '#52525b' },
+        usage: [{ target: 'vanilla-extract', syntax: 'refVars.color.primary[600]' }],
+      },
+      {
+        layer: 'system',
+        path: 'system.colors.accent',
+        name: 'accent',
+        type: 'color',
+        cssVar: '--system-colors-accent',
+        values: { default: '#18181b' },
+        usage: [{ target: 'vanilla-extract', syntax: 'systemVars.colors.accent' }],
+      },
+      {
+        layer: 'system',
+        path: 'system.colors.textPrimary',
+        name: 'textPrimary',
+        type: 'color',
+        cssVar: '--system-colors-textPrimary',
+        values: { default: '#09090b' },
+        usage: [{ target: 'vanilla-extract', syntax: 'systemVars.colors.textPrimary' }],
+      },
+      {
+        layer: 'system',
+        path: 'system.colors.textSecondary',
+        name: 'textSecondary',
+        type: 'color',
+        cssVar: '--system-colors-textSecondary',
+        values: { default: '#71717a' },
+        usage: [{ target: 'vanilla-extract', syntax: 'systemVars.colors.textSecondary' }],
+      },
+      {
+        layer: 'system',
+        path: 'system.colors.onAccent',
+        name: 'onAccent',
+        type: 'color',
+        cssVar: '--system-colors-onAccent',
+        values: { default: '#ffffff' },
+        usage: [{ target: 'vanilla-extract', syntax: 'systemVars.colors.onAccent' }],
+      },
+      {
+        layer: 'system',
+        path: 'system.colors.backgroundCard',
+        name: 'backgroundCard',
+        type: 'color',
+        cssVar: '--system-colors-backgroundCard',
+        values: { default: '#ffffff' },
+        usage: [{ target: 'vanilla-extract', syntax: 'systemVars.colors.backgroundCard' }],
+      },
+    ]
+    const roleTree = extractCompositionTreeFromTsx({
+      files: {
+        'Card.tsx': `
+          export function Demo() {
+            return (
+              <div style={{ backgroundColor: '#ffffff', color: '#111827' }}>
+                <p style={{ color: '#52525b' }}>Muted</p>
+              </div>
+            )
+          }
+        `,
+      },
+      dsSpecifiers: ['design-system'],
+    })
+    const roleReport = evaluatePatterns({
+      tree: roleTree,
+      tokens: layeredTokens,
+      patterns: [
+        definePattern({
+          id: 'guardrails',
+          rules: [
+            {
+              id: 'token-only',
+              severity: 'warning',
+              assert: { kind: 'tokenOnlyStyles', properties: ['color', 'background'] },
+              suggestion: 'Fallback generic suggestion.',
+            },
+          ],
+        }),
+      ],
+    })
+    const bgFinding = roleReport.findings.find((f) => f.styleProperty === 'backgroundColor')
+    const primaryTextFinding = roleReport.findings.find((f) => f.styleValue === '#111827')
+    const mutedTextFinding = roleReport.findings.find((f) => f.styleValue === '#52525b')
+    expect(bgFinding?.fix?.replacement).toBe('systemVars.colors.backgroundCard')
+    expect(bgFinding?.suggestion).not.toContain('Fallback generic suggestion.')
+    expect(primaryTextFinding?.suggestion).toContain('systemVars.colors.textPrimary')
+    expect(mutedTextFinding?.suggestion).toContain('systemVars.colors.textSecondary')
+    expect(mutedTextFinding?.fix).toBeUndefined()
   })
 
   test('conditional style literals, unconditional styleProps, @font-face skipping, and nested parens in url()', () => {
@@ -1033,7 +1132,10 @@ describe('Style extraction, Tailwind arbitrary values & token matching', () => {
       'TailwindDemo.tsx': `
         export function TailwindDemo() {
           return (
-            <div className="bg-[#dc2626] p-[16px] rounded-[6px] w-[28rem] bg-blue-500 text-sm bg-[var(--system-colors-missing)] text-(--color-missing) text-body" />
+            <div
+              className="bg-[#dc2626] p-[16px] p-[13px] rounded-[6px] w-[28rem] bg-blue-500 text-sm bg-[var(--system-colors-missing)] text-(--color-missing) text-body"
+              style={{ color: '#123456', padding: '12px' }}
+            />
           )
         }
       `,
@@ -1108,6 +1210,15 @@ describe('Style extraction, Tailwind arbitrary values & token matching', () => {
       'rounded-md',
     )
     expect(twFindings.find((f) => f.styleProperty === 'p-[16px]')?.suggestion).toContain('p-4')
+    expect(twFindings.find((f) => f.styleProperty === 'p-[13px]')?.suggestion).toContain(
+      'Nearest token: p-3 (system.spacing, 12px).',
+    )
+    expect(twFindings.find((f) => f.styleProperty === 'padding')?.suggestion).toContain(
+      'Nearest token: p-3 (system.spacing, 12px).',
+    )
+    expect(twFindings.find((f) => f.styleProperty === 'color')?.suggestion).toContain(
+      'Use a design system color token',
+    )
     expect(twFindings.some((f) => f.styleProperty === 'w-[28rem]')).toBe(false)
     expect(
       twFindings.some((f) => f.ruleId === 'valid-tokens' && f.styleValue === 'bg-blue-500'),
@@ -1130,5 +1241,168 @@ describe('Style extraction, Tailwind arbitrary values & token matching', () => {
     // CSS: composite sub-var & @theme var valid; unknown @theme var flagged
     const cssFindings = report.findings.filter((f) => f.file === 'app.css')
     expect(cssFindings.map((f) => f.styleValue)).toEqual(['--color-missing'])
+  })
+
+  test('validTokens validates Vanilla Extract member refs and ranks Tailwind scale suggestions by proximity', () => {
+    const veAndTwTokens: DocToken[] = [
+      {
+        layer: 'system',
+        path: 'system.colors.accent',
+        name: 'accent',
+        type: 'color',
+        cssVar: '--system-colors-accent',
+        values: { default: '#0369a1' },
+        usage: [{ target: 'vanilla-extract', syntax: 'systemVars.colors.accent' }],
+      },
+      {
+        layer: 'system',
+        path: 'system.colors.legacyAccent',
+        name: 'legacyAccent',
+        type: 'color',
+        cssVar: '--system-colors-legacy-accent',
+        values: { default: '#0ea5e9' },
+        deprecated: 'Use system.colors.accent instead.',
+        usage: [{ target: 'vanilla-extract', syntax: 'systemVars.colors.legacyAccent' }],
+      },
+      {
+        layer: 'system',
+        path: 'system.spacing.16',
+        name: '16',
+        type: 'dimension',
+        cssVar: '--system-spacing-16',
+        values: { default: '16px' },
+        usage: [{ target: 'vanilla-extract', syntax: 'systemVars.spacing[16]' }],
+      },
+      {
+        layer: 'system',
+        path: 'system.textScale.body',
+        name: 'body',
+        type: 'typography',
+        cssVar: '--system-text-scale-body',
+        values: { default: 'fontSize: 14px' },
+        usage: [{ target: 'vanilla-extract', syntax: '...systemVars.textScale.body' }],
+      },
+      {
+        layer: 'system',
+        path: 'system.textScale.heading-page',
+        name: 'heading-page',
+        type: 'typography',
+        cssVar: '--system-text-scale-heading-page',
+        values: { default: 'fontSize: 22px' },
+        deprecated: 'Use system.textScale.body instead.',
+        usage: [{ target: 'vanilla-extract', syntax: '...systemVars.textScale["heading-page"]' }],
+      },
+      {
+        layer: 'system',
+        path: 'system.transitionScale.fast',
+        name: 'fast',
+        type: 'transition',
+        cssVar: '--system-transition-scale-fast',
+        values: { default: '100ms ease' },
+        usage: [{ target: 'vanilla-extract', syntax: '...systemVars.transitionScale.fast' }],
+      },
+      {
+        layer: 'system',
+        path: 'system.shadow.xs',
+        name: 'xs',
+        type: 'shadow',
+        cssVar: '--system-shadow-xs',
+        values: { default: '0 1px 2px #000' },
+        usage: [{ target: 'tailwind', syntax: 'shadow-xs' }],
+      },
+      {
+        layer: 'system',
+        path: 'system.shadow.md',
+        name: 'md',
+        type: 'shadow',
+        cssVar: '--system-shadow-md',
+        values: { default: '0 4px 12px #000' },
+        usage: [{ target: 'tailwind', syntax: 'shadow-md' }],
+      },
+      {
+        layer: 'system',
+        path: 'system.shadow.lg',
+        name: 'lg',
+        type: 'shadow',
+        cssVar: '--system-shadow-lg',
+        values: { default: '0 16px 32px #000' },
+        usage: [{ target: 'tailwind', syntax: 'shadow-lg' }],
+      },
+    ]
+
+    const { tree } = extractCompositionFromFiles({
+      files: {
+        'Card.css.ts': `
+          import { style } from '@vanilla-extract/css'
+          import { systemVars as sv, vars } from '../generated/tokens.css'
+          export const ok = style({
+            ...sv.transitionScale.fast,
+            color: sv.colors.accent,
+            padding: vars.system.spacing[16],
+            fontSize: sv.textScale.body.fontSize,
+          })
+          export const bad = style({
+            ...sv.textScale['heading-page'],
+            color: sv.colors.legacyAccent,
+            backgroundColor: sv.colors.missingRole,
+            padding: sv.colors.accent,
+            transition: sv.transitionScale.fast,
+          })
+        `,
+        'ShadowDemo.tsx': `
+          export function ShadowDemo() {
+            return <div className="shadow-xl shadow-lg" />
+          }
+        `,
+      },
+    })
+
+    const report = evaluatePatterns({
+      tree,
+      tokens: veAndTwTokens,
+      notes: ['Tailwind default scales are reset for: shadow.'],
+      patterns: [
+        definePattern({
+          id: 'guardrails',
+          rules: [
+            {
+              id: 'valid-tokens',
+              severity: 'error',
+              assert: { kind: 'validTokens', checkDeprecated: true },
+            },
+          ],
+        }),
+      ],
+    })
+
+    const veFindings = report.findings.filter((f) => f.file === 'Card.css.ts')
+    expect(
+      veFindings.find((f) => f.styleValue === 'systemVars.colors.legacyAccent')?.fix?.replacement,
+    ).toBe('systemVars.colors.accent')
+    expect(
+      veFindings.find((f) => f.styleValue === 'systemVars.textScale["heading-page"]')?.message,
+    ).toContain('Deprecated')
+    expect(veFindings.some((f) => f.styleValue === 'systemVars.colors.missingRole')).toBe(true)
+    expect(
+      veFindings.find((f) => f.severity === 'warning' && f.styleProperty === 'padding')?.message,
+    ).toContain('color token used on non-color property "padding"')
+    expect(veFindings.some((f) => f.styleValue === 'vars.system.spacing[16]')).toBe(false)
+    expect(veFindings.some((f) => f.styleValue === 'systemVars.textScale.body.fontSize')).toBe(
+      false,
+    )
+    const compositePropFinding = veFindings.find(
+      (f) => f.styleValue === 'systemVars.transitionScale.fast' && f.styleProperty === 'transition',
+    )
+    expect(compositePropFinding?.message).toContain('Composite transition token')
+    expect(compositePropFinding?.suggestion).toContain('...systemVars.transitionScale.fast')
+    expect(
+      veFindings.filter((f) => f.styleValue === 'systemVars.transitionScale.fast'),
+    ).toHaveLength(1)
+
+    // Scale proximity: shadow-xl suggests shadow-lg first (not shadow-xs by edit distance)
+    const shadowFinding = report.findings.find(
+      (f) => f.file === 'ShadowDemo.tsx' && f.styleValue === 'shadow-xl',
+    )
+    expect(shadowFinding?.suggestion).toBe('Replace with shadow-lg.')
   })
 })

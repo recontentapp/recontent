@@ -337,14 +337,16 @@ const DEFERRED_POLY_WRAPPERS = new Set([
 /**
  * Finds deferred polymorphic library props (e.g. `Omit<ComponentPropsWithoutRef<T>, ...>`)
  * that `checker.getPropertiesOfType()` cannot materialize while `T` is an unresolved generic.
+ * Preserves keys explicitly omitted via `Omit<..., K>` (excluding keys re-declared in `ownPropNames`).
  */
 export function deferredLibraryInherits(
   analysis: Analysis,
   propsTypes: Iterable<TS.Type>,
+  ownPropNames?: ReadonlySet<string>,
 ): InheritedProps[] {
   const { checker } = analysis
-  const found = new Map<string, InheritedProps>()
-  const seen = new Set<unknown>()
+  const found = new Map<string, { package?: string; omitted?: Set<string> }>()
+  const visiting = new Set<unknown>()
 
   function isLibrary(symbol: TS.Symbol): boolean {
     return (
@@ -353,25 +355,95 @@ export function deferredLibraryInherits(
     )
   }
 
-  function fromDeclarations(symbol: TS.Symbol): void {
+  function omittedKeysFromType(type: TS.Type): string[] {
+    const keys: string[] = []
+
+    for (const value of literalValues(checker, type, analysis.literalValuesCache) ?? []) {
+      if (typeof value === 'string') {
+        keys.push(value)
+      }
+    }
+
+    return keys
+  }
+
+  function mergeOmitted(base: ReadonlySet<string>, extra: readonly string[]): ReadonlySet<string> {
+    if (extra.length === 0) {
+      return base
+    }
+
+    const next = new Set(base)
+
+    for (const key of extra) {
+      next.add(key)
+    }
+
+    return next
+  }
+
+  function recordFound(
+    rendered: string,
+    pkg: string | undefined,
+    omitted: ReadonlySet<string>,
+  ): void {
+    const effective = new Set<string>()
+
+    for (const key of omitted) {
+      if (!ownPropNames?.has(key)) {
+        effective.add(key)
+      }
+    }
+
+    const existing = found.get(rendered)
+
+    if (!existing) {
+      found.set(rendered, {
+        ...(pkg ? { package: pkg } : {}),
+        ...(effective.size > 0 ? { omitted: effective } : {}),
+      })
+
+      return
+    }
+
+    // If the same deferred type appears in multiple branches, only keys omitted by every branch stay omitted.
+    if (existing.omitted) {
+      for (const key of existing.omitted) {
+        if (!effective.has(key)) {
+          existing.omitted.delete(key)
+        }
+      }
+
+      if (existing.omitted.size === 0) {
+        delete existing.omitted
+      }
+    }
+  }
+
+  function fromDeclarations(symbol: TS.Symbol, omitted: ReadonlySet<string>): void {
     for (const declaration of symbol.declarations ?? []) {
       if (ts.isTypeAliasDeclaration(declaration)) {
-        fromNode(declaration.type)
+        fromNode(declaration.type, omitted)
       } else if (ts.isInterfaceDeclaration(declaration) || ts.isClassLike(declaration)) {
         for (const clause of declaration.heritageClauses ?? []) {
-          clause.types.forEach(fromNode)
+          for (const expr of clause.types) {
+            fromNode(expr, omitted)
+          }
         }
       }
     }
   }
 
-  function fromNode(node: TS.Node): void {
+  function fromNode(node: TS.Node, omitted: ReadonlySet<string>): void {
     if (ts.isParenthesizedTypeNode(node)) {
-      return fromNode(node.type)
+      return fromNode(node.type, omitted)
     }
 
     if (ts.isIntersectionTypeNode(node) || ts.isUnionTypeNode(node)) {
-      return node.types.forEach(fromNode)
+      for (const member of node.types) {
+        fromNode(member, omitted)
+      }
+
+      return
     }
 
     if (!ts.isTypeReferenceNode(node) && !ts.isExpressionWithTypeArguments(node)) {
@@ -398,51 +470,79 @@ export function deferredLibraryInherits(
           const declFile = symbol.declarations?.[0]?.getSourceFile().fileName
           const pkg = declFile ? packageOf(declFile) : undefined
 
-          if (!found.has(rendered)) {
-            found.set(rendered, {
-              name: rendered,
-              ...(pkg ? { package: pkg } : {}),
-              props: [],
-            })
-          }
+          recordFound(rendered, pkg, omitted)
 
           return
         }
       }
 
-      if (TRANSPARENT.has(symbol.name) && args[0]) {
-        fromNode(args[0])
+      if (symbol.name === 'Omit' && args[0]) {
+        const nextOmitted = args[1]
+          ? mergeOmitted(omitted, omittedKeysFromType(checker.getTypeFromTypeNode(args[1])))
+          : omitted
+        fromNode(args[0], nextOmitted)
+
+        return
       }
-    } else if (!seen.has(symbol)) {
-      seen.add(symbol)
-      fromDeclarations(symbol)
+
+      if (TRANSPARENT.has(symbol.name) && args[0]) {
+        fromNode(args[0], omitted)
+      }
+    } else if (!visiting.has(symbol)) {
+      visiting.add(symbol)
+      fromDeclarations(symbol, omitted)
+      visiting.delete(symbol)
     }
   }
 
-  function fromType(type: TS.Type): void {
-    if (seen.has(type)) {
+  function fromType(type: TS.Type, omitted: ReadonlySet<string>): void {
+    if (visiting.has(type)) {
       return
     }
 
-    seen.add(type)
+    visiting.add(type)
     const alias = type.aliasSymbol
 
     if (alias) {
       if (!isLibrary(alias)) {
-        fromDeclarations(alias)
+        fromDeclarations(alias, omitted)
+      } else if (alias.name === 'Omit' && type.aliasTypeArguments?.[0]) {
+        const nextOmitted = type.aliasTypeArguments[1]
+          ? mergeOmitted(omitted, omittedKeysFromType(type.aliasTypeArguments[1]))
+          : omitted
+        fromType(type.aliasTypeArguments[0], nextOmitted)
       } else if (TRANSPARENT.has(alias.name) && type.aliasTypeArguments?.[0]) {
-        fromType(type.aliasTypeArguments[0])
+        fromType(type.aliasTypeArguments[0], omitted)
       }
     } else if (type.isUnionOrIntersection()) {
-      type.types.forEach(fromType)
+      for (const member of type.types) {
+        fromType(member, omitted)
+      }
     } else if (type.symbol && !isLibrary(type.symbol)) {
-      fromDeclarations(type.symbol)
+      fromDeclarations(type.symbol, omitted)
     }
+
+    visiting.delete(type)
   }
+
+  const emptyOmitted: ReadonlySet<string> = new Set()
 
   for (const type of propsTypes) {
-    fromType(type)
+    fromType(type, emptyOmitted)
   }
 
-  return [...found.values()].toSorted(compareOrigins)
+  return [...found.entries()]
+    .map(([name, info]): InheritedProps => {
+      const sortedOmitted = info.omitted?.size
+        ? [...info.omitted].toSorted((a, b) => a.localeCompare(b))
+        : undefined
+
+      return {
+        name,
+        ...(info.package ? { package: info.package } : {}),
+        props: [],
+        ...(sortedOmitted ? { omitted: sortedOmitted } : {}),
+      }
+    })
+    .toSorted(compareOrigins)
 }

@@ -35,11 +35,19 @@ class comes from a token.
 Typography utilities set the family, size, line height, letter spacing and weight at once:
 `text-heading` is all you need for a section title.
 
+Spacing uses a single base unit (`system.spacing` = `0.25rem`). Stick to even multiples (`gap-2`,
+`p-4`, `gap-6`, `py-8`) for consistent rhythm across layouts.
+
 ## Composing themes
 
 Two independent axes compose in order: `mode` first, then `brand`. Mode only remaps neutrals
 (surfaces, text, borders); brand only remaps `primary` and `ring`. Any combination works, and the
 contrast plugin fails the build if one of them drops below WCAG AA.
+
+Apply theme classes (`.mode-dark`, `.brand-teal`, `.brand-rose`) on `<html>` (`document.documentElement`)
+rather than an inner wrapper `<div>`. Overlays (`Dialog`, `AlertDialog`, `Select`, `Tooltip`,
+`Toaster`) portal to `document.body`, so classes scoped only to an inner container will not style
+portaled overlays.
 
 Each theme also gets a Tailwind variant, for the rare style that must differ beyond token values:
 

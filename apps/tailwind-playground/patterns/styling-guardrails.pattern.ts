@@ -40,7 +40,7 @@ export const stylingGuardrails = definePattern({
         kind: 'validTokens',
         checkDeprecated: true,
       },
-      message: 'Use valid, non-deprecated design system CSS custom properties.',
+      message: 'Use valid, non-deprecated design system tokens and Tailwind utilities.',
     },
   ],
 })
