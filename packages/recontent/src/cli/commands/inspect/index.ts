@@ -390,7 +390,7 @@ function executeInspectInternal(
           {
             message:
               sourceKind === 'config'
-                ? `${source} has no \`patterns\` configured. Add \`patterns: [myPattern]\` to defineConfig() to inspect patterns.`
+                ? `${source} has no \`patterns\` configured. Add \`patterns: { patterns: [myPattern] }\` to defineConfig() to inspect patterns.`
                 : `${source} has no patterns in its snapshot. Its maintainers need \`patterns\` in their config for the \`inspect()\` plugin to include them.`,
           },
         ],

@@ -642,7 +642,10 @@ test('defineTheme supports partial scale overrides and theme composition via ext
 
 test('defineConfig validates patterns config shapes and string-array fields consistently', () => {
   expect(() => defineConfig({ patterns: 'patterns' as never })).toThrow(
-    /defineConfig's `patterns` must be an array of PatternSpec objects/,
+    /defineConfig's `patterns` must be an object/,
+  )
+  expect(() => defineConfig({ patterns: [] as never })).toThrow(
+    /defineConfig's `patterns` must be an object/,
   )
   expect(() => defineConfig({ patterns: { patterns: 'bad' as never } })).toThrow(
     /defineConfig's `patterns\.patterns` must be an array of PatternSpec objects/,
@@ -665,7 +668,7 @@ test('defineConfig validates patterns config shapes and string-array fields cons
   expect(() => defineConfig({ patterns: { patterns: [], ignorePatterns: '  ' } })).toThrow(
     /defineConfig's `patterns\.ignorePatterns` must be a non-empty string/,
   )
-  expect(defineConfig({ patterns: [] }).patterns).toEqual({ patterns: [] })
+  expect(defineConfig({ patterns: { patterns: [] } }).patterns).toEqual({ patterns: [] })
   expect(
     defineConfig({
       patterns: {

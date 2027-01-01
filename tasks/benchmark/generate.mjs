@@ -356,7 +356,7 @@ Reference tokens define raw palettes. System tokens map them to semantic roles a
   // Composition patterns
   writeFile(
     path.join(dir, 'patterns/composition.pattern.ts'),
-    `import { definePattern } from 'recontent'
+    `import { definePattern } from 'recontent/patterns'
 
 export const overlayPattern = definePattern({
   id: 'overlay-composition',
@@ -539,7 +539,6 @@ ${compactDims.join('\n')}
     `import {
   defineComponentTokens,
   defineConfig,
-  definePatterns,
   defineReferenceTokens,
   defineSystemTokens,
   defineTheme,
@@ -704,11 +703,11 @@ export default defineConfig({
   },
   introspection: { entry: 'src/components/index.ts', importPath: '@/components' },
   guides: 'guides',
-  patterns: definePatterns({
+  patterns: {
     patterns: [overlayPattern, stylingPattern],
     unwrapComponents: ['Tooltip'],
     boundaryComponents: ['Dialog'],
-  }),
+  },
   plugins: [
     contrast({
       rules: [

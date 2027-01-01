@@ -15,7 +15,7 @@ const INPUT_BAYS = [
     file: 'recontent.config.ts',
     code: lines(`import { defineConfig, defineReferenceTokens, defineSystemTokens, tokens } from "recontent";
 import { contrast, css, designMd, docs, inspect, tailwind } from "recontent/plugins";
-import { patterns } from "./patterns";
+import { uiGuardrails } from "./patterns";
 
 const ref = defineReferenceTokens({
   color: { blue: tokens.generateColorScale({ base: "#2563eb" }) },
@@ -33,7 +33,7 @@ export default defineConfig({
   tokens: { ref, system },
   introspection: { entry: "src/components/index.ts", importPath: "@acme/ds" },
   guides: "docs/guides",
-  patterns,
+  patterns: { patterns: [uiGuardrails] },
   plugins: [
     css({ outDir: "src/styles" }),
     tailwind({ outDir: "src/styles", theme: { color: system.color } }),
@@ -49,31 +49,27 @@ export default defineConfig({
     kind: 'ts' as const,
     language: 'ts' as const,
     file: 'patterns.ts',
-    code: lines(`import { createPatternHelpers } from "recontent";
+    code: lines(`import { createPatternHelpers } from "recontent/patterns";
 import type * as DS from "./src/components";
 
-const { definePattern, definePatterns } = createPatternHelpers<typeof DS>();
+const { definePattern } = createPatternHelpers<typeof DS>();
 
-export const patterns = definePatterns({
-  patterns: [
-    definePattern({
-      id: "ui-guardrails",
-      description: "Enforce design system controls and tokens across UI files.",
-      rules: [
-        {
-          id: "no-raw-button",
-          severity: "warning",
-          assert: { kind: "noRawHtml", tags: { button: "Button" } },
-          message: "Use <Button> instead of raw <button> elements.",
-        },
-        {
-          id: "token-only-styles",
-          severity: "error",
-          assert: { kind: "tokenOnlyStyles", properties: ["color", "background"] },
-          message: "Use design system tokens instead of hardcoded colors.",
-        },
-      ],
-    }),
+export const uiGuardrails = definePattern({
+  id: "ui-guardrails",
+  description: "Enforce design system controls and tokens across UI files.",
+  rules: [
+    {
+      id: "no-raw-button",
+      severity: "warning",
+      assert: { kind: "noRawHtml", tags: { button: "Button" } },
+      message: "Use <Button> instead of raw <button> elements.",
+    },
+    {
+      id: "token-only-styles",
+      severity: "error",
+      assert: { kind: "tokenOnlyStyles", properties: ["color", "background"] },
+      message: "Use design system tokens instead of hardcoded colors.",
+    },
   ],
 });`),
   },

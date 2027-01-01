@@ -1,36 +1,18 @@
 import { describe, expect, test } from '@jest/globals'
 
 import {
-  createPatternHelpers,
   definePattern,
   evaluatePatterns,
   sortFindings,
   validatePatternsAgainstComponents,
   type CompositionNode,
+  type PatternsConfigInput,
   type PatternSpec,
 } from '../../index.js'
 import { extractCompositionFromFiles } from '../../node.js'
 import { extractCompositionTreeFromTsx } from '../extract/extract-node.js'
 import { validatePatternSpec } from '../spec/validate.js'
 import { compileRulesIndex } from './rule-index.js'
-
-// Fake DS module type for strongly-typed authoring tests (zero @types/react dependency)
-type FakeDS = {
-  Button: (props: {
-    variant?: 'primary' | 'secondary' | 'ghost' | 'destructive'
-    size?: 'sm' | 'md'
-  }) => unknown
-  Box: (props: { gap?: number }) => unknown
-  Stack: (props: { direction?: 'row' | 'column' }) => unknown
-  Dialog: ((props: { open?: boolean }) => unknown) & {
-    Header: (props: { title?: string }) => unknown
-    Body: (props: Record<string, unknown>) => unknown
-    Footer: (props: { align?: 'left' | 'right' }) => unknown
-    displayName: string
-  }
-  CardFooter: (props: { sticky?: boolean }) => unknown
-  Popover: (props: { open?: boolean }) => unknown
-}
 
 describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
   const fullPatterns: PatternSpec[] = [
@@ -879,15 +861,13 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
   })
 
   test('field-test feedback: requiresChild semantic default, requiresDescendant + includeNestedScopes, multi-prop propConstraints, optional noRawHtml.useInstead, no Studio selector, and fast affectedSeeds extraction', () => {
-    const { definePatterns } = createPatternHelpers<FakeDS>()
-
-    // 2.4: readonly arrays and ignorePatterns compile cleanly
+    // 2.4: readonly arrays and ignorePatterns compile cleanly on PatternsConfigInput
     const readonlyGlobs = ['legacy/**'] as const
-    const readonlyCfg = definePatterns({
+    const readonlyCfg: PatternsConfigInput = {
       patterns: [],
       ignorePatterns: readonlyGlobs,
       transparentComponents: ['Box', 'Stack'] as const,
-    })
+    }
     expect(readonlyCfg).toBeDefined()
 
     // 2.1: requiresChild defaults to semantic; requiresDescendant checks deep descendants & respects includeNestedScopes

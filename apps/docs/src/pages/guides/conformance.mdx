@@ -18,7 +18,7 @@ recontent check --from @acme/ds       # check against a published design system 
 ```
 
 ```text
-warning[raw-html-guardrails/no-raw-html-controls]: Use design system components instead of raw <button> elements.
+warning[raw-html/raw-html]: Use design system components instead of raw <button> elements.
   --> src/App.tsx:73:17
     |
  73 |                 <button
@@ -80,7 +80,7 @@ Baseline keys hash the rule, file path, and structural context rather than line 
 Place an inline comment directive directly above or on the line of an intentional exception:
 
 ```tsx
-// recontent-ignore-next-line raw-html-guardrails/no-raw-html-controls -- native submit button for FormData
+// recontent-ignore-next-line raw-html/raw-html -- native submit button for FormData
 <button type="submit">Save</button>
 ```
 

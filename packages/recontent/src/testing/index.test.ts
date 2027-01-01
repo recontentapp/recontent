@@ -1,20 +1,19 @@
 import { describe, expect, test } from '@jest/globals'
 
+import { defineConfig, defineReferenceTokens, defineSystemTokens, tokens } from '../index.js'
 import {
   createPatternHelpers,
-  defineConfig,
   definePattern,
-  definePatterns,
-  defineReferenceTokens,
-  defineSystemTokens,
-  rawHtmlGuardrails,
-  tokenGuardrails,
-  tokens,
-} from '../index.js'
+  forbidComponents,
+  noNesting,
+  rawHtml,
+  requireAncestor,
+  token,
+} from '../patterns/index.js'
 import { checkSnippet } from './index.js'
 
 describe('starter pattern presets & checkSnippet', () => {
-  test('tokenGuardrails checks hardcoded styles and unknown/deprecated CSS vars against a full config', () => {
+  test('token checks hardcoded styles and unknown/deprecated CSS vars against a full config', () => {
     const ref = defineReferenceTokens({
       color: {
         brand: tokens.color('#2563eb'),
@@ -27,11 +26,15 @@ describe('starter pattern presets & checkSnippet', () => {
         legacy: ref.color.old.deprecate('Use system.color.primary.'),
       },
     })
+    const tokenPattern = token()
+    expect(tokenPattern.id).toBe('token')
+    expect(() => token({ inlineStyles: false, validTokens: false })).toThrow(/token\(\):/)
+
     const config = defineConfig({
       tokens: { ref, system },
-      patterns: definePatterns({
-        patterns: [tokenGuardrails()],
-      }),
+      patterns: {
+        patterns: [tokenPattern],
+      },
     })
 
     const result = checkSnippet({
@@ -49,21 +52,23 @@ describe('starter pattern presets & checkSnippet', () => {
     const ruleIds = result.findings.map((f) => f.ruleId)
     expect(ruleIds).toContain('token-only-styles')
     expect(ruleIds).toContain('valid-tokens')
+    expect(result.findings.every((f) => f.patternId === 'token')).toBe(true)
     expect(result.findings.some((f) => f.message.includes('--system-color-legacy'))).toBe(true)
     expect(result.findings.some((f) => f.message.includes('--system-color-primry'))).toBe(true)
   })
 
-  test('rawHtmlGuardrails (untyped and typed via createPatternHelpers) flags raw HTML tags with replacements', () => {
+  test('rawHtml (untyped and typed via createPatternHelpers) flags raw HTML tags with replacements', () => {
     const ds = {
       Button: (_props: { variant?: 'primary' | 'secondary' }) => null,
       Input: (_props: { name?: string }) => null,
     }
-    const { rawHtmlGuardrails: typedRawHtml } = createPatternHelpers<typeof ds>()
+    const { rawHtml: typedRawHtml } = createPatternHelpers<typeof ds>()
 
     const pattern = typedRawHtml({
       tags: { button: 'Button', input: 'Input' },
       severity: 'error',
     })
+    expect(pattern.id).toBe('raw-html')
 
     const res = checkSnippet({
       patterns: [pattern],
@@ -81,7 +86,9 @@ export function Form() {
 
     expect(res.findings).toHaveLength(2)
     expect(res.findings.map((f) => f.fix?.replacement)).toEqual(['Input', 'Button'])
-    expect(rawHtmlGuardrails({ tags: ['dialog'], useInstead: 'Dialog' }).rules[0].assert).toEqual({
+    const untyped = rawHtml({ tags: ['dialog'], useInstead: 'Dialog' })
+    expect(untyped.id).toBe('raw-html')
+    expect(untyped.rules[0].assert).toEqual({
       kind: 'noRawHtml',
       tags: ['dialog'],
       useInstead: 'Dialog',
@@ -144,7 +151,7 @@ export function Outer() {
     const configWithEntry = defineConfig({
       tokens: { ref: defineReferenceTokens({}) },
       introspection: { entry: 'ds.ts', importPath: '@acme/ui' },
-      patterns: definePatterns({ patterns: [noNestedDialog] }),
+      patterns: { patterns: [noNestedDialog] },
     })
     const viaEntry = checkSnippet({
       config: configWithEntry,
@@ -155,5 +162,109 @@ export function Outer() {
     })
     expect(viaEntry.findings).toHaveLength(1)
     expect(viaEntry.findings[0].patternId).toBe('no-nested-dialog')
+  })
+
+  test('noNesting, forbidComponents, and requireAncestor work end-to-end with checkSnippet (standalone and typed)', () => {
+    const ds = {
+      Button: (_props: { children?: unknown }) => null,
+      LegacyButton: (_props: { children?: unknown }) => null,
+      Card: (_props: { children?: unknown }) => null,
+      Popover: (_props: { children?: unknown }) => null,
+      Dialog: Object.assign((_props: { children?: unknown }) => null, {
+        Close: (_props: { children?: unknown }) => null,
+      }),
+      AlertDialog: (_props: { children?: unknown }) => null,
+      Toolbar: Object.assign((_props: { children?: unknown }) => null, {
+        Group: (_props: { children?: unknown }) => null,
+        Button: (_props: { children?: unknown }) => null,
+      }),
+    }
+    const helpers = createPatternHelpers<typeof ds>()
+
+    // noNesting: single, group, and stopAt boundary
+    const nestingPattern = helpers.noNesting({
+      components: [
+        'Button',
+        ['Dialog', 'AlertDialog'],
+        { component: 'Card', stopAt: 'Popover', severity: 'warning' },
+      ],
+    })
+    const nestingStandalone = noNesting({ id: 'no-nested-tooltip', components: ['Tooltip'] })
+    const nestingRes = checkSnippet({
+      patterns: [nestingPattern, nestingStandalone],
+      code: `
+export function Demo() {
+  return (
+    <>
+      <Button><Button /></Button>
+      <Dialog><AlertDialog /></Dialog>
+      <Card><Popover><Card /></Popover></Card>
+      <Tooltip><Tooltip /></Tooltip>
+    </>
+  )
+}
+`,
+    })
+    expect(nestingRes.findings.map((f) => f.ruleId)).toEqual([
+      'no-nested-button',
+      'no-nested-dialog-alert-dialog',
+      'no-nested-tooltip',
+    ])
+
+    // forbidComponents: map + replaceComponent fix metadata (standalone and typed)
+    const forbidTyped = helpers.forbidComponents({
+      components: { LegacyButton: { useInstead: 'Button', severity: 'error' } },
+    })
+    const forbidStandalone = forbidComponents({
+      id: 'forbid-extra',
+      components: { OldLoader: 'Spinner' },
+    })
+    const forbidRes = checkSnippet({
+      patterns: [forbidTyped, forbidStandalone],
+      code: `export const App = () => <><LegacyButton /><OldLoader /></>`,
+    })
+    expect(forbidRes.findings).toHaveLength(2)
+    expect(forbidRes.findings[0].fix).toMatchObject({
+      kind: 'replaceComponent',
+      replacement: 'Button',
+    })
+    expect(forbidRes.findings[1].fix).toMatchObject({
+      kind: 'replaceComponent',
+      replacement: 'Spinner',
+    })
+
+    // requireAncestor: ancestor mode + parent mode (`depth: 'immediate'` / `'semantic'`)
+    const ancestorPattern = helpers.requireAncestor({
+      rules: {
+        'Dialog.Close': ['Dialog', 'AlertDialog'],
+        'Toolbar.Button': { ancestor: 'Toolbar.Group', depth: 'immediate' },
+      },
+    })
+    const semanticPattern = requireAncestor({
+      id: 'require-semantic-parent',
+      rules: {
+        'List.Item': { ancestor: 'List', depth: 'semantic' },
+      },
+    })
+    const ancestorRes = checkSnippet({
+      patterns: [ancestorPattern, semanticPattern],
+      code: `
+export function App() {
+  return (
+    <>
+      <Dialog.Close />
+      <Dialog><Dialog.Close /></Dialog>
+      <Toolbar.Group><div><Toolbar.Button /></div></Toolbar.Group>
+      <Toolbar.Group><Toolbar.Button /></Toolbar.Group>
+      <List><div><List.Item /></div></List>
+    </>
+  )
+}
+`,
+    })
+    expect(ancestorRes.findings.map((f) => f.ruleId)).toEqual([
+      'dialog-close-requires-ancestor',
+      'toolbar-button-requires-parent',
+    ])
   })
 })

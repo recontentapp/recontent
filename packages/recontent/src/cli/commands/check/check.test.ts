@@ -126,12 +126,13 @@ describe('recontent check & inspect patterns CLI', () => {
     // 5. check with -c recontent.config.ts resolves relative DS barrel imports (`introspection.entry`)
     fs.writeFileSync(
       path.join(dir, 'recontent.config.ts'),
-      `import { defineConfig, definePattern, definePatterns, defineReferenceTokens, tokens } from 'recontent'
+      `import { defineConfig, defineReferenceTokens, tokens } from 'recontent'
+import { definePattern } from 'recontent/patterns'
 const ref = defineReferenceTokens({ color: { primary: tokens.color('#111111') } })
 export default defineConfig({
   introspection: { entry: 'src/components.ts', importPath: { root: 'src' } },
   tokens: { ref },
-  patterns: definePatterns({
+  patterns: {
     patterns: [
       definePattern({
         id: 'dialog-guardrails',
@@ -150,7 +151,7 @@ export default defineConfig({
         ],
       }),
     ],
-  }),
+  },
   plugins: [],
 })
 `,
@@ -760,7 +761,8 @@ export default defineConfig({
 
     fs.writeFileSync(
       path.join(projDir, 'recontent.config.ts'),
-      `import { defineConfig, definePattern } from 'recontent'
+      `import { defineConfig } from 'recontent'
+import { definePattern } from 'recontent/patterns'
 import { inspect } from 'recontent/plugins'
 
 export default defineConfig({
@@ -1032,7 +1034,8 @@ export default defineConfig({
     )
     fs.writeFileSync(
       path.join(i2Dir, 'recontent.config.ts'),
-      `import { defineConfig, definePattern } from 'recontent'
+      `import { defineConfig } from 'recontent'
+import { definePattern } from 'recontent/patterns'
 
 export default defineConfig({
   introspection: { entry: './ds/index.ts', importPath: 'ds' },
@@ -1342,7 +1345,8 @@ process.on('exit', () => {
     )
     fs.writeFileSync(
       path.join(dir, 'recontent.config.ts'),
-      `import { defineConfig, definePattern } from 'recontent'
+      `import { defineConfig } from 'recontent'
+import { definePattern } from 'recontent/patterns'
 export default defineConfig({
   introspection: { entry: 'ui/index.ts', importPath: 'ui' },
   patterns: {
@@ -1511,7 +1515,8 @@ export const X = () => <Button><Button /></Button>
     fs.writeFileSync(path.join(fastExitDir, 'src/App.tsx'), `export const App = () => <div />\n`)
     fs.writeFileSync(
       path.join(fastExitDir, 'recontent.config.ts'),
-      `import { defineConfig, definePattern } from 'recontent'
+      `import { defineConfig } from 'recontent'
+import { definePattern } from 'recontent/patterns'
 export default defineConfig({
   introspection: { entry: 'ui/does-not-exist.ts', importPath: 'ui' },
   patterns: {
@@ -1611,7 +1616,8 @@ export default defineConfig({
     )
     fs.writeFileSync(
       path.join(appDir, 'recontent.config.ts'),
-      `import { defineConfig, definePattern } from 'recontent'
+      `import { defineConfig } from 'recontent'
+import { definePattern } from 'recontent/patterns'
 import { inspect } from 'recontent/plugins'
 export default defineConfig({
   introspection: { entry: 'ui/index.ts', importPath: 'ui' },
@@ -1751,12 +1757,12 @@ export default defineConfig({
       path.join(badKindDir, 'recontent.config.ts'),
       `import { defineConfig } from 'recontent'
 import iconButton from './patterns/icon-button.pattern'
-export default defineConfig({ patterns: [iconButton] })
+export default defineConfig({ patterns: { patterns: [iconButton] } })
 `,
     )
     fs.writeFileSync(
       path.join(badKindDir, 'patterns/icon-button.pattern.ts'),
-      `import { definePattern } from 'recontent'
+      `import { definePattern } from 'recontent/patterns'
 export default definePattern({
   id: 'icon-button',
   name: 'Icon Button',
@@ -1817,7 +1823,7 @@ export default defineConfig({
     )
     fs.writeFileSync(
       path.join(repoDir, 'patterns/html.pattern.ts'),
-      `import { definePattern } from 'recontent'
+      `import { definePattern } from 'recontent/patterns'
 export default definePattern({
   id: 'html-guard',
   name: 'HTML Guard',
@@ -2097,10 +2103,11 @@ export default definePattern({
     )
     fs.writeFileSync(
       path.join(dir, 'recontent.config.ts'),
-      `import { defineConfig, definePattern, definePatterns } from 'recontent'
+      `import { defineConfig } from 'recontent'
+import { definePattern } from 'recontent/patterns'
 export default defineConfig({
   introspection: { entry: 'ui/index.ts', importPath: 'ui' },
-  patterns: definePatterns({
+  patterns: {
     patterns: [
       definePattern({
         id: 'button-guard',
@@ -2123,7 +2130,7 @@ export default defineConfig({
         ],
       }),
     ],
-  }),
+  },
 })
 `,
     )
@@ -2248,12 +2255,13 @@ export default defineConfig({
     )
     fs.writeFileSync(
       path.join(appDir, 'recontent.config.ts'),
-      `import { defineConfig, definePatterns, type PatternSpec } from 'recontent'
+      `import { defineConfig } from 'recontent'
+import type { PatternSpec } from 'recontent/patterns'
 import rawHtml from './patterns/raw-html.pattern.json' with { type: 'json' }
 export default defineConfig({
-  patterns: definePatterns({
+  patterns: {
     patterns: [rawHtml as PatternSpec],
-  }),
+  },
 })
 `,
     )
@@ -2422,7 +2430,8 @@ export default defineConfig({
     fs.mkdirSync(path.join(dir, 'src'), { recursive: true })
     fs.writeFileSync(
       path.join(dir, 'recontent.config.ts'),
-      `import { defineConfig, definePattern } from 'recontent'
+      `import { defineConfig } from 'recontent'
+import { definePattern } from 'recontent/patterns'
 export default defineConfig({
   patterns: {
     patterns: [
@@ -2516,7 +2525,8 @@ export default defineConfig({
     fs.mkdirSync(path.join(dir, 'src'), { recursive: true })
     fs.writeFileSync(
       path.join(dir, 'recontent.config.ts'),
-      `import { defineConfig, definePattern } from 'recontent'
+      `import { defineConfig } from 'recontent'
+import { definePattern } from 'recontent/patterns'
 export default defineConfig({
   patterns: {
     patterns: [
@@ -2855,7 +2865,8 @@ describe('formatTextReport', () => {
     // Consumer app config extends the DS snapshot, adds a local pattern, disables no-raw-button, escalates no-nested-dialog to error
     fs.writeFileSync(
       path.join(appDir, 'recontent.config.ts'),
-      `import { defineConfig, definePattern, definePatterns } from 'recontent'
+      `import { defineConfig } from 'recontent'
+import { definePattern } from 'recontent/patterns'
 
 const drawerNoCard = definePattern({
   id: 'billing-drawer-no-card',
@@ -2867,13 +2878,13 @@ const drawerNoCard = definePattern({
 
 export default defineConfig({
   extends: '../ds/out/recontent.json',
-  patterns: definePatterns({
+  patterns: {
     patterns: [drawerNoCard],
     overrides: {
       'token-guardrails/no-raw-button': 'off',
       'no-nested-dialog': 'error',
     },
-  }),
+  },
 })
 `,
     )
@@ -3160,15 +3171,18 @@ export function Page() {
     fs.writeFileSync(
       path.join(dir, 'recontent.config.ts'),
       [
-        "import { defineConfig, definePattern } from 'recontent'",
+        "import { defineConfig } from 'recontent'",
+        "import { definePattern } from 'recontent/patterns'",
         'export default defineConfig({',
         '  introspection: {',
         "    entry: 'ui/index.ts',",
         "    importPath: 'ui',",
         '  },',
-        '  patterns: [',
-        "    definePattern({ id: 'no-raw', assert: { kind: 'noRawHtml', tags: ['button'] } }),",
-        '  ],',
+        '  patterns: {',
+        '    patterns: [',
+        "      definePattern({ id: 'no-raw', assert: { kind: 'noRawHtml', tags: ['button'] } }),",
+        '    ],',
+        '  },',
         '})',
       ].join('\n'),
     )
@@ -3272,7 +3286,7 @@ export function Page() {
     fs.writeFileSync(
       path.join(sharedDir, 'rules.ts'),
       [
-        "import { definePattern } from 'recontent'",
+        "import { definePattern } from 'recontent/patterns'",
         'export const sharedPatterns = [',
         '  definePattern({',
         "    id: 'modal-dialog',",
@@ -3304,7 +3318,7 @@ export function Page() {
         "import { defineConfig } from 'recontent'",
         "import { sharedPatterns } from '../../packages/patterns/rules.ts'",
         'export default defineConfig({',
-        '  patterns: sharedPatterns,',
+        '  patterns: { patterns: sharedPatterns },',
         '})',
       ].join('\n'),
     )
@@ -3580,9 +3594,10 @@ export function Page() {
     fs.mkdirSync(path.join(dir, 'src'), { recursive: true })
     fs.writeFileSync(
       path.join(dir, 'recontent.config.ts'),
-      `import { defineConfig, definePattern, definePatterns } from 'recontent'
+      `import { defineConfig } from 'recontent'
+import { definePattern } from 'recontent/patterns'
 export default defineConfig({
-  patterns: definePatterns({
+  patterns: {
     maxInlinedNodes: 5,
     patterns: [
       definePattern({
@@ -3604,7 +3619,7 @@ export default defineConfig({
         ],
       }),
     ],
-  }),
+  },
 })
 `,
     )

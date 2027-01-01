@@ -82,6 +82,18 @@ export const sidebar: NonNullable<Config['sidebar']> = [
     ],
   },
   {
+    text: 'Patterns reference',
+    collapsed: true,
+    items: [
+      { text: 'Token', link: '/patterns/token' },
+      { text: 'Raw HTML', link: '/patterns/raw-html' },
+      { text: 'No nesting', link: '/patterns/no-nesting' },
+      { text: 'Forbid components', link: '/patterns/forbid-components' },
+      { text: 'Require ancestor', link: '/patterns/require-ancestor' },
+      { text: 'Writing a pattern', link: '/pattern-api' },
+    ],
+  },
+  {
     text: 'CLI reference',
     collapsed: true,
     items: [

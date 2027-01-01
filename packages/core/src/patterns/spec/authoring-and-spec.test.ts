@@ -15,15 +15,20 @@ import {
   compileGlob,
   createPatternHelpers,
   definePattern,
+  forbidComponents,
   formatAnatomySummary,
   isValidPatternSpec,
   mergeExtendedSnapshot,
+  noNesting,
+  rawHtml,
   renderDesignMdFromSnapshot,
   renderPatternMarkdown,
+  requireAncestor,
   resolvePatterns,
   searchSnapshot,
   selectComponents,
   selectPatterns,
+  token,
   toOklab,
   validatePatternSpec,
   validatePatternsAgainstComponents,
@@ -75,7 +80,7 @@ afterAll(() => {
 
 describe('Pattern authoring, schema validation, selectors & docs', () => {
   test('supports flat + dotted components, prop narrowing, shorthands, and auto-derived relatedComponents', () => {
-    const { definePattern: defineTyped, definePatterns } = createPatternHelpers<FakeDS>()
+    const { definePattern: defineTyped } = createPatternHelpers<FakeDS>()
 
     const spec = defineTyped({
       id: 'destructive-confirm-dialog',
@@ -134,11 +139,6 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
       ],
     })
 
-    const cfg = definePatterns({
-      patterns: [spec],
-      transparentComponents: ['Box', 'Stack'],
-    })
-
     expect(spec.schemaVersion).toBe('1')
     expect(spec.relatedComponents).toEqual(
       expect.arrayContaining(['Dialog', 'Dialog.Header', 'Dialog.Body', 'Dialog.Footer', 'Button']),
@@ -148,7 +148,6 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
     expect(spec.anatomy?.children?.[2].children?.[0].props?.variant).toEqual({
       oneOf: ['secondary', 'ghost'],
     })
-    expect(cfg).toBeDefined()
 
     // Type-level negative checks
     defineTyped({
@@ -1146,8 +1145,7 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
       }
     }
 
-    const { definePattern: defineLarge, definePatterns: defineLargePatterns } =
-      createPatternHelpers<LargeDS>()
+    const { definePattern: defineLarge } = createPatternHelpers<LargeDS>()
     const p = defineLarge({
       id: 'large-ds-check',
       anatomy: {
@@ -1248,15 +1246,6 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
       when: 'Select',
       assert: { kind: 'forbidsDescendant', match: 'Modal.*' },
     })
-
-    // definePatterns accepts DS names, wildcards, and custom component names
-    const largeCfg = defineLargePatterns({
-      patterns: [p],
-      transparentComponents: ['DataGrid', 'Modal.*', 'FlexDiv'],
-      unwrapComponents: ['Popover', 'Popover.*', 'CustomTooltip'],
-      boundaryComponents: ['Modal.*', 'Drawer', 'CustomPortal'],
-    })
-    expect(largeCfg).toBeDefined()
   })
 
   test('supports 5-line single-rule definePattern with auto-derived defaults and string selectors', () => {
@@ -2354,5 +2343,241 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
         ],
       }),
     ).toContain('descendants.includeNestedScopes: expected boolean')
+  })
+
+  test('pre-built presets (token, rawHtml, noNesting, forbidComponents, requireAncestor): spec generation, slug deduplication, metadata passthrough, eager validation, and typed helpers', () => {
+    // 1. token() & rawHtml() metadata passthrough + eager validation
+    const tokenSpec = token({
+      whenToUse: ['All product surfaces'],
+      whenNotToUse: ['Legacy emails'],
+      tags: ['tokens', 'styles'],
+    })
+    expect(validatePatternSpec(tokenSpec)).toBeUndefined()
+    expect(tokenSpec.whenToUse).toEqual(['All product surfaces'])
+    expect(tokenSpec.whenNotToUse).toEqual(['Legacy emails'])
+    expect(tokenSpec.tags).toEqual(['tokens', 'styles'])
+
+    expect(() => rawHtml({ tags: [] })).toThrow(/at least one HTML tag/)
+    expect(() => rawHtml({ tags: {} })).toThrow(/at least one HTML tag/)
+
+    // 2. noNesting(): single, group, entry object, top-level stopAt, slug deduplication, metadata
+    const nestingSpec = noNesting({
+      components: [
+        'Button',
+        'Dialog.*',
+        'Dialog',
+        ['Dialog', 'Popover'],
+        { component: 'CardFooter', stopAt: 'Popover', severity: 'warning', id: 'custom-card' },
+      ],
+      stopAt: 'Dialog',
+      tags: ['nesting'],
+      whenToUse: ['Interactive and overlay elements'],
+    })
+    expect(validatePatternSpec(nestingSpec)).toBeUndefined()
+    expect(nestingSpec.id).toBe('no-nesting')
+    expect(nestingSpec.name).toBe('No Nesting')
+    expect(nestingSpec.status).toBe('recommended')
+    expect(nestingSpec.tags).toEqual(['nesting'])
+    expect(nestingSpec.whenToUse).toEqual(['Interactive and overlay elements'])
+    expect(nestingSpec.rules.map((r) => r.id)).toEqual([
+      'no-nested-button',
+      'no-nested-dialog',
+      'no-nested-dialog-2',
+      'no-nested-dialog-popover',
+      'custom-card',
+    ])
+    expect(nestingSpec.rules[0].severity).toBe('error')
+    expect(nestingSpec.rules[0].assert).toEqual({
+      kind: 'forbidsDescendant',
+      match: { component: 'Button' },
+      stopAt: { component: 'Dialog' },
+    })
+    expect(nestingSpec.rules[3].when).toEqual({ component: ['Dialog', 'Popover'] })
+    expect(nestingSpec.rules[4].severity).toBe('warning')
+    expect(nestingSpec.rules[4].assert).toEqual({
+      kind: 'forbidsDescendant',
+      match: { component: 'CardFooter' },
+      stopAt: { component: 'Popover' },
+    })
+
+    expect(() => noNesting({ components: [] })).toThrow(/at least one entry/)
+    expect(() => noNesting({ components: [[]] })).toThrow(/must not be empty/)
+    expect(() => noNesting({ components: [{ component: [] }] })).toThrow(/must not be empty/)
+
+    // 3. forbidComponents(): array form + map form + per-entry overrides + eager validation
+    const forbidArray = forbidComponents({
+      components: ['LegacyButton', 'OldModal'],
+      useInstead: 'Button',
+      include: 'src/**',
+    })
+    expect(validatePatternSpec(forbidArray)).toBeUndefined()
+    expect(forbidArray.id).toBe('forbid-components')
+    expect(forbidArray.rules.map((r) => r.id)).toEqual(['forbid-legacy-button', 'forbid-old-modal'])
+    expect(forbidArray.rules[0].severity).toBe('warning')
+    expect(forbidArray.rules[0].include).toEqual(['src/**'])
+    expect(forbidArray.rules[0].assert).toEqual({
+      kind: 'forbidsComponent',
+      useInstead: 'Button',
+    })
+
+    const forbidMap = forbidComponents({
+      components: {
+        LegacyButton: 'Button',
+        'Modal.Root': { useInstead: 'Dialog', severity: 'error', id: 'no-old-modal' },
+      },
+      whenNotToUse: ['Third-party wrappers'],
+    })
+    expect(validatePatternSpec(forbidMap)).toBeUndefined()
+    expect(forbidMap.whenNotToUse).toEqual(['Third-party wrappers'])
+    expect(forbidMap.rules.map((r) => r.id)).toEqual(['forbid-legacy-button', 'no-old-modal'])
+    expect(forbidMap.rules[1].severity).toBe('error')
+
+    expect(() => forbidComponents({ components: [] })).toThrow(/at least one component/)
+    expect(() => forbidComponents({ components: {} })).toThrow(/at least one component/)
+
+    // 4. requireAncestor(): ancestor mode, parent mode (depth), inProp, stopAt, eager validation
+    const ancestorSpec = requireAncestor({
+      rules: {
+        'Dialog.Header': 'Dialog',
+        'Dialog.Footer': ['Dialog', 'Popover'],
+        'Dialog.Body': { ancestor: 'Dialog', depth: 'semantic', severity: 'warning' },
+        Button: { ancestor: 'Dialog', inProp: 'footer' },
+      },
+      stopAt: 'Popover',
+      tags: ['compound'],
+    })
+    expect(validatePatternSpec(ancestorSpec)).toBeUndefined()
+    expect(ancestorSpec.id).toBe('require-ancestor')
+    expect(ancestorSpec.tags).toEqual(['compound'])
+    expect(ancestorSpec.rules.map((r) => r.id)).toEqual([
+      'dialog-header-requires-ancestor',
+      'dialog-footer-requires-ancestor',
+      'dialog-body-requires-parent',
+      'button-requires-ancestor',
+    ])
+    expect(ancestorSpec.rules[0].severity).toBe('error')
+    expect(ancestorSpec.rules[0].assert).toEqual({
+      kind: 'requiresAncestor',
+      match: { component: 'Dialog' },
+      stopAt: { component: 'Popover' },
+    })
+    expect(ancestorSpec.rules[2].severity).toBe('warning')
+    expect(ancestorSpec.rules[2].assert).toEqual({
+      kind: 'requiresParent',
+      match: { component: 'Dialog' },
+      depth: 'semantic',
+      stopAt: { component: 'Popover' },
+    })
+    expect(ancestorSpec.rules[3].assert).toEqual({
+      kind: 'requiresAncestor',
+      match: { component: 'Dialog' },
+      stopAt: { component: 'Popover' },
+      inProp: 'footer',
+    })
+
+    expect(() => requireAncestor({ rules: {} })).toThrow(/at least one entry/)
+    expect(() => requireAncestor({ rules: { 'Dialog.Header': [] } })).toThrow(/must not be empty/)
+    expect(() =>
+      requireAncestor({
+        rules: { 'Dialog.Header': { ancestor: 'Dialog', depth: 'immediate', inProp: 'header' } },
+      }),
+    ).toThrow(/cannot combine `depth` and `inProp`/)
+
+    // Custom rule IDs declared later are reserved before generating default IDs; duplicate explicit IDs still fail validation
+    const reservedNesting = noNesting({
+      components: ['Button', { component: 'Card', id: 'no-nested-button' }],
+    })
+    expect(validatePatternSpec(reservedNesting)).toBeUndefined()
+    expect(reservedNesting.rules.map((r) => r.id)).toEqual([
+      'no-nested-button-2',
+      'no-nested-button',
+    ])
+
+    const reservedForbid = forbidComponents({
+      components: {
+        LegacyButton: 'Button',
+        OldCard: { useInstead: 'Card', id: 'forbid-legacy-button' },
+      },
+    })
+    expect(validatePatternSpec(reservedForbid)).toBeUndefined()
+    expect(reservedForbid.rules.map((r) => r.id)).toEqual([
+      'forbid-legacy-button-2',
+      'forbid-legacy-button',
+    ])
+
+    const reservedAncestor = requireAncestor({
+      rules: {
+        'Dialog.Header': 'Dialog',
+        'Dialog.Footer': { ancestor: 'Dialog', id: 'dialog-header-requires-ancestor' },
+      },
+    })
+    expect(validatePatternSpec(reservedAncestor)).toBeUndefined()
+    expect(reservedAncestor.rules.map((r) => r.id)).toEqual([
+      'dialog-header-requires-ancestor-2',
+      'dialog-header-requires-ancestor',
+    ])
+
+    expect(
+      validatePatternSpec(
+        noNesting({
+          components: [
+            { component: 'Button', id: 'dup-id' },
+            { component: 'Card', id: 'dup-id' },
+          ],
+        }),
+      ),
+    ).toContain('Duplicate rule id "dup-id"')
+
+    // 5. Typed helpers from createPatternHelpers<FakeDS>()
+    const helpers = createPatternHelpers<FakeDS>()
+    expect(validatePatternSpec(helpers.rawHtml({ tags: { button: 'Button' } }))).toBeUndefined()
+    expect(
+      validatePatternSpec(
+        helpers.noNesting({
+          components: ['Button', 'Dialog.*', ['Dialog', 'Popover']],
+          stopAt: 'Popover',
+        }),
+      ),
+    ).toBeUndefined()
+    expect(
+      validatePatternSpec(
+        helpers.forbidComponents({
+          components: { CardFooter: 'Dialog.Footer', 'Dialog.*': { useInstead: 'Popover' } },
+        }),
+      ),
+    ).toBeUndefined()
+    expect(
+      validatePatternSpec(
+        helpers.requireAncestor({
+          rules: {
+            'Dialog.Header': 'Dialog',
+            'Dialog.Footer': { ancestor: ['Dialog', 'Popover'], depth: 'semantic' },
+          },
+          stopAt: 'Popover',
+        }),
+      ),
+    ).toBeUndefined()
+
+    // Compile-time negative checks on typed preset helpers
+    helpers.rawHtml({
+      // @ts-expect-error unknown DS replacement component
+      tags: { button: 'UnknownButton' },
+    })
+    helpers.noNesting({
+      // @ts-expect-error unknown DS component in noNesting
+      components: ['UnknownComponent'],
+    })
+    helpers.forbidComponents({
+      // @ts-expect-error unknown DS component key in forbidComponents
+      components: { UnknownLegacy: 'Button' },
+    })
+    helpers.forbidComponents({
+      // @ts-expect-error unknown DS replacement component in forbidComponents
+      components: { CardFooter: 'UnknownReplacement' },
+    })
+    helpers.requireAncestor({
+      // @ts-expect-error unknown DS ancestor component in requireAncestor
+      rules: { 'Dialog.Header': 'UnknownAncestor' },
+    })
   })
 })

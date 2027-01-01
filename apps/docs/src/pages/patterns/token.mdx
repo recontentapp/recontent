@@ -1,0 +1,102 @@
+---
+title: 'Token'
+description: 'Flag hardcoded style values and unknown or deprecated token references across JSX, CSS, Tailwind, vanilla-extract, and StyleX.'
+---
+
+# Token
+
+`token()` combines hardcoded style detection (`tokenOnlyStyles`) with CSS variable, StyleX, and Tailwind token validation (`validTokens`). Pass it to `patterns.patterns` in your config file to enforce token usage without writing custom rules.
+
+```ts twoslash
+import { defineConfig } from 'recontent'
+import { token } from 'recontent/patterns'
+
+export default defineConfig({
+  patterns: {
+    patterns: [
+      token({
+        inlineStyles: {
+          properties: ['color', 'background', 'spacing'],
+          severity: 'warning',
+        },
+        validTokens: {
+          checkDeprecated: true,
+          severity: 'error',
+        },
+      }),
+    ],
+  },
+})
+```
+
+## Options
+
+```ts
+token(options?: TokenPatternOptions): PatternSpec
+```
+
+| Option         | Type                                | Default         | Description                                                                      |
+| -------------- | ----------------------------------- | --------------- | -------------------------------------------------------------------------------- |
+| `inlineStyles` | `false \| TokenInlineStylesOptions` | enabled         | Configure or disable hardcoded style checks (`token/token-only-styles`).         |
+| `validTokens`  | `false \| TokenValidTokensOptions`  | enabled         | Configure or disable unknown and deprecated token checks (`token/valid-tokens`). |
+| `id`           | `string`                            | `"token"`       | Unique kebab-case pattern identifier.                                            |
+| `name`         | `string`                            | `"Tokens"`      | Display name in reports and `DESIGN.md`.                                         |
+| `category`     | `PatternCategory`                   | `"action"`      | Category for grouping in docs and `recontent inspect`.                           |
+| `status`       | `PatternStatus`                     | `"recommended"` | Lifecycle status.                                                                |
+| `description`  | `string`                            | default copy    | Summary shown in reports and `DESIGN.md`.                                        |
+| `whenToUse`    | `readonly string[]`                 | `undefined`     | Guidance on when this pattern applies.                                           |
+| `whenNotToUse` | `readonly string[]`                 | `undefined`     | Guidance on when to exempt this pattern.                                         |
+| `tags`         | `readonly string[]`                 | `undefined`     | Searchable tags for `recontent inspect`.                                         |
+| `include`      | `string \| readonly string[]`       | `undefined`     | Glob filter(s) limiting checked app files.                                       |
+| `exclude`      | `string \| readonly string[]`       | `undefined`     | Glob filter(s) excluding checked app files.                                      |
+
+At least one of `inlineStyles` or `validTokens` must stay enabled. Passing `false` to both throws an error when loading the config file.
+
+### `inlineStyles` options
+
+| Field        | Type                             | Default                                                                          | Description                                |
+| ------------ | -------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------ |
+| `properties` | `readonly InlineStyleProperty[]` | `["color", "background", "spacing", "radius", "typography", "shadow", "border"]` | Style categories checked for raw literals. |
+| `severity`   | `"info" \| "warning" \| "error"` | `"warning"`                                                                      | Severity of hardcoded style findings.      |
+| `message`    | `string`                         | default copy                                                                     | Custom diagnostic message.                 |
+| `suggestion` | `string`                         | `undefined`                                                                      | Custom remediation suggestion.             |
+
+### `validTokens` options
+
+| Field             | Type                             | Default      | Description                                                          |
+| ----------------- | -------------------------------- | ------------ | -------------------------------------------------------------------- |
+| `prefixes`        | `readonly string[]`              | inferred     | CSS variable prefixes to validate (inferred from tokens by default). |
+| `checkDeprecated` | `boolean`                        | `true`       | Flag references to deprecated tokens.                                |
+| `severity`        | `"info" \| "warning" \| "error"` | `"error"`    | Severity of invalid or deprecated token findings.                    |
+| `message`         | `string`                         | default copy | Custom diagnostic message.                                           |
+| `suggestion`      | `string`                         | `undefined`  | Custom remediation suggestion.                                       |
+
+## Generated rules and overrides
+
+`token()` produces pattern ID `"token"` with up to two rules:
+
+- `token/token-only-styles` (default `"warning"`): flags hardcoded inline styles, CSS declarations, vanilla-extract literals, and Tailwind arbitrary values.
+- `token/valid-tokens` (default `"error"`): flags unknown or deprecated CSS variables, StyleX variables, and Tailwind default utilities.
+
+Override severities per rule in `patterns.overrides`:
+
+```ts twoslash
+import { defineConfig } from 'recontent'
+
+export default defineConfig({
+  extends: '@acme/ds',
+  patterns: {
+    overrides: {
+      'token/token-only-styles': 'error',
+      'token/valid-tokens': 'warning',
+    },
+  },
+})
+```
+
+Example `recontent check` output:
+
+```text
+src/Card.css:2:3  warning  token/token-only-styles  Avoid hardcoded style values; use design system tokens instead.
+src/Card.css:3:3  error    token/valid-tokens       Unknown CSS variable "--system-color-primry". Did you mean "--system-color-primary"?
+```

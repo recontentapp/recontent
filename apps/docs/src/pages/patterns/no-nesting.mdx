@@ -1,0 +1,114 @@
+---
+title: 'No nesting'
+description: 'Prevent components from nesting inside themselves or within mutually exclusive component groups.'
+---
+
+# No nesting
+
+`noNesting()` forbids components from appearing as descendants of themselves or mutually exclusive peers. Use it to prevent invalid interactive nesting (such as `Button` inside `Button`) or stacked overlays (`Dialog` inside `AlertDialog`).
+
+```ts twoslash
+import { defineConfig } from 'recontent'
+import { noNesting } from 'recontent/patterns'
+
+export default defineConfig({
+  patterns: {
+    patterns: [
+      noNesting({
+        components: [
+          'Button',
+          'Tooltip',
+          ['Dialog', 'AlertDialog'],
+          { component: 'Card', stopAt: ['Dialog', 'Popover'], severity: 'warning' },
+        ],
+      }),
+    ],
+  },
+})
+```
+
+## Typed helper
+
+Call `createPatternHelpers<typeof DS>().noNesting()` to validate component names, dotted subcomponents, wildcards, and `stopAt` boundaries against your component barrel:
+
+```ts twoslash
+import { createPatternHelpers } from 'recontent/patterns'
+
+type DS = {
+  Button: (props: { children?: unknown }) => unknown
+  Dialog: (props: { children?: unknown }) => unknown
+  AlertDialog: (props: { children?: unknown }) => unknown
+  Popover: (props: { children?: unknown }) => unknown
+}
+
+const { noNesting } = createPatternHelpers<DS>()
+
+export const nestingPattern = noNesting({
+  components: ['Button', ['Dialog', 'AlertDialog']],
+  stopAt: 'Popover',
+})
+```
+
+## Options
+
+```ts
+noNesting(options: NoNestingPatternOptions): PatternSpec
+```
+
+| Option         | Type                             | Default         | Description                                                                     |
+| -------------- | -------------------------------- | --------------- | ------------------------------------------------------------------------------- |
+| `components`   | `readonly NoNestingEntry[]`      | required        | Non-empty list of component names, mutually exclusive groups, or entry objects. |
+| `stopAt`       | `string \| readonly string[]`    | `undefined`     | Default boundary component(s) that reset nesting scope across entries.          |
+| `severity`     | `"info" \| "warning" \| "error"` | `"error"`       | Default rule severity.                                                          |
+| `message`      | `string`                         | synthesized     | Default diagnostic message for generated rules.                                 |
+| `suggestion`   | `string`                         | `undefined`     | Default remediation suggestion for generated rules.                             |
+| `id`           | `string`                         | `"no-nesting"`  | Unique kebab-case pattern identifier.                                           |
+| `name`         | `string`                         | `"No Nesting"`  | Display name in reports and `DESIGN.md`.                                        |
+| `category`     | `PatternCategory`                | `undefined`     | Category for grouping in docs and `recontent inspect`.                          |
+| `status`       | `PatternStatus`                  | `"recommended"` | Lifecycle status.                                                               |
+| `description`  | `string`                         | default copy    | Summary shown in reports and `DESIGN.md`.                                       |
+| `whenToUse`    | `readonly string[]`              | `undefined`     | Guidance on when this pattern applies.                                          |
+| `whenNotToUse` | `readonly string[]`              | `undefined`     | Guidance on when to exempt this pattern.                                        |
+| `tags`         | `readonly string[]`              | `undefined`     | Searchable tags for `recontent inspect`.                                        |
+| `include`      | `string \| readonly string[]`    | `undefined`     | Glob filter(s) limiting checked app files.                                      |
+| `exclude`      | `string \| readonly string[]`    | `undefined`     | Glob filter(s) excluding checked app files.                                     |
+
+Passing an empty `components` array or an empty component group throws an error when loading the config file.
+
+### Entry object fields
+
+Pass an object inside `components` to override settings for one entry:
+
+| Field        | Type                             | Default                | Description                                    |
+| ------------ | -------------------------------- | ---------------------- | ---------------------------------------------- |
+| `component`  | `string \| readonly string[]`    | required               | Component name or mutually exclusive group.    |
+| `id`         | `string`                         | `no-nested-<slug>`     | Custom rule ID for this entry.                 |
+| `stopAt`     | `string \| readonly string[]`    | top-level `stopAt`     | Boundary component(s) resetting nesting scope. |
+| `severity`   | `"info" \| "warning" \| "error"` | top-level `severity`   | Rule severity for this entry.                  |
+| `message`    | `string`                         | top-level `message`    | Custom diagnostic message for this entry.      |
+| `suggestion` | `string`                         | top-level `suggestion` | Custom remediation suggestion for this entry.  |
+
+## Generated rules and overrides
+
+`noNesting()` emits one `forbidsDescendant` rule per entry with kebab-case rule ID `no-nested-<slug>` (deduplicated with `-2`, `-3`, and so on). For example, `["Dialog", "AlertDialog"]` generates `no-nesting/no-nested-dialog-alert-dialog`.
+
+Override individual rules in `patterns.overrides`:
+
+```ts twoslash
+import { defineConfig } from 'recontent'
+
+export default defineConfig({
+  extends: '@acme/ds',
+  patterns: {
+    overrides: {
+      'no-nesting/no-nested-card': 'off',
+    },
+  },
+})
+```
+
+Example `recontent check` output:
+
+```text
+src/Toolbar.tsx:8:5  error  no-nesting/no-nested-button  Do not nest Button inside Button.
+```

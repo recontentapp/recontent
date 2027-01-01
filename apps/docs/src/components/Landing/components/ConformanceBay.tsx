@@ -192,7 +192,7 @@ warning[confirm-dialog/single-primary]: At most one primary CTA.
     tag: 'createPatternHelpers<typeof DS>()',
     tone: 'yellow',
     leftFile: 'patterns/dialog.ts',
-    leftCode: lines(`import { createPatternHelpers } from "recontent";
+    leftCode: lines(`import { createPatternHelpers } from "recontent/patterns";
 import type * as DS from "../src/components";
 
 const { definePattern } = createPatternHelpers<typeof DS>();

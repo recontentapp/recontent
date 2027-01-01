@@ -21,18 +21,17 @@ function distUrl(relPath) {
   return pathToFileURL(path.join(REPO_ROOT, relPath)).href
 }
 
-function buildSyntheticConfig(recontent, plugins, core) {
+function buildSyntheticConfig(recontent, patternsModule, plugins, core) {
   const {
     defineComponentTokens,
     defineConfig,
-    definePattern,
-    definePatterns,
     defineReferenceTokens,
     defineSystemTokens,
     defineTheme,
     defineThemeAxis,
     tokens,
   } = recontent
+  const { definePattern } = patternsModule
   const rng = createRng(0x5001)
 
   function hex() {
@@ -294,11 +293,11 @@ function buildSyntheticConfig(recontent, plugins, core) {
       mode: defineThemeAxis({ default: 'light', contexts: { dark } }),
       brand: defineThemeAxis({ default: 'indigo', contexts: { teal, rose } }),
     },
-    patterns: definePatterns({
+    patterns: {
       patterns: [overlayPattern, stylingPattern],
       unwrapComponents: ['Tooltip'],
       boundaryComponents: ['Dialog'],
-    }),
+    },
     plugins: [
       plugins.css({ outDir: 'dist/css' }),
       plugins.tailwind({
@@ -552,6 +551,7 @@ export async function runMicroSuite(opts) {
   const core = await import(distUrl('packages/core/dist/index.mjs'))
   const coreNode = await import(distUrl('packages/core/dist/node.mjs'))
   const recontent = await import(distUrl('packages/recontent/dist/index.mjs'))
+  const patternsModule = await import(distUrl('packages/recontent/dist/patterns/index.mjs'))
   const plugins = await import(distUrl('packages/recontent/dist/plugins/index.mjs'))
 
   if (!opts.json && !opts.silent) {
@@ -567,7 +567,7 @@ export async function runMicroSuite(opts) {
     patterns,
     patternConfig,
     contrastRules,
-  } = buildSyntheticConfig(recontent, plugins, core)
+  } = buildSyntheticConfig(recontent, patternsModule, plugins, core)
 
   const silentLogger = core.createLogger('silent')
   const annotations = core.collectPluginAnnotations(config, '/bench')

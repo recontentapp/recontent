@@ -57,7 +57,7 @@ When checking via `--from <package>` (an npm package name), Recontent skips desi
 Prints compiler-style code snippets, related locations, cross-file call chains, fix suggestions, and a summary footer:
 
 ```text
-warning[raw-html-guardrails/no-raw-html-controls]: Use design system components instead of raw <button> elements.
+warning[raw-html/raw-html]: Use design system components instead of raw <button> elements.
   --> src/App.tsx:73:17
     |
  73 |                 <button
@@ -72,9 +72,9 @@ warning[raw-html-guardrails/no-raw-html-controls]: Use design system components 
 Prints a rule-by-rule breakdown table followed by file counts, timings, and DS coverage:
 
 ```text
-Rule                                      Severity  Count  Files
-----------------------------------------  --------  -----  -----
-raw-html-guardrails/no-raw-html-controls  warning       3      1
+Rule               Severity  Count  Files
+-----------------  --------  -----  -----
+raw-html/raw-html  warning       3      1
 
 Files: 3 parsed, 0 skipped, 13 ignored (3 collected)
 Ignored directories: 1

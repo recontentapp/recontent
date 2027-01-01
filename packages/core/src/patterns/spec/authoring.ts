@@ -13,13 +13,11 @@ import {
   PatternSeverityOverride,
   PatternSpec,
   PatternStatus,
-  PatternsConfigInput,
   PropConstraint,
   RuleCondition,
   deriveRelatedComponents,
   isAncestorConditionObject,
 } from './model.js'
-import type { RawHtmlGuardrailsOptions } from './presets.js'
 
 /** Static properties on React/JS components that are NOT subcomponents. */
 type IgnoredStaticKey =
@@ -147,10 +145,14 @@ type DottedParents<K extends string> = K extends `${infer Head}.${infer Tail}`
   ? Head | `${Head}.${DottedParents<Tail>}`
   : never
 
-type ExactComponentName<DS> = TopLevelComponentKey<DS> | DottedComponentNames<DS>
+export type ExactComponentName<DS> = TopLevelComponentKey<DS> | DottedComponentNames<DS>
 
 type WildcardComponentName<DS> = `${DottedParents<ExactComponentName<DS>>}.*`
 
+/**
+ * Valid component selector names derived from a design system module export type `DS`,
+ * including top-level components, dotted subcomponents (`Dialog.Header`), and wildcards (`Dialog.*`).
+ */
 export type DSComponentName<DS> = ExactComponentName<DS> | WildcardComponentName<DS>
 
 type ExpandSingleComponentSelector<DS, C> = C extends `${infer Prefix}.*`
@@ -222,12 +224,14 @@ type ObjectConstraintInput<V, Depth extends unknown[]> = Depth['length'] extends
   ? never
   : unknown extends V
     ? {
+        /** Matches an object prop whose fields satisfy each nested constraint. */
         readonly object: Readonly<Record<string, PropConstraintInput<unknown, [...Depth, unknown]>>>
       }
     : ExtractPlainObject<V> extends infer ObjUnion
       ? [ObjUnion] extends [never]
         ? never
         : {
+            /** Matches an object prop whose fields satisfy each nested constraint. */
             readonly object: {
               readonly [K in AllKeysOf<ObjUnion>]?: PropConstraintInput<
                 PropValueAcross<ObjUnion, K>,
@@ -240,18 +244,45 @@ type ObjectConstraintInput<V, Depth extends unknown[]> = Depth['length'] extends
 type ArrayConstraintInput<V, Depth extends unknown[]> = Depth['length'] extends 3
   ? never
   : unknown extends V
-    ? | { readonly every: PropConstraintInput<unknown, [...Depth, unknown]> }
-      | { readonly some: PropConstraintInput<unknown, [...Depth, unknown]> }
+    ? | {
+          /** Matches when every statically extracted item in the array prop satisfies the constraint. */
+          readonly every: PropConstraintInput<unknown, [...Depth, unknown]>
+        }
+      | {
+          /** Matches when at least one statically extracted item in the array prop satisfies the constraint. */
+          readonly some: PropConstraintInput<unknown, [...Depth, unknown]>
+        }
     : [ExtractArrayElement<V>] extends [never]
       ? never
-      : | { readonly every: PropConstraintInput<ExtractArrayElement<V>, [...Depth, unknown]> }
-        | { readonly some: PropConstraintInput<ExtractArrayElement<V>, [...Depth, unknown]> }
+      : | {
+            /** Matches when every statically extracted item in the array prop satisfies the constraint. */
+            readonly every: PropConstraintInput<ExtractArrayElement<V>, [...Depth, unknown]>
+          }
+        | {
+            /** Matches when at least one statically extracted item in the array prop satisfies the constraint. */
+            readonly some: PropConstraintInput<ExtractArrayElement<V>, [...Depth, unknown]>
+          }
 
+/**
+ * Constraint matched against a component prop or inline style value.
+ *
+ * Accepts:
+ * - A primitive literal (`'primary'`, `2`, `true`) as shorthand for `{ eq: value }`
+ * - An array of primitive literals (`['sm', 'md']`) as shorthand for `{ oneOf: values }`
+ * - An explicit operator object: `{ eq }`, `{ oneOf }`, `{ required: true }`, `{ present: true }`,
+ *   `{ absent: true }`, `{ not }`, `{ object }`, `{ every }`, or `{ some }`.
+ */
 export type PropConstraintInput<V = unknown, Depth extends unknown[] = []> =
   | PrimitiveValue<V>
   | readonly PrimitiveValue<V>[]
-  | { readonly eq: PrimitiveValue<V> }
-  | { readonly oneOf: readonly PrimitiveValue<V>[] }
+  | {
+      /** Matches when the prop's effective literal value equals this value (accounting for introspected `defaultProps`). */
+      readonly eq: PrimitiveValue<V>
+    }
+  | {
+      /** Matches when the prop's effective literal value is one of these values (accounting for introspected `defaultProps`). */
+      readonly oneOf: readonly PrimitiveValue<V>[]
+    }
   | {
       /** Requires the prop to be provided with a non-empty value (rejects missing props and empty/whitespace-only string literals like `""` or `"  "`). */
       readonly required: true
@@ -282,35 +313,6 @@ export type PropConstraintInput<V = unknown, Depth extends unknown[] = []> =
     }
   | ObjectConstraintInput<V, Depth>
   | ArrayConstraintInput<V, Depth>
-
-type PatternComponentConfigName<DS> = DSComponentName<DS> | (string & {})
-
-export type TypedPatternConfigInput<DS> =
-  | readonly PatternSpec[]
-  | {
-      /** Pattern specifications imported directly into `recontent.config.ts`. */
-      patterns?: readonly PatternSpec[]
-      /**
-       * Glob(s) of checked app source files (`.tsx`/`.jsx`/`.css`/`.css.ts`) to ignore during
-       * `recontent check` (supports `!` negation).
-       *
-       * Recommended starter exclusions for existing apps (patterns without `/` match at any depth):
-       * `['*.spec.*', '*.test.*', '*.stories.*']`
-       */
-      ignorePatterns?: string | readonly string[]
-      transparentComponents?: readonly PatternComponentConfigName<DS>[]
-      unwrapComponents?: readonly PatternComponentConfigName<DS>[]
-      boundaryComponents?: readonly PatternComponentConfigName<DS>[]
-      transparentHtmlTags?: readonly string[]
-      interactiveHtmlTags?: readonly string[]
-      nonVisualComponents?: readonly string[]
-      /** Per-pattern or per-rule severity overrides keyed by `patternId` or `patternId/ruleId`. */
-      overrides?: Readonly<Record<string, PatternSeverityOverride>>
-      /** Maximum depth when inlining local helper components (default 8). */
-      maxInlineDepth?: number
-      /** Maximum inlined composition nodes per root component before stopping further inlining for that root (default 50_000). */
-      maxInlinedNodes?: number
-    }
 
 type ValidateComponentField<DS, C> = C extends readonly unknown[]
   ? readonly DSComponentName<DS>[]
@@ -539,7 +541,7 @@ type MapRules<DS, A extends readonly unknown[]> = {
   readonly [I in keyof A]: ValidateRule<DS, A[I]>
 }
 
-type ValidatePatternInput<DS, T> = {
+export type ValidatePatternInput<DS, T> = {
   [K in keyof T]: K extends 'relatedComponents'
     ? readonly ExactComponentName<DS>[] | (undefined extends T[K] ? undefined : never)
     : K extends 'anatomy'
@@ -561,58 +563,118 @@ type ValidatePatternInput<DS, T> = {
               : T[K]
 }
 
+/**
+ * Selects a JSX node in rules, conditions, and anatomy slots.
+ *
+ * Accepts a component name string (`'Button'`), an array of component names (`['Dialog', 'Sheet']`),
+ * or a selector object combining component/HTML tag, prop, style, children, and `anyOf` filters.
+ */
 export type UntypedNodeSelectorInput =
   | string
   | readonly string[]
   | {
+      /** Design system component name(s) to match (supports dotted names like `'Dialog.Header'` and wildcards like `'Dialog.*'`). */
       component?: string | readonly string[]
+      /** Raw HTML element tag name(s) to match (e.g. `'button'` or `['a', 'button']`). */
       htmlTag?: string | readonly string[]
+      /** Prop constraints that must all be satisfied on the matched element. */
       props?: Record<string, PropConstraintInput>
+      /** Matches when any of the provided sub-selectors matches. */
       anyOf?: readonly UntypedNodeSelectorInput[]
+      /** Matches based on whether the element has any children (JSX, text, or dynamic). */
       hasChildren?: boolean
+      /** Matches based on whether the element directly contains non-whitespace text children. */
       hasTextChildren?: boolean
+      /** Literal inline `style={{ ... }}` constraints (e.g. `{ overflow: 'hidden' }`). */
       style?: Record<string, PropConstraintInput>
     }
 
 type UntypedPatternNodeSelectorFields = {
+  /** Design system component name(s) to match (supports dotted names like `'Dialog.Header'` and wildcards like `'Dialog.*'`). */
   component?: string | readonly string[]
+  /** Raw HTML element tag name(s) to match (e.g. `'button'` or `['a', 'button']`). */
   htmlTag?: string | readonly string[]
+  /** Prop constraints that must all be satisfied on the matched element. */
   props?: Record<string, PropConstraintInput>
+  /** Matches when any of the provided sub-selectors matches. */
   anyOf?: readonly UntypedNodeSelectorInput[]
+  /** Matches based on whether the element has any children (JSX, text, or dynamic). */
   hasChildren?: boolean
+  /** Matches based on whether the element directly contains non-whitespace text children. */
   hasTextChildren?: boolean
+  /** Literal inline `style={{ ... }}` constraints (e.g. `{ overflow: 'hidden' }`). */
   style?: Record<string, PropConstraintInput>
 }
 
+/**
+ * Child slot node inside a pattern's `anatomy` tree.
+ */
 export type UntypedChildPatternNodeInput = UntypedPatternNodeSelectorFields & {
+  /** Human-readable slot name shown in `DESIGN.md` and anatomy diagnostics (e.g. `'header'`, `'footer'`). */
   slot?: string
+  /** Allowed occurrence count for this slot (`'1'`, `'0..1'`, `'1..*'`, `'0..*'`, or `{ min?, max? }`). */
   cardinality?: '1' | '0..1' | '1..*' | '0..*' | { min?: number; max?: number }
+  /**
+   * When true, a required slot (`min > 0`) passes as long as at least one conditional branch
+   * renders `min` matching nodes, while `max`, `order`, and `strictSlots` are still enforced on every branch.
+   */
   allowConditional?: boolean
+  /** Expected ordering of this node's children (`'strict'` enforces declaration order; `'any'` allows any order). */
   order?: 'strict' | 'any'
+  /** When true, flags unexpected non-transparent children that do not match any declared child slot. */
   strictSlots?: boolean
   /** Root-only: disallowed on child anatomy slots. */
   condition?: never
+  /**
+   * When true, enforces that this child component must appear under its anatomy parent component
+   * anywhere in the codebase (`anatomy-owned`), independent of `anatomy.condition`.
+   */
   ownedByParent?: boolean
+  /** Scopes this child slot to JSX passed via specific prop(s) (e.g. `'footer'` or `['primaryAction', 'secondaryAction']`) instead of `children`. */
   inProp?: string | readonly string[]
+  /**
+   * Match depth for this child slot: `'semantic'` (default), `'immediate'` (direct child, unwrapping fragments and inlined helpers),
+   * or `'descendant'` (anywhere inside the parent up to `stopAt`).
+   */
   depth?: AnatomyMatchDepth
+  /** Scope boundary selector for `depth: 'descendant'` and `ownedByParent`. */
   stopAt?: UntypedNodeSelectorInput
+  /** When true on a `depth: 'descendant'` child slot, traverses into nested instances of the parent component. */
   includeNestedScopes?: boolean
+  /** Custom diagnostic message when this anatomy slot is violated. */
   message?: string
+  /** Custom remediation suggestion when this anatomy slot is violated. */
   suggestion?: string
+  /** Custom diagnostic message when this child node violates `ownedByParent` (`anatomy-owned`). */
   ownedMessage?: string
+  /** Custom remediation suggestion when this child node violates `ownedByParent` (`anatomy-owned`). */
   ownedSuggestion?: string
   /** Root-only: disallowed on child anatomy slots. */
   severity?: never
+  /** Human-readable slot description rendered in `DESIGN.md` and `recontent inspect`. */
   description?: string
+  /** Nested child slots expected inside this slot. */
   children?: readonly UntypedChildPatternNodeInput[]
 }
 
+/**
+ * Root node of a pattern's `anatomy` tree.
+ */
 export type UntypedPatternNodeInput = UntypedPatternNodeSelectorFields & {
+  /** Human-readable slot name shown in `DESIGN.md` and anatomy diagnostics (e.g. `'root'`). */
   slot?: string
+  /** Allowed occurrence count for this node (`'1'`, `'0..1'`, `'1..*'`, `'0..*'`, or `{ min?, max? }`). */
   cardinality?: '1' | '0..1' | '1..*' | '0..*' | { min?: number; max?: number }
+  /**
+   * When true, a required slot (`min > 0`) passes as long as at least one conditional branch
+   * renders `min` matching nodes, while `max`, `order`, and `strictSlots` are still enforced on every branch.
+   */
   allowConditional?: boolean
+  /** Expected ordering of declared `children` (`'strict'` enforces declaration order; `'any'` allows any order). */
   order?: 'strict' | 'any'
+  /** When true, flags unexpected non-transparent children that do not match any declared child slot. */
   strictSlots?: boolean
+  /** Optional root-only discriminator: only match/enforce this anatomy when the root satisfies this condition. */
   condition?: UntypedRuleConditionInput
   /** Child-only: disallowed on the root anatomy node. */
   ownedByParent?: never
@@ -620,36 +682,72 @@ export type UntypedPatternNodeInput = UntypedPatternNodeSelectorFields & {
   inProp?: never
   /** Child-only: disallowed on the root anatomy node. */
   depth?: never
+  /** Scope boundary selector when matching descendant slots under this root. */
   stopAt?: UntypedNodeSelectorInput
   /** Child-only: disallowed on the root anatomy node. */
   includeNestedScopes?: never
+  /** Custom diagnostic message when the root anatomy is violated. */
   message?: string
+  /** Custom remediation suggestion when the root anatomy is violated. */
   suggestion?: string
   /** Child-only: disallowed on the root anatomy node. */
   ownedMessage?: never
   /** Child-only: disallowed on the root anatomy node. */
   ownedSuggestion?: never
+  /**
+   * Anatomy enforcement severity (`'off' | 'info' | 'warning' | 'error'`).
+   * When omitted or `'off'`, anatomy is descriptive only (used for `DESIGN.md`, `recontent inspect`, and `matchedPatterns`).
+   */
   severity?: PatternSeverityOverride
+  /** Human-readable description of the root anatomy rendered in `DESIGN.md`. */
   description?: string
+  /** Expected child slots inside this root component. */
   children?: readonly UntypedChildPatternNodeInput[]
 }
 
+/**
+ * Ancestor selector used in `condition.ancestor` and `condition.notAncestor`.
+ * Pass a selector directly or `{ match, stopAt? }` to cap how far up the tree to search.
+ */
 export type UntypedAncestorConditionInput = AncestorConditionBase<UntypedNodeSelectorInput>
 
+/**
+ * Contextual guard controlling when a rule (or root anatomy) applies to a matched `when` node.
+ */
 export type UntypedRuleConditionInput = {
-  siblings?: { match: UntypedNodeSelectorInput; min?: number; max?: number }
-  descendants?: {
+  /** Requires the matched node to have matching sibling(s) within the optional `min`/`max` count bounds. */
+  siblings?: {
+    /** Selector for matching sibling nodes. */
     match: UntypedNodeSelectorInput
+    /** Minimum number of matching siblings required (inclusive). */
     min?: number
+    /** Maximum number of matching siblings allowed (inclusive). */
     max?: number
+  }
+  /** Requires the matched node to have matching descendant(s) within the optional `min`/`max` count bounds. */
+  descendants?: {
+    /** Selector for matching descendant nodes. */
+    match: UntypedNodeSelectorInput
+    /** Minimum number of matching descendants required (inclusive). */
+    min?: number
+    /** Maximum number of matching descendants allowed (inclusive). */
+    max?: number
+    /** Boundary selector stopping the descendant search. */
     stopAt?: UntypedNodeSelectorInput
+    /** When true, traverses into nested instances of the matched component instead of stopping at nested scopes. */
     includeNestedScopes?: boolean
+    /** Limits the descendant search to JSX passed via specific prop(s). */
     inProp?: string | readonly string[]
   }
+  /** Requires the matched node to appear inside a matching ancestor. */
   ancestor?: UntypedAncestorConditionInput
+  /** Requires the matched node NOT to appear inside a matching ancestor. */
   notAncestor?: UntypedAncestorConditionInput
 }
 
+/**
+ * Discriminated union of all 19 rule assertion kinds accepted by `definePattern()`.
+ */
 export type UntypedPatternRuleAssertionInput = PatternRuleAssertionBase<
   UntypedNodeSelectorInput,
   PropConstraintInput,
@@ -659,46 +757,99 @@ export type UntypedPatternRuleAssertionInput = PatternRuleAssertionBase<
   readonly string[]
 >
 
+/**
+ * Individual conformance rule inside a multi-rule `definePattern()` specification.
+ */
 export type UntypedPatternRuleInput = {
+  /** Unique rule identifier within this pattern (kebab-case, must not contain `:` or `/`). */
   id: string
+  /** Diagnostic severity when the rule is violated (defaults to `'warning'`). */
   severity?: 'info' | 'warning' | 'error'
+  /**
+   * Diagnostic message shown on violation. Auto-synthesized if omitted.
+   * Supports template placeholders where applicable: `{tag}`, `{component}`, `{prop}`,
+   * `{value}`, `{useInstead}`, `{count}`, `{max}`, and `{min}`.
+   */
   message?: string
+  /**
+   * Remediation suggestion shown alongside the finding.
+   * Supports template placeholders where applicable: `{tag}`, `{component}`, `{prop}`,
+   * `{value}`, `{useInstead}`, `{count}`, `{max}`, and `{min}`.
+   */
   suggestion?: string
+  /** Glob filter(s) for checked app source files: rule only evaluates on files matching at least one pattern. */
   include?: string | readonly string[]
+  /** Glob filter(s) for checked app source files: rule skips files matching any pattern. */
   exclude?: string | readonly string[]
+  /** Node selector determining which JSX elements trigger this rule. */
   when?: UntypedNodeSelectorInput
+  /** Optional contextual guard (`siblings`, `descendants`, `ancestor`, `notAncestor`) refining `when`. */
   condition?: UntypedRuleConditionInput
+  /** Assertion checked on every node matching `when` (and `condition`), or globally for file-level assertions. */
   assert: UntypedPatternRuleAssertionInput
 }
 
 type PatternMetadataInput = {
+  /** Unique kebab-case pattern identifier (e.g. `'confirm-dialog'`). */
   id: string
+  /** Human-readable display name (defaults to title-cased `id`). */
   name?: string
+  /** Pattern category for grouping in docs and `recontent inspect`. */
   category?: PatternCategory
+  /** Lifecycle status (defaults to `'recommended'`). */
   status?: PatternStatus
+  /** Concise summary describing what this pattern documents or enforces. */
   description?: string
+  /** Guidance on when this pattern applies (rendered in `DESIGN.md` and `recontent inspect`). */
   whenToUse?: readonly string[]
+  /** Guidance on when to avoid or exempt this pattern. */
   whenNotToUse?: readonly string[]
+  /** Searchable tags for filtering patterns in `recontent inspect`. */
   tags?: readonly string[]
+  /** Explicit list of related component names (auto-derived from `anatomy` and `rules` when omitted). */
   relatedComponents?: readonly string[]
+  /** Optional source file path recorded for diagnostics and docs. */
   sourceFilePath?: string
 }
 
+/**
+ * Single-rule shorthand input for `definePattern()`.
+ * Creates a `PatternSpec` with one rule whose `id` matches the pattern's `id`.
+ */
 export type UntypedSingleRulePatternInput = PatternMetadataInput & {
+  /** Diagnostic severity when the rule is violated (defaults to `'warning'`). */
   severity?: 'info' | 'warning' | 'error'
+  /**
+   * Diagnostic message shown on violation (falls back to `description`, then auto-synthesized).
+   * Supports `{tag}`, `{component}`, `{prop}`, `{value}`, `{useInstead}`, `{count}`, `{max}`, and `{min}`.
+   */
   message?: string
+  /**
+   * Remediation suggestion shown alongside the finding.
+   * Supports `{tag}`, `{component}`, `{prop}`, `{value}`, `{useInstead}`, `{count}`, `{max}`, and `{min}`.
+   */
   suggestion?: string
+  /** Glob filter(s) for checked app source files: rule only evaluates on files matching at least one pattern. */
   include?: string | readonly string[]
+  /** Glob filter(s) for checked app source files: rule skips files matching any pattern. */
   exclude?: string | readonly string[]
+  /** Node selector determining which JSX elements trigger this rule. */
   when?: UntypedNodeSelectorInput
+  /** Optional contextual guard (`siblings`, `descendants`, `ancestor`, `notAncestor`) refining `when`. */
   condition?: UntypedRuleConditionInput
+  /** Assertion checked on every node matching `when` (and `condition`), or globally for file-level assertions. */
   assert: UntypedPatternRuleAssertionInput
   anatomy?: never
   rules?: never
 }
 
+/**
+ * Multi-rule and/or anatomy input for `definePattern()`.
+ */
 export type UntypedMultiRulePatternInput = PatternMetadataInput & {
+  /** Optional component composition tree describing (and, when `severity` is set, enforcing) expected slots. */
   anatomy?: UntypedPatternNodeInput
+  /** Conformance rules evaluated under this pattern. */
   rules?: readonly UntypedPatternRuleInput[]
   assert?: never
 }
@@ -1447,9 +1598,25 @@ function normalizeRule(rule: UntypedPatternRuleInput): PatternRule {
 }
 
 /**
- * Untyped fallback for defining a `PatternSpec` (stamps `schemaVersion: '1'`,
- * supports both single-rule shorthand and multi-rule/anatomy patterns,
- * normalizes selector/prop shorthands, and auto-derives `relatedComponents`).
+ * Defines a `PatternSpec` for static UI conformance checking and `DESIGN.md` documentation.
+ *
+ * Supports both single-rule shorthand (`{ id, when, assert }`) and multi-rule/anatomy specs
+ * (`{ id, anatomy?, rules? }`), normalizes selector and prop constraint shorthands, stamps
+ * `schemaVersion: '1'`, and auto-derives `relatedComponents`.
+ *
+ * For compile-time validation of component names, prop names, and literal prop values against
+ * your design system barrel, use `createPatternHelpers<typeof DS>().definePattern`.
+ *
+ * @example
+ * ```ts
+ * definePattern({
+ *   id: 'icon-button-label',
+ *   severity: 'error',
+ *   when: 'IconButton',
+ *   assert: { kind: 'propConstraints', props: { 'aria-label': { required: true } } },
+ *   message: 'IconButton requires an accessible label.',
+ * })
+ * ```
  */
 export function definePattern(input: UntypedPatternInput): PatternSpec {
   const isSingleRule = 'assert' in input && input.assert !== undefined
@@ -1490,70 +1657,5 @@ export function definePattern(input: UntypedPatternInput): PatternSpec {
     ...(anatomy ? { anatomy } : {}),
     rules,
     ...(input.sourceFilePath !== undefined ? { sourceFilePath: input.sourceFilePath } : {}),
-  }
-}
-
-export function definePatterns(input: PatternsConfigInput): PatternsConfigInput {
-  return input
-}
-
-export type DefinePatternHelper<DS extends Record<string, unknown>> = <
-  const T extends UntypedPatternInput,
->(
-  input: ValidatePatternInput<DS, T>,
-) => PatternSpec
-
-export type DefinePatternsHelper<DS extends Record<string, unknown>> = (
-  input: TypedPatternConfigInput<DS>,
-) => PatternsConfigInput
-
-export type RawHtmlGuardrailsHelper<DS extends Record<string, unknown>> = (
-  options: RawHtmlGuardrailsOptions<ExactComponentName<DS>>,
-) => PatternSpec
-
-export type PatternHelpers<DS extends Record<string, unknown>> = {
-  definePattern: DefinePatternHelper<DS>
-  definePatterns: DefinePatternsHelper<DS>
-  rawHtmlGuardrails: RawHtmlGuardrailsHelper<DS>
-}
-
-/**
- * Creates strongly-typed `definePattern`, `definePatterns`, and `rawHtmlGuardrails`
- * helpers bound to your design system module exports (`typeof DS`).
- * Zero runtime imports and zero codegen.
- */
-export function createPatternHelpers<DS extends Record<string, unknown>>(): PatternHelpers<DS> {
-  return {
-    definePattern(input: unknown) {
-      return definePattern(input as UntypedPatternInput)
-    },
-    definePatterns(input) {
-      return input
-    },
-    rawHtmlGuardrails(options) {
-      const tags: string[] | Record<string, string> = Array.isArray(options.tags)
-        ? [...options.tags]
-        : Object.fromEntries(Object.entries(options.tags))
-
-      return definePattern({
-        id: options.id ?? 'raw-html-guardrails',
-        name: options.name ?? 'Raw HTML Guardrails',
-        category: options.category ?? 'action',
-        status: options.status ?? 'recommended',
-        description:
-          options.description ??
-          'Prevents raw HTML elements when design system components should be used instead.',
-        severity: options.severity ?? 'warning',
-        message: options.message ?? 'Use design system components instead of raw <{tag}> elements.',
-        ...(options.suggestion !== undefined ? { suggestion: options.suggestion } : {}),
-        ...(options.include !== undefined ? { include: options.include } : {}),
-        ...(options.exclude !== undefined ? { exclude: options.exclude } : {}),
-        assert: {
-          kind: 'noRawHtml',
-          tags,
-          ...(options.useInstead !== undefined ? { useInstead: options.useInstead } : {}),
-        },
-      })
-    },
   }
 }

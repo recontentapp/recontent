@@ -1,14 +1,14 @@
-import { defineConfig, type PatternSpec } from 'recontent'
+import { defineConfig } from 'recontent'
+import type { PatternSpec } from 'recontent/patterns'
 
 import cardLayout from './patterns/card-layout'
 import destructiveConfirmDialog from './patterns/destructive-confirm-dialog'
-import { definePatterns } from './patterns/helpers'
 import rawHtmlGuardrails from './patterns/raw-html-guardrails.json' with { type: 'json' }
 import stickerPlacement from './patterns/sticker-placement'
 
 export default defineConfig({
   introspection: { entry: 'src/components.ts', importPath: { root: 'src' } },
-  patterns: definePatterns({
+  patterns: {
     patterns: [
       cardLayout,
       destructiveConfirmDialog,
@@ -16,5 +16,5 @@ export default defineConfig({
       stickerPlacement,
     ],
     transparentComponents: ['Box', 'Stack'],
-  }),
+  },
 })

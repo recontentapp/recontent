@@ -99,10 +99,10 @@ import graph so ancestor/caller rules stay accurate.
 
 Introspected design system source directories are excluded automatically. On existing apps, add
 starter exclusions in \`recontent.config.ts\` so test fixtures and stories don't dominate findings:
-  patterns: definePatterns({
+  patterns: {
     patterns: [cardLayout, confirmDialog],
     ignorePatterns: ['*.spec.*', '*.test.*', '*.stories.*'],
-  })
+  }
 
 When a pattern file or config file is modified, --affected automatically falls back to a full check.
 In CI, pair --affected with --from <snapshot> (skips TypeScript introspection) and cache
