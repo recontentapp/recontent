@@ -1,11 +1,5 @@
-import {
-  defineConfig,
-  definePattern,
-  definePatterns,
-  defineReferenceTokens,
-  defineSystemTokens,
-  tokens,
-} from 'recontent'
+import { defineConfig, defineReferenceTokens, defineSystemTokens, tokens } from 'recontent'
+import { definePattern } from 'recontent/patterns'
 import { designMd, inspect } from 'recontent/plugins'
 
 const ref = defineReferenceTokens({
@@ -60,8 +54,8 @@ const buttonGuardrails = definePattern({
 export default defineConfig({
   tokens: { ref, system },
   introspection: { entry: 'src/components/index.ts', importPath: '@acme/ds' },
-  patterns: definePatterns({
+  patterns: {
     patterns: [buttonGuardrails],
-  }),
+  },
   plugins: [designMd({ outDir: 'docs' }), inspect({ outDir: 'dist' })],
 })

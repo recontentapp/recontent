@@ -22,7 +22,7 @@ export default defineConfig({
 })
 ```
 
-Recontent loads config files with [jiti](https://github.com/unjs/jiti), so TypeScript works with no build step. It resolves `recontent` and `recontent/plugins` from the config file's directory and honors `paths` aliases from the nearest parent `tsconfig.json`. See [config discovery](/cli#config-discovery) for accepted filenames.
+Recontent loads config files with [jiti](https://github.com/unjs/jiti), so TypeScript works with no build step. It resolves `recontent`, `recontent/patterns`, and `recontent/plugins` from the config file's directory and honors `paths` aliases from the nearest parent `tsconfig.json`. See [config discovery](/cli#config-discovery) for accepted filenames.
 
 ## defineConfig(input)
 
@@ -121,7 +121,7 @@ Directories, Markdown file paths, or glob patterns relative to `recontent.config
 | Type     | `PatternsConfigInput`                        |
 | Required | No (works standalone or alongside `extends`) |
 
-Defines composition patterns, component anatomies, severity `overrides`, `ignorePatterns`, wrapper and tag lists (`transparentComponents`, `unwrapComponents`, `boundaryComponents`, `transparentHtmlTags`, `interactiveHtmlTags`, `nonVisualComponents`), and inlining budgets (`maxInlineDepth`, `maxInlinedNodes`). Use `definePattern`, `definePatterns`, `createPatternHelpers<typeof DS>()`, `tokenGuardrails`, or `rawHtmlGuardrails`. See [Defining patterns](/guides/patterns).
+Defines composition patterns, component anatomies, severity `overrides`, `ignorePatterns`, wrapper and tag lists (`transparentComponents`, `unwrapComponents`, `boundaryComponents`, `transparentHtmlTags`, `interactiveHtmlTags`, `nonVisualComponents`), and inlining budgets (`maxInlineDepth`, `maxInlinedNodes`). Import `definePattern`, `createPatternHelpers<typeof DS>()`, `token`, or `rawHtml` from `recontent/patterns`. See [Defining patterns](/guides/patterns).
 
 ### `extends`
 
@@ -260,21 +260,26 @@ TypeScript enforces these rules on `overrides`:
 
 An override path matching no token throws `Theme override at "<path>" does not match an existing token path.`. This runtime check catches invalid paths introduced by type casts.
 
-### definePattern, definePatterns, presets & createPatternHelpers
+### `recontent/patterns`: definePattern, presets & createPatternHelpers
 
 ```ts
+import {
+  createPatternHelpers,
+  definePattern,
+  rawHtml,
+  token,
+} from 'recontent/patterns'
+
 definePattern(input: UntypedPatternInput): PatternSpec
-definePatterns(input: PatternsConfigInput): PatternsConfigInput
-tokenGuardrails(options?: TokenGuardrailsOptions): PatternSpec
-rawHtmlGuardrails(options: RawHtmlGuardrailsOptions): PatternSpec
+token(options?: TokenPatternOptions): PatternSpec
+rawHtml(options: RawHtmlPatternOptions): PatternSpec
 createPatternHelpers<DS>(): {
   definePattern: /* typed against DS components and props */
-  definePatterns: /* typed against DS component names */
-  rawHtmlGuardrails: /* typed against DS component names */
+  rawHtml: /* typed against DS component names */
 }
 ```
 
-Use `definePattern` to author a single-rule or multi-rule/anatomy `PatternSpec`, and `definePatterns` to pair patterns with `overrides`, `ignorePatterns`, and component wrapper lists. Use `tokenGuardrails` and `rawHtmlGuardrails` as starter presets for hardcoded-style, token-reference, and raw-HTML checks. Pass your component barrel module type (`typeof DS`) to `createPatternHelpers<typeof DS>()` for compile-time validation of component names, prop names, and literal prop values. See [Defining patterns](/guides/patterns).
+Use `definePattern` to author a single-rule or multi-rule/anatomy `PatternSpec`, and configure `patterns` in `defineConfig` to pair patterns with `overrides`, `ignorePatterns`, and component wrapper lists. Use `token` and `rawHtml` as starter presets for hardcoded-style, token-reference, and raw-HTML checks. Pass your component barrel module type (`typeof DS`) to `createPatternHelpers<typeof DS>()` for compile-time validation of component names, prop names, and literal prop values. See [Defining patterns](/guides/patterns).
 
 ## Types
 
@@ -284,4 +289,6 @@ import type { DefineConfigInput } from 'recontent'
 const input: DefineConfigInput = { logLevel: 'debug', plugins: [] }
 ```
 
-Recontent exports config and plugin types (`DefineConfigInput`, `DefineThemesInput`, `Config`, `RecontentPlugin`, `IntrospectionConfigInput`, `IntrospectionEntry`, `ImportPathConfig`, `GuidesConfigInput`, `LogLevel`). It exports theme and token types (`ThemeOverride`, `ThemeAxis`, `ThemeAxisInput`, `ThemeAxisDefinition`, `ThemeSelection`, `ChainableMethods`, `RawToken`, `StampedToken`, `TokenScale`, `TokenGroup`, `TokenLayer`, `TokenType`, `TokenMetadata`, `TokenRegistry`, `TokenGroups`, `TokenEntry`, `TokenDiagnostic`, `FontWeightName`, `StrokeStyleName`). It also exports pattern types (`PatternsConfigInput`, `UntypedPatternInput`, `PatternSpec`, `PatternNode`, `PatternRule`, `PatternRuleAssertion`, `PatternConfig`, `PatternCategory`, `PatternStatus`, `PatternSeverityOverride`, `NodeSelector`, `PropConstraint`, `PropConstraintInput`, `RuleCondition`, `AncestorCondition`, `AnatomyMatchDepth`, `ChildMatchDepth`, `InlineStyleProperty`). Helper and preset types include `PatternHelpers`, `DefinePatternHelper`, `DefinePatternsHelper`, `RawHtmlGuardrailsHelper`, `RawHtmlGuardrailsOptions`, `TokenGuardrailsOptions`, `TokenGuardrailsInlineStylesOptions`, `TokenGuardrailsValidTokensOptions`, `DSComponentName`, and `TypedPatternConfigInput`.
+`recontent` exports config and plugin types (`DefineConfigInput`, `DefineThemesInput`, `Config`, `RecontentPlugin`, `PatternsConfigInput`, `IntrospectionConfigInput`, `IntrospectionEntry`, `ImportPathConfig`, `GuidesConfigInput`, `LogLevel`). It exports theme and token types (`ThemeOverride`, `ThemeAxis`, `ThemeAxisInput`, `ThemeAxisDefinition`, `ThemeSelection`, `ChainableMethods`, `RawToken`, `StampedToken`, `TokenScale`, `TokenGroup`, `TokenLayer`, `TokenType`, `TokenMetadata`, `TokenRegistry`, `TokenGroups`, `TokenEntry`, `TokenDiagnostic`, `FontWeightName`, `StrokeStyleName`).
+
+`recontent/patterns` exports pattern types (`PatternsConfigInput`, `UntypedPatternInput`, `PatternSpec`, `PatternNode`, `PatternRule`, `PatternRuleAssertion`, `PatternConfig`, `PatternCategory`, `PatternStatus`, `PatternSeverityOverride`, `NodeSelector`, `PropConstraint`, `PropConstraintInput`, `RuleCondition`, `AncestorCondition`, `AnatomyMatchDepth`, `ChildMatchDepth`, `InlineStyleProperty`). It also exports helper and preset types (`PatternHelpers`, `DefinePatternHelper`, `RawHtmlPatternHelper`, `RawHtmlPatternOptions`, `TokenPatternOptions`, `TokenInlineStylesOptions`, `TokenValidTokensOptions`, `DSComponentName`).

@@ -49,31 +49,27 @@ export default defineConfig({
     kind: 'ts' as const,
     language: 'ts' as const,
     file: 'patterns.ts',
-    code: lines(`import { createPatternHelpers } from "recontent";
+    code: lines(`import { createPatternHelpers } from "recontent/patterns";
 import type * as DS from "./src/components";
 
-const { definePattern, definePatterns } = createPatternHelpers<typeof DS>();
+const { definePattern } = createPatternHelpers<typeof DS>();
 
-export const patterns = definePatterns({
-  patterns: [
-    definePattern({
-      id: "ui-guardrails",
-      description: "Enforce design system controls and tokens across UI files.",
-      rules: [
-        {
-          id: "no-raw-button",
-          severity: "warning",
-          assert: { kind: "noRawHtml", tags: { button: "Button" } },
-          message: "Use <Button> instead of raw <button> elements.",
-        },
-        {
-          id: "token-only-styles",
-          severity: "error",
-          assert: { kind: "tokenOnlyStyles", properties: ["color", "background"] },
-          message: "Use design system tokens instead of hardcoded colors.",
-        },
-      ],
-    }),
+export const uiGuardrails = definePattern({
+  id: "ui-guardrails",
+  description: "Enforce design system controls and tokens across UI files.",
+  rules: [
+    {
+      id: "no-raw-button",
+      severity: "warning",
+      assert: { kind: "noRawHtml", tags: { button: "Button" } },
+      message: "Use <Button> instead of raw <button> elements.",
+    },
+    {
+      id: "token-only-styles",
+      severity: "error",
+      assert: { kind: "tokenOnlyStyles", properties: ["color", "background"] },
+      message: "Use design system tokens instead of hardcoded colors.",
+    },
   ],
 });`),
   },

@@ -10,7 +10,6 @@ import {
 import { contrast, designMd, docs, inspect, tailwind } from 'recontent/plugins'
 
 import { formComposition } from './patterns/forms.pattern'
-import { definePatterns } from './patterns/helpers'
 import { layoutAndData } from './patterns/layout-and-data.pattern'
 import { overlayComposition } from './patterns/overlays.pattern'
 import { stylingGuardrails } from './patterns/styling-guardrails.pattern'
@@ -236,11 +235,11 @@ export default defineConfig({
   },
   introspection: { entry: 'src/ui/index.ts', importPath: '@/ui' },
   guides: 'guides',
-  patterns: definePatterns({
+  patterns: {
     patterns: [overlayComposition, formComposition, layoutAndData, stylingGuardrails],
     unwrapComponents: ['Tooltip'],
     boundaryComponents: ['Dialog', 'AlertDialog', 'Sheet', 'Popover', 'HoverCard'],
-  }),
+  },
   plugins: [
     contrast({
       rules: [

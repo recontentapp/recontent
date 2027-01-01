@@ -49,6 +49,22 @@ test('loads a default config exporting recontent definitions', async () => {
   })
 })
 
+test('loads a config importing pattern helpers and presets from recontent/patterns', async () => {
+  const source = `
+    import { defineConfig } from "recontent";
+    import { rawHtml, token } from "recontent/patterns";
+    export default defineConfig({
+      patterns: {
+        patterns: [token(), rawHtml({ tags: { button: "Button" } })],
+      },
+    });
+  `
+  await withFixture({ 'recontent.config.ts': source }, async (directory) => {
+    const config = await loadConfig(path.join(directory, 'recontent.config.ts'))
+    expect(config.patterns?.patterns.map((p) => p.id)).toEqual(['token', 'raw-html'])
+  })
+})
+
 test('loads a named config export', async () => {
   await withFixture(
     {

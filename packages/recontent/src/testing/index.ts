@@ -40,7 +40,7 @@ type SnippetSourceInput =
     }
 
 export type CheckSnippetInput = SnippetSourceInput & {
-  /** Patterns (or a `definePatterns(...)` object) to evaluate. Optional when `config` already defines `patterns`. */
+  /** Patterns (array of `PatternSpec` or a `PatternsConfigInput` object) to evaluate. Optional when `config` already defines `patterns`. */
   patterns?: readonly PatternSpec[] | PatternsConfigInput
   /** Full Recontent `Config` from `defineConfig()` — automatically supplies tokens, plugin annotations, DS import paths, and patterns. */
   config?: Config
@@ -77,7 +77,7 @@ function normalizePatternsInput(
     return { patterns: [...input] }
   }
 
-  const obj = input as Exclude<PatternsConfigInput, readonly PatternSpec[]>
+  const obj = input as PatternsConfigInput
 
   return {
     patterns: [...(obj.patterns ?? [])],

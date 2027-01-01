@@ -739,32 +739,30 @@ export type ConformanceReport = {
   unenforcedAnatomiesEncountered?: number
 }
 
-export type PatternsConfigInput =
-  | readonly PatternSpec[]
-  | {
-      /** Pattern specifications imported directly into `recontent.config.ts`. */
-      patterns?: readonly PatternSpec[]
-      /**
-       * Glob(s) of checked app source files (`.tsx`/`.jsx`/`.css`/`.css.ts`) to ignore during
-       * `recontent check` (supports `!` negation).
-       *
-       * Recommended starter exclusions for existing apps (patterns without `/` match at any depth):
-       * `['*.spec.*', '*.test.*', '*.stories.*']`
-       */
-      ignorePatterns?: string | readonly string[]
-      transparentComponents?: readonly string[]
-      unwrapComponents?: readonly string[]
-      boundaryComponents?: readonly string[]
-      transparentHtmlTags?: readonly string[]
-      interactiveHtmlTags?: readonly string[]
-      nonVisualComponents?: readonly string[]
-      /** Per-pattern or per-rule severity overrides keyed by `patternId` or `patternId/ruleId`. */
-      overrides?: Readonly<Record<string, PatternSeverityOverride>>
-      /** Maximum depth when inlining local helper components (default 8). */
-      maxInlineDepth?: number
-      /** Maximum inlined composition nodes per root component before stopping further inlining for that root (default 50_000). */
-      maxInlinedNodes?: number
-    }
+export type PatternsConfigInput = {
+  /** Pattern specifications imported directly into `recontent.config.ts`. */
+  patterns?: readonly PatternSpec[]
+  /**
+   * Glob(s) of checked app source files (`.tsx`/`.jsx`/`.css`/`.css.ts`) to ignore during
+   * `recontent check` (supports `!` negation).
+   *
+   * Recommended starter exclusions for existing apps (patterns without `/` match at any depth):
+   * `['*.spec.*', '*.test.*', '*.stories.*']`
+   */
+  ignorePatterns?: string | readonly string[]
+  transparentComponents?: readonly string[]
+  unwrapComponents?: readonly string[]
+  boundaryComponents?: readonly string[]
+  transparentHtmlTags?: readonly string[]
+  interactiveHtmlTags?: readonly string[]
+  nonVisualComponents?: readonly string[]
+  /** Per-pattern or per-rule severity overrides keyed by `patternId` or `patternId/ruleId`. */
+  overrides?: Readonly<Record<string, PatternSeverityOverride>>
+  /** Maximum depth when inlining local helper components (default 8). */
+  maxInlineDepth?: number
+  /** Maximum inlined composition nodes per root component before stopping further inlining for that root (default 50_000). */
+  maxInlinedNodes?: number
+}
 
 export type NormalizedPatternsConfig = {
   patterns: PatternSpec[]

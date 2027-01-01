@@ -172,6 +172,7 @@
     },
     {
       "files": [
+        "packages/recontent/src/patterns/**",
         "packages/recontent/src/plugins/**",
         "packages/recontent/src/authoring/**",
         "packages/recontent/src/ts-source.ts"

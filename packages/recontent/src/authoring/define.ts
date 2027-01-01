@@ -602,17 +602,13 @@ function normalizePatterns(
     return validateStringArray(value, label)
   }
 
-  if (Array.isArray(patterns)) {
-    return { patterns: Array.from(patterns) }
-  }
-
-  if (typeof patterns !== 'object' || patterns === null) {
+  if (typeof patterns !== 'object' || patterns === null || Array.isArray(patterns)) {
     throw new TypeError(
-      "defineConfig's `patterns` must be an array of PatternSpec objects or `{ patterns: PatternSpec[], ... }`.",
+      "defineConfig's `patterns` must be an object `{ patterns?: PatternSpec[], ... }`.",
     )
   }
 
-  const config = patterns as Exclude<PatternsConfigInput, readonly unknown[]>
+  const config = patterns
 
   if (config.patterns !== undefined && !Array.isArray(config.patterns)) {
     throw new TypeError(

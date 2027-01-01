@@ -89,10 +89,12 @@ function getRecontentAliases(configDir: string): Record<string, string> {
   try {
     const aliases: Record<string, string> = { recontent: requireFromConfig.resolve('recontent') }
 
-    try {
-      aliases['recontent/plugins'] = requireFromConfig.resolve('recontent/plugins')
-    } catch {
-      // Optional subpath — only used by configs that import plugin factories.
+    for (const subpath of ['recontent/plugins', 'recontent/patterns']) {
+      try {
+        aliases[subpath] = requireFromConfig.resolve(subpath)
+      } catch {
+        // Optional subpath — only used by configs that import from it.
+      }
     }
 
     return aliases

@@ -271,7 +271,8 @@ describe('recontent mcp', () => {
     const dir = makeScratchDir('mcp-patterns')
     writeFileSync(
       path.join(dir, 'recontent.config.ts'),
-      `import { defineConfig, definePattern, definePatterns, defineSystemTokens, tokens } from 'recontent'
+      `import { defineConfig, defineSystemTokens, tokens } from 'recontent'
+import { definePattern } from 'recontent/patterns'
 
 const system = defineSystemTokens({
   colors: { error: tokens.color('#ef4444') },
@@ -294,7 +295,7 @@ const noRawButton = definePattern({
 
 export default defineConfig({
   tokens: { system },
-  patterns: definePatterns({ patterns: [noNestedDialog, noRawButton] }),
+  patterns: { patterns: [noNestedDialog, noRawButton] },
 })
 `,
     )

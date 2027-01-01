@@ -1,7 +1,6 @@
 import { describe, expect, test } from '@jest/globals'
 
 import {
-  createPatternHelpers,
   definePattern,
   evaluatePatterns,
   mergeExtendedSnapshot,
@@ -453,27 +452,6 @@ describe('Style extraction, Tailwind arbitrary values & token matching', () => {
       'src/Mid.tsx',
       'src/PageA.tsx',
     ])
-
-    // 2.1: createPatternHelpers<DS>().definePatterns accepts PatternSpec[] and object forms
-    type MiniDS = {
-      Button: (props: { variant?: 'primary' | 'secondary' }) => unknown
-      Modal: ((props: { open?: boolean }) => unknown) & {
-        Header: (props: { sticky?: boolean }) => unknown
-      }
-    }
-    const helpers = createPatternHelpers<MiniDS>()
-    const miniSpec = helpers.definePattern({
-      id: 'mini-pattern',
-      name: 'Mini',
-      category: 'overlay',
-      status: 'recommended',
-      description: 'Mini',
-      rules: [],
-    })
-    expect(helpers.definePatterns([miniSpec])).toEqual([miniSpec])
-    expect(
-      helpers.definePatterns({ patterns: [miniSpec], transparentComponents: ['Modal'] }),
-    ).toEqual({ patterns: [miniSpec], transparentComponents: ['Modal'] })
 
     // 2.2: validatePatternsAgainstComponents checks multi-component & wildcard selectors and numeric/boolean enum values
     const validationComponents: ComponentInfo[] = [

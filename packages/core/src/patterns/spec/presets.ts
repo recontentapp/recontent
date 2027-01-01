@@ -7,7 +7,7 @@ import {
   PatternStatus,
 } from './model.js'
 
-export type TokenGuardrailsInlineStylesOptions = {
+export type TokenInlineStylesOptions = {
   /** Style property categories checked for hardcoded values (default: all 7 categories). */
   properties?: readonly InlineStyleProperty[]
   severity?: 'info' | 'warning' | 'error'
@@ -15,7 +15,7 @@ export type TokenGuardrailsInlineStylesOptions = {
   suggestion?: string
 }
 
-export type TokenGuardrailsValidTokensOptions = {
+export type TokenValidTokensOptions = {
   /** Optional CSS custom property prefixes to validate (default: inferred from design system tokens). */
   prefixes?: readonly string[]
   /** Flag deprecated design system tokens (default: true). */
@@ -25,7 +25,7 @@ export type TokenGuardrailsValidTokensOptions = {
   suggestion?: string
 }
 
-export type TokenGuardrailsOptions = {
+export type TokenPatternOptions = {
   id?: string
   name?: string
   category?: PatternCategory
@@ -34,12 +34,12 @@ export type TokenGuardrailsOptions = {
   include?: string | readonly string[]
   exclude?: string | readonly string[]
   /** Configure or disable (`false`) hardcoded inline/CSS/Tailwind style checks. */
-  inlineStyles?: false | TokenGuardrailsInlineStylesOptions
+  inlineStyles?: false | TokenInlineStylesOptions
   /** Configure or disable (`false`) unknown and deprecated token reference checks. */
-  validTokens?: false | TokenGuardrailsValidTokensOptions
+  validTokens?: false | TokenValidTokensOptions
 }
 
-export type RawHtmlGuardrailsOptions<TComponent extends string = string> = {
+export type RawHtmlPatternOptions<TComponent extends string = string> = {
   /** HTML tags to forbid: either a list (`['button', 'input']`) or a tag-to-component map (`{ button: 'Button' }`). */
   tags: readonly string[] | Readonly<Record<string, TComponent>>
   /** Default replacement component when `tags` is an array. */
@@ -60,7 +60,7 @@ export type RawHtmlGuardrailsOptions<TComponent extends string = string> = {
  * Starter pattern combining hardcoded-style detection (`tokenOnlyStyles`) and
  * CSS variable / StyleX / Tailwind token validation (`validTokens`).
  */
-export function tokenGuardrails(options: TokenGuardrailsOptions = {}): PatternSpec {
+export function token(options: TokenPatternOptions = {}): PatternSpec {
   const rules = []
 
   if (options.inlineStyles !== false) {
@@ -100,14 +100,12 @@ export function tokenGuardrails(options: TokenGuardrailsOptions = {}): PatternSp
   }
 
   if (rules.length === 0) {
-    throw new Error(
-      'tokenGuardrails(): at least one of `inlineStyles` or `validTokens` must be enabled.',
-    )
+    throw new Error('token(): at least one of `inlineStyles` or `validTokens` must be enabled.')
   }
 
   return definePattern({
-    id: options.id ?? 'token-guardrails',
-    name: options.name ?? 'Token Guardrails',
+    id: options.id ?? 'token',
+    name: options.name ?? 'Tokens',
     category: options.category ?? 'action',
     status: options.status ?? 'recommended',
     description:
@@ -120,16 +118,16 @@ export function tokenGuardrails(options: TokenGuardrailsOptions = {}): PatternSp
 /**
  * Starter pattern forbidding raw HTML elements in favor of design system components.
  */
-export function rawHtmlGuardrails<TComponent extends string = string>(
-  options: RawHtmlGuardrailsOptions<TComponent>,
+export function rawHtml<TComponent extends string = string>(
+  options: RawHtmlPatternOptions<TComponent>,
 ): PatternSpec {
   const tags: string[] | Record<string, string> = Array.isArray(options.tags)
     ? [...options.tags]
     : Object.fromEntries(Object.entries(options.tags))
 
   return definePattern({
-    id: options.id ?? 'raw-html-guardrails',
-    name: options.name ?? 'Raw HTML Guardrails',
+    id: options.id ?? 'raw-html',
+    name: options.name ?? 'Raw HTML',
     category: options.category ?? 'action',
     status: options.status ?? 'recommended',
     description:

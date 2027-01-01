@@ -1,4 +1,4 @@
-import { createPatternHelpers } from 'recontent'
+import { createPatternHelpers } from 'recontent/patterns'
 
 import type * as DS from '../src/components'
 

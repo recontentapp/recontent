@@ -57,14 +57,14 @@ recontent diff --base ./v1/recontent.json --head @acme/design-system # compare p
 To customize rule severities, add app-specific patterns, or configure `ignorePatterns`, create a local `recontent.config.ts` with [`extends`](/config#extends):
 
 ```ts [recontent.config.ts]
-import { defineConfig, definePatterns } from 'recontent'
+import { defineConfig } from 'recontent'
 
 export default defineConfig({
   extends: '@acme/design-system',
-  patterns: definePatterns({
+  patterns: {
     overrides: { 'raw-html-guardrails/token-only-styles': 'error' },
     ignorePatterns: ['src/legacy/**'],
-  }),
+  },
 })
 ```
 

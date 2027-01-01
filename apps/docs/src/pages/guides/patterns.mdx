@@ -13,45 +13,47 @@ Composition patterns codify how your components, props, and tokens fit together.
 
 ## Authoring helpers
 
-Recontent exports `definePattern`, `definePatterns`, `createPatternHelpers`, and two starter presets (`tokenGuardrails`, `rawHtmlGuardrails`) from `recontent`.
+Recontent exports `definePattern`, `createPatternHelpers`, and two starter presets (`token`, `rawHtml`) from `recontent/patterns`.
 
 ### Type-safe component and prop names
 
 Call `createPatternHelpers<typeof DS>()` with your component barrel's type to validate component names, prop names, and literal prop values in your editor:
 
 ```ts
-import { createPatternHelpers } from 'recontent'
+import { createPatternHelpers } from 'recontent/patterns'
 
 import type * as DS from './src/components'
 
-export const { definePattern, definePatterns, rawHtmlGuardrails } =
-  createPatternHelpers<typeof DS>()
+export const { definePattern, rawHtml } = createPatternHelpers<typeof DS>()
 ```
 
 When you also configure [`introspection`](/config#introspection), `recontent build` and `recontent check` cross-check every pattern against introspected components and warn on unknown components, props, or literal values.
 
 ### Starter presets
 
-Use `tokenGuardrails()` and `rawHtmlGuardrails()` for common token and HTML guardrails without writing rule boilerplate:
+Use `token()` and `rawHtml()` for common token and HTML guardrails without writing rule boilerplate:
 
 ```ts
-import { definePatterns, rawHtmlGuardrails, tokenGuardrails } from 'recontent'
+import { defineConfig } from 'recontent'
+import { rawHtml, token } from 'recontent/patterns'
 
-export const patterns = definePatterns({
-  patterns: [
-    tokenGuardrails({
-      inlineStyles: { properties: ['color', 'background', 'spacing'] },
-      validTokens: { severity: 'error' },
-    }),
-    rawHtmlGuardrails({
-      tags: { button: 'Button', input: 'Input', a: 'Link' },
-    }),
-  ],
+export default defineConfig({
+  patterns: {
+    patterns: [
+      token({
+        inlineStyles: { properties: ['color', 'background', 'spacing'] },
+        validTokens: { severity: 'error' },
+      }),
+      rawHtml({
+        tags: { button: 'Button', input: 'Input', a: 'Link' },
+      }),
+    ],
+  },
 })
 ```
 
-- `tokenGuardrails(options?)` combines `tokenOnlyStyles` (rule `token-only-styles`, default `"warning"`) and `validTokens` (rule `valid-tokens`, default `"error"`, `checkDeprecated: true`). Pass `false` or an options object to `inlineStyles` or `validTokens`; at least one must stay enabled. You can also set `id`, `name`, `category`, `status`, `description`, `include`, and `exclude`.
-- `rawHtmlGuardrails(options)` wraps `noRawHtml` (default `"warning"`). Pass `tags` as an array (with optional `useInstead`) or a `{ [tag]: ComponentName }` map. You can also set `id`, `name`, `category`, `status`, `description`, `severity`, `message`, `suggestion`, `include`, and `exclude`. The typed `rawHtmlGuardrails` from `createPatternHelpers<typeof DS>()` validates component names against `DS`.
+- `token(options?)` (default id `"token"`) combines `tokenOnlyStyles` (rule `token-only-styles`, default `"warning"`) and `validTokens` (rule `valid-tokens`, default `"error"`, `checkDeprecated: true`). Pass `false` or an options object to `inlineStyles` or `validTokens`; at least one must stay enabled. You can also set `id`, `name`, `category`, `status`, `description`, `include`, and `exclude`.
+- `rawHtml(options)` (default id `"raw-html"`) wraps `noRawHtml` (default `"warning"`). Pass `tags` as an array (with optional `useInstead`) or a `{ [tag]: ComponentName }` map. You can also set `id`, `name`, `category`, `status`, `description`, `severity`, `message`, `suggestion`, `include`, and `exclude`. The typed `rawHtml` from `createPatternHelpers<typeof DS>()` validates component names against `DS`.
 
 ### Single-rule shorthand
 
@@ -201,7 +203,7 @@ Recontent supports 19 rule assertion kinds:
 
 ## Pattern configuration and `extends`
 
-Pass an object to `definePatterns(...)` (or directly to `patterns` in `defineConfig`) to tune resolution, overrides, and ignores:
+Pass an object to `patterns` in `defineConfig` to tune resolution, overrides, and ignores:
 
 | Option                  | Description                                                                                                                |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------- |
@@ -222,17 +224,17 @@ Pass an object to `definePatterns(...)` (or directly to `patterns` in `defineCon
 Consuming apps can inherit tokens, themes, components, types, guides, and patterns from a published package or local snapshot with `extends`, then add app-specific rules or severity overrides:
 
 ```ts [recontent.config.ts]
-import { defineConfig, definePatterns } from 'recontent'
+import { defineConfig } from 'recontent'
 
 export default defineConfig({
   extends: '@acme/ds',
-  patterns: definePatterns({
+  patterns: {
     overrides: {
       'raw-html-guardrails/token-only-styles': 'error',
       'sticker-placement/card-max-two-stickers': 'off',
     },
     ignorePatterns: ['src/legacy/**'],
-  }),
+  },
 })
 ```
 
@@ -282,7 +284,7 @@ test('flags nested Dialogs', () => {
 | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `code`, `filename?`             | Single in-memory TSX, JSX, or CSS snippet (`filename` defaults to `"App.tsx"`). Mutually exclusive with `files`.                             |
 | `files`                         | Map of relative file paths to TSX, JSX, or CSS source strings for multi-file and helper-inlining tests.                                      |
-| `patterns`                      | Array of `PatternSpec` objects or a `definePatterns(...)` object. Optional when `config` already defines `patterns`.                         |
+| `patterns`                      | Array of `PatternSpec` objects or a `PatternsConfigInput` object. Optional when `config` already defines `patterns`.                         |
 | `config`                        | Full `Config` from `defineConfig()`; supplies tokens, plugin annotations, DS import paths, and patterns automatically.                       |
 | `patternConfig`                 | Explicit wrapper, override, and inlining config (merges over `config.patterns` when both appear).                                            |
 | `tokens`, `notes`, `components` | Explicit token list, plugin notes, or introspected component metadata for default prop resolution.                                           |

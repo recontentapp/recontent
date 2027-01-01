@@ -13,13 +13,12 @@ import {
   PatternSeverityOverride,
   PatternSpec,
   PatternStatus,
-  PatternsConfigInput,
   PropConstraint,
   RuleCondition,
   deriveRelatedComponents,
   isAncestorConditionObject,
 } from './model.js'
-import type { RawHtmlGuardrailsOptions } from './presets.js'
+import type { RawHtmlPatternOptions } from './presets.js'
 
 /** Static properties on React/JS components that are NOT subcomponents. */
 type IgnoredStaticKey =
@@ -282,35 +281,6 @@ export type PropConstraintInput<V = unknown, Depth extends unknown[] = []> =
     }
   | ObjectConstraintInput<V, Depth>
   | ArrayConstraintInput<V, Depth>
-
-type PatternComponentConfigName<DS> = DSComponentName<DS> | (string & {})
-
-export type TypedPatternConfigInput<DS> =
-  | readonly PatternSpec[]
-  | {
-      /** Pattern specifications imported directly into `recontent.config.ts`. */
-      patterns?: readonly PatternSpec[]
-      /**
-       * Glob(s) of checked app source files (`.tsx`/`.jsx`/`.css`/`.css.ts`) to ignore during
-       * `recontent check` (supports `!` negation).
-       *
-       * Recommended starter exclusions for existing apps (patterns without `/` match at any depth):
-       * `['*.spec.*', '*.test.*', '*.stories.*']`
-       */
-      ignorePatterns?: string | readonly string[]
-      transparentComponents?: readonly PatternComponentConfigName<DS>[]
-      unwrapComponents?: readonly PatternComponentConfigName<DS>[]
-      boundaryComponents?: readonly PatternComponentConfigName<DS>[]
-      transparentHtmlTags?: readonly string[]
-      interactiveHtmlTags?: readonly string[]
-      nonVisualComponents?: readonly string[]
-      /** Per-pattern or per-rule severity overrides keyed by `patternId` or `patternId/ruleId`. */
-      overrides?: Readonly<Record<string, PatternSeverityOverride>>
-      /** Maximum depth when inlining local helper components (default 8). */
-      maxInlineDepth?: number
-      /** Maximum inlined composition nodes per root component before stopping further inlining for that root (default 50_000). */
-      maxInlinedNodes?: number
-    }
 
 type ValidateComponentField<DS, C> = C extends readonly unknown[]
   ? readonly DSComponentName<DS>[]
@@ -1493,32 +1463,23 @@ export function definePattern(input: UntypedPatternInput): PatternSpec {
   }
 }
 
-export function definePatterns(input: PatternsConfigInput): PatternsConfigInput {
-  return input
-}
-
 export type DefinePatternHelper<DS extends Record<string, unknown>> = <
   const T extends UntypedPatternInput,
 >(
   input: ValidatePatternInput<DS, T>,
 ) => PatternSpec
 
-export type DefinePatternsHelper<DS extends Record<string, unknown>> = (
-  input: TypedPatternConfigInput<DS>,
-) => PatternsConfigInput
-
-export type RawHtmlGuardrailsHelper<DS extends Record<string, unknown>> = (
-  options: RawHtmlGuardrailsOptions<ExactComponentName<DS>>,
+export type RawHtmlPatternHelper<DS extends Record<string, unknown>> = (
+  options: RawHtmlPatternOptions<ExactComponentName<DS>>,
 ) => PatternSpec
 
 export type PatternHelpers<DS extends Record<string, unknown>> = {
   definePattern: DefinePatternHelper<DS>
-  definePatterns: DefinePatternsHelper<DS>
-  rawHtmlGuardrails: RawHtmlGuardrailsHelper<DS>
+  rawHtml: RawHtmlPatternHelper<DS>
 }
 
 /**
- * Creates strongly-typed `definePattern`, `definePatterns`, and `rawHtmlGuardrails`
+ * Creates strongly-typed `definePattern` and `rawHtml`
  * helpers bound to your design system module exports (`typeof DS`).
  * Zero runtime imports and zero codegen.
  */
@@ -1527,17 +1488,14 @@ export function createPatternHelpers<DS extends Record<string, unknown>>(): Patt
     definePattern(input: unknown) {
       return definePattern(input as UntypedPatternInput)
     },
-    definePatterns(input) {
-      return input
-    },
-    rawHtmlGuardrails(options) {
+    rawHtml(options) {
       const tags: string[] | Record<string, string> = Array.isArray(options.tags)
         ? [...options.tags]
         : Object.fromEntries(Object.entries(options.tags))
 
       return definePattern({
-        id: options.id ?? 'raw-html-guardrails',
-        name: options.name ?? 'Raw HTML Guardrails',
+        id: options.id ?? 'raw-html',
+        name: options.name ?? 'Raw HTML',
         category: options.category ?? 'action',
         status: options.status ?? 'recommended',
         description:

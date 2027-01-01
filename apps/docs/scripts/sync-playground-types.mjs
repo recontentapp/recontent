@@ -40,6 +40,7 @@ const files = {
     type: 'module',
     exports: {
       '.': { types: './dist/index.d.mts' },
+      './patterns': { types: './dist/patterns/index.d.mts' },
       './plugins': { types: './dist/plugins/index.d.mts' },
     },
   }),

@@ -1,20 +1,11 @@
 import { describe, expect, test } from '@jest/globals'
 
-import {
-  createPatternHelpers,
-  defineConfig,
-  definePattern,
-  definePatterns,
-  defineReferenceTokens,
-  defineSystemTokens,
-  rawHtmlGuardrails,
-  tokenGuardrails,
-  tokens,
-} from '../index.js'
+import { defineConfig, defineReferenceTokens, defineSystemTokens, tokens } from '../index.js'
+import { createPatternHelpers, definePattern, rawHtml, token } from '../patterns/index.js'
 import { checkSnippet } from './index.js'
 
 describe('starter pattern presets & checkSnippet', () => {
-  test('tokenGuardrails checks hardcoded styles and unknown/deprecated CSS vars against a full config', () => {
+  test('token checks hardcoded styles and unknown/deprecated CSS vars against a full config', () => {
     const ref = defineReferenceTokens({
       color: {
         brand: tokens.color('#2563eb'),
@@ -27,11 +18,15 @@ describe('starter pattern presets & checkSnippet', () => {
         legacy: ref.color.old.deprecate('Use system.color.primary.'),
       },
     })
+    const tokenPattern = token()
+    expect(tokenPattern.id).toBe('token')
+    expect(() => token({ inlineStyles: false, validTokens: false })).toThrow(/token\(\):/)
+
     const config = defineConfig({
       tokens: { ref, system },
-      patterns: definePatterns({
-        patterns: [tokenGuardrails()],
-      }),
+      patterns: {
+        patterns: [tokenPattern],
+      },
     })
 
     const result = checkSnippet({
@@ -49,21 +44,23 @@ describe('starter pattern presets & checkSnippet', () => {
     const ruleIds = result.findings.map((f) => f.ruleId)
     expect(ruleIds).toContain('token-only-styles')
     expect(ruleIds).toContain('valid-tokens')
+    expect(result.findings.every((f) => f.patternId === 'token')).toBe(true)
     expect(result.findings.some((f) => f.message.includes('--system-color-legacy'))).toBe(true)
     expect(result.findings.some((f) => f.message.includes('--system-color-primry'))).toBe(true)
   })
 
-  test('rawHtmlGuardrails (untyped and typed via createPatternHelpers) flags raw HTML tags with replacements', () => {
+  test('rawHtml (untyped and typed via createPatternHelpers) flags raw HTML tags with replacements', () => {
     const ds = {
       Button: (_props: { variant?: 'primary' | 'secondary' }) => null,
       Input: (_props: { name?: string }) => null,
     }
-    const { rawHtmlGuardrails: typedRawHtml } = createPatternHelpers<typeof ds>()
+    const { rawHtml: typedRawHtml } = createPatternHelpers<typeof ds>()
 
     const pattern = typedRawHtml({
       tags: { button: 'Button', input: 'Input' },
       severity: 'error',
     })
+    expect(pattern.id).toBe('raw-html')
 
     const res = checkSnippet({
       patterns: [pattern],
@@ -81,7 +78,9 @@ export function Form() {
 
     expect(res.findings).toHaveLength(2)
     expect(res.findings.map((f) => f.fix?.replacement)).toEqual(['Input', 'Button'])
-    expect(rawHtmlGuardrails({ tags: ['dialog'], useInstead: 'Dialog' }).rules[0].assert).toEqual({
+    const untyped = rawHtml({ tags: ['dialog'], useInstead: 'Dialog' })
+    expect(untyped.id).toBe('raw-html')
+    expect(untyped.rules[0].assert).toEqual({
       kind: 'noRawHtml',
       tags: ['dialog'],
       useInstead: 'Dialog',
@@ -144,7 +143,7 @@ export function Outer() {
     const configWithEntry = defineConfig({
       tokens: { ref: defineReferenceTokens({}) },
       introspection: { entry: 'ds.ts', importPath: '@acme/ui' },
-      patterns: definePatterns({ patterns: [noNestedDialog] }),
+      patterns: { patterns: [noNestedDialog] },
     })
     const viaEntry = checkSnippet({
       config: configWithEntry,

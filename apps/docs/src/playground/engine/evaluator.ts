@@ -15,6 +15,7 @@ import {
   type Logger,
 } from '@recontentapp/core'
 import * as recontentModule from 'recontent'
+import * as recontentPatternsModule from 'recontent/patterns'
 import * as recontentPluginsModule from 'recontent/plugins'
 import ts from 'typescript'
 
@@ -68,8 +69,8 @@ function isOutOfSrgbGamut(color: ColorValue): boolean {
 
 /**
  * Evaluates a `recontent.config.ts` string in-memory using TypeScript transpilation,
- * virtual `'recontent'` and `'recontent/plugins'` modules, `diagnoseRegistry()`,
- * `evaluateContrastRules()`, and `runPlugins()`.
+ * virtual `'recontent'`, `'recontent/patterns'`, and `'recontent/plugins'` modules,
+ * `diagnoseRegistry()`, `evaluateContrastRules()`, and `runPlugins()`.
  */
 export async function evaluatePlaygroundConfig(code: string): Promise<EvaluationResult> {
   const startedAt = performance.now()
@@ -123,7 +124,7 @@ export async function evaluatePlaygroundConfig(code: string): Promise<Evaluation
     return emptyResult()
   }
 
-  // 2. Execute against strict virtual module map (only 'recontent' & 'recontent/plugins')
+  // 2. Execute against strict virtual module map ('recontent', 'recontent/patterns', 'recontent/plugins')
   const capturedContrastRules: ContrastRule[] = []
   let cssThemeSelector: 'class' | 'attribute' = 'class'
   let cssThemeAttribute = 'data-theme'
@@ -160,12 +161,16 @@ export async function evaluatePlaygroundConfig(code: string): Promise<Evaluation
       return recontentModule
     }
 
+    if (specifier === 'recontent/patterns') {
+      return recontentPatternsModule
+    }
+
     if (specifier === 'recontent/plugins') {
       return wrappedPlugins
     }
 
     throw new Error(
-      `Import "${specifier}" is not allowed in the browser playground. Only "recontent" and "recontent/plugins" are available.`,
+      `Import "${specifier}" is not allowed in the browser playground. Only "recontent", "recontent/patterns", and "recontent/plugins" are available.`,
     )
   }
 

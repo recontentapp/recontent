@@ -47,6 +47,15 @@ void test('TypeScript syntax errors and disallowed external imports surface as s
       (d) => d.source === 'runtime' && d.message.includes('not allowed in the browser playground'),
     ),
   )
+
+  const patternsRes = await evaluatePlaygroundConfig(`
+import { defineConfig } from 'recontent'
+import { rawHtml, token } from 'recontent/patterns'
+export default defineConfig({
+  patterns: { patterns: [token(), rawHtml({ tags: { button: 'Button' } })] },
+})
+`)
+  assert.equal(patternsRes.ok, true, JSON.stringify(patternsRes.diagnostics, null, 2))
 })
 
 void test('contrast() failures surface as structured contrast diagnostics while keeping preview live', async () => {

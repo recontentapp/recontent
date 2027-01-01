@@ -1,5 +1,4 @@
 import {
-  createPatternHelpers,
   defineConfig,
   defineReferenceTokens,
   defineComponentTokens,
@@ -8,6 +7,7 @@ import {
   defineThemeAxis,
   tokens,
 } from 'recontent'
+import { createPatternHelpers } from 'recontent/patterns'
 import { contrast, designMd, docs, inspect, vanillaExtract } from 'recontent/plugins'
 
 import cardLayout from './patterns/card-layout.pattern'
@@ -15,7 +15,7 @@ import destructiveConfirmDialog from './patterns/destructive-confirm-dialog.patt
 import rawHtmlGuardrails from './patterns/raw-html-guardrails.pattern'
 import type * as DS from './src/components'
 
-const { definePattern, definePatterns } = createPatternHelpers<typeof DS>()
+const { definePattern } = createPatternHelpers<typeof DS>()
 
 const noNestedDialog = definePattern({
   id: 'no-nested-dialog',
@@ -632,7 +632,7 @@ const compact = defineTheme(
 export default defineConfig({
   introspection: { entry: 'src/components.ts', importPath: { root: 'src' } },
   guides: 'guides',
-  patterns: definePatterns({
+  patterns: {
     patterns: [
       cardLayout,
       destructiveConfirmDialog,
@@ -641,7 +641,7 @@ export default defineConfig({
       stickerPlacement,
     ],
     transparentComponents: ['Box', 'Stack'],
-  }),
+  },
   tokens: { ref, system, components },
   themes: {
     mode: defineThemeAxis({

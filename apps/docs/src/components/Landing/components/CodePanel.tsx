@@ -10,7 +10,7 @@ export function lines(source: string): CodeLine[] {
 
 // Each capture group maps to a syntax class: comment, string, keyword, symbol.
 const grammars: Record<CodeLanguage, RegExp> = {
-  ts: /(\/\/.*$|\/\*.*\*\/|^\s*(?:\/\*\*?|\*).*$)|("[^"]*")|(\b(?:import|from|const|export|default|as|type|keyof|typeof|function|interface|return|async|await)\b)|(\b(?:defineReferenceTokens|defineSystemTokens|defineComponentTokens|defineThemeAxis|defineTheme|defineConfig|definePattern|definePatterns|createPatternHelpers|definePlugin|outputPlugin|resolveTokenTarget|tokens|css|tailwind|vanillaExtract|stylex|typescript|typescriptNative|dtcg|docs|designMd|inspect|contrast|resolveValue|aliasChain)\b(?!:))/g,
+  ts: /(\/\/.*$|\/\*.*\*\/|^\s*(?:\/\*\*?|\*).*$)|("[^"]*")|(\b(?:import|from|const|export|default|as|type|keyof|typeof|function|interface|return|async|await)\b)|(\b(?:defineReferenceTokens|defineSystemTokens|defineComponentTokens|defineThemeAxis|defineTheme|defineConfig|definePattern|createPatternHelpers|rawHtml|token|definePlugin|outputPlugin|resolveTokenTarget|tokens|css|tailwind|vanillaExtract|stylex|typescript|typescriptNative|dtcg|docs|designMd|inspect|contrast|resolveValue|aliasChain)\b(?!:))/g,
   sh: /(^(?:Import|Source|Also accepts|Config|Themes|Theme activation):.*$|^\s*-->.*$|^\s*=\s*(?:via|note):.*$)|("[^"]*"|\b\d+%\s+DS coverage\b)|(^\$|^Next:|^error(?:\[[^\]]+\])?:|^✗|^→|\*{2}[^*]+\*{2}|\^{2,})|(^#+ .*$|^warning(?:\[[^\]]+\])?:|^⚠|=\s*help:)/g,
   css: /(\/\*.*\*\/)|(#[0-9a-fA-F]{3,8}\b)|(^[.:][\w-]+|\bvar(?=\())|(--[\w-]+)/g,
   json: /(\/\/.*$)|("(?:[^"\\]|\\.)*")(?=\s*:)|(\b(?:true|false|null)\b|-?\b\d+(?:\.\d+)?\b)|("(?:[^"\\]|\\.)*")/g,

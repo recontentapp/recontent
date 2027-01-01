@@ -10,7 +10,6 @@ import {
 import { contrast, designMd, docs, inspect, stylex } from 'recontent/plugins'
 
 import { cardAndToolbar } from './patterns/card-and-toolbar.pattern'
-import { definePatterns } from './patterns/helpers'
 import { modalComposition } from './patterns/modal.pattern'
 import { stylexGuardrails } from './patterns/stylex-guardrails.pattern'
 
@@ -209,11 +208,11 @@ export default defineConfig({
     importPath: '@stylex-playground/ui',
   },
   guides: 'guides',
-  patterns: definePatterns({
+  patterns: {
     patterns: [modalComposition, cardAndToolbar, stylexGuardrails],
     transparentComponents: ['Box', 'Stack'],
     boundaryComponents: ['Modal.Root'],
-  }),
+  },
   plugins: [
     contrast({
       rules: [

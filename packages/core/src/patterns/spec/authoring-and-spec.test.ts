@@ -75,7 +75,7 @@ afterAll(() => {
 
 describe('Pattern authoring, schema validation, selectors & docs', () => {
   test('supports flat + dotted components, prop narrowing, shorthands, and auto-derived relatedComponents', () => {
-    const { definePattern: defineTyped, definePatterns } = createPatternHelpers<FakeDS>()
+    const { definePattern: defineTyped } = createPatternHelpers<FakeDS>()
 
     const spec = defineTyped({
       id: 'destructive-confirm-dialog',
@@ -134,11 +134,6 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
       ],
     })
 
-    const cfg = definePatterns({
-      patterns: [spec],
-      transparentComponents: ['Box', 'Stack'],
-    })
-
     expect(spec.schemaVersion).toBe('1')
     expect(spec.relatedComponents).toEqual(
       expect.arrayContaining(['Dialog', 'Dialog.Header', 'Dialog.Body', 'Dialog.Footer', 'Button']),
@@ -148,7 +143,6 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
     expect(spec.anatomy?.children?.[2].children?.[0].props?.variant).toEqual({
       oneOf: ['secondary', 'ghost'],
     })
-    expect(cfg).toBeDefined()
 
     // Type-level negative checks
     defineTyped({
@@ -1146,8 +1140,7 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
       }
     }
 
-    const { definePattern: defineLarge, definePatterns: defineLargePatterns } =
-      createPatternHelpers<LargeDS>()
+    const { definePattern: defineLarge } = createPatternHelpers<LargeDS>()
     const p = defineLarge({
       id: 'large-ds-check',
       anatomy: {
@@ -1248,15 +1241,6 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
       when: 'Select',
       assert: { kind: 'forbidsDescendant', match: 'Modal.*' },
     })
-
-    // definePatterns accepts DS names, wildcards, and custom component names
-    const largeCfg = defineLargePatterns({
-      patterns: [p],
-      transparentComponents: ['DataGrid', 'Modal.*', 'FlexDiv'],
-      unwrapComponents: ['Popover', 'Popover.*', 'CustomTooltip'],
-      boundaryComponents: ['Modal.*', 'Drawer', 'CustomPortal'],
-    })
-    expect(largeCfg).toBeDefined()
   })
 
   test('supports 5-line single-rule definePattern with auto-derived defaults and string selectors', () => {
