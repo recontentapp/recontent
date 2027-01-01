@@ -1,0 +1,122 @@
+---
+title: 'Require ancestor'
+description: 'Require compound subcomponents and context-dependent components to render inside valid ancestors or parents.'
+---
+
+# Require ancestor
+
+`requireAncestor()` enforces that compound subcomponents and context-dependent components render inside specific ancestors or parents. By default it emits `requiresAncestor` rules; setting `depth` switches an entry to `requiresParent`.
+
+```ts twoslash
+import { defineConfig } from 'recontent'
+import { requireAncestor } from 'recontent/patterns'
+
+export default defineConfig({
+  patterns: {
+    patterns: [
+      requireAncestor({
+        rules: {
+          'Dialog.Close': ['Dialog', 'Sheet'],
+          'DropdownMenu.Item': 'DropdownMenu',
+          'Toolbar.Button': { ancestor: 'Toolbar.Group', depth: 'semantic' },
+        },
+      }),
+    ],
+  },
+})
+```
+
+## Typed helper
+
+Call `createPatternHelpers<typeof DS>().requireAncestor()` to validate child, ancestor, and `stopAt` component names against your component barrel:
+
+```ts twoslash
+import { createPatternHelpers } from 'recontent/patterns'
+
+type DS = {
+  Dialog: ((props: { children?: unknown }) => unknown) & {
+    Close: (props: Record<string, unknown>) => unknown
+  }
+  Sheet: (props: { children?: unknown }) => unknown
+  Toolbar: ((props: { children?: unknown }) => unknown) & {
+    Group: (props: { children?: unknown }) => unknown
+    Button: (props: { children?: unknown }) => unknown
+  }
+}
+
+const { requireAncestor } = createPatternHelpers<DS>()
+
+export const requiredAncestors = requireAncestor({
+  rules: {
+    'Dialog.Close': ['Dialog', 'Sheet'],
+    'Toolbar.Button': { ancestor: 'Toolbar.Group', depth: 'immediate' },
+  },
+})
+```
+
+## Options
+
+```ts
+requireAncestor(options: RequireAncestorPatternOptions): PatternSpec
+```
+
+| Option         | Type                                                                      | Default                | Description                                                                 |
+| -------------- | ------------------------------------------------------------------------- | ---------------------- | --------------------------------------------------------------------------- |
+| `rules`        | `Readonly<Partial<Record<string, string \| readonly string[] \| Entry>>>` | required               | Non-empty map from child component to required ancestor(s) or entry object. |
+| `stopAt`       | `string \| readonly string[]`                                             | `undefined`            | Default boundary component(s) stopping ancestor/parent search.              |
+| `severity`     | `"info" \| "warning" \| "error"`                                          | `"error"`              | Default rule severity.                                                      |
+| `message`      | `string`                                                                  | synthesized            | Default diagnostic message for generated rules.                             |
+| `suggestion`   | `string`                                                                  | `undefined`            | Default remediation suggestion for generated rules.                         |
+| `id`           | `string`                                                                  | `"require-ancestor"`   | Unique kebab-case pattern identifier.                                       |
+| `name`         | `string`                                                                  | `"Required Ancestors"` | Display name in reports and `DESIGN.md`.                                    |
+| `category`     | `PatternCategory`                                                         | `undefined`            | Category for grouping in docs and `recontent inspect`.                      |
+| `status`       | `PatternStatus`                                                           | `"recommended"`        | Lifecycle status.                                                           |
+| `description`  | `string`                                                                  | default copy           | Summary shown in reports and `DESIGN.md`.                                   |
+| `whenToUse`    | `readonly string[]`                                                       | `undefined`            | Guidance on when this pattern applies.                                      |
+| `whenNotToUse` | `readonly string[]`                                                       | `undefined`            | Guidance on when to exempt this pattern.                                    |
+| `tags`         | `readonly string[]`                                                       | `undefined`            | Searchable tags for `recontent inspect`.                                    |
+| `include`      | `string \| readonly string[]`                                             | `undefined`            | Glob filter(s) limiting checked app files.                                  |
+| `exclude`      | `string \| readonly string[]`                                             | `undefined`            | Glob filter(s) excluding checked app files.                                 |
+
+Passing an empty `rules` object, an empty `ancestor` list, or combining `depth` with `inProp` throws an error when loading the config file.
+
+### Entry object fields
+
+| Field        | Type                             | Default                | Description                                                                                                 |
+| ------------ | -------------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `ancestor`   | `string \| readonly string[]`    | required               | Required ancestor (or parent, with `depth`) component name(s).                                              |
+| `depth`      | `"semantic" \| "immediate"`      | `undefined`            | Switch to `requiresParent` (`"semantic"` unwraps transparent wrappers; `"immediate"` checks direct parent). |
+| `stopAt`     | `string \| readonly string[]`    | top-level `stopAt`     | Boundary component(s) stopping traversal.                                                                   |
+| `inProp`     | `string \| readonly string[]`    | `undefined`            | Require the component inside specific JSX prop(s) of the ancestor. Cannot combine with `depth`.             |
+| `id`         | `string`                         | auto-generated         | Custom rule ID (`<slug>-requires-ancestor` or `<slug>-requires-parent` by default).                         |
+| `severity`   | `"info" \| "warning" \| "error"` | top-level `severity`   | Rule severity for this entry.                                                                               |
+| `message`    | `string`                         | top-level `message`    | Custom diagnostic message for this entry.                                                                   |
+| `suggestion` | `string`                         | top-level `suggestion` | Custom remediation suggestion for this entry.                                                               |
+
+## Generated rules and overrides
+
+`requireAncestor()` emits one rule per entry:
+
+- Without `depth`: emits `requiresAncestor` with rule ID `<slug>-requires-ancestor` (for example `require-ancestor/dialog-close-requires-ancestor`).
+- With `depth`: emits `requiresParent` with rule ID `<slug>-requires-parent` (for example `require-ancestor/toolbar-button-requires-parent`).
+
+Override severities per rule in `patterns.overrides`:
+
+```ts twoslash
+import { defineConfig } from 'recontent'
+
+export default defineConfig({
+  extends: '@acme/ds',
+  patterns: {
+    overrides: {
+      'require-ancestor/toolbar-button-requires-parent': 'warning',
+    },
+  },
+})
+```
+
+Example `recontent check` output:
+
+```text
+src/Actions.tsx:4:10  error  require-ancestor/dialog-close-requires-ancestor  Dialog.Close must be rendered inside Dialog | Sheet.
+```

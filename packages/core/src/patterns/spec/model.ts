@@ -1,3 +1,4 @@
+/** Built-in neutral HTML layout containers treated as pass-through wrappers during semantic matching. */
 export const DEFAULT_TRANSPARENT_HTML_TAGS = [
   'div',
   'span',
@@ -12,6 +13,7 @@ export const DEFAULT_TRANSPARENT_HTML_TAGS = [
   'fragment',
 ] as const
 
+/** Built-in interactive HTML elements counted in the denominator of `dsCoveragePct`. */
 export const DEFAULT_INTERACTIVE_HTML_TAGS = [
   'button',
   'input',
@@ -26,6 +28,7 @@ export const DEFAULT_INTERACTIVE_HTML_TAGS = [
   'details',
 ] as const
 
+/** Built-in non-visual React and utility components excluded from `dsCoveragePct`. */
 export const DEFAULT_NON_VISUAL_COMPONENTS = [
   'Fragment',
   'React.Fragment',
@@ -42,6 +45,7 @@ export const DEFAULT_NON_VISUAL_COMPONENTS = [
   '*.Consumer',
 ] as const
 
+/** All style property categories supported by `tokenOnlyStyles` checks. */
 export const INLINE_STYLE_PROPERTIES = [
   'color',
   'background',
@@ -293,6 +297,7 @@ export type PatternConfig = {
   maxInlinedNodes?: number
 }
 
+/** Valid `category` values for grouping patterns in `DESIGN.md` and `recontent inspect`. */
 export const PATTERN_CATEGORIES = [
   'layout',
   'navigation',
@@ -305,6 +310,7 @@ export const PATTERN_CATEGORIES = [
 
 export type PatternCategory = (typeof PATTERN_CATEGORIES)[number]
 
+/** Valid lifecycle `status` values for a pattern specification. */
 export const PATTERN_STATUSES = ['candidate', 'recommended', 'required', 'deprecated'] as const
 
 export type PatternStatus = (typeof PATTERN_STATUSES)[number]
@@ -498,25 +504,41 @@ export type PatternRuleAssertionBase<
        * unless rewritten as a ternary or explicitly negated.
        */
       kind: 'maxDescendants'
+      /** Selector for descendant nodes to count. */
       match: TSelector
+      /** Maximum allowed number of matching descendants (inclusive). */
       max: number
+      /** Boundary selector stopping the descendant search. */
       stopAt?: TSelector
+      /** When true, traverses into nested instances of the `when` component instead of stopping at nested scopes. */
       includeNestedScopes?: boolean
+      /** Limits the search to JSX passed via specific prop(s) instead of `children`. */
       inProp?: TInProp
     }
   | {
+      /** Requires at least `min` matching descendants under the `when` node. */
       kind: 'minDescendants'
+      /** Selector for descendant nodes to count. */
       match: TSelector
+      /** Minimum required number of matching descendants (inclusive). */
       min: number
+      /** Boundary selector stopping the descendant search. */
       stopAt?: TSelector
+      /** When true, traverses into nested instances of the `when` component instead of stopping at nested scopes. */
       includeNestedScopes?: boolean
+      /** Limits the search to JSX passed via specific prop(s) instead of `children`. */
       inProp?: TInProp
     }
   | {
+      /** Requires at least one matching child under the `when` node (respecting `depth`). */
       kind: 'requiresChild'
+      /** Selector for the required child node. */
       match: TSelector
+      /** Traversal depth (`'semantic'` default unwraps neutral wrappers; `'immediate'` requires a direct child). */
       depth?: ChildMatchDepth
+      /** Boundary selector stopping wrapper traversal. */
       stopAt?: TSelector
+      /** Limits the search to JSX passed via specific prop(s) instead of `children`. */
       inProp?: TInProp
     }
   | {
@@ -528,28 +550,69 @@ export type PatternRuleAssertionBase<
        * over `forbidsDescendant` / `forbidsAncestor` so intentional `<span>` wrapper workarounds are allowed.
        */
       kind: 'forbidsChild'
+      /** Selector for the forbidden child node. */
       match: TSelector
+      /** Traversal depth (`'semantic'` default unwraps neutral wrappers; `'immediate'` checks direct children). */
       depth?: ChildMatchDepth
+      /** Boundary selector stopping wrapper traversal. */
       stopAt?: TSelector
+      /** Limits the search to JSX passed via specific prop(s) instead of `children`. */
       inProp?: TInProp
     }
   | {
+      /** Requires at least one matching descendant anywhere under the `when` node (up to `stopAt`). */
       kind: 'requiresDescendant'
+      /** Selector for the required descendant node. */
       match: TSelector
+      /** Boundary selector stopping the descendant search. */
       stopAt?: TSelector
+      /** When true, traverses into nested instances of the `when` component instead of stopping at nested scopes. */
       includeNestedScopes?: boolean
+      /** Limits the search to JSX passed via specific prop(s) instead of `children`. */
       inProp?: TInProp
     }
   | {
+      /** Forbids matching descendants anywhere under the `when` node (up to `stopAt`). */
       kind: 'forbidsDescendant'
+      /** Selector for the forbidden descendant node. */
       match: TSelector
+      /** Boundary selector stopping the descendant search. */
       stopAt?: TSelector
+      /** When true, traverses into nested instances of the `when` component instead of stopping at nested scopes. */
       includeNestedScopes?: boolean
+      /** Limits the search to JSX passed via specific prop(s) instead of `children`. */
       inProp?: TInProp
     }
-  | { kind: 'requiresAncestor'; match: TSelector; stopAt?: TSelector; inProp?: TInProp }
-  | { kind: 'requiresParent'; match: TSelector; depth?: ChildMatchDepth; stopAt?: TSelector }
-  | { kind: 'forbidsAncestor'; match: TSelector; stopAt?: TSelector; inProp?: TInProp }
+  | {
+      /** Requires the `when` node to be rendered inside a matching ancestor (up to `stopAt`). */
+      kind: 'requiresAncestor'
+      /** Selector for the required ancestor node. */
+      match: TSelector
+      /** Boundary selector stopping the ancestor search. */
+      stopAt?: TSelector
+      /** Requires the `when` node to appear inside specific JSX prop(s) of the matched ancestor. */
+      inProp?: TInProp
+    }
+  | {
+      /** Requires the `when` node to have a matching parent (respecting `depth`). */
+      kind: 'requiresParent'
+      /** Selector for the required parent node. */
+      match: TSelector
+      /** Traversal depth (`'semantic'` default unwraps neutral wrappers; `'immediate'` requires a direct parent). */
+      depth?: ChildMatchDepth
+      /** Boundary selector stopping wrapper traversal. */
+      stopAt?: TSelector
+    }
+  | {
+      /** Forbids the `when` node from being rendered inside a matching ancestor (up to `stopAt`). */
+      kind: 'forbidsAncestor'
+      /** Selector for the forbidden ancestor node. */
+      match: TSelector
+      /** Boundary selector stopping the ancestor search. */
+      stopAt?: TSelector
+      /** Forbids the `when` node from appearing inside specific JSX prop(s) of the matched ancestor. */
+      inProp?: TInProp
+    }
   | {
       /**
        * Forbids the `when` node from having a matching parent.
@@ -559,30 +622,85 @@ export type PatternRuleAssertionBase<
        * direct-child usages (including through fragments or inlined helpers) are still caught.
        */
       kind: 'forbidsParent'
+      /** Selector for the forbidden parent node. */
       match: TSelector
+      /** Traversal depth (`'semantic'` default unwraps neutral wrappers; `'immediate'` checks the direct parent). */
       depth?: ChildMatchDepth
+      /** Boundary selector stopping wrapper traversal. */
       stopAt?: TSelector
     }
-  | { kind: 'requiresSibling'; match: TSelector; adjacent?: boolean }
-  | { kind: 'forbidsSibling'; match: TSelector; adjacent?: boolean }
-  | { kind: 'siblingOrder'; order: readonly TSelector[] }
   | {
-      kind: 'uniqueProp'
+      /** Requires the `when` node to have a matching sibling. */
+      kind: 'requiresSibling'
+      /** Selector for the required sibling node. */
       match: TSelector
+      /** When true, the matching sibling must be immediately adjacent. */
+      adjacent?: boolean
+    }
+  | {
+      /** Forbids the `when` node from having a matching sibling. */
+      kind: 'forbidsSibling'
+      /** Selector for the forbidden sibling node. */
+      match: TSelector
+      /** When true, only immediately adjacent matching siblings are forbidden. */
+      adjacent?: boolean
+    }
+  | {
+      /** Enforces that matching siblings under the `when` node appear in the specified relative order. */
+      kind: 'siblingOrder'
+      /** Ordered sequence of sibling selectors. */
+      order: readonly TSelector[]
+    }
+  | {
+      /** Requires all matching descendants under the `when` node to have distinct literal values for `prop`. */
+      kind: 'uniqueProp'
+      /** Selector for descendant nodes to check. */
+      match: TSelector
+      /** Prop name whose literal values must be unique within the `when` scope. */
       prop: string
+      /** Boundary selector stopping the descendant search. */
       stopAt?: TSelector
+      /** When true, traverses into nested instances of the `when` component instead of stopping at nested scopes. */
       includeNestedScopes?: boolean
+      /** Limits the search to JSX passed via specific prop(s) instead of `children`. */
       inProp?: TInProp
     }
   | {
+      /** Forbids rendering a component (either the `when` node or `match`), optionally suggesting `useInstead`. */
       kind: 'forbidsComponent'
+      /** Optional selector for the forbidden component (defaults to the `when` node when omitted). */
       match?: TSelector
+      /** Replacement component name (populates `replaceComponent` autofix metadata and `{useInstead}`). */
       useInstead?: string
     }
-  | { kind: 'propConstraints'; props: Record<string, TProp> }
-  | { kind: 'noRawHtml'; tags: TTags; useInstead?: string }
-  | { kind: 'tokenOnlyStyles'; properties: TProperties }
-  | { kind: 'validTokens'; prefixes?: TPrefixes; checkDeprecated?: boolean }
+  | {
+      /** Enforces prop constraints on every node matching `when`. */
+      kind: 'propConstraints'
+      /** Map of prop names to constraints that must all pass. */
+      props: Record<string, TProp>
+    }
+  | {
+      /** Forbids raw HTML elements matching `tags`, optionally suggesting design system replacement component(s). */
+      kind: 'noRawHtml'
+      /** List of forbidden HTML tag names or a map from tag name to replacement component name. */
+      tags: TTags
+      /** Default replacement component when `tags` is an array (populates autofix metadata and `{useInstead}`). */
+      useInstead?: string
+    }
+  | {
+      /** Flags hardcoded inline styles, CSS declarations, and arbitrary Tailwind classes in the listed categories. */
+      kind: 'tokenOnlyStyles'
+      /** Style property categories to check (e.g. `['color', 'spacing']`). */
+      properties: TProperties
+    }
+  | {
+      /** Validates CSS custom property, StyleX, and Tailwind token references against your design system tokens. */
+      kind: 'validTokens'
+      /** Optional CSS custom property prefixes to validate (defaults to prefixes inferred from design system tokens). */
+      prefixes?: TPrefixes
+      /** Flag references to deprecated design system tokens (defaults to `true`). */
+      checkDeprecated?: boolean
+    }
 
 export type PatternRuleAssertion = PatternRuleAssertionBase<NodeSelector, PropConstraint>
 
@@ -750,11 +868,36 @@ export type PatternsConfigInput = {
    * `['*.spec.*', '*.test.*', '*.stories.*']`
    */
   ignorePatterns?: string | readonly string[]
+  /**
+   * Layout primitives (DS or custom components, supporting exact names, `Prefix.*`, and `*Suffix`)
+   * treated as pass-through wrappers during semantic child/anatomy matching
+   * (e.g. `['Box', 'Stack', 'Layout.*', 'FlexDiv']`). Never auto-inferred from component `category`.
+   */
   transparentComponents?: readonly string[]
+  /**
+   * Renderless or `asChild` overlay wrappers (DS or custom components, supporting exact names,
+   * `Prefix.*`, and `*Suffix`, e.g. `['Tooltip', 'Tooltip.Trigger']`) unwrapped during semantic
+   * anatomy, `requiresChild`/`forbidsChild`, and `requiresParent`/`forbidsParent` checks unless
+   * directly matched by the current anatomy or rule. Unlike `transparentComponents`, DS components
+   * listed here remain counted as real DS components in `dsCoveragePct`.
+   */
   unwrapComponents?: readonly string[]
+  /**
+   * Components (DS or custom, supporting exact names, `Prefix.*`, and `*Suffix`) that act as
+   * global scope boundaries (implicit `stopAt`) for descendant, child, and ancestor checks
+   * (e.g. `['Modal.*', 'Drawer', 'Popover', 'CustomPortal']`).
+   */
   boundaryComponents?: readonly string[]
+  /** Override built-in neutral HTML containers treated as pass-through wrappers (`DEFAULT_TRANSPARENT_HTML_TAGS`). */
   transparentHtmlTags?: readonly string[]
+  /** Override HTML tags counted in the denominator of `dsCoveragePct` (`DEFAULT_INTERACTIVE_HTML_TAGS`). */
   interactiveHtmlTags?: readonly string[]
+  /**
+   * Additional non-visual / utility custom components (e.g. `['Trans', 'FormattedMessage']`,
+   * supporting exact names, `Prefix.*`, and `*Suffix` / `*.Provider`) excluded from
+   * `coverageBreakdown.custom` and the `dsCoveragePct` denominator on top of
+   * `DEFAULT_NON_VISUAL_COMPONENTS`.
+   */
   nonVisualComponents?: readonly string[]
   /** Per-pattern or per-rule severity overrides keyed by `patternId` or `patternId/ruleId`. */
   overrides?: Readonly<Record<string, PatternSeverityOverride>>

@@ -1,0 +1,112 @@
+---
+title: 'Forbid components'
+description: 'Forbid deprecated or legacy components with per-component replacement metadata for incremental migrations.'
+---
+
+# Forbid components
+
+`forbidComponents()` flags deprecated or disallowed components and emits one rule per component so teams can track migration progress with `recontent check --format summary`. When you specify a replacement, findings include `replaceComponent` fix metadata.
+
+```ts twoslash
+import { defineConfig } from 'recontent'
+import { forbidComponents } from 'recontent/patterns'
+
+export default defineConfig({
+  patterns: {
+    patterns: [
+      forbidComponents({
+        components: {
+          LegacyButton: 'Button',
+          Loader: { useInstead: 'Spinner', severity: 'error' },
+        },
+      }),
+    ],
+  },
+})
+```
+
+## Typed helper
+
+Call `createPatternHelpers<typeof DS>().forbidComponents()` to validate forbidden component names (including wildcards) and exact replacement component names against your component barrel:
+
+```ts twoslash
+import { createPatternHelpers } from 'recontent/patterns'
+
+type DS = {
+  Button: (props: { children?: unknown }) => unknown
+  LegacyButton: (props: { children?: unknown }) => unknown
+  Spinner: (props: { size?: 'sm' | 'md' }) => unknown
+  Loader: (props: { size?: 'sm' | 'md' }) => unknown
+}
+
+const { forbidComponents } = createPatternHelpers<DS>()
+
+export const deprecations = forbidComponents({
+  components: {
+    LegacyButton: 'Button',
+    Loader: { useInstead: 'Spinner', severity: 'error' },
+  },
+})
+```
+
+## Options
+
+```ts
+forbidComponents(options: ForbidComponentsPatternOptions): PatternSpec
+```
+
+| Option         | Type                                                                      | Default                  | Description                                                                        |
+| -------------- | ------------------------------------------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------- |
+| `components`   | `readonly string[] \| Readonly<Partial<Record<string, string \| Entry>>>` | required                 | Non-empty list of forbidden components or a map to replacement name/entry options. |
+| `useInstead`   | `string`                                                                  | `undefined`              | Default replacement component when `components` is an array or entry omits it.     |
+| `severity`     | `"info" \| "warning" \| "error"`                                          | `"warning"`              | Default rule severity.                                                             |
+| `message`      | `string`                                                                  | default copy             | Default diagnostic message. Supports `{component}` and `{useInstead}`.             |
+| `suggestion`   | `string`                                                                  | `undefined`              | Default remediation suggestion. Supports `{component}` and `{useInstead}`.         |
+| `id`           | `string`                                                                  | `"forbid-components"`    | Unique kebab-case pattern identifier.                                              |
+| `name`         | `string`                                                                  | `"Forbidden Components"` | Display name in reports and `DESIGN.md`.                                           |
+| `category`     | `PatternCategory`                                                         | `undefined`              | Category for grouping in docs and `recontent inspect`.                             |
+| `status`       | `PatternStatus`                                                           | `"recommended"`          | Lifecycle status.                                                                  |
+| `description`  | `string`                                                                  | default copy             | Summary shown in reports and `DESIGN.md`.                                          |
+| `whenToUse`    | `readonly string[]`                                                       | `undefined`              | Guidance on when this pattern applies.                                             |
+| `whenNotToUse` | `readonly string[]`                                                       | `undefined`              | Guidance on when to exempt this pattern.                                           |
+| `tags`         | `readonly string[]`                                                       | `undefined`              | Searchable tags for `recontent inspect`.                                           |
+| `include`      | `string \| readonly string[]`                                             | `undefined`              | Glob filter(s) limiting checked app files.                                         |
+| `exclude`      | `string \| readonly string[]`                                             | `undefined`              | Glob filter(s) excluding checked app files.                                        |
+
+Passing an empty `components` array or empty object throws an error when loading the config file.
+
+### Entry object fields
+
+| Field        | Type                             | Default                | Description                                                    |
+| ------------ | -------------------------------- | ---------------------- | -------------------------------------------------------------- |
+| `useInstead` | `string`                         | top-level `useInstead` | Replacement component name (populates `replaceComponent` fix). |
+| `id`         | `string`                         | `forbid-<slug>`        | Custom rule ID for this component.                             |
+| `severity`   | `"info" \| "warning" \| "error"` | top-level `severity`   | Rule severity for this component.                              |
+| `message`    | `string`                         | top-level `message`    | Custom message. Supports `{component}` and `{useInstead}`.     |
+| `suggestion` | `string`                         | top-level `suggestion` | Custom suggestion. Supports `{component}` and `{useInstead}`.  |
+
+## Generated rules and overrides
+
+`forbidComponents()` emits one `forbidsComponent` rule per entry with kebab-case rule ID `forbid-<slug>`. For example, `LegacyButton` generates `forbid-components/forbid-legacy-button`.
+
+Override severities per component in `patterns.overrides`:
+
+```ts twoslash
+import { defineConfig } from 'recontent'
+
+export default defineConfig({
+  extends: '@acme/ds',
+  patterns: {
+    overrides: {
+      'forbid-components/forbid-legacy-button': 'error',
+    },
+  },
+})
+```
+
+Example `recontent check` output:
+
+```text
+src/Header.tsx:12:5  warning  forbid-components/forbid-legacy-button  Avoid LegacyButton; use Button instead.
+  suggestion: Use <Button> instead.
+```

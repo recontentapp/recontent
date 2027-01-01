@@ -285,6 +285,13 @@ export type DefineConfigInput = {
   logLevel?: LogLevel
   introspection?: IntrospectionConfigInput
   guides?: GuidesConfigInput
+  /**
+   * Composition patterns, component anatomies, severity `overrides`, `ignorePatterns`,
+   * wrapper/boundary lists, and inlining budgets for `recontent check` and `DESIGN.md`.
+   *
+   * Import `definePattern`, `createPatternHelpers<typeof DS>()`, and pre-built presets
+   * (`token`, `rawHtml`, `noNesting`, `forbidComponents`, `requireAncestor`) from `recontent/patterns`.
+   */
   patterns?: PatternsConfigInput
 }
 

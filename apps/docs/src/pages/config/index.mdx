@@ -121,7 +121,7 @@ Directories, Markdown file paths, or glob patterns relative to `recontent.config
 | Type     | `PatternsConfigInput`                        |
 | Required | No (works standalone or alongside `extends`) |
 
-Defines composition patterns, component anatomies, severity `overrides`, `ignorePatterns`, wrapper and tag lists (`transparentComponents`, `unwrapComponents`, `boundaryComponents`, `transparentHtmlTags`, `interactiveHtmlTags`, `nonVisualComponents`), and inlining budgets (`maxInlineDepth`, `maxInlinedNodes`). Import `definePattern`, `createPatternHelpers<typeof DS>()`, `token`, or `rawHtml` from `recontent/patterns`. See [Defining patterns](/guides/patterns).
+Defines composition patterns, component anatomies, severity `overrides`, `ignorePatterns`, wrapper and tag lists (`transparentComponents`, `unwrapComponents`, `boundaryComponents`, `transparentHtmlTags`, `interactiveHtmlTags`, `nonVisualComponents`), and inlining budgets (`maxInlineDepth`, `maxInlinedNodes`). Import `definePattern`, `createPatternHelpers<typeof DS>()`, and pre-built presets (`token`, `rawHtml`, `noNesting`, `forbidComponents`, `requireAncestor`) from `recontent/patterns`. See [Defining patterns](/guides/patterns) and [Pattern API](/pattern-api).
 
 ### `extends`
 
@@ -266,20 +266,29 @@ An override path matching no token throws `Theme override at "<path>" does not m
 import {
   createPatternHelpers,
   definePattern,
+  forbidComponents,
+  noNesting,
   rawHtml,
+  requireAncestor,
   token,
 } from 'recontent/patterns'
 
 definePattern(input: UntypedPatternInput): PatternSpec
 token(options?: TokenPatternOptions): PatternSpec
 rawHtml(options: RawHtmlPatternOptions): PatternSpec
+noNesting(options: NoNestingPatternOptions): PatternSpec
+forbidComponents(options: ForbidComponentsPatternOptions): PatternSpec
+requireAncestor(options: RequireAncestorPatternOptions): PatternSpec
 createPatternHelpers<DS>(): {
   definePattern: /* typed against DS components and props */
-  rawHtml: /* typed against DS component names */
+  rawHtml: /* typed against DS replacement component names */
+  noNesting: /* typed against DS component and boundary names */
+  forbidComponents: /* typed against DS forbidden and replacement names */
+  requireAncestor: /* typed against DS child, ancestor, and boundary names */
 }
 ```
 
-Use `definePattern` to author a single-rule or multi-rule/anatomy `PatternSpec`, and configure `patterns` in `defineConfig` to pair patterns with `overrides`, `ignorePatterns`, and component wrapper lists. Use `token` and `rawHtml` as starter presets for hardcoded-style, token-reference, and raw-HTML checks. Pass your component barrel module type (`typeof DS`) to `createPatternHelpers<typeof DS>()` for compile-time validation of component names, prop names, and literal prop values. See [Defining patterns](/guides/patterns).
+Use `definePattern` to author a single-rule or multi-rule/anatomy `PatternSpec`, and configure `patterns` in `defineConfig` to pair patterns with `overrides`, `ignorePatterns`, and component wrapper lists. Use `token`, `rawHtml`, `noNesting`, `forbidComponents`, and `requireAncestor` as pre-built patterns for common token, raw-HTML, nesting, deprecation, and compound-component guardrails. Pass your component barrel module type (`typeof DS`) to `createPatternHelpers<typeof DS>()` for compile-time validation of component names, prop names, and literal prop values. See [Defining patterns](/guides/patterns), [Patterns reference](/patterns/token), and [Pattern API](/pattern-api).
 
 ## Types
 
@@ -291,4 +300,4 @@ const input: DefineConfigInput = { logLevel: 'debug', plugins: [] }
 
 `recontent` exports config and plugin types (`DefineConfigInput`, `DefineThemesInput`, `Config`, `RecontentPlugin`, `PatternsConfigInput`, `IntrospectionConfigInput`, `IntrospectionEntry`, `ImportPathConfig`, `GuidesConfigInput`, `LogLevel`). It exports theme and token types (`ThemeOverride`, `ThemeAxis`, `ThemeAxisInput`, `ThemeAxisDefinition`, `ThemeSelection`, `ChainableMethods`, `RawToken`, `StampedToken`, `TokenScale`, `TokenGroup`, `TokenLayer`, `TokenType`, `TokenMetadata`, `TokenRegistry`, `TokenGroups`, `TokenEntry`, `TokenDiagnostic`, `FontWeightName`, `StrokeStyleName`).
 
-`recontent/patterns` exports pattern types (`PatternsConfigInput`, `UntypedPatternInput`, `PatternSpec`, `PatternNode`, `PatternRule`, `PatternRuleAssertion`, `PatternConfig`, `PatternCategory`, `PatternStatus`, `PatternSeverityOverride`, `NodeSelector`, `PropConstraint`, `PropConstraintInput`, `RuleCondition`, `AncestorCondition`, `AnatomyMatchDepth`, `ChildMatchDepth`, `InlineStyleProperty`). It also exports helper and preset types (`PatternHelpers`, `DefinePatternHelper`, `RawHtmlPatternHelper`, `RawHtmlPatternOptions`, `TokenPatternOptions`, `TokenInlineStylesOptions`, `TokenValidTokensOptions`, `DSComponentName`).
+`recontent/patterns` exports pattern specification types (`PatternsConfigInput`, `PatternSpec`, `PatternNode`, `PatternRule`, `PatternRuleAssertion`, `PatternConfig`, `PatternCategory`, `PatternStatus`, `PatternSeverityOverride`, `NodeSelector`, `PropConstraint`, `PropConstraintInput`, `RuleCondition`, `AncestorCondition`, `AnatomyMatchDepth`, `ChildMatchDepth`, `InlineStyleProperty`). It exports authoring input types (`UntypedPatternInput`, `UntypedSingleRulePatternInput`, `UntypedMultiRulePatternInput`, `UntypedPatternNodeInput`, `UntypedChildPatternNodeInput`, `UntypedNodeSelectorInput`, `UntypedPatternRuleInput`, `UntypedPatternRuleAssertionInput`, `UntypedRuleConditionInput`, `UntypedAncestorConditionInput`). It also exports helper and preset types (`PresetPatternOptions`, `PatternHelpers`, `DefinePatternHelper`, `RawHtmlPatternHelper`, `RawHtmlPatternOptions`, `NoNestingPatternHelper`, `NoNestingPatternOptions`, `NoNestingEntry`, `ForbidComponentsPatternHelper`, `ForbidComponentsPatternOptions`, `ForbidComponentEntryOptions`, `RequireAncestorPatternHelper`, `RequireAncestorPatternOptions`, `RequireAncestorEntryOptions`, `TokenPatternOptions`, `TokenInlineStylesOptions`, `TokenValidTokensOptions`, `DSComponentName`).

@@ -115,6 +115,7 @@ describe('browser-safe plugin execution', () => {
     const pkgDir = process.cwd()
     const entryFiles = [
       path.join(pkgDir, 'dist/index.mjs'),
+      path.join(pkgDir, 'dist/patterns/index.mjs'),
       path.join(pkgDir, 'dist/plugins/index.mjs'),
       path.join(pkgDir, '../core/dist/index.mjs'),
     ]

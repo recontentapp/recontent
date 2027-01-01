@@ -1,7 +1,15 @@
 import { describe, expect, test } from '@jest/globals'
 
 import { defineConfig, defineReferenceTokens, defineSystemTokens, tokens } from '../index.js'
-import { createPatternHelpers, definePattern, rawHtml, token } from '../patterns/index.js'
+import {
+  createPatternHelpers,
+  definePattern,
+  forbidComponents,
+  noNesting,
+  rawHtml,
+  requireAncestor,
+  token,
+} from '../patterns/index.js'
 import { checkSnippet } from './index.js'
 
 describe('starter pattern presets & checkSnippet', () => {
@@ -154,5 +162,109 @@ export function Outer() {
     })
     expect(viaEntry.findings).toHaveLength(1)
     expect(viaEntry.findings[0].patternId).toBe('no-nested-dialog')
+  })
+
+  test('noNesting, forbidComponents, and requireAncestor work end-to-end with checkSnippet (standalone and typed)', () => {
+    const ds = {
+      Button: (_props: { children?: unknown }) => null,
+      LegacyButton: (_props: { children?: unknown }) => null,
+      Card: (_props: { children?: unknown }) => null,
+      Popover: (_props: { children?: unknown }) => null,
+      Dialog: Object.assign((_props: { children?: unknown }) => null, {
+        Close: (_props: { children?: unknown }) => null,
+      }),
+      AlertDialog: (_props: { children?: unknown }) => null,
+      Toolbar: Object.assign((_props: { children?: unknown }) => null, {
+        Group: (_props: { children?: unknown }) => null,
+        Button: (_props: { children?: unknown }) => null,
+      }),
+    }
+    const helpers = createPatternHelpers<typeof ds>()
+
+    // noNesting: single, group, and stopAt boundary
+    const nestingPattern = helpers.noNesting({
+      components: [
+        'Button',
+        ['Dialog', 'AlertDialog'],
+        { component: 'Card', stopAt: 'Popover', severity: 'warning' },
+      ],
+    })
+    const nestingStandalone = noNesting({ id: 'no-nested-tooltip', components: ['Tooltip'] })
+    const nestingRes = checkSnippet({
+      patterns: [nestingPattern, nestingStandalone],
+      code: `
+export function Demo() {
+  return (
+    <>
+      <Button><Button /></Button>
+      <Dialog><AlertDialog /></Dialog>
+      <Card><Popover><Card /></Popover></Card>
+      <Tooltip><Tooltip /></Tooltip>
+    </>
+  )
+}
+`,
+    })
+    expect(nestingRes.findings.map((f) => f.ruleId)).toEqual([
+      'no-nested-button',
+      'no-nested-dialog-alert-dialog',
+      'no-nested-tooltip',
+    ])
+
+    // forbidComponents: map + replaceComponent fix metadata (standalone and typed)
+    const forbidTyped = helpers.forbidComponents({
+      components: { LegacyButton: { useInstead: 'Button', severity: 'error' } },
+    })
+    const forbidStandalone = forbidComponents({
+      id: 'forbid-extra',
+      components: { OldLoader: 'Spinner' },
+    })
+    const forbidRes = checkSnippet({
+      patterns: [forbidTyped, forbidStandalone],
+      code: `export const App = () => <><LegacyButton /><OldLoader /></>`,
+    })
+    expect(forbidRes.findings).toHaveLength(2)
+    expect(forbidRes.findings[0].fix).toMatchObject({
+      kind: 'replaceComponent',
+      replacement: 'Button',
+    })
+    expect(forbidRes.findings[1].fix).toMatchObject({
+      kind: 'replaceComponent',
+      replacement: 'Spinner',
+    })
+
+    // requireAncestor: ancestor mode + parent mode (`depth: 'immediate'` / `'semantic'`)
+    const ancestorPattern = helpers.requireAncestor({
+      rules: {
+        'Dialog.Close': ['Dialog', 'AlertDialog'],
+        'Toolbar.Button': { ancestor: 'Toolbar.Group', depth: 'immediate' },
+      },
+    })
+    const semanticPattern = requireAncestor({
+      id: 'require-semantic-parent',
+      rules: {
+        'List.Item': { ancestor: 'List', depth: 'semantic' },
+      },
+    })
+    const ancestorRes = checkSnippet({
+      patterns: [ancestorPattern, semanticPattern],
+      code: `
+export function App() {
+  return (
+    <>
+      <Dialog.Close />
+      <Dialog><Dialog.Close /></Dialog>
+      <Toolbar.Group><div><Toolbar.Button /></div></Toolbar.Group>
+      <Toolbar.Group><Toolbar.Button /></Toolbar.Group>
+      <List><div><List.Item /></div></List>
+    </>
+  )
+}
+`,
+    })
+    expect(ancestorRes.findings.map((f) => f.ruleId)).toEqual([
+      'dialog-close-requires-ancestor',
+      'toolbar-button-requires-parent',
+    ])
   })
 })

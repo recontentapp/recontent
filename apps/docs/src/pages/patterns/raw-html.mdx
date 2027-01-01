@@ -1,0 +1,94 @@
+---
+title: 'Raw HTML'
+description: 'Forbid raw HTML elements when design system components exist, with automatic replacement suggestions.'
+---
+
+# Raw HTML
+
+`rawHtml()` flags raw HTML elements in JSX and suggests matching design system components. Pass either a tag list or a tag-to-component map.
+
+```ts twoslash
+import { defineConfig } from 'recontent'
+import { rawHtml } from 'recontent/patterns'
+
+export default defineConfig({
+  patterns: {
+    patterns: [
+      rawHtml({
+        tags: { button: 'Button', input: 'Input', a: 'Link' },
+        severity: 'error',
+      }),
+    ],
+  },
+})
+```
+
+## Typed helper
+
+Call `createPatternHelpers<typeof DS>().rawHtml()` to validate replacement component names against your component barrel at compile time:
+
+```ts twoslash
+import { createPatternHelpers } from 'recontent/patterns'
+
+type DS = {
+  Button: (props: { variant?: 'primary' | 'secondary' }) => unknown
+  Input: (props: { name?: string }) => unknown
+}
+
+const { rawHtml } = createPatternHelpers<DS>()
+
+export const rawHtmlPattern = rawHtml({
+  tags: { button: 'Button', input: 'Input' },
+})
+```
+
+## Options
+
+```ts
+rawHtml(options: RawHtmlPatternOptions): PatternSpec
+```
+
+| Option         | Type                                                    | Default         | Description                                                                  |
+| -------------- | ------------------------------------------------------- | --------------- | ---------------------------------------------------------------------------- |
+| `tags`         | `readonly string[] \| Readonly<Record<string, string>>` | required        | Non-empty list of HTML tags or a `{ [tag]: ComponentName }` replacement map. |
+| `useInstead`   | `string`                                                | `undefined`     | Default replacement component when `tags` is an array.                       |
+| `severity`     | `"info" \| "warning" \| "error"`                        | `"warning"`     | Diagnostic severity.                                                         |
+| `message`      | `string`                                                | default copy    | Custom diagnostic message. Supports `{tag}` and `{useInstead}`.              |
+| `suggestion`   | `string`                                                | `undefined`     | Custom remediation suggestion. Supports `{tag}` and `{useInstead}`.          |
+| `id`           | `string`                                                | `"raw-html"`    | Unique kebab-case pattern identifier (also used as the rule ID).             |
+| `name`         | `string`                                                | `"Raw HTML"`    | Display name in reports and `DESIGN.md`.                                     |
+| `category`     | `PatternCategory`                                       | `"action"`      | Category for grouping in docs and `recontent inspect`.                       |
+| `status`       | `PatternStatus`                                         | `"recommended"` | Lifecycle status.                                                            |
+| `description`  | `string`                                                | default copy    | Summary shown in reports and `DESIGN.md`.                                    |
+| `whenToUse`    | `readonly string[]`                                     | `undefined`     | Guidance on when this pattern applies.                                       |
+| `whenNotToUse` | `readonly string[]`                                     | `undefined`     | Guidance on when to exempt this pattern.                                     |
+| `include`      | `string \| readonly string[]`                           | `undefined`     | Glob filter(s) limiting checked app files.                                   |
+| `exclude`      | `string \| readonly string[]`                           | `undefined`     | Glob filter(s) excluding checked app files.                                  |
+
+Passing an empty array or empty object to `tags` throws an error when loading the config file.
+
+## Generated rules and overrides
+
+`rawHtml()` produces a single-rule pattern with ID `"raw-html"` and rule ID `"raw-html"` (`raw-html/raw-html`). When a tag maps to a replacement component, findings include `replaceTag` fix metadata.
+
+Override severity in `patterns.overrides`:
+
+```ts twoslash
+import { defineConfig } from 'recontent'
+
+export default defineConfig({
+  extends: '@acme/ds',
+  patterns: {
+    overrides: {
+      'raw-html/raw-html': 'error',
+    },
+  },
+})
+```
+
+Example `recontent check` output:
+
+```text
+src/Form.tsx:5:7  error  raw-html/raw-html  Use design system components instead of raw <button> elements.
+  suggestion: Use <Button> instead.
+```

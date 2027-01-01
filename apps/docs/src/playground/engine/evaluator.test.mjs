@@ -50,9 +50,17 @@ void test('TypeScript syntax errors and disallowed external imports surface as s
 
   const patternsRes = await evaluatePlaygroundConfig(`
 import { defineConfig } from 'recontent'
-import { rawHtml, token } from 'recontent/patterns'
+import { forbidComponents, noNesting, rawHtml, requireAncestor, token } from 'recontent/patterns'
 export default defineConfig({
-  patterns: { patterns: [token(), rawHtml({ tags: { button: 'Button' } })] },
+  patterns: {
+    patterns: [
+      token(),
+      rawHtml({ tags: { button: 'Button' } }),
+      noNesting({ components: ['Button', ['Dialog', 'AlertDialog']] }),
+      forbidComponents({ components: { LegacyButton: 'Button' } }),
+      requireAncestor({ rules: { 'Dialog.Close': ['Dialog', 'Sheet'] } }),
+    ],
+  },
 })
 `)
   assert.equal(patternsRes.ok, true, JSON.stringify(patternsRes.diagnostics, null, 2))
