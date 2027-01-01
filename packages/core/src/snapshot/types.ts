@@ -1,8 +1,13 @@
 import { GuideInfo, isValidGuideId } from '../guides/model.js'
-import { ComponentInfo, isComponentDocumented, TypeInfo } from '../introspection/model.js'
+import {
+  ComponentInfo,
+  inheritSubcomponentDocumentation,
+  isComponentDocumented,
+  TypeInfo,
+} from '../introspection/model.js'
 import { PatternConfig, PatternSpec } from '../patterns/spec/model.js'
 import { isValidPatternSpec, validatePatternConfig } from '../patterns/spec/validate.js'
-import { ResolvedAnnotations, ThemeUsage } from '../plugins/types.js'
+import { ResolvedAnnotations, ThemeUsage, TokenImport } from '../plugins/types.js'
 import { ThemeAxis, TokenEntry, TokenRegistry } from '../token-model/registry.js'
 import {
   buildToken,
@@ -34,6 +39,10 @@ export type Snapshot = {
   tokens: DocToken[]
   /** Runtime theme activation syntax contributed by configured output plugins. */
   themeUsage?: ThemeUsage[]
+  /** Module import paths for generated token contracts contributed by configured output plugins. */
+  tokenImports?: TokenImport[]
+  /** Whether any configured output plugin emits CSS custom properties (`false` for JS-only targets like vanilla-extract/stylex without css/tailwind). */
+  emitsCssVars?: boolean
   /** Target-level conventions contributed by configured output plugins. */
   notes?: string[]
   guides?: GuideInfo[]
@@ -100,6 +109,12 @@ export function createSnapshot(
       buildToken(tokenCtx, entry, prep),
     ),
     ...(resolvedAnnotations?.themes.length ? { themeUsage: resolvedAnnotations.themes } : {}),
+    ...(resolvedAnnotations?.tokenImports?.length
+      ? { tokenImports: resolvedAnnotations.tokenImports }
+      : {}),
+    ...(resolvedAnnotations?.emitsCssVars !== undefined
+      ? { emitsCssVars: resolvedAnnotations.emitsCssVars }
+      : {}),
     ...(resolvedAnnotations?.notes.length ? { notes: resolvedAnnotations.notes } : {}),
     ...(introspected ? { components: introspected.components, types: introspected.types } : {}),
     ...(guides !== undefined ? { guides } : {}),
@@ -156,6 +171,8 @@ export function validateSnapshot(
         (entry): entry is ThemeUsage =>
           isRecord(entry) &&
           typeof entry.target === 'string' &&
+          (entry.from === undefined || typeof entry.from === 'string') &&
+          (entry.projectRelative === undefined || typeof entry.projectRelative === 'boolean') &&
           isRecord(entry.contexts) &&
           Object.values(entry.contexts).every((syntax) => typeof syntax === 'string'),
       )
@@ -163,6 +180,28 @@ export function validateSnapshot(
     if (!validThemeUsage) {
       throw new Error(`${sourceLabel} is not a recontent snapshot.`)
     }
+  }
+
+  if (snapshot.tokenImports !== undefined) {
+    const validTokenImports =
+      Array.isArray(snapshot.tokenImports) &&
+      snapshot.tokenImports.every(
+        (entry): entry is TokenImport =>
+          isRecord(entry) &&
+          typeof entry.target === 'string' &&
+          typeof entry.from === 'string' &&
+          (entry.projectRelative === undefined || typeof entry.projectRelative === 'boolean') &&
+          (entry.exports === undefined ||
+            (Array.isArray(entry.exports) && entry.exports.every((s) => typeof s === 'string'))),
+      )
+
+    if (!validTokenImports) {
+      throw new Error(`${sourceLabel} is not a recontent snapshot.`)
+    }
+  }
+
+  if (snapshot.emitsCssVars !== undefined && typeof snapshot.emitsCssVars !== 'boolean') {
+    throw new Error(`${sourceLabel} is not a recontent snapshot.`)
   }
 
   if (
@@ -257,12 +296,15 @@ export function validateSnapshot(
   }
 
   if (snapshot.components) {
+    const components = snapshot.components.map((component) => ({
+      ...component,
+      documented: isComponentDocumented(component),
+    }))
+    inheritSubcomponentDocumentation(components)
+
     return {
       ...(snapshot as Snapshot),
-      components: snapshot.components.map((component) => ({
-        ...component,
-        documented: isComponentDocumented(component),
-      })),
+      components,
     }
   }
 

@@ -66,13 +66,20 @@ export function countList(counts: Record<string, number>) {
 }
 
 export function groupOf(token: DocToken): string {
-  return token.path.split('.').slice(0, -1).join('.') || token.layer
+  const parts = token.path.split('.')
+
+  if (parts.length === 2 && parts[0] === token.layer) {
+    return token.path
+  }
+
+  return parts.slice(0, -1).join('.') || token.layer
 }
 
 export type Hint = {
   target: 'overview' | 'tokens' | 'components' | 'types' | 'guides' | 'patterns' | 'search'
   query?: string[]
   props?: string[]
+  compact?: boolean
 }
 
 const SAFE_SHELL_ARG_RE = /^[A-Za-z0-9._/@:+=-]+$/
@@ -89,12 +96,13 @@ function quoted(argument: string) {
   return `'${argument.replaceAll("'", "'\\''")}'`
 }
 
-function formatHint({ target, query = [], props }: Hint): string {
+function formatHint({ target, query = [], props, compact }: Hint): string {
   return [
     'recontent inspect',
     ...(target === 'overview' ? [] : [target]),
     ...query.map(quoted),
     ...(props ? ['--props', ...props.map(quoted)] : []),
+    ...(compact ? ['--compact'] : []),
   ].join(' ')
 }
 

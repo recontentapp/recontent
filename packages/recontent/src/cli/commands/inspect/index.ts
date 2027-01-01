@@ -59,6 +59,7 @@ export type InspectTarget =
       type?: string
       theme?: string
       deprecated?: boolean
+      compact?: boolean
     }
   | {
       kind: 'components'
@@ -67,6 +68,7 @@ export type InspectTarget =
       deprecated?: boolean
       undocumented?: boolean
       props?: string[]
+      compact?: boolean
     }
   | { kind: 'types'; names: string[]; deprecated?: boolean }
   | { kind: 'guides'; ids: string[]; category?: string; deprecated?: boolean }
@@ -177,7 +179,7 @@ export type LoadedSnapshot = {
 
 export type InspectExecution =
   | { ok: true; output: string; warnings: IntrospectionWarning[] }
-  | { ok: false; errors: InspectError[]; exitCode: 1 | 2 }
+  | { ok: false; errors: InspectError[]; exitCode: 1 | 2; partialOutput?: string }
 
 type InternalInspectExecution =
   | {
@@ -186,7 +188,11 @@ type InternalInspectExecution =
       warnings: IntrospectionWarning[]
       undocumentedCount?: number
     }
-  | { ok: false; errors: InspectError[]; exitCode: 1 | 2 }
+  | { ok: false; errors: InspectError[]; exitCode: 1 | 2; partialOutput?: string }
+
+function appendPartialWarnings(output: string, errors: readonly InspectError[]): string {
+  return `${output}\n\n## Unmatched queries\n\n${errors.map((e) => `- ${e.message}`).join('\n')}`
+}
 
 function countUndocumented(components: readonly ComponentInfo[]): number {
   let count = 0
@@ -288,12 +294,24 @@ function executeInspectInternal(
     warnings = [],
     guideWarnings = [],
   } = loaded
-  const { tokens, themes, themeUsage, notes, components, types, guides, patterns } = snapshot
-  function failure(errors: InspectError[], exitCode: 1 | 2 = NO_MATCH) {
+  const {
+    tokens,
+    themes,
+    themeUsage,
+    tokenImports,
+    emitsCssVars,
+    notes,
+    components,
+    types,
+    guides,
+    patterns,
+  } = snapshot
+  function failure(errors: InspectError[], exitCode: 1 | 2 = NO_MATCH, partialOutput?: string) {
     return {
       ok: false as const,
       errors,
       exitCode,
+      ...(partialOutput !== undefined ? { partialOutput } : {}),
     }
   }
 
@@ -449,6 +467,8 @@ function executeInspectInternal(
           themes,
           components: components ?? [],
           types: types ?? [],
+          emitsCssVars,
+          tokenImports,
           hints,
         },
       )
@@ -475,8 +495,13 @@ function executeInspectInternal(
     }
     case 'tokens': {
       const { selected, errors } = selectTokens(tokens, themes, target)
+      const hasOnlyPathErrors =
+        errors.length > 0 &&
+        target.paths.length > 1 &&
+        selected.length > 0 &&
+        errors.every((e) => e.message.startsWith('No token or group matches '))
 
-      if (errors.length > 0) {
+      if (errors.length > 0 && (!hasOnlyPathErrors || format !== 'markdown')) {
         return failure(errors)
       }
 
@@ -487,38 +512,67 @@ function executeInspectInternal(
         !target.theme &&
         !target.deprecated
 
-      return succeed(
-        renderTokens(selected, {
-          format,
-          themes,
-          theme: target.theme,
-          summary,
-          deprecated: target.deprecated,
-          exactPaths: target.paths,
-          hints,
-        }),
-      )
+      const rendered = renderTokens(selected, {
+        format,
+        themes,
+        theme: target.theme,
+        summary,
+        deprecated: target.deprecated,
+        compact: target.compact,
+        exactPaths: target.paths,
+        emitsCssVars,
+        tokenImports,
+        hints,
+      })
+
+      if (errors.length > 0) {
+        const withWarnings = appendPartialWarnings(rendered, errors)
+
+        return hints ? failure(errors, NO_MATCH, withWarnings) : succeed(withWarnings)
+      }
+
+      return succeed(rendered)
     }
     case 'components': {
       const { selected, errors } = selectComponents(components ?? [], target)
+      const hasOnlyNameErrors =
+        errors.length > 0 &&
+        target.names.length > 1 &&
+        selected.length > 0 &&
+        errors.every((e) => e.message.startsWith('No component matches '))
 
-      if (errors.length > 0) {
+      if (errors.length > 0 && (!hasOnlyNameErrors || format !== 'markdown')) {
         return failure(errors)
       }
 
       const names = new Set(selected.map((component) => component.name))
+      const rendered = renderComponents(selected, {
+        format,
+        summary: target.names.length === 0,
+        allComponents: components ?? [],
+        types: types ?? [],
+        patterns: patterns ?? [],
+        shared: sharedDeclarations(components ?? []),
+        props: target.props,
+        compact: target.compact,
+        deprecated: target.deprecated,
+        hints,
+      })
+
+      if (errors.length > 0) {
+        const withWarnings = appendPartialWarnings(rendered, errors)
+
+        return hints
+          ? failure(errors, NO_MATCH, withWarnings)
+          : succeed(
+              withWarnings,
+              ({ component }) => component === undefined || names.has(component),
+              patternsError !== undefined ? [{ message: patternsError }] : [],
+            )
+      }
+
       const result = succeed(
-        renderComponents(selected, {
-          format,
-          summary: target.names.length === 0,
-          allComponents: components ?? [],
-          types: types ?? [],
-          patterns: patterns ?? [],
-          shared: sharedDeclarations(components ?? []),
-          props: target.props,
-          deprecated: target.deprecated,
-          hints,
-        }),
+        rendered,
         ({ component }) => component === undefined || names.has(component),
         patternsError !== undefined ? [{ message: patternsError }] : [],
       )
@@ -529,8 +583,13 @@ function executeInspectInternal(
     }
     case 'types': {
       const { selected, errors } = selectTypes(types ?? [], target)
+      const hasOnlyNameErrors =
+        errors.length > 0 &&
+        target.names.length > 1 &&
+        selected.length > 0 &&
+        errors.every((e) => e.message.startsWith('No type matches '))
 
-      if (errors.length > 0) {
+      if (errors.length > 0 && (!hasOnlyNameErrors || format !== 'markdown')) {
         return failure(errors)
       }
 
@@ -538,36 +597,62 @@ function executeInspectInternal(
         selected.map((type) => type.id),
         types ?? [],
       )
+      const rendered = renderTypes(selected, {
+        format,
+        summary: target.names.length === 0,
+        types: closure,
+        allTypes: types ?? [],
+        components: components ?? [],
+        deprecated: target.deprecated,
+        hints,
+      })
 
-      return succeed(
-        renderTypes(selected, {
-          format,
-          summary: target.names.length === 0,
-          types: closure,
-          allTypes: types ?? [],
-          components: components ?? [],
-          deprecated: target.deprecated,
-          hints,
-        }),
-        ({ component }) => component === undefined,
-      )
+      if (errors.length > 0) {
+        const withWarnings = appendPartialWarnings(rendered, errors)
+
+        return hints
+          ? failure(errors, NO_MATCH, withWarnings)
+          : succeed(withWarnings, ({ component }) => component === undefined)
+      }
+
+      return succeed(rendered, ({ component }) => component === undefined)
     }
     case 'guides': {
       const { selected, errors } = selectGuides(guides ?? [], target)
+      const hasOnlyIdErrors =
+        errors.length > 0 &&
+        target.ids.length > 1 &&
+        selected.length > 0 &&
+        errors.every((e) => e.message.startsWith('No guide matches '))
 
-      if (errors.length > 0) {
+      if (errors.length > 0 && (!hasOnlyIdErrors || format !== 'markdown')) {
         return failure(errors)
       }
 
       const selectedIds = new Set(selected.map((guide) => guide.id))
+      const rendered = renderGuides(selected, {
+        format,
+        summary: target.ids.length === 0,
+        deprecated: target.deprecated,
+        hints,
+      })
+
+      if (errors.length > 0) {
+        const withWarnings = appendPartialWarnings(rendered, errors)
+
+        return hints
+          ? failure(errors, NO_MATCH, withWarnings)
+          : succeed(
+              withWarnings,
+              () => false,
+              guideWarnings
+                .filter((warning) => warning.guide === undefined || selectedIds.has(warning.guide))
+                .map((warning) => ({ message: warning.message })),
+            )
+      }
 
       return succeed(
-        renderGuides(selected, {
-          format,
-          summary: target.ids.length === 0,
-          deprecated: target.deprecated,
-          hints,
-        }),
+        rendered,
         () => false,
         guideWarnings
           .filter((warning) => warning.guide === undefined || selectedIds.has(warning.guide))
@@ -582,19 +667,30 @@ function executeInspectInternal(
         status: target.status,
         tags: target.tags,
       })
+      const hasOnlyIdErrors =
+        errors.length > 0 &&
+        target.ids.length > 1 &&
+        selected.length > 0 &&
+        errors.every((e) => e.message.startsWith('No pattern matches '))
 
-      if (errors.length > 0) {
+      if (errors.length > 0 && (!hasOnlyIdErrors || format !== 'markdown')) {
         return failure(errors)
       }
 
-      return succeed(
-        renderPatterns(selected, {
-          format,
-          summary: target.ids.length === 0,
-          hints,
-          overrides: loaded.snapshot.patternConfig?.overrides,
-        }),
-      )
+      const rendered = renderPatterns(selected, {
+        format,
+        summary: target.ids.length === 0,
+        hints,
+        overrides: loaded.snapshot.patternConfig?.overrides,
+      })
+
+      if (errors.length > 0) {
+        const withWarnings = appendPartialWarnings(rendered, errors)
+
+        return hints ? failure(errors, NO_MATCH, withWarnings) : succeed(withWarnings)
+      }
+
+      return succeed(rendered)
     }
   }
 }
@@ -692,6 +788,10 @@ export async function runInspect(options: InspectOptions): Promise<void> {
   const result = executeInspectInternal(loaded, target, format, true, failOnUndocumented)
 
   if (!result.ok) {
+    if (result.partialOutput !== undefined) {
+      print(result.partialOutput)
+    }
+
     fail(format, result.errors, result.exitCode)
 
     return

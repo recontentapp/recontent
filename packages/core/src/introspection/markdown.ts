@@ -68,8 +68,32 @@ function shortenType(text: string, max: number): string {
   return cut > 0 ? `${text.slice(0, cut)} | …` : `${text.slice(0, max).trimEnd()} …`
 }
 
-function typeCell(prop: PropInfo, brevity?: Brevity): string {
+/** When `prop.values` comes from a named project type (e.g. `IconName`), returns that type name. */
+function namedLiteralUnion(prop: PropInfo): string | undefined {
+  if (!prop.values || !prop.references?.length) {
+    return undefined
+  }
+
+  return prop.references.some((ref) => ref === prop.type || ref.startsWith(`${prop.type} (`))
+    ? prop.type
+    : undefined
+}
+
+const MAX_INLINE_TYPE_MEMBER_UNION = 12
+
+function typeCell(prop: PropInfo, brevity?: Brevity, collapseNamedUnions = false): string {
   if (prop.values) {
+    const maxValues =
+      brevity?.maxValues ?? (collapseNamedUnions ? MAX_INLINE_TYPE_MEMBER_UNION : undefined)
+
+    if (maxValues !== undefined && prop.values.length > maxValues) {
+      const alias = namedLiteralUnion(prop)
+
+      if (alias) {
+        return `${code(alias)} (${prop.values.length} values)`
+      }
+    }
+
     const shown = brevity ? prop.values.slice(0, brevity.maxValues) : prop.values
     const more = prop.values.length - shown.length
 
@@ -189,24 +213,36 @@ function inheritsLine(
     return `${code(type)} (${propCount({ props })}: ${names}${props.length > COLLAPSED_NAMES ? ', …' : ''})`
   })
   const groups = inherits.map((group) => {
+    const except = group.omitted?.length
+      ? `except ${group.omitted.map(code).join(', ')}`
+      : undefined
+
     if (group.props.length === 0) {
-      return group.package ? `${code(group.name)} (from ${group.package})` : code(group.name)
+      const meta = [except, group.package ? `from ${group.package}` : undefined]
+        .filter(Boolean)
+        .join('; ')
+
+      return meta ? `${code(group.name)} (${meta})` : code(group.name)
     }
 
-    return `${code(group.name)} (${propCount(group)}${group.package ? ` from ${group.package}` : ''})`
+    return `${code(group.name)} (${propCount(group)}${group.package ? ` from ${group.package}` : ''}${except ? `; ${except}` : ''})`
   })
 
   return `Also accepts: ${[...shared, ...groups].join(', ')}`
 }
 
-function renderPropsTable(props: PropInfo[], brevity?: Brevity): string[] {
+function renderPropsTable(
+  props: PropInfo[],
+  brevity?: Brevity,
+  collapseNamedUnions = false,
+): string[] {
   const header = ['Prop', 'Type', 'Default', 'Required', 'Notes']
   const lines = [`| ${header.join(' | ')} |`, `| ${header.map(() => '---').join(' | ')} |`]
 
   for (const prop of props) {
     const row = [
       prop.deprecated ? `~~${code(prop.name)}~~` : code(prop.name),
-      typeCell(prop, brevity),
+      typeCell(prop, brevity, collapseNamedUnions),
       prop.defaultValue ? code(prop.defaultValue) : '—',
       prop.required ? 'yes' : 'no',
       notes(prop),
@@ -253,10 +289,18 @@ function renderDeprecatedPropsSection(
   ]
 }
 
+const RELATIVE_IMPORT_RE = /\sfrom\s+["']\.\.?\//
+
+function formatImportLabel(statement: string): string {
+  return RELATIVE_IMPORT_RE.test(statement)
+    ? `Import (relative to entry): ${code(statement)}`
+    : `Import: ${code(statement)}`
+}
+
 function headerLines(
   item: ComponentInfo | TypeInfo,
   headingLevel: number,
-  options?: { hideUndocumentedNotice?: boolean },
+  options?: { hideUndocumentedNotice?: boolean; compact?: boolean; hideImport?: boolean },
 ): string[] {
   const lines = [`${'#'.repeat(headingLevel)} ${escapeText(displayName(item))}`, '']
 
@@ -281,11 +325,13 @@ function headerLines(
     )
   }
 
-  if ('import' in item && item.import) {
-    lines.push(`Import: ${code(item.import)}`, '')
+  if ('import' in item && item.import && !options?.hideImport) {
+    lines.push(formatImportLabel(item.import), '')
   }
 
-  lines.push(sourceLine(item), '', ...documentationLines(item, headingLevel))
+  if (!options?.compact) {
+    lines.push(sourceLine(item), '', ...documentationLines(item, headingLevel))
+  }
 
   return lines
 }
@@ -297,6 +343,10 @@ export type ComponentView = {
   collapsed?: CollapsedProps[]
   brevity?: Brevity
   hideInherits?: boolean
+  /** Omit usage notes, links, stories, examples, and source path (keep import, description, and props). */
+  compact?: boolean
+  /** Omit the per-component `Import:` line (e.g. when hoisted to a shared batch header). */
+  hideImport?: boolean
   /** Omit the notice shown when a component has neither `@usage` nor `@example`. */
   hideUndocumentedNotice?: boolean
   /** Keep deprecated props inline in the table instead of splitting them into a separate section. */
@@ -317,6 +367,8 @@ export function renderComponentMarkdown(
   const { props = component.props, collapsed = [], brevity } = view
   const lines = headerLines(component, headingLevel, {
     hideUndocumentedNotice: view.hideUndocumentedNotice,
+    compact: view.compact,
+    hideImport: view.hideImport,
   })
   let deprecatedProps: PropInfo[] = []
 
@@ -358,13 +410,13 @@ export function renderTypeMarkdown(
 
   if (type.members?.length) {
     if (view.showDeprecatedInTable) {
-      lines.push(...renderPropsTable(type.members), '')
+      lines.push(...renderPropsTable(type.members, undefined, true), '')
     } else {
       const { active, deprecated } = partitionProps(type.members)
       deprecatedMembers = deprecated
 
       if (active.length > 0) {
-        lines.push(...renderPropsTable(active), '')
+        lines.push(...renderPropsTable(active, undefined, true), '')
       }
     }
   } else if (type.values && type.kind !== 'enum') {

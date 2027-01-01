@@ -796,6 +796,8 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
       custom: 0,
     },
     skippedUnknownChecks: { unknownSubtree: 0, unknownAncestor: 0 },
+    skippedUnknownCheckSamples: [],
+    seenSkippedSampleKeys: new Set(),
     matchedPatternCounts: new Map(),
     rulePatternNodeStatus: new Map(),
     encounteredUnenforcedAnatomies: new Set(),
@@ -939,7 +941,16 @@ export function evaluatePatterns(options: EvaluatePatternsOptions): ConformanceR
       .map(([patternId, info]) => ({ patternId, name: info.name, instances: info.instances }))
       .toSorted((a, b) => b.instances - a.instances || compareCodepoints(a.patternId, b.patternId)),
     findings: sortFindings(ctx.findings),
-    ...(hasSkippedUnknown ? { skippedUnknownChecks: ctx.skippedUnknownChecks } : {}),
+    ...(hasSkippedUnknown
+      ? {
+          skippedUnknownChecks: {
+            ...ctx.skippedUnknownChecks,
+            ...(ctx.skippedUnknownCheckSamples.length > 0
+              ? { samples: ctx.skippedUnknownCheckSamples }
+              : {}),
+          },
+        }
+      : {}),
     ...(ctx.encounteredUnenforcedAnatomies.size > 0
       ? { unenforcedAnatomiesEncountered: ctx.encounteredUnenforcedAnatomies.size }
       : {}),

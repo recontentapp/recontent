@@ -15,7 +15,7 @@ import {
   symbolOfDeclaration,
 } from './defaults.js'
 import { deferredLibraryInherits, groupInherited, pickedKeys } from './inheritance.js'
-import { categoryOf, jsDoc } from './jsdoc.js'
+import { categoryOf, collectDocFiles, jsDoc } from './jsdoc.js'
 import { ComponentInfo, InheritedProps, isComponentDocumented, PropInfo } from './model.js'
 import {
   aliasText,
@@ -335,7 +335,11 @@ export function describeMembers(
   props.sort((a, b) => a.name.localeCompare(b.name))
 
   const grouped = groupInherited(analysis, inherited)
-  const deferred = deferredLibraryInherits(analysis, propsTypes)
+  const deferred = deferredLibraryInherits(
+    analysis,
+    propsTypes,
+    new Set(props.map((prop) => prop.name)),
+  )
 
   if (deferred.length > 0) {
     const existingNames = new Set(grouped.map((g) => g.name))
@@ -538,6 +542,12 @@ export function describeComponentForCheck(
 ): ComponentInfo {
   const { checker } = analysis
   const { located, sourceFilePath } = resolveComponentTarget(analysis, candidate, root, false)
+  const locatedSymbol = symbolOfDeclaration(checker, located)
+  collectDocFiles(analysis, candidate.symbol)
+
+  if (locatedSymbol && locatedSymbol !== candidate.symbol) {
+    collectDocFiles(analysis, locatedSymbol)
+  }
 
   if (!checkedPropNames || checkedPropNames.size === 0) {
     return {

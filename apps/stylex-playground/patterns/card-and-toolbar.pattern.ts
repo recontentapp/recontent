@@ -78,7 +78,7 @@ export const cardAndToolbar = definePattern({
       id: 'icon-only-button-aria-label',
       severity: 'error',
       when: {
-        component: 'Button',
+        component: ['Button', 'Toolbar.Button'],
         props: { iconOnly: true },
       },
       assert: {
@@ -87,7 +87,7 @@ export const cardAndToolbar = definePattern({
           'aria-label': { required: true },
         },
       },
-      message: 'Icon-only Button must provide an `aria-label` prop.',
+      message: 'Icon-only Button or Toolbar.Button must provide an `aria-label` prop.',
     },
     {
       id: 'no-legacy-button',

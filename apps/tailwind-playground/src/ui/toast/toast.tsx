@@ -49,8 +49,7 @@ export const toast = {
 const icons: Partial<Record<string, IconName>> = { success: 'circle-check', error: 'circle-alert' }
 
 /**
- * Renders the notifications created with `toast.success()` and friends. Mount it once, at the
- * root of the app.
+ * Renders the notifications created with the imperative `toast` API (`import { toast, Toaster } from '@/ui'`: `toast.show`, `toast.success`, `toast.error`, `toast.dismiss`). Mount it once, at the root of the app.
  *
  * @usage Read the **Toasts** guide for the `toast` API and when to prefer an {@link Alert}.
  *

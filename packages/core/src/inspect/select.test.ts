@@ -120,6 +120,34 @@ describe('selectTokens', () => {
     expect(select({ paths: ['ref'], deprecated: true })).toEqual({ selected: [], errors: [] })
   })
 
+  test('passing a bare token layer name selects that layer even when paths omit the layer prefix', () => {
+    const withComponentTokens = [
+      ...tokens,
+      token('sticker.paddingX', 'dimension', { layer: 'components' }),
+    ]
+    const result = selectTokens(withComponentTokens, singleAxis, { paths: ['components'] })
+
+    expect(result.errors).toEqual([])
+    expect(paths(result.selected)).toEqual(['sticker.paddingX'])
+  })
+
+  test('layer filter scopes path suggestions so system queries never suggest ref paths', () => {
+    const withFonts = [
+      ...tokens,
+      token('ref.fontFamily.sans', 'fontFamily', { layer: 'ref' }),
+      token('system.typography.bodyFontFamily', 'fontFamily', { layer: 'system' }),
+    ]
+    const result = selectTokens(withFonts, singleAxis, {
+      layer: 'system',
+      paths: ['system.fontFamily'],
+    })
+
+    expect(result.selected).toEqual([])
+    expect(result.errors).toHaveLength(1)
+    expect(result.errors[0].suggestions).not.toContain('ref.fontFamily')
+    expect(result.errors[0].suggestions.every((s) => s.startsWith('system.'))).toBe(true)
+  })
+
   test('an unknown type is an error with the closest matches', () => {
     const { selected, errors } = select({ type: 'colr' })
     expect(selected).toEqual([])
@@ -201,12 +229,59 @@ describe('selectComponents --props', () => {
     ).toEqual([])
   })
 
-  test('an unknown prop suggests the closest ones', () => {
+  test('an unknown prop suggests the closest ones, or lists available props when none is close', () => {
     expect(selectComponents([button], { names: ['Button'], props: ['varient'] }).errors).toEqual([
       {
         message: 'No prop matches "varient". Did you mean `variant`?',
         input: 'varient',
         suggestions: ['variant'],
+      },
+    ])
+
+    const unrelated = selectComponents([button], {
+      names: ['Button'],
+      props: ['placement'],
+    }).errors
+    expect(unrelated).toEqual([
+      {
+        message: 'No prop matches "placement". Available props: `id`, `title`, `variant`.',
+        input: 'placement',
+        suggestions: [],
+      },
+    ])
+
+    // Exact component with compound subcomponents does not pull subcomponent props into --props.
+    const menu = component('DropdownMenu', { props: [prop('align'), prop('trigger')] })
+    const menuItem = component('DropdownMenu.Item', {
+      props: [prop('destructive'), prop('onSelect')],
+    })
+    const exactScoped = selectComponents([menu, menuItem], {
+      names: ['DropdownMenu'],
+      props: ['side'],
+    })
+    expect(exactScoped.selected.map((c) => c.name)).toEqual(['DropdownMenu'])
+    expect(exactScoped.errors).toEqual([
+      {
+        message: 'No prop matches "side". Available props: `align`, `trigger`.',
+        input: 'side',
+        suggestions: [],
+      },
+    ])
+
+    // Pure namespace prefix (no exact root component) still expands and groups Available props.
+    const modalRoot = component('Modal.Root', { props: [prop('open')] })
+    const modalHeader = component('Modal.Header', { props: [prop('title')] })
+    const nsScoped = selectComponents([modalRoot, modalHeader], {
+      names: ['Modal'],
+      props: ['side'],
+    })
+    expect(nsScoped.selected.map((c) => c.name)).toEqual(['Modal.Root', 'Modal.Header'])
+    expect(nsScoped.errors).toEqual([
+      {
+        message:
+          'No prop matches "side". Available props — Modal.Root: `open`; Modal.Header: `title`.',
+        input: 'side',
+        suggestions: [],
       },
     ])
   })
@@ -358,9 +433,18 @@ describe('typeClosure', () => {
 })
 
 describe('closestMatches', () => {
-  test('ignores case, ranks by distance and gives up on distant input', () => {
+  test('ignores case, ranks by distance, falls back to prefix/segment/substring, and gives up on distant input', () => {
     expect(closestMatches('button', ['Button', 'Buttons', 'Banner'])).toEqual(['Button', 'Buttons'])
     expect(closestMatches('zzzzzz', ['Button'])).toEqual([])
+    expect(
+      closestMatches('modal', ['card-and-toolbar', 'modal-composition', 'stylex-guardrails']),
+    ).toEqual(['modal-composition'])
+    expect(closestMatches('theme', ['getting-started', 'stylex-theming'])).toEqual([
+      'stylex-theming',
+    ])
+    expect(closestMatches('ButtonVar', ['ButtonSize', 'ButtonVariant', 'BadgeTone'])).toEqual([
+      'ButtonVariant',
+    ])
   })
 })
 

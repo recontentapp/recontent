@@ -195,6 +195,9 @@ export function hasUnknownParentBoundary(
 export const MUTUALLY_EXCLUSIVE_BRANCH_HINT =
   'If these conditional branches are mutually exclusive at runtime, rewrite them as a ternary or guard the second branch with the negation of the first.'
 
+export const LOOP_UNBOUNDED_DESCENDANT_HINT =
+  'Matches rendered inside a loop (e.g. .map()) are counted as unbounded because they may exceed the limit at runtime.'
+
 export function countIndependentOptionalMatchingBranches(options: {
   root: CompositionNode
   match: CompiledSelector

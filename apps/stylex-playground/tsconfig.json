@@ -2,7 +2,10 @@
   "extends": "../../tsconfig.json",
   "compilerOptions": {
     "rootDir": ".",
-    "types": ["vite/client"]
+    "types": ["vite/client"],
+    "paths": {
+      "@stylex-playground/ui": ["./src/components/index.ts"]
+    }
   },
   "include": ["src", "patterns", "recontent.config.ts"]
 }

@@ -213,12 +213,12 @@ const CSS_VAR_CALL_RE = /var\(\s*(--[a-zA-Z0-9_-]+)/gi
 const TW_VAR_RE =
   /(?:^|[\s:])[a-z][a-z0-9-]*(?:-\[var\(\s*(--[a-zA-Z0-9_-]+)|-\(\s*(--[a-zA-Z0-9_-]+)\s*\))/gi
 const TW_DEFAULT_COLOR_RE =
-  /(?:^|[\s:])((?:bg|text|border|ring|outline|fill|stroke|accent|caret|decoration|divide)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-(?:50|100|200|300|400|500|600|700|800|900|950))(?=$|[\s/])/g
+  /(?:^|[\s:])((?:bg|text|border|ring|outline|fill|stroke|accent|caret|decoration|divide)-(?:(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-(?:50|100|200|300|400|500|600|700|800|900|950)|white|black))(?=$|[\s/])/g
 const TW_DEFAULT_TEXT_RE =
   /(?:^|[\s:])(text-(?:xs|sm|base|lg|xl|2xl|3xl|4xl|5xl|6xl|7xl|8xl|9xl))(?=$|[\s/])/g
 const TW_DEFAULT_RADIUS_RE =
-  /(?:^|[\s:])(rounded(?:-[trblse]{1,2})?-(?:xs|sm|md|lg|xl|2xl|3xl|4xl))(?=$|\s)/g
-const TW_DEFAULT_SHADOW_RE = /(?:^|[\s:])(shadow-(?:2xs|xs|sm|md|lg|xl|2xl))(?=$|[\s/])/g
+  /(?:^|[\s:])(rounded(?:-(?:tl|tr|bl|br|ss|se|es|ee|[trblse]))?(?:-(?:xs|sm|md|lg|xl|2xl|3xl|4xl))?)(?=$|\s)/g
+const TW_DEFAULT_SHADOW_RE = /(?:^|[\s:])(shadow(?:-(?:2xs|xs|sm|md|lg|xl|2xl))?)(?=$|[\s/])/g
 const TW_DEFAULT_FONT_RE = /(?:^|[\s:])(font-(?:sans|serif|mono))(?=$|\s)/g
 const TW_DEFAULT_PATTERNS: readonly ['color' | 'text' | 'radius' | 'shadow' | 'font', RegExp][] = [
   ['color', TW_DEFAULT_COLOR_RE],
@@ -1081,13 +1081,143 @@ export function extractCssNodes(filePath: string, css: string): CompositionNode[
   return nodes
 }
 
+const VE_TOKEN_ROOTS = new Set(['systemVars', 'refVars', 'componentVars', 'vars'])
+const VE_VARS_LAYERS = new Set(['ref', 'system', 'components'])
+const JS_IDENT_RE = /^[A-Za-z_$][\w$]*$/
+const NON_NEG_INT_RE = /^(?:0|[1-9]\d*)$/
+
+function formatMemberSegment(seg: string): string {
+  if (JS_IDENT_RE.test(seg)) {
+    return `.${seg}`
+  }
+
+  if (NON_NEG_INT_RE.test(seg)) {
+    return `[${seg}]`
+  }
+
+  return `[${JSON.stringify(seg)}]`
+}
+
+function extractVeMemberChain(
+  rawNode: AstNode,
+  importedRoots: ReadonlyMap<string, string>,
+): string | undefined {
+  const node = unwrapExpression(rawNode)
+
+  if (node?.type !== 'MemberExpression') {
+    return undefined
+  }
+
+  const segments: string[] = []
+  let cur: AstNode | null | undefined = node
+
+  while (cur?.type === 'MemberExpression') {
+    if (cur.computed) {
+      const prop = unwrapExpression(cur.property)
+
+      if (
+        prop?.type === 'Literal' &&
+        (typeof prop.value === 'string' || typeof prop.value === 'number')
+      ) {
+        segments.push(String(prop.value))
+      } else {
+        return undefined
+      }
+    } else if (cur.property?.type === 'Identifier' && cur.property.name) {
+      segments.push(cur.property.name)
+    } else {
+      return undefined
+    }
+
+    cur = unwrapExpression(cur.object)
+  }
+
+  if (cur?.type !== 'Identifier' || !cur.name || segments.length === 0) {
+    return undefined
+  }
+
+  segments.reverse()
+  const canonicalRoot =
+    importedRoots.get(cur.name) ?? (VE_TOKEN_ROOTS.has(cur.name) ? cur.name : undefined)
+
+  if (!canonicalRoot) {
+    return undefined
+  }
+
+  if (canonicalRoot === 'vars' && (!VE_VARS_LAYERS.has(segments[0]) || segments.length < 2)) {
+    return undefined
+  }
+
+  return `${canonicalRoot}${segments.map(formatMemberSegment).join('')}`
+}
+
 export function extractVanillaExtractNodes(
   filePath: string,
   code: string,
   program: AstNode,
 ): CompositionNode[] {
+  const importedVeRoots = new Map<string, string>()
+
+  for (const stmt of program.body ?? []) {
+    if (stmt?.type !== 'ImportDeclaration') {
+      continue
+    }
+
+    for (const s of stmt.specifiers ?? []) {
+      if (s.type === 'ImportSpecifier') {
+        const importedName = s.imported?.name ?? s.imported?.value
+
+        if (typeof importedName === 'string' && VE_TOKEN_ROOTS.has(importedName) && s.local?.name) {
+          importedVeRoots.set(s.local.name, importedName)
+        }
+      }
+    }
+  }
+
   const lineStarts = buildLineStarts(code)
   const nodes: CompositionNode[] = []
+
+  function recordVeMemberRef(
+    val: AstNode,
+    cssPropKey: string | undefined,
+    sourceLoc: string,
+    outRefs: CssVarReference[],
+  ): void {
+    const unwrapped = unwrapExpression(val)
+
+    if (!unwrapped) {
+      return
+    }
+
+    if (unwrapped.type === 'ConditionalExpression') {
+      recordVeMemberRef(unwrapped.consequent, cssPropKey, sourceLoc, outRefs)
+      recordVeMemberRef(unwrapped.alternate, cssPropKey, sourceLoc, outRefs)
+
+      return
+    }
+
+    if (unwrapped.type === 'LogicalExpression') {
+      if (unwrapped.operator === '&&') {
+        recordVeMemberRef(unwrapped.right, cssPropKey, sourceLoc, outRefs)
+      } else {
+        recordVeMemberRef(unwrapped.left, cssPropKey, sourceLoc, outRefs)
+        recordVeMemberRef(unwrapped.right, cssPropKey, sourceLoc, outRefs)
+      }
+
+      return
+    }
+
+    const chain = extractVeMemberChain(unwrapped, importedVeRoots)
+
+    if (chain) {
+      outRefs.push({
+        name: chain,
+        kind: 'vanilla-extract-var',
+        ...(cssPropKey ? { property: cssPropKey } : {}),
+        sourceLoc,
+      })
+    }
+  }
 
   function walkStyleObject(rawObj: AstNode | null | undefined): void {
     const obj = unwrapExpression(rawObj)
@@ -1159,7 +1289,23 @@ export function extractVanillaExtractNodes(
 
     for (const prop of obj.properties) {
       if (prop.type === 'SpreadElement') {
-        walkStyleObject(prop.argument)
+        const spreadLoc = formatLoc(filePath, lineStarts, prop.start ?? prop.argument?.start ?? 0)
+        const spreadRefs: CssVarReference[] = []
+        recordVeMemberRef(prop.argument, undefined, spreadLoc, spreadRefs)
+
+        if (spreadRefs.length > 0) {
+          nodes.push({
+            kind: 'html',
+            tag: 'style',
+            cssVarReferences: spreadRefs,
+            styleSignature: `spread:${spreadRefs[0].name}`,
+            sourceLoc: spreadLoc,
+            children: [],
+          })
+        } else {
+          walkStyleObject(prop.argument)
+        }
+
         continue
       }
 
@@ -1183,9 +1329,13 @@ export function extractVanillaExtractNodes(
         continue
       }
 
+      const sourceLoc = formatLoc(filePath, lineStarts, prop.start ?? val.start ?? 0)
+      const veRefs: CssVarReference[] = []
+      recordVeMemberRef(val, key, sourceLoc, veRefs)
+
       const lits = extractStaticStyleLiterals(val)
 
-      if (lits.length === 0) {
+      if (lits.length === 0 && veRefs.length === 0) {
         if (val.type === 'ConditionalExpression' || val.type === 'LogicalExpression') {
           walkStyleObject(val)
         }
@@ -1193,18 +1343,22 @@ export function extractVanillaExtractNodes(
         continue
       }
 
-      const sourceLoc = formatLoc(filePath, lineStarts, prop.start ?? val.start ?? 0)
-      const { matchedByCategory, cssVarReferences } = classifyStylePropertyEntry(
-        key,
-        lits,
-        sourceLoc,
-      )
+      const classified =
+        lits.length > 0
+          ? classifyStylePropertyEntry(key, lits, sourceLoc)
+          : { matchedByCategory: new Map<InlineStyleProperty, string[]>(), cssVarReferences: [] }
+      const cssVarReferences = [...veRefs, ...classified.cssVarReferences]
 
-      if (matchedByCategory.size > 0 || cssVarReferences.length > 0) {
-        const categories = [...matchedByCategory.keys()]
-        const firstValues = categories.length > 0 ? matchedByCategory.get(categories[0])! : []
+      if (classified.matchedByCategory.size > 0 || cssVarReferences.length > 0) {
+        const categories = [...classified.matchedByCategory.keys()]
+        const firstValues =
+          categories.length > 0 ? classified.matchedByCategory.get(categories[0])! : []
         const displayVal =
-          firstValues.length > 0 ? firstValues.join(' | ') : lits.map(String).join(' | ')
+          firstValues.length > 0
+            ? firstValues.join(' | ')
+            : cssVarReferences.length > 0
+              ? cssVarReferences[0].name
+              : lits.map(String).join(' | ')
         nodes.push({
           kind: 'html',
           tag: 'style',
@@ -1214,7 +1368,7 @@ export function extractVanillaExtractNodes(
                 inlineStyleOccurrences: categories.map((category) => ({
                   category,
                   property: key,
-                  value: matchedByCategory.get(category)!.join(' | '),
+                  value: classified.matchedByCategory.get(category)!.join(' | '),
                   sourceLoc,
                 })),
               }

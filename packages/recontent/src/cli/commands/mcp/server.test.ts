@@ -76,12 +76,9 @@ describe('MCP server', () => {
     expect(tools.map((tool: Message) => tool.name)).toEqual([
       'get_design_system_overview',
       'get_tokens',
-      'list_components',
       'get_components',
       'get_component_types',
-      'list_guides',
       'get_guides',
-      'list_patterns',
       'get_patterns',
       'check_ui',
       'search_design_system',
@@ -103,12 +100,13 @@ describe('MCP server', () => {
     const byName = Object.fromEntries(tools.map((tool: Message) => [tool.name, tool]))
     expect(byName.get_tokens.inputSchema.properties.layer.enum).toEqual([...TOKEN_LAYERS])
     expect(byName.get_tokens.inputSchema.properties.type.enum).toEqual([...TOKEN_TYPES])
-    expect(byName.list_patterns.inputSchema.properties.category.enum).toEqual([
+    expect(byName.get_patterns.inputSchema.properties.category.enum).toEqual([
       ...PATTERN_CATEGORIES,
     ])
-    expect(byName.list_patterns.inputSchema.properties.status.enum).toEqual([...PATTERN_STATUSES])
-    expect(byName.get_components.inputSchema.required).toEqual(['names'])
-    expect(byName.get_patterns.inputSchema.required).toEqual(['ids'])
+    expect(byName.get_patterns.inputSchema.properties.status.enum).toEqual([...PATTERN_STATUSES])
+    expect(byName.get_components.inputSchema.required).toBeUndefined()
+    expect(byName.get_components.inputSchema.properties.compact.type).toBe('boolean')
+    expect(byName.get_patterns.inputSchema.required).toBeUndefined()
     expect(byName.search_design_system.inputSchema.required).toEqual(['queries'])
   })
 
@@ -145,7 +143,6 @@ describe('MCP server', () => {
     expect(tools.map((tool: Message) => tool.name)).toEqual([
       'get_design_system_overview',
       'get_tokens',
-      'list_guides',
       'get_guides',
       'search_design_system',
     ])
@@ -159,7 +156,14 @@ describe('MCP server', () => {
     [
       'tokens with filters',
       'get_tokens',
-      { paths: ['system.color'], layer: 'system', type: 'color', theme: 'dark', deprecated: true },
+      {
+        paths: ['system.color'],
+        layer: 'system',
+        type: 'color',
+        theme: 'dark',
+        deprecated: true,
+        compact: true,
+      },
       {
         kind: 'tokens',
         paths: ['system.color'],
@@ -167,6 +171,7 @@ describe('MCP server', () => {
         type: 'color',
         theme: 'dark',
         deprecated: true,
+        compact: true,
       },
     ],
     [
@@ -183,16 +188,16 @@ describe('MCP server', () => {
       },
     ],
     [
-      'list components',
-      'list_components',
+      'list components via get_components without names',
+      'get_components',
       { category: 'Actions', deprecated: true, undocumented: true },
       { kind: 'components', names: [], category: 'Actions', deprecated: true, undocumented: true },
     ],
     [
-      'get components',
+      'get components with props and compact',
       'get_components',
-      { names: ['Button'], props: ['size'] },
-      { kind: 'components', names: ['Button'], props: ['size'] },
+      { names: ['Button'], props: ['size'], compact: true },
+      { kind: 'components', names: ['Button'], props: ['size'], compact: true },
     ],
     [
       'get component types',
@@ -207,15 +212,15 @@ describe('MCP server', () => {
       { kind: 'types', names: [], deprecated: undefined },
     ],
     [
-      'list guides',
-      'list_guides',
+      'list guides via get_guides without ids',
+      'get_guides',
       { category: 'Patterns', deprecated: false },
       { kind: 'guides', ids: [], category: 'Patterns', deprecated: false },
     ],
     ['get guides', 'get_guides', { ids: ['toast'] }, { kind: 'guides', ids: ['toast'] }],
     [
-      'list patterns with filters',
-      'list_patterns',
+      'list patterns with filters via get_patterns without ids',
+      'get_patterns',
       { category: 'overlay', components: ['Dialog'], tags: ['a11y'], status: 'recommended' },
       {
         kind: 'patterns',
@@ -289,7 +294,7 @@ describe('MCP server', () => {
     ['missing names on get_components', 'get_components', { props: ['size'] }],
     ['empty names on get_components', 'get_components', { names: [] }],
     ['empty ids on get_patterns', 'get_patterns', { ids: [] }],
-    ['invalid category on list_patterns', 'list_patterns', { category: 'bogus' }],
+    ['invalid category on get_patterns', 'get_patterns', { category: 'bogus' }],
     ['empty queries on search', 'search_design_system', { queries: [] }],
     ['invalid scope on search', 'search_design_system', { queries: ['red'], scope: ['themes'] }],
     [

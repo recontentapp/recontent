@@ -1137,6 +1137,14 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
     })
     expect(partialReport.findings).toHaveLength(0)
     expect(partialReport.skippedUnknownChecks?.unknownAncestor).toBe(1)
+    expect(partialReport.skippedUnknownChecks?.samples).toEqual([
+      expect.objectContaining({
+        patternId: 'modal-dialog',
+        ruleId: 'modal-footer-requires-frame',
+        reason: 'unknownAncestor',
+        sourceLoc: expect.stringContaining('src/PartialInvoicesModal.tsx:'),
+      }),
+    ])
 
     // Crossing a boundary component inside a partial root still flags requiresAncestor,
     // and requiresParent inside a non-transparent <Form> still flags even in partialScope.
@@ -3837,6 +3845,12 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
               assert: { kind: 'validTokens' },
               message: 'Custom invalid token: {token}',
             },
+            {
+              id: 'plain-custom-valid-tokens',
+              severity: 'error',
+              assert: { kind: 'validTokens' },
+              message: 'Use valid design system CSS custom properties.',
+            },
           ],
         }),
       ],
@@ -3851,6 +3865,10 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
       (f) => f.ruleId === 'custom-valid-tokens',
     )
     expect(validTokFinding?.message).toBe('Custom invalid token: --ds-missing')
+    const plainValidTokFinding = jsxStyleAndTokenReport.findings.find(
+      (f) => f.ruleId === 'plain-custom-valid-tokens',
+    )
+    expect(plainValidTokFinding?.message).toContain('--ds-missing')
 
     // 5. Deep shared DAG (2^30 paths without memoization) evaluates in < 50ms
     let dagNode: CompositionNode = {
@@ -4107,9 +4125,77 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
     // 1. Render-prop child raw <button> caught
     expect(report.findings.filter((f) => f.ruleId === 'no-raw-button')).toHaveLength(1)
     // 2. Default prop Card (line 9) + .map() Card (line 18) caught; non-contiguous guards Card (line 13) passes!
-    expect(report.findings.filter((f) => f.ruleId === 'single-primary').map((f) => f.line)).toEqual(
-      [9, 18],
-    )
+    const singlePrimaryFindings = report.findings.filter((f) => f.ruleId === 'single-primary')
+    expect(singlePrimaryFindings.map((f) => f.line)).toEqual([9, 18])
+    const loopFinding = singlePrimaryFindings.find((f) => f.line === 18)!
+    expect(loopFinding.relatedLocations?.[0]?.message).toContain('(inside a loop)')
+    expect(loopFinding.suggestion).toContain('counted as unbounded')
+
+    // 3. Container itself rendered inside `.map()` must NOT false-positive on its own single
+    // non-looped descendant, while inner loops (including via wrapper or inlined helper) still fire.
+    const { tree: scopedLoopTree } = extractCompositionFromFiles({
+      files: {
+        'ScopedLoop.tsx': `
+          import { Card, Button } from 'design-system'
+          function ActionRow() {
+            return <Button variant="primary">Row action</Button>
+          }
+          export function ScopedLoop({ items, sub }: { items: string[]; sub: string[] }) {
+            return (
+              <div>
+                {items.map((item) => (
+                  <Card key={item}>
+                    <Button variant="primary">{item}</Button>
+                  </Card>
+                ))}
+                <Card>
+                  {items.map((item) => (
+                    <div key={item}><Button variant="primary">{item}</Button></div>
+                  ))}
+                </Card>
+                <Card>
+                  {items.map((item) => <ActionRow key={item} />)}
+                </Card>
+                {items.map((item) => (
+                  <Card key={item}>
+                    {sub.map((s) => <Button key={s} variant="primary">{s}</Button>)}
+                  </Card>
+                ))}
+              </div>
+            )
+          }
+        `,
+      },
+      dsSpecifiers: ['design-system'],
+    })
+    const scopedLoopReport = evaluatePatterns({
+      tree: scopedLoopTree,
+      components,
+      patterns: [
+        definePattern({
+          id: 'checks',
+          rules: [
+            {
+              id: 'single-primary',
+              severity: 'warning',
+              when: 'Card',
+              assert: {
+                kind: 'maxDescendants',
+                match: { component: 'Button', props: { variant: 'primary' } },
+                max: 1,
+              },
+              message: 'At most one primary button',
+            },
+          ],
+        }),
+      ],
+    })
+    // Line 10 (Card inside outer .map() with single Button) passes; lines 14, 19, 23 all fire!
+    expect(scopedLoopReport.findings.map((f) => f.line)).toEqual([14, 19, 23])
+
+    for (const f of scopedLoopReport.findings) {
+      expect(f.relatedLocations?.[0]?.message).toContain('(inside a loop)')
+    }
   })
 
   test('inProp on uniqueProp/descendants/ancestor, stopAt on parent, includeNestedScopes on condition.descendants, and propConstraints defaultProps', () => {
@@ -4298,5 +4384,234 @@ describe('Pattern rule evaluation, scoping, coverage & memoization', () => {
     const popoverFindings = report.findings.filter((f) => f.ruleId === 'popover-not-hover')
     expect(popoverFindings).toHaveLength(1)
     expect(popoverFindings[0].line).toBe(38)
+
+    // maxDescendants annotates relatedLocations when a descendant matches via defaultProps
+    const defaultBtnReport = evaluatePatterns({
+      tree: extractCompositionFromFiles({
+        files: {
+          'src/CardButtons.tsx': `
+            import { Button, Card } from 'design-system'
+            export const CardButtons = () => (
+              <Card>
+                <Button>Implicit Primary</Button>
+                <Button variant="primary">Explicit Primary</Button>
+              </Card>
+            )
+          `,
+        },
+        dsSpecifiers: ['design-system'],
+      }).tree,
+      patterns: [
+        definePattern({
+          id: 'card-cta',
+          rules: [
+            {
+              id: 'single-primary',
+              when: 'Card',
+              assert: {
+                kind: 'maxDescendants',
+                match: { component: 'Button', props: { variant: 'primary' } },
+                max: 1,
+              },
+              message: 'At most one primary button.',
+            },
+          ],
+        }),
+      ],
+      components: [
+        {
+          name: 'Button',
+          sourceFilePath: 'src/Button.tsx',
+          documented: true,
+          props: [
+            {
+              name: 'variant',
+              type: "'primary' | 'secondary'",
+              required: false,
+              defaultValue: "'primary'",
+            },
+          ],
+          inherits: [],
+          references: [],
+        },
+      ],
+    })
+    expect(defaultBtnReport.findings).toHaveLength(1)
+    expect(defaultBtnReport.findings[0].relatedLocations?.map((r) => r.message)).toEqual([
+      'matching descendant <Button> (default variant="primary")',
+      'matching descendant <Button>',
+    ])
+  })
+
+  test('validTokens catches Tailwind resetDefaults (white/black, bare rounded/shadow, available list), StyleX typography fontSize suggestions, and category mismatches', () => {
+    const twTokens = [
+      {
+        layer: 'system' as const,
+        path: 'system.colors.primary',
+        name: 'primary',
+        type: 'color' as const,
+        cssVar: '--system-colors-primary',
+        values: { default: '#4f46e5' },
+        usage: [{ target: 'tailwind', syntax: 'bg-primary' }],
+      },
+      {
+        layer: 'system' as const,
+        path: 'system.radius.md',
+        name: 'md',
+        type: 'dimension' as const,
+        cssVar: '--system-radius-md',
+        values: { default: '6px' },
+        usage: [{ target: 'tailwind', syntax: 'rounded-md' }],
+      },
+      {
+        layer: 'system' as const,
+        path: 'system.shadow.xs',
+        name: 'xs',
+        type: 'shadow' as const,
+        cssVar: '--system-shadow-xs',
+        values: { default: '0px 1px 2px 0px rgba(0,0,0,0.08)' },
+        usage: [{ target: 'tailwind', syntax: 'shadow-xs' }],
+      },
+      {
+        layer: 'system' as const,
+        path: 'system.typography.body',
+        name: 'body',
+        type: 'typography' as const,
+        cssVar: '--system-typography-body',
+        values: {
+          default:
+            'fontFamily: sans, fontSize: 14px, fontWeight: 400, letterSpacing: 0px, lineHeight: 1.5',
+        },
+        usage: [{ target: 'tailwind', syntax: 'text-body' }],
+      },
+    ]
+    const twTree = extractCompositionTreeFromTsx({
+      files: {
+        'View.tsx': `
+          export function View() {
+            return <div className="bg-white text-black rounded shadow text-sm rounded-full rounded-none shadow-none rounded-md shadow-xs" />
+          }
+        `,
+      },
+    })
+    const twReport = evaluatePatterns({
+      tree: twTree,
+      tokens: twTokens,
+      notes: ['Tailwind default scales are reset for: color, radius, shadow, text, font.'],
+      patterns: [
+        definePattern({
+          id: 'tw-guardrails',
+          rules: [{ id: 'valid-tokens', severity: 'error', assert: { kind: 'validTokens' } }],
+        }),
+      ],
+    })
+    const twMessages = twReport.findings.map((f) => f.message)
+    expect(twMessages.some((m) => m.includes('bg-white'))).toBe(true)
+    expect(twMessages.some((m) => m.includes('text-black'))).toBe(true)
+    expect(twMessages.some((m) => m.includes('"rounded"'))).toBe(true)
+    expect(twMessages.some((m) => m.includes('"shadow"'))).toBe(true)
+    expect(
+      twMessages.some((m) => m.includes('text-sm') && m.includes('available: text-body')),
+    ).toBe(true)
+    // Built-in non-theme utilities and defined DS utilities must not be flagged
+    const twFlagged = twReport.findings.map((f) => f.styleValue)
+    expect(twFlagged).not.toContain('rounded-full')
+    expect(twFlagged).not.toContain('rounded-none')
+    expect(twFlagged).not.toContain('shadow-none')
+    expect(twFlagged).not.toContain('shadow-xs')
+    expect(twFlagged).not.toContain('rounded-md')
+
+    // StyleX composite typography fontSize nearest-token matching + category mismatch warning
+    const stylexTokens = [
+      {
+        layer: 'system' as const,
+        path: 'system.colors.text',
+        name: 'text',
+        type: 'color' as const,
+        cssVar: '--system-colors-text',
+        values: { default: '#18181b' },
+        usage: [{ target: 'stylex', syntax: 'vars.systemColorsText' }],
+      },
+      {
+        layer: 'system' as const,
+        path: 'system.radius.none',
+        name: 'none',
+        type: 'dimension' as const,
+        cssVar: '--system-radius-none',
+        values: { default: '0px' },
+        usage: [{ target: 'stylex', syntax: 'vars.systemRadiusNone' }],
+      },
+      {
+        layer: 'system' as const,
+        path: 'system.spacing.md',
+        name: 'md',
+        type: 'dimension' as const,
+        cssVar: '--system-spacing-md',
+        values: { default: '16px' },
+        usage: [{ target: 'stylex', syntax: 'vars.systemSpacingMd' }],
+      },
+      {
+        layer: 'system' as const,
+        path: 'system.typography.body',
+        name: 'body',
+        type: 'typography' as const,
+        cssVar: '--system-typography-body',
+        values: {
+          default:
+            'fontFamily: sans, fontSize: 14px, fontWeight: 400, letterSpacing: 0px, lineHeight: 1.5',
+        },
+        usage: [
+          { target: 'stylex', syntax: 'vars.systemTypographyBodyFontFamily' },
+          { target: 'stylex', syntax: 'vars.systemTypographyBodyFontSize' },
+          { target: 'stylex', syntax: 'vars.systemTypographyBodyLineHeight' },
+        ],
+      },
+    ]
+    const stylexTree = extractCompositionTreeFromTsx({
+      files: {
+        'Card.tsx': `
+          import * as stylex from '@stylexjs/stylex'
+          import { vars } from './tokens.stylex'
+          const styles = stylex.create({
+            bad: {
+              fontSize: '15px',
+              marginBlock: vars.systemRadiusNone,
+              padding: vars.systemSpacingMd,
+              borderRadius: vars.systemRadiusNone,
+              color: vars.systemColorsText,
+            },
+          })
+          export function Card() {
+            return <div {...stylex.props(styles.bad)} />
+          }
+        `,
+      },
+    })
+    const stylexReport = evaluatePatterns({
+      tree: stylexTree,
+      tokens: stylexTokens,
+      patterns: [
+        definePattern({
+          id: 'sx-guardrails',
+          rules: [
+            {
+              id: 'token-only-styles',
+              severity: 'warning',
+              assert: { kind: 'tokenOnlyStyles', properties: ['typography'] },
+            },
+            { id: 'valid-tokens', severity: 'error', assert: { kind: 'validTokens' } },
+          ],
+        }),
+      ],
+    })
+    const fontFinding = stylexReport.findings.find((f) => f.ruleId === 'token-only-styles')
+    expect(fontFinding?.suggestion).toContain('vars.systemTypographyBodyFontSize')
+
+    const mismatchFindings = stylexReport.findings.filter((f) => f.ruleId === 'valid-tokens')
+    expect(mismatchFindings).toHaveLength(1)
+    expect(mismatchFindings[0].severity).toBe('warning')
+    expect(mismatchFindings[0].message).toContain(
+      'radius token used on spacing property "marginBlock"',
+    )
   })
 })

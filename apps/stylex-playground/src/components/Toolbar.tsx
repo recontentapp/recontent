@@ -39,6 +39,9 @@ const styles = stylex.create({
     backgroundColor: vars.systemColorsAccent,
     color: vars.systemColorsOnAccent,
   },
+  iconOnly: {
+    paddingInline: vars.systemSpacingXs,
+  },
   separator: {
     width: '1px',
     height: '18px',
@@ -63,6 +66,10 @@ export type ToolbarButtonProps = {
   value: string
   /** Marks the command currently selected/active. */
   active?: boolean
+  /** Marks the button as icon-only; pair with `aria-label` for accessibility. */
+  iconOnly?: boolean
+  /** Accessible label for icon-only toolbar buttons. */
+  'aria-label'?: string
   onClick?: () => void
   children: ReactNode
 }
@@ -98,14 +105,22 @@ function ToolbarGroup({ label, children }: ToolbarGroupProps) {
 }
 
 /** Individual action button inside a {@link Toolbar.Group}. */
-function ToolbarButton({ value, active = false, onClick, children }: ToolbarButtonProps) {
+function ToolbarButton({
+  value,
+  active = false,
+  iconOnly = false,
+  'aria-label': ariaLabel,
+  onClick,
+  children,
+}: ToolbarButtonProps) {
   return (
     <button
       type="button"
       data-value={value}
       aria-pressed={active}
+      aria-label={ariaLabel}
       onClick={onClick}
-      {...stylex.props(styles.button, active && styles.active)}
+      {...stylex.props(styles.button, active && styles.active, iconOnly && styles.iconOnly)}
     >
       {children}
     </button>

@@ -3015,7 +3015,7 @@
       "usage": [
         {
           "target": "vanilla-extract",
-          "syntax": "systemVars.textScale.clickable"
+          "syntax": "...systemVars.textScale.clickable"
         }
       ],
       "values": {
@@ -3031,7 +3031,7 @@
       "usage": [
         {
           "target": "vanilla-extract",
-          "syntax": "systemVars.textScale[\"heading-branding-page\"]"
+          "syntax": "...systemVars.textScale[\"heading-branding-page\"]"
         }
       ],
       "values": {
@@ -3047,7 +3047,7 @@
       "usage": [
         {
           "target": "vanilla-extract",
-          "syntax": "systemVars.textScale[\"heading-branding-page-l\"]"
+          "syntax": "...systemVars.textScale[\"heading-branding-page-l\"]"
         }
       ],
       "values": {
@@ -3063,7 +3063,7 @@
       "usage": [
         {
           "target": "vanilla-extract",
-          "syntax": "systemVars.textScale[\"heading-page\"]"
+          "syntax": "...systemVars.textScale[\"heading-page\"]"
         }
       ],
       "values": {
@@ -3079,7 +3079,7 @@
       "usage": [
         {
           "target": "vanilla-extract",
-          "syntax": "systemVars.textScale[\"heading-page-l\"]"
+          "syntax": "...systemVars.textScale[\"heading-page-l\"]"
         }
       ],
       "values": {
@@ -3095,7 +3095,7 @@
       "usage": [
         {
           "target": "vanilla-extract",
-          "syntax": "systemVars.textScale[\"heading-section-1\"]"
+          "syntax": "...systemVars.textScale[\"heading-section-1\"]"
         }
       ],
       "values": {
@@ -3111,7 +3111,7 @@
       "usage": [
         {
           "target": "vanilla-extract",
-          "syntax": "systemVars.textScale[\"heading-section-2\"]"
+          "syntax": "...systemVars.textScale[\"heading-section-2\"]"
         }
       ],
       "values": {
@@ -3127,7 +3127,7 @@
       "usage": [
         {
           "target": "vanilla-extract",
-          "syntax": "systemVars.textScale[\"heading-section-3\"]"
+          "syntax": "...systemVars.textScale[\"heading-section-3\"]"
         }
       ],
       "values": {
@@ -3143,7 +3143,7 @@
       "usage": [
         {
           "target": "vanilla-extract",
-          "syntax": "systemVars.textScale[\"heading-section-4\"]"
+          "syntax": "...systemVars.textScale[\"heading-section-4\"]"
         }
       ],
       "values": {
@@ -3159,7 +3159,7 @@
       "usage": [
         {
           "target": "vanilla-extract",
-          "syntax": "systemVars.textScale[\"paragraph-body-l\"]"
+          "syntax": "...systemVars.textScale[\"paragraph-body-l\"]"
         }
       ],
       "values": {
@@ -3175,7 +3175,7 @@
       "usage": [
         {
           "target": "vanilla-extract",
-          "syntax": "systemVars.textScale[\"paragraph-body-l-strong\"]"
+          "syntax": "...systemVars.textScale[\"paragraph-body-l-strong\"]"
         }
       ],
       "values": {
@@ -3191,7 +3191,7 @@
       "usage": [
         {
           "target": "vanilla-extract",
-          "syntax": "systemVars.textScale[\"paragraph-body-m\"]"
+          "syntax": "...systemVars.textScale[\"paragraph-body-m\"]"
         }
       ],
       "values": {
@@ -3207,7 +3207,7 @@
       "usage": [
         {
           "target": "vanilla-extract",
-          "syntax": "systemVars.textScale[\"paragraph-body-m-strong\"]"
+          "syntax": "...systemVars.textScale[\"paragraph-body-m-strong\"]"
         }
       ],
       "values": {
@@ -3223,7 +3223,7 @@
       "usage": [
         {
           "target": "vanilla-extract",
-          "syntax": "systemVars.textScale[\"paragraph-body-xl\"]"
+          "syntax": "...systemVars.textScale[\"paragraph-body-xl\"]"
         }
       ],
       "values": {
@@ -3239,7 +3239,7 @@
       "usage": [
         {
           "target": "vanilla-extract",
-          "syntax": "systemVars.textScale[\"paragraph-body-xl-strong\"]"
+          "syntax": "...systemVars.textScale[\"paragraph-body-xl-strong\"]"
         }
       ],
       "values": {
@@ -3255,7 +3255,7 @@
       "usage": [
         {
           "target": "vanilla-extract",
-          "syntax": "systemVars.textScale[\"tiny-caption\"]"
+          "syntax": "...systemVars.textScale[\"tiny-caption\"]"
         }
       ],
       "values": {
@@ -3271,7 +3271,7 @@
       "usage": [
         {
           "target": "vanilla-extract",
-          "syntax": "systemVars.textScale[\"tiny-caption-strong\"]"
+          "syntax": "...systemVars.textScale[\"tiny-caption-strong\"]"
         }
       ],
       "values": {
@@ -3287,7 +3287,7 @@
       "usage": [
         {
           "target": "vanilla-extract",
-          "syntax": "systemVars.textScale[\"tiny-subcaption\"]"
+          "syntax": "...systemVars.textScale[\"tiny-subcaption\"]"
         }
       ],
       "values": {
@@ -3303,7 +3303,7 @@
       "usage": [
         {
           "target": "vanilla-extract",
-          "syntax": "systemVars.transitionScale.fast"
+          "syntax": "...systemVars.transitionScale.fast"
         }
       ],
       "values": {
@@ -3319,7 +3319,7 @@
       "usage": [
         {
           "target": "vanilla-extract",
-          "syntax": "systemVars.transitionScale.slow"
+          "syntax": "...systemVars.transitionScale.slow"
         }
       ],
       "values": {
@@ -3364,7 +3364,10 @@
   "themeUsage": [
     {
       "target": "vanilla-extract",
+      "from": "src/generated/tokens.css",
+      "projectRelative": true,
       "contexts": {
+        "default": "themeClass",
         "mode=dark": "modeThemes.dark",
         "brand=cobalt": "brandThemes.cobalt",
         "brand=emerald": "brandThemes.emerald",
@@ -3372,6 +3375,14 @@
       }
     }
   ],
+  "tokenImports": [
+    {
+      "target": "vanilla-extract",
+      "from": "src/generated/tokens.css",
+      "projectRelative": true
+    }
+  ],
+  "emitsCssVars": false,
   "components": [
     {
       "name": "Box",
@@ -3685,7 +3696,7 @@
         }
       ],
       "references": [],
-      "import": "import { Box } from \"Layout\""
+      "import": "import { Box } from \"./components\""
     },
     {
       "name": "Button",
@@ -4030,7 +4041,7 @@
         "ButtonSize",
         "ButtonVariant"
       ],
-      "import": "import { Button } from \"Button\""
+      "import": "import { Button } from \"./components\""
     },
     {
       "name": "Card",
@@ -4059,7 +4070,7 @@
           "name": "footer",
           "type": "ReactNode",
           "required": false,
-          "description": "Optional footer slot rendered below the body."
+          "description": "Optional shorthand footer slot rendered below `children`. Prefer a `<CardFooter>` child when following `card-section-layout`."
         }
       ],
       "inherits": [
@@ -4348,7 +4359,7 @@
         }
       ],
       "references": [],
-      "import": "import { Card } from \"Card\""
+      "import": "import { Card } from \"./components\""
     },
     {
       "name": "CardBody",
@@ -4649,7 +4660,7 @@
         }
       ],
       "references": [],
-      "import": "import { CardBody } from \"Card\""
+      "import": "import { CardBody } from \"./components\""
     },
     {
       "name": "CardFooter",
@@ -4957,7 +4968,7 @@
         }
       ],
       "references": [],
-      "import": "import { CardFooter } from \"Card\""
+      "import": "import { CardFooter } from \"./components\""
     },
     {
       "name": "CardHeader",
@@ -5258,7 +5269,7 @@
         }
       ],
       "references": [],
-      "import": "import { CardHeader } from \"Card\""
+      "import": "import { CardHeader } from \"./components\""
     },
     {
       "name": "Dialog",
@@ -5271,6 +5282,12 @@
           "name": "children",
           "type": "ReactNode",
           "required": false
+        },
+        {
+          "name": "onClose",
+          "type": "() => void",
+          "required": false,
+          "description": "Called when the dialog requests dismissal (for example, pressing Escape)."
         },
         {
           "name": "open",
@@ -5566,7 +5583,7 @@
         }
       ],
       "references": [],
-      "import": "import { Dialog } from \"Dialog\""
+      "import": "import { Dialog } from \"./components\""
     },
     {
       "name": "Dialog.Body",
@@ -5865,7 +5882,7 @@
         }
       ],
       "references": [],
-      "import": "import { Dialog } from \"Dialog\"",
+      "import": "import { Dialog } from \"./components\"",
       "category": "Overlay"
     },
     {
@@ -6176,7 +6193,7 @@
         }
       ],
       "references": [],
-      "import": "import { Dialog } from \"Dialog\"",
+      "import": "import { Dialog } from \"./components\"",
       "category": "Overlay"
     },
     {
@@ -6481,7 +6498,7 @@
         }
       ],
       "references": [],
-      "import": "import { Dialog } from \"Dialog\"",
+      "import": "import { Dialog } from \"./components\"",
       "category": "Overlay"
     },
     {
@@ -6489,7 +6506,8 @@
       "sourceFilePath": "src/Popover.tsx",
       "category": "Overlay",
       "description": "Lightweight anchored floating panel.",
-      "documented": false,
+      "usage": "Renders inline with `data-open` and `data-placement` attributes (not portaled).\nPlace the trigger and `<Popover>` inside a `position: relative` wrapper so the panel\nanchors cleanly relative to its trigger.",
+      "documented": true,
       "props": [
         {
           "name": "children",
@@ -6801,7 +6819,7 @@
         }
       ],
       "references": [],
-      "import": "import { Popover } from \"Popover\""
+      "import": "import { Popover } from \"./components\""
     },
     {
       "name": "Stack",
@@ -7125,7 +7143,7 @@
         }
       ],
       "references": [],
-      "import": "import { Stack } from \"Layout\""
+      "import": "import { Stack } from \"./components\""
     },
     {
       "name": "Sticker",
@@ -7156,7 +7174,7 @@
           "url": "https://figma.com/docs/sticker"
         }
       ],
-      "usage": "Use to draw attention to a card or an image with a short, playful callout such as\n\"New\", \"Sale\" or \"Hot\". Place it on a corner of the element it labels. Use `tilt`\nsparingly: one tilted sticker per surface keeps it feeling spontaneous.\n\n**Do**\n\n- Keep the content to one or two words.\n- Use `tilt` to add personality to promotional or seasonal labels.\n- Label only one thing per card or image.\n\n**Don't**\n\n- Don't use it for status or state, it carries no semantic meaning for assistive technologies.\n- Don't put interactive content (links, buttons) inside a sticker.\n- Don't stack several stickers on the same corner.\n\n# Title 1\n\n## Title 2\n\n### Title 3",
+      "usage": "Use to draw attention to a card or an image with a short, playful callout such as\n\"New\", \"Sale\" or \"Hot\". Place it on a corner of the element it labels. Use `tilt`\nsparingly: one tilted sticker per surface keeps it feeling spontaneous.\n\n**Do**\n\n- Keep the content to one or two words.\n- Use `tilt` to add personality to promotional or seasonal labels.\n- Keep stickers restrained (1–2 per card; tilt at most one).\n\n**Don't**\n\n- Don't use it for status or state, it carries no semantic meaning for assistive technologies.\n- Don't put interactive content (links, buttons) inside a sticker.\n- Don't stack several stickers on the same corner.",
       "documented": true,
       "props": [
         {
@@ -7468,7 +7486,7 @@
       "references": [
         "StickerTilt"
       ],
-      "import": "import { Sticker } from \"Sticker\""
+      "import": "import { Sticker } from \"./components\""
     }
   ],
   "types": [
@@ -7482,7 +7500,8 @@
         "sm",
         "md"
       ],
-      "references": []
+      "references": [],
+      "import": "import type { ButtonSize } from \"./components\""
     },
     {
       "id": "ButtonVariant",
@@ -7497,7 +7516,8 @@
         "destructive",
         "legacy"
       ],
-      "references": []
+      "references": [],
+      "import": "import type { ButtonVariant } from \"./components\""
     },
     {
       "id": "StickerTilt",
@@ -7526,7 +7546,7 @@
         "vanilla-extract"
       ],
       "sourceFilePath": "guides/getting-started.md",
-      "content": "Import generated token contracts from `src/generated/tokens.css.ts` rather than hardcoding CSS values.\n\n## Using tokens in vanilla-extract\n\n```ts\nimport { style } from '@vanilla-extract/css'\n\nimport { vars } from './generated/tokens.css'\n\nexport const card = style({\n  backgroundColor: vars.system.colors.backgroundCard,\n  color: vars.system.colors.textPrimary,\n  padding: vars.system.spacing[16],\n  borderRadius: vars.system.radius.container,\n  boxShadow: vars.system.elevationScale.sm,\n})\n```\n\n## Theme axes\n\nThree independent theme axes compose in resolution order:\n\n| Axis      | Default       | Contexts            |\n| --------- | ------------- | ------------------- |\n| `mode`    | `light`       | `dark`              |\n| `brand`   | `neutral`     | `cobalt`, `emerald` |\n| `density` | `comfortable` | `compact`           |\n\nApply theme classes to the document root or any subtree container. Avoid reading raw colors directly from `ref` in product code—use `system` tokens so dark mode and brand overrides work automatically."
+      "content": "Import generated token contracts from `src/generated/tokens.css.ts` rather than hardcoding CSS values.\n\n## Using tokens in vanilla-extract\n\nImport `systemVars` (or `componentVars` / `vars`) from `src/generated/tokens.css.ts`:\n\n```ts\nimport { style } from '@vanilla-extract/css'\n\nimport { systemVars } from './generated/tokens.css'\n\nexport const card = style({\n  backgroundColor: systemVars.colors.backgroundCard,\n  color: systemVars.colors.textPrimary,\n  padding: systemVars.spacing[16],\n  borderRadius: systemVars.radius.container,\n  boxShadow: systemVars.elevationScale.sm,\n})\n\n// Composite typography (`textScale`) and transition (`transitionScale`) tokens\n// are nested objects — spread them into `style(...)`. Place overrides such as\n// `fontFamily` *after* the spread so TypeScript does not report TS2783.\nexport const codeCaption = style({\n  ...systemVars.textScale['tiny-caption'],\n  fontFamily: systemVars.typography.codeFontFamily,\n  color: systemVars.colors.textSecondary,\n})\n```\n\n## Theme axes\n\nThree independent theme axes compose in resolution order:\n\n| Axis      | Default       | Contexts            |\n| --------- | ------------- | ------------------- |\n| `mode`    | `light`       | `dark`              |\n| `brand`   | `neutral`     | `cobalt`, `emerald` |\n| `density` | `comfortable` | `compact`           |\n\nApply `themeClass` on the app root (or any standalone themed subtree) alongside optional axis overrides imported from `src/generated/tokens.css.ts`:\n\n```tsx\nimport { brandThemes, densityThemes, modeThemes, themeClass } from './generated/tokens.css'\n\n;<div className={`${themeClass} ${modeThemes.dark} ${brandThemes.cobalt} ${densityThemes.compact}`}>\n  ...\n</div>\n```\n\nAvoid reading raw colors directly from `ref` in product code—use `system` tokens so dark mode and brand overrides work automatically."
     },
     {
       "id": "toast",
@@ -7540,7 +7560,7 @@
         "feedback"
       ],
       "sourceFilePath": "guides/toast.md",
-      "content": "Use the imperative `toast` API for transient confirmation and background status messages. Do not render inline banners for mutation confirmations that auto-dismiss.\n\n## API\n\n```ts\nimport { toast } from '@acme/ds/toast'\n\n// Confirmation after a mutation\ntoast.success('Changes saved')\n\n// Actionable error with retry\ntoast.error('Could not publish', {\n  description: 'The server returned 503. Your draft is still local.',\n  action: { label: 'Retry', onClick: () => publish() },\n})\n\n// Async lifecycle\ntoast.promise(saveDocument(doc), {\n  loading: 'Saving document…',\n  success: 'Document saved',\n  error: 'Failed to save document',\n})\n```\n\n## Guidelines\n\n- **Keep copy under one line.** Put secondary detail in `description`, never a multi-sentence title.\n- **Never hide validation errors in a toast.** Field and form errors belong inline next to the input (see the Form conventions guide).\n- **Limit actions to one button.** If the user needs to choose between multiple actions, open a dialog instead."
+      "content": "Use the imperative `toast` API for transient confirmation and background status messages. Do not render inline banners for mutation confirmations that auto-dismiss.\n\n## API\n\n```ts\nimport { toast } from './components'\n\n// Confirmation after a mutation\ntoast.success('Changes saved', {\n  description: 'Updated settings are now active.',\n})\n\n// Actionable error with retry\ntoast.error('Could not publish', {\n  description: 'The server returned 503. Your draft is still local.',\n  action: { label: 'Retry', onClick: () => publish() },\n})\n\n// Async lifecycle\ntoast.promise(saveDocument(doc), {\n  loading: 'Saving document…',\n  success: 'Document saved',\n  error: 'Failed to save document',\n})\n```\n\nBoth `toast.success(title, options?)` and `toast.error(title, options?)` accept an optional `ToastOptions` object:\n\n| Option        | Type                                     | Notes                             |\n| ------------- | ---------------------------------------- | --------------------------------- |\n| `description` | `string`                                 | Optional secondary detail line.   |\n| `action`      | `{ label: string; onClick: () => void }` | Optional single action button.    |\n\n## Guidelines\n\n- **Keep copy under one line.** Put secondary detail in `description`, never a multi-sentence title.\n- **Never hide validation errors in a toast.** Field and form errors belong inline next to the input (see the Form conventions guide).\n- **Limit actions to one button.** If the user needs to choose between multiple actions, open a dialog instead."
     },
     {
       "id": "use-data-grid",
@@ -7599,6 +7619,7 @@
       "anatomy": {
         "slot": "root",
         "component": "Card",
+        "severity": "warning",
         "children": [
           {
             "slot": "header",

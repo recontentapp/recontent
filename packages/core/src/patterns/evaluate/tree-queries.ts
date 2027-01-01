@@ -156,11 +156,13 @@ export function countScopedDescendantsUpTo(options: {
 
   const cache = memoCache ?? new WeakMap<CompositionNode, number>()
 
-  function evalChild(child: CompositionNode): number {
-    const cached = cache.get(child)
+  function evalChild(child: CompositionNode, ancestorInLoop: boolean): number {
+    if (!ancestorInLoop) {
+      const cached = cache.get(child)
 
-    if (cached !== undefined) {
-      return cached
+      if (cached !== undefined) {
+        return cached
+      }
     }
 
     let result = 0
@@ -169,7 +171,7 @@ export function countScopedDescendantsUpTo(options: {
       let maxBranch = 0
 
       for (const branch of child.branches) {
-        const branchCount = evalList(branch, limit)
+        const branchCount = evalList(branch, limit, ancestorInLoop)
 
         if (branchCount > maxBranch) {
           maxBranch = branchCount
@@ -184,42 +186,52 @@ export function countScopedDescendantsUpTo(options: {
       result = maxBranch
     } else if (stopAt && matchesCompiledSelector(child, stopAt)) {
       result = 0
-    } else if (matchesComponentNameMatcher(child, boundaryMatcher)) {
-      result = matchesCompiledSelector(child, match)
-        ? treatLoopAsUnbounded && child.inLoop
-          ? limit
-          : 1
-        : 0
-    } else if (
-      !includeNestedScopes &&
-      whenSelector &&
-      matchesCompiledSelector(child, whenSelector)
-    ) {
-      result = matchesCompiledSelector(child, match)
-        ? treatLoopAsUnbounded && child.inLoop
-          ? limit
-          : 1
-        : 0
     } else {
-      if (matchesCompiledSelector(child, match)) {
-        result = treatLoopAsUnbounded && child.inLoop ? limit : 1
-      }
+      const nodeInLoop = ancestorInLoop || Boolean(child.inLoop)
 
-      if (result < limit && child.children.length > 0) {
-        result += evalList(child.children, limit - result)
+      if (matchesComponentNameMatcher(child, boundaryMatcher)) {
+        result = matchesCompiledSelector(child, match)
+          ? treatLoopAsUnbounded && nodeInLoop
+            ? limit
+            : 1
+          : 0
+      } else if (
+        !includeNestedScopes &&
+        whenSelector &&
+        matchesCompiledSelector(child, whenSelector)
+      ) {
+        result = matchesCompiledSelector(child, match)
+          ? treatLoopAsUnbounded && nodeInLoop
+            ? limit
+            : 1
+          : 0
+      } else {
+        if (matchesCompiledSelector(child, match)) {
+          result = treatLoopAsUnbounded && nodeInLoop ? limit : 1
+        }
 
-        if (result > limit) {
-          result = limit
+        if (result < limit && child.children.length > 0) {
+          result += evalList(child.children, limit - result, nodeInLoop)
+
+          if (result > limit) {
+            result = limit
+          }
         }
       }
     }
 
-    cache.set(child, result)
+    if (!ancestorInLoop) {
+      cache.set(child, result)
+    }
 
     return result
   }
 
-  function evalList(children: readonly CompositionNode[], remaining: number): number {
+  function evalList(
+    children: readonly CompositionNode[],
+    remaining: number,
+    ancestorInLoop: boolean,
+  ): number {
     let count = 0
 
     for (let i = 0; i < children.length; i++) {
@@ -230,10 +242,11 @@ export function countScopedDescendantsUpTo(options: {
           !(stopAt && matchesCompiledSelector(child, stopAt)) &&
           matchesCompiledSelector(child, match)
         ) {
-          count += treatLoopAsUnbounded && child.inLoop ? remaining : 1
+          const nodeInLoop = ancestorInLoop || Boolean(child.inLoop)
+          count += treatLoopAsUnbounded && nodeInLoop ? remaining : 1
         }
       } else {
-        count += evalChild(child)
+        count += evalChild(child, ancestorInLoop)
       }
 
       if (count >= remaining) {
@@ -250,13 +263,17 @@ export function countScopedDescendantsUpTo(options: {
         return 0
       }
 
-      return evalList(filterChildrenByInProp(root.children, inProp), limit)
+      return evalList(
+        filterChildrenByInProp(root.children, inProp),
+        limit,
+        root.kind !== 'branch' && Boolean(root.inLoop),
+      )
     }
 
-    return evalChild(root)
+    return evalChild(root, false)
   }
 
-  return evalList(filterChildrenByInProp(root.children, inProp), limit)
+  return evalList(filterChildrenByInProp(root.children, inProp), limit, false)
 }
 
 /**
@@ -274,6 +291,9 @@ export function collectMatchingScopedDescendants(options: {
   includeNestedScopes?: boolean
   includeRoot?: boolean
   inProp?: ReadonlySet<string>
+  treatLoopAsUnbounded?: boolean
+  /** Populated with any returned descendants that sit inside a loop relative to `root`. */
+  loopMatchesOut?: Set<CompositionNode>
 }): CompositionNode[] {
   const {
     root,
@@ -285,34 +305,50 @@ export function collectMatchingScopedDescendants(options: {
     includeNestedScopes,
     includeRoot = false,
     inProp,
+    treatLoopAsUnbounded = false,
+    loopMatchesOut,
   } = options
 
   if (limit <= 0) {
     return []
   }
 
-  const cache = new WeakMap<CompositionNode, CompositionNode[]>()
+  type CollectedEntry = { node: CompositionNode; inLoop: boolean }
+  const cache = new WeakMap<CompositionNode, CollectedEntry[]>()
 
-  function collectChild(child: CompositionNode): CompositionNode[] {
-    const cached = cache.get(child)
-
-    if (cached !== undefined) {
-      return cached
+  function effectiveScore(entries: readonly CollectedEntry[]): number {
+    if (treatLoopAsUnbounded && entries.some((e) => e.inLoop)) {
+      return limit
     }
 
-    let result: CompositionNode[]
+    return entries.length
+  }
+
+  function collectChild(child: CompositionNode, ancestorInLoop: boolean): CollectedEntry[] {
+    if (!ancestorInLoop) {
+      const cached = cache.get(child)
+
+      if (cached !== undefined) {
+        return cached
+      }
+    }
+
+    let result: CollectedEntry[]
 
     if (child.kind === 'branch') {
-      let best: CompositionNode[] = []
+      let best: CollectedEntry[] = []
+      let bestScore = -1
 
       for (const branch of child.branches) {
-        const branchMatches = collectList(branch, limit)
+        const branchMatches = collectList(branch, limit, ancestorInLoop)
+        const score = effectiveScore(branchMatches)
 
-        if (branchMatches.length > best.length) {
+        if (score > bestScore) {
           best = branchMatches
+          bestScore = score
         }
 
-        if (best.length >= limit) {
+        if (bestScore >= limit) {
           break
         }
       }
@@ -320,42 +356,52 @@ export function collectMatchingScopedDescendants(options: {
       result = best
     } else if (stopAt && matchesCompiledSelector(child, stopAt)) {
       result = []
-    } else if (matchesComponentNameMatcher(child, boundaryMatcher)) {
-      result = matchesCompiledSelector(child, match) ? [child] : []
-    } else if (
-      !includeNestedScopes &&
-      whenSelector &&
-      matchesCompiledSelector(child, whenSelector)
-    ) {
-      result = matchesCompiledSelector(child, match) ? [child] : []
     } else {
-      const out: CompositionNode[] = []
+      const nodeInLoop = ancestorInLoop || Boolean(child.inLoop)
 
-      if (matchesCompiledSelector(child, match)) {
-        out.push(child)
-      }
+      if (matchesComponentNameMatcher(child, boundaryMatcher)) {
+        result = matchesCompiledSelector(child, match) ? [{ node: child, inLoop: nodeInLoop }] : []
+      } else if (
+        !includeNestedScopes &&
+        whenSelector &&
+        matchesCompiledSelector(child, whenSelector)
+      ) {
+        result = matchesCompiledSelector(child, match) ? [{ node: child, inLoop: nodeInLoop }] : []
+      } else {
+        const out: CollectedEntry[] = []
 
-      if (out.length < limit && child.children.length > 0) {
-        const sub = collectList(child.children, limit - out.length)
-
-        for (let i = 0; i < sub.length; i++) {
-          out.push(sub[i])
+        if (matchesCompiledSelector(child, match)) {
+          out.push({ node: child, inLoop: nodeInLoop })
         }
-      }
 
-      result = out
+        if (out.length < limit && child.children.length > 0) {
+          const sub = collectList(child.children, limit - out.length, nodeInLoop)
+
+          for (let i = 0; i < sub.length; i++) {
+            out.push(sub[i])
+          }
+        }
+
+        result = out
+      }
     }
 
-    cache.set(child, result)
+    if (!ancestorInLoop) {
+      cache.set(child, result)
+    }
 
     return result
   }
 
-  function collectList(children: readonly CompositionNode[], remaining: number): CompositionNode[] {
-    const out: CompositionNode[] = []
+  function collectList(
+    children: readonly CompositionNode[],
+    remaining: number,
+    ancestorInLoop: boolean,
+  ): CollectedEntry[] {
+    const out: CollectedEntry[] = []
 
     for (let i = 0; i < children.length && out.length < remaining; i++) {
-      const sub = collectChild(children[i])
+      const sub = collectChild(children[i], ancestorInLoop)
 
       for (let j = 0; j < sub.length && out.length < remaining; j++) {
         out.push(sub[j])
@@ -365,19 +411,35 @@ export function collectMatchingScopedDescendants(options: {
     return out
   }
 
+  let entries: CollectedEntry[]
+
   if (includeRoot) {
     if (inProp) {
       if (root.kind !== 'branch' && isStopped(root, stopAt, boundaryMatcher)) {
         return []
       }
 
-      return collectList(filterChildrenByInProp(root.children, inProp), limit)
+      entries = collectList(
+        filterChildrenByInProp(root.children, inProp),
+        limit,
+        root.kind !== 'branch' && Boolean(root.inLoop),
+      )
+    } else {
+      entries = collectChild(root, false)
     }
-
-    return collectChild(root)
+  } else {
+    entries = collectList(filterChildrenByInProp(root.children, inProp), limit, false)
   }
 
-  return collectList(filterChildrenByInProp(root.children, inProp), limit)
+  if (loopMatchesOut) {
+    for (let i = 0; i < entries.length; i++) {
+      if (entries[i].inLoop) {
+        loopMatchesOut.add(entries[i].node)
+      }
+    }
+  }
+
+  return entries.map((e) => e.node)
 }
 
 /**

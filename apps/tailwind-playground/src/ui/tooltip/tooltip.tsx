@@ -29,10 +29,18 @@ export type TooltipProps = {
  *
  * @category Overlays
  */
-export function Tooltip({ content, side = 'top', children }: TooltipProps) {
+export function Tooltip({
+  content,
+  side = 'top',
+  children,
+  // Overlay triggers (`Dialog`, `DropdownMenu`, `Popover`…) clone the trigger element to inject
+  // ARIA attributes, event handlers, and a ref. Forwarding them onto `BaseTooltip.Trigger` lets
+  // `<Tooltip>` compose directly inside an overlay's `trigger` prop.
+  ...injected
+}: TooltipProps) {
   return (
     <BaseTooltip.Root>
-      <BaseTooltip.Trigger render={children} />
+      <BaseTooltip.Trigger {...injected} render={children} />
       <BaseTooltip.Portal>
         <BaseTooltip.Positioner side={side} sideOffset={6} className="z-50">
           <BaseTooltip.Popup className="origin-(--transform-origin) rounded-md bg-foreground px-2.5 py-1.5 text-caption text-background transition-[opacity,scale] duration-fast data-ending-style:scale-95 data-ending-style:opacity-0 data-instant:transition-none data-starting-style:scale-95 data-starting-style:opacity-0">

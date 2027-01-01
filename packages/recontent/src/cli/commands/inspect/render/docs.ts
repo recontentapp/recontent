@@ -7,6 +7,7 @@ import {
   SCHEMA_VERSION,
   SearchResult,
   SnapshotThemeAxis,
+  TokenImport,
   TypeInfo,
   code,
   deprecatedBullet,
@@ -198,6 +199,8 @@ export function renderSearch(
     themes: readonly SnapshotThemeAxis[]
     components?: readonly ComponentInfo[]
     types?: readonly TypeInfo[]
+    emitsCssVars?: boolean
+    tokenImports?: readonly TokenImport[]
     hints?: boolean
   },
 ): string {
@@ -308,6 +311,10 @@ export function renderSearch(
         ...tokenTable(
           activeTokenHits.map((hit) => hit.item),
           columns,
+          {
+            emitsCssVars: options.emitsCssVars,
+            tokenImports: options.tokenImports,
+          },
         ),
       )
     }

@@ -630,7 +630,7 @@ const compact = defineTheme(
 )
 
 export default defineConfig({
-  introspection: { entry: 'src/components.ts', importPath: { root: 'src' } },
+  introspection: { entry: 'src/components.ts', importPath: './components' },
   guides: 'guides',
   patterns: {
     patterns: [

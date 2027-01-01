@@ -1,7 +1,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { ConformanceReport, Snapshot } from '@recontentapp/core'
+import {
+  CompositionNode,
+  ConformanceReport,
+  Snapshot,
+  resolveEffectiveAnatomySeverity,
+} from '@recontentapp/core'
 import { ExtractionDiagnostics, extractCompositionFromFiles } from '@recontentapp/core/node'
 
 import { plural } from '../../utils/format.js'
@@ -48,6 +53,85 @@ function canonicalizePath(targetPath: string): string {
   }
 }
 
+function collectUnresolvedDsWarnings(
+  tree: readonly CompositionNode[],
+  knownDsComponents: readonly string[] | undefined,
+  anchorLabel: string,
+): string[] {
+  if (!knownDsComponents || knownDsComponents.length === 0 || tree.length === 0) {
+    return []
+  }
+
+  const knownSet = new Set(knownDsComponents)
+  const knownRoots = new Set<string>()
+
+  for (const name of knownSet) {
+    const dot = name.indexOf('.')
+    knownRoots.add(dot === -1 ? name : name.slice(0, dot))
+  }
+
+  const filesWithDs = new Set<string>()
+  const unmatchedByFile = new Map<string, Set<string>>()
+
+  function walk(nodes: readonly CompositionNode[]): void {
+    for (const node of nodes) {
+      if (node.kind === 'branch') {
+        for (const branch of node.branches) {
+          walk(branch)
+        }
+
+        continue
+      }
+
+      const file = parseSourceLoc(node.sourceLoc).file
+
+      if (node.kind === 'ds') {
+        if (file) {
+          filesWithDs.add(file)
+        }
+      } else if (node.kind === 'custom' && node.name && !node.inlined && file) {
+        const dot = node.name.indexOf('.')
+        const rootName = dot === -1 ? node.name : node.name.slice(0, dot)
+
+        if (knownSet.has(node.name) || knownRoots.has(rootName)) {
+          let set = unmatchedByFile.get(file)
+
+          if (!set) {
+            set = new Set()
+            unmatchedByFile.set(file, set)
+          }
+
+          set.add(node.name)
+        }
+      }
+
+      if (node.children.length > 0) {
+        walk(node.children)
+      }
+    }
+  }
+
+  walk(tree)
+
+  const out: string[] = []
+
+  for (const [file, names] of unmatchedByFile) {
+    if (filesWithDs.has(file)) {
+      continue
+    }
+
+    const list = [...names]
+      .toSorted()
+      .map((n) => `\`${n}\``)
+      .join(', ')
+    out.push(
+      `No design system imports resolved in \`${file}\`, even though JSX references design system component name(s) (${list}). Ensure \`files\` keys are relative to the config directory (\`${anchorLabel}\`, e.g. \`src/Component.tsx\`) and imports match your design system entry.`,
+    )
+  }
+
+  return out
+}
+
 function buildCheckUiNotes(
   report: ConformanceReport,
   diagnostics: ExtractionDiagnostics,
@@ -82,12 +166,29 @@ function buildCheckUiNotes(
   }
 
   if (report.skippedUnknownChecks) {
-    const totalSkipped =
-      report.skippedUnknownChecks.unknownSubtree + report.skippedUnknownChecks.unknownAncestor
+    const { unknownSubtree, unknownAncestor, samples } = report.skippedUnknownChecks
+    const totalSkipped = unknownSubtree + unknownAncestor
 
     if (totalSkipped > 0) {
+      let detail = ''
+
+      if (samples && samples.length > 0) {
+        const formatted = samples.map((sample) => {
+          const ruleLabel = sample.patternId
+            ? `${sample.patternId}/${sample.ruleId}`
+            : sample.ruleId
+          const loc = sample.sourceLoc ? ` at \`${sample.sourceLoc}\`` : ''
+          const why = sample.reason === 'unknownAncestor' ? 'unknown ancestor' : 'unknown subtree'
+
+          return `\`${ruleLabel}\`${loc} (${why})`
+        })
+        const extra =
+          totalSkipped > samples.length ? `, +${totalSkipped - samples.length} more` : ''
+        detail = `: ${formatted.join(', ')}${extra}`
+      }
+
       notes.push(
-        `${plural(totalSkipped, 'check')} skipped due to dynamic or unknown values (${report.skippedUnknownChecks.unknownSubtree} subtree, ${report.skippedUnknownChecks.unknownAncestor} ancestor).`,
+        `${plural(totalSkipped, 'check')} skipped due to dynamic or unknown values (${unknownSubtree} subtree, ${unknownAncestor} ancestor)${detail}.`,
       )
     }
   }
@@ -95,12 +196,21 @@ function buildCheckUiNotes(
   return notes
 }
 
+const SUPPORTED_CHECK_FILE_RE = /\.(?:tsx|jsx|ts|js|mts|mjs|css)$/i
+const DTS_FILE_RE = /\.d\.[cm]?ts$/i
+
+function findUnsupportedFileKeys(fileKeys: readonly string[]): string[] {
+  return fileKeys.filter((key) => !SUPPORTED_CHECK_FILE_RE.test(key) || DTS_FILE_RE.test(key))
+}
+
 function formatCheckUiReport(
   report: ConformanceReport,
   fileCount: number,
   diagnostics: ExtractionDiagnostics,
+  warnings: readonly string[],
   notes: readonly string[],
   ignoredInfo?: { ignoredCount: number; ignoredDirCount: number },
+  unsupportedKeys: readonly string[] = [],
 ): string {
   const { findings, counts, patternCount, ruleCount } = report
   const total = counts.error + counts.warning + counts.info
@@ -108,6 +218,8 @@ function formatCheckUiReport(
     report.suppressedCount && report.suppressedCount > 0
       ? ` (${plural(report.suppressedCount, 'finding')} suppressed via inline ignore)`
       : ''
+  const coverageSuffix =
+    fileCount === 0 || report.dsCoveragePct === null ? '' : `, ${report.dsCoveragePct}% DS coverage`
 
   const lines: string[] = []
 
@@ -121,17 +233,19 @@ function formatCheckUiReport(
         ? 'All checkable files in the provided paths were ignored (by .gitignore, auto-excluded DS sources, or ignorePatterns).'
         : fileCount === 0
           ? 'No checkable files matched the provided paths.'
-          : `No files could be parsed (${plural(fileCount, 'file')} checked).`,
+          : unsupportedKeys.length === fileCount
+            ? `No files could be parsed (${plural(fileCount, 'file')} checked): unsupported file extension in ${unsupportedKeys.map((k) => `\`${k}\``).join(', ')}. Supported extensions: .tsx, .jsx, .ts, .js, .mts, .mjs, .css, .css.ts.`
+            : `No files could be parsed (${plural(fileCount, 'file')} checked).`,
     )
   } else if (total === 0) {
     lines.push(
       diagnostics.parseErrors.length > 0
         ? `Checked ${plural(diagnostics.filesParsed, 'parsed file')} of ${plural(fileCount, 'file')} with 0 pattern findings${suppressedSuffix} (${plural(diagnostics.parseErrors.length, 'file')} failed to parse).`
-        : `No conformance issues found across ${plural(fileCount, 'file')} (${plural(patternCount, 'pattern')}, ${formatRuleCountLabel(ruleCount, report.anatomyRuleCount)})${suppressedSuffix}.`,
+        : `No conformance issues found across ${plural(fileCount, 'file')} (${plural(patternCount, 'pattern')}, ${formatRuleCountLabel(ruleCount, report.anatomyRuleCount)}${coverageSuffix})${suppressedSuffix}.`,
     )
   } else {
     lines.push(
-      `Found ${plural(total, 'issue')} (${plural(counts.error, 'error')}, ${plural(counts.warning, 'warning')}${counts.info > 0 ? `, ${plural(counts.info, 'info', 'info')}` : ''}) across ${plural(fileCount, 'file')}${suppressedSuffix}:`,
+      `Found ${plural(total, 'issue')} (${plural(counts.error, 'error')}, ${plural(counts.warning, 'warning')}${counts.info > 0 ? `, ${plural(counts.info, 'info', 'info')}` : ''}) across ${plural(fileCount, 'file')}${coverageSuffix}${suppressedSuffix}:`,
       '',
     )
 
@@ -162,8 +276,16 @@ function formatCheckUiReport(
     }
   }
 
-  if (notes.length > 0) {
+  if (warnings.length > 0) {
     lines.push('', 'Warnings:')
+
+    for (const warning of warnings) {
+      lines.push(`- ${warning}`)
+    }
+  }
+
+  if (notes.length > 0) {
+    lines.push('', 'Notes:')
 
     for (const note of notes) {
       lines.push(`- ${note}`)
@@ -177,6 +299,7 @@ function buildStructuredCheckUiReport(
   report: ConformanceReport,
   fileCount: number,
   warnings: readonly string[],
+  notes: readonly string[],
 ): CheckUiStructuredContent {
   return {
     fileCount,
@@ -185,6 +308,7 @@ function buildStructuredCheckUiReport(
       warning: report.counts.warning,
       info: report.counts.info,
     },
+    ...(report.dsCoveragePct !== null ? { dsCoveragePct: report.dsCoveragePct } : {}),
     ...(report.suppressedCount ? { suppressedCount: report.suppressedCount } : {}),
     ...(report.skippedUnknownChecks ? { skippedUnknownChecks: report.skippedUnknownChecks } : {}),
     findings: report.findings.map((f) => {
@@ -208,6 +332,7 @@ function buildStructuredCheckUiReport(
       }
     }),
     warnings: [...warnings],
+    ...(notes.length > 0 ? { notes: [...notes] } : {}),
   }
 }
 
@@ -241,6 +366,13 @@ export function runCheckUiOnSnapshot(options: {
     return {
       ok: false,
       errors: [{ message: 'Provide either `files` or `paths`, not both.' }],
+    }
+  }
+
+  if (input.includeCallers === true && input.paths === undefined) {
+    return {
+      ok: false,
+      errors: [{ message: '`includeCallers` requires `paths`.' }],
     }
   }
 
@@ -287,8 +419,13 @@ export function runCheckUiOnSnapshot(options: {
   let partialScope = true
   let scopeFiles: ReadonlySet<string> | undefined
 
+  let unresolvedDsWarnings: string[] = []
+  let unsupportedKeys: string[] = []
+
   if (hasFiles) {
-    fileCount = Object.keys(input.files!).length
+    const fileKeys = Object.keys(input.files!)
+    fileCount = fileKeys.length
+    unsupportedKeys = findUnsupportedFileKeys(fileKeys)
     const extracted = extractCompositionFromFiles({
       files: input.files!,
       cwd: anchorRoot,
@@ -302,21 +439,22 @@ export function runCheckUiOnSnapshot(options: {
     tree = extracted.tree
     directives = extracted.directives
     diagnostics = extracted.diagnostics
+    unresolvedDsWarnings = collectUnresolvedDsWarnings(
+      tree,
+      dsIdentity.knownDsComponents,
+      displayPath(cwd, anchorRoot),
+    )
   } else {
     const canonicalAnchor = safeRealpath(anchorRoot)
-    const canonicalCwd = safeRealpath(cwd)
 
-    function isWithinWorkspace(candidate: string): boolean {
-      return (
-        isSameOrDescendant(candidate, canonicalAnchor) ||
-        isSameOrDescendant(candidate, canonicalCwd)
-      )
+    function isWithinAnchor(candidate: string): boolean {
+      return isSameOrDescendant(candidate, canonicalAnchor)
     }
 
     for (const rawPath of input.paths!) {
-      const candidate = canonicalizePath(path.resolve(cwd, rawPath))
+      const candidate = canonicalizePath(path.resolve(anchorRoot, rawPath))
 
-      if (!isWithinWorkspace(candidate)) {
+      if (!isWithinAnchor(candidate)) {
         return {
           ok: false,
           errors: [
@@ -337,7 +475,7 @@ export function runCheckUiOnSnapshot(options: {
       const configIgnorePatterns = [...colocatedExamples, ...(patternConfig?.ignorePatterns ?? [])]
       const collected = collectCheckFiles({
         targetPaths: input.paths!,
-        cwd,
+        cwd: anchorRoot,
         anchorRoot,
         gitRoot,
         defaultToAnchorRoot: false,
@@ -346,26 +484,65 @@ export function runCheckUiOnSnapshot(options: {
         defaultExcludedDirs: dsIdentity.defaultExcludedDirs,
       })
 
-      // Guard against symlinks inside a directory that point outside `canonicalAnchor` / `canonicalCwd`.
       const safeFilePaths: string[] = []
       const validatedAbsPaths = new Map<string, string>()
 
-      for (const relPosix of collected.filePaths) {
-        const absPath = path.resolve(anchorRoot, relPosix)
+      function validatePaths(relPaths: readonly string[]): string[] | CheckUiExecution {
+        const out: string[] = []
 
-        if (!isWithinWorkspace(safeRealpath(absPath))) {
-          return {
-            ok: false,
-            errors: [
-              {
-                message: `Path "${relPosix}" escapes workspace root "${displayPath(cwd, anchorRoot)}".`,
-              },
-            ],
+        for (const relPosix of relPaths) {
+          const absPath = path.resolve(anchorRoot, relPosix)
+
+          if (!isWithinAnchor(safeRealpath(absPath))) {
+            return {
+              ok: false,
+              errors: [
+                {
+                  message: `Path "${relPosix}" escapes workspace root "${displayPath(cwd, anchorRoot)}".`,
+                },
+              ],
+            }
           }
+
+          out.push(relPosix)
+          validatedAbsPaths.set(relPosix, absPath)
         }
 
-        safeFilePaths.push(relPosix)
-        validatedAbsPaths.set(relPosix, absPath)
+        return out
+      }
+
+      const validatedTargets = validatePaths(collected.filePaths)
+
+      if (!Array.isArray(validatedTargets)) {
+        return validatedTargets
+      }
+
+      safeFilePaths.push(...validatedTargets)
+
+      let extractionFilePaths = safeFilePaths
+      let extractionExistingLocalFiles = collected.existingLocalFiles
+      let affectedSeeds: Set<string> | undefined
+
+      if (input.includeCallers && !collected.coversAllAnchorRoot && safeFilePaths.length > 0) {
+        const workspaceCollected = collectCheckFiles({
+          targetPaths: [],
+          cwd: anchorRoot,
+          anchorRoot,
+          gitRoot,
+          defaultToAnchorRoot: true,
+          configIgnorePatterns,
+          defaultExcludedFiles: dsIdentity.defaultExcludedFiles,
+          defaultExcludedDirs: dsIdentity.defaultExcludedDirs,
+        })
+        const validatedWorkspace = validatePaths(workspaceCollected.filePaths)
+
+        if (!Array.isArray(validatedWorkspace)) {
+          return validatedWorkspace
+        }
+
+        extractionFilePaths = validatedWorkspace
+        extractionExistingLocalFiles = workspaceCollected.existingLocalFiles
+        affectedSeeds = new Set(safeFilePaths)
       }
 
       fileCount = safeFilePaths.length
@@ -373,11 +550,11 @@ export function runCheckUiOnSnapshot(options: {
         ignoredCount: collected.ignoredCount,
         ignoredDirCount: collected.ignoredDirCount,
       }
-      partialScope = !collected.coversAllAnchorRoot
+      partialScope = !collected.coversAllAnchorRoot && affectedSeeds === undefined
       scopeFiles = partialScope ? new Set(safeFilePaths) : undefined
 
       const extracted = extractCompositionFromFiles({
-        filePaths: safeFilePaths,
+        filePaths: extractionFilePaths,
         readFile: (relPosix) => {
           const cached = validatedAbsPaths.get(relPosix)
 
@@ -387,7 +564,7 @@ export function runCheckUiOnSnapshot(options: {
 
           const absPath = path.resolve(anchorRoot, relPosix)
 
-          if (!isWithinWorkspace(safeRealpath(absPath))) {
+          if (!isWithinAnchor(safeRealpath(absPath))) {
             throw new Error(
               `Path "${relPosix}" escapes workspace root "${displayPath(cwd, anchorRoot)}".`,
             )
@@ -398,7 +575,7 @@ export function runCheckUiOnSnapshot(options: {
           return fs.readFileSync(absPath, 'utf8')
         },
         cwd: anchorRoot,
-        existingLocalFiles: collected.existingLocalFiles,
+        existingLocalFiles: extractionExistingLocalFiles,
         dsSpecifiers: dsIdentity.effectiveDsSpecifiers,
         dsEntryFiles: dsIdentity.dsEntryFiles,
         dsComponentImports: dsIdentity.dsComponentImports,
@@ -406,7 +583,13 @@ export function runCheckUiOnSnapshot(options: {
         knownDsComponents: dsIdentity.knownDsComponents,
         patternConfig,
         ...(partialScope ? { resolveTransitiveImports: true } : {}),
+        ...(affectedSeeds !== undefined ? { affectedSeeds } : {}),
       })
+
+      if (affectedSeeds !== undefined) {
+        scopeFiles = extracted.affectedFiles ?? affectedSeeds
+        fileCount = scopeFiles.size
+      }
 
       tree = extracted.tree
       directives = extracted.directives
@@ -426,14 +609,52 @@ export function runCheckUiOnSnapshot(options: {
     notes: snapshot.notes,
     partialScope,
     ...(scopeFiles ? { scopeFiles } : {}),
-    ...(hasPaths ? { rebase: { anchorRoot, cwd } } : {}),
   })
 
-  const allNotes = buildCheckUiNotes(finalReport, diagnostics, warnings)
+  const unenforcedAnatomyCount = patterns.filter(
+    (p) =>
+      p.anatomy !== undefined &&
+      resolveEffectiveAnatomySeverity(p, patternConfig?.overrides) === 'off',
+  ).length
+  const unenforcedNote =
+    unenforcedAnatomyCount > 0
+      ? [
+          `${plural(unenforcedAnatomyCount, 'pattern anatomy is', 'pattern anatomies are')} not enforced (set \`severity: 'warning'\` on anatomy to check).`,
+        ]
+      : []
+
+  const unsupportedWarnings =
+    unsupportedKeys.length > 0 && diagnostics.filesParsed > 0
+      ? [
+          `Skipped ${plural(unsupportedKeys.length, 'file')} with unsupported extension (${unsupportedKeys.map((k) => `\`${k}\``).join(', ')}); supported: .tsx, .jsx, .ts, .js, .mts, .mjs, .css, .css.ts.`,
+        ]
+      : []
+
+  const allWarnings = buildCheckUiNotes(finalReport, diagnostics, [
+    ...warnings,
+    ...unresolvedDsWarnings,
+    ...unsupportedWarnings,
+  ])
+
+  const allNotes: string[] = [...unenforcedNote]
+
+  if (hasPaths && partialScope && diagnostics.filesParsed > 0) {
+    allNotes.push(
+      'Checked selected paths without cross-file caller context (imported callees were resolved); pass `includeCallers: true` to include caller/ancestor context.',
+    )
+  }
 
   return {
     ok: true,
-    output: formatCheckUiReport(finalReport, fileCount, diagnostics, allNotes, ignoredInfo),
-    structuredContent: buildStructuredCheckUiReport(finalReport, fileCount, allNotes),
+    output: formatCheckUiReport(
+      finalReport,
+      fileCount,
+      diagnostics,
+      allWarnings,
+      allNotes,
+      ignoredInfo,
+      unsupportedKeys,
+    ),
+    structuredContent: buildStructuredCheckUiReport(finalReport, fileCount, allWarnings, allNotes),
   }
 }

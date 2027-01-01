@@ -154,12 +154,9 @@ error[ui-guardrails/token-only-styles]: Use design tokens instead of hardcoded c
 
 → get_design_system_overview()
 → get_tokens({ layer: "system", theme: "dark" })
-→ list_components({ category: "Actions" })
-→ get_components({ names: ["Button"] })
+→ get_components({ names: ["Button"], compact: true })
 → get_component_types({ names: ["SelectOption"] })
-→ list_guides({ category: "Patterns" })
 → get_guides({ ids: ["toast"] })
-→ list_patterns({ components: ["Dialog"] })
 → get_patterns({ ids: ["destructive-confirm-dialog"] })
 → check_ui({ paths: ["src/pages/Settings.tsx"] })
 → search_design_system({ queries: ["danger", "#ef4444"] })`),

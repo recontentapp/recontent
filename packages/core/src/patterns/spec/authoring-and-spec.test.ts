@@ -467,9 +467,18 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
       status: 'required',
       description: 'd',
       anatomy: { component: 'Modal', order: 'strict', children: [{ component: 'Modal.Header' }] },
-      rules: [],
+      rules: [
+        {
+          id: 'token-only',
+          severity: 'warning',
+          assert: { kind: 'tokenOnlyStyles', properties: ['color', 'spacing'] },
+          message: 'Use tokens.',
+        },
+      ],
     })
-    expect(renderPatternMarkdown(unenforced)).toContain('(not enforced)')
+    const renderedUnenforced = renderPatternMarkdown(unenforced)
+    expect(renderedUnenforced).toContain('(not enforced)')
+    expect(renderedUnenforced).toContain('_Allowed:_ zero values (`0`)')
 
     // Stale tsconfig path alias pointing to nonexistent target falls back to node_modules/yup
     const dir = makeTempDir()
@@ -1742,11 +1751,22 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
         {
           id: 'r1',
           severity: 'error',
-          assert: { kind: 'noRawHtml', tags: ['button'] },
-          message: 'No raw button.',
+          assert: { kind: 'noRawHtml', tags: { button: 'Button', dialog: 'Dialog' } },
+          message: 'Use DS components instead of raw <{tag}> elements.',
+        },
+        {
+          id: 'r2',
+          severity: 'warning',
+          assert: { kind: 'tokenOnlyStyles', properties: ['color', 'spacing'] },
+          message: 'Use design tokens.',
         },
       ],
     })
+    const guardrailMd = renderPatternMarkdown(disabledPattern)
+    expect(guardrailMd).toContain(
+      'Use DS components instead of raw \\<button, dialog\\> elements. _Replacements:_ `<button>` → `Button`, `<dialog>` → `Dialog`.',
+    )
+    expect(guardrailMd).toContain('Use design tokens. _Checked properties:_ `color`, `spacing`.')
 
     const snap: Snapshot = {
       schemaVersion: '7',

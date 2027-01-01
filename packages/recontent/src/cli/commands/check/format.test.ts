@@ -218,9 +218,24 @@ describe('check formatters & path helpers', () => {
     expect(coldBudgetSummary).toContain('use --affected-files <file> to include caller context')
 
     const partialText = formatTextReport(
-      { ...sampleReport, skippedUnknownChecks: { unknownSubtree: 0, unknownAncestor: 1 } },
+      {
+        ...sampleReport,
+        skippedUnknownChecks: {
+          unknownSubtree: 0,
+          unknownAncestor: 1,
+          samples: [
+            {
+              patternId: 'form-composition',
+              ruleId: 'controls-require-field',
+              reason: 'unknownAncestor',
+              sourceLoc: 'src/Form.tsx:12:5',
+            },
+          ],
+        },
+      },
       { elapsedMs: 12, fileCount: 1, partialScopeNote: true },
     )
+    expect(partialText).toContain('form-composition/controls-require-field at src/Form.tsx:12:5')
     expect(partialText).toContain('use --affected-files <file> to include caller context')
 
     const partialZeroUnknownText = formatTextReport(
@@ -301,6 +316,33 @@ describe('check formatters & path helpers', () => {
     )
     expect(relatedText).toContain('note: offending ancestor <Box> at src/Layout.tsx:12:4')
     expect(relatedText).toContain('... and 1 more related location')
+
+    // Non-arbitrary and variant-prefixed Tailwind utility tokens underline their full span
+    const twLine = 'export const A = () => <div className="bg-blue-500 hover:text-sm" />\n'
+    const twSpanReport = formatTextReport(
+      {
+        ...sampleReport,
+        findings: [
+          {
+            ...sampleFinding,
+            sourceLoc: `src/Tw.tsx:1:${twLine.indexOf('bg-blue-500') + 1}`,
+            message: 'Disabled utility (bg-blue-500)',
+          },
+          {
+            ...sampleFinding,
+            sourceLoc: `src/Tw.tsx:1:${twLine.indexOf('hover:text-sm') + 1}`,
+            message: 'Disabled utility (hover:text-sm)',
+          },
+        ],
+      },
+      {
+        elapsedMs: 4,
+        fileCount: 1,
+        files: { 'src/Tw.tsx': twLine },
+      },
+    )
+    expect(twSpanReport).toContain('^^^^^^^^^^^')
+    expect(twSpanReport).toContain('^^^^^^^^^^^^^')
 
     const relatedSarif = JSON.parse(
       formatSarifReport(

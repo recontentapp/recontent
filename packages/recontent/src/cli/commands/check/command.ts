@@ -90,23 +90,11 @@ export function registerCheckCommand(program: Command, cli: CliContext): void {
       `
 Examples:
   recontent check                                 Check all source files against local patterns
-  recontent check --affected                      Check only files changed since HEAD and dependents
+  recontent check --affected                      Check files changed since HEAD and their dependents
   recontent check --from @acme/ds --format sarif  Check against a published snapshot and emit SARIF
 
-Positional [paths...] check the given files and lazily resolve their imported local callees,
-but omit cross-file caller/ancestor context; use --affected-files <file> to evaluate the full
-import graph so ancestor/caller rules stay accurate.
-
-Introspected design system source directories are excluded automatically. On existing apps, add
-starter exclusions in \`recontent.config.ts\` so test fixtures and stories don't dominate findings:
-  patterns: {
-    patterns: [cardLayout, confirmDialog],
-    ignorePatterns: ['*.spec.*', '*.test.*', '*.stories.*'],
-  }
-
-When a pattern file or config file is modified, --affected automatically falls back to a full check.
-In CI, pair --affected with --from <snapshot> (skips TypeScript introspection) and cache
-.recontent/import-edges.json across runs so unchanged files are not re-scanned on every build.
+Positional [paths...] check the given files and their imported callees, omitting cross-file caller
+context; use --affected-files <file> to include caller/ancestor rules. DS sources are auto-excluded.
 Exit codes: 0 clean, 1 violations or pattern validation errors, 2 usage/config/pattern load errors.`,
     )
     .action(

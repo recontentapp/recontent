@@ -1211,6 +1211,10 @@
       "usage": [
         {
           "target": "stylex",
+          "syntax": "stylex.props(systemTypography.body)"
+        },
+        {
+          "target": "stylex",
           "syntax": "vars.systemTypographyBodyFontFamily"
         },
         {
@@ -1241,6 +1245,10 @@
       "type": "typography",
       "cssVar": "--system-typography-caption",
       "usage": [
+        {
+          "target": "stylex",
+          "syntax": "stylex.props(systemTypography.caption)"
+        },
         {
           "target": "stylex",
           "syntax": "vars.systemTypographyCaptionFontFamily"
@@ -1275,6 +1283,10 @@
       "usage": [
         {
           "target": "stylex",
+          "syntax": "stylex.props(systemTypography.code)"
+        },
+        {
+          "target": "stylex",
           "syntax": "vars.systemTypographyCodeFontFamily"
         },
         {
@@ -1305,6 +1317,10 @@
       "type": "typography",
       "cssVar": "--system-typography-heading",
       "usage": [
+        {
+          "target": "stylex",
+          "syntax": "stylex.props(systemTypography.heading)"
+        },
         {
           "target": "stylex",
           "syntax": "vars.systemTypographyHeadingFontFamily"
@@ -1339,6 +1355,10 @@
       "usage": [
         {
           "target": "stylex",
+          "syntax": "stylex.props(systemTypography.subheading)"
+        },
+        {
+          "target": "stylex",
           "syntax": "vars.systemTypographySubheadingFontFamily"
         },
         {
@@ -1366,12 +1386,37 @@
   "themeUsage": [
     {
       "target": "stylex",
+      "from": "src/generated/stylex/themes",
+      "projectRelative": true,
       "contexts": {
         "mode=dark": "getTheme({ mode: \"dark\" })",
         "brand=violet": "getTheme({ brand: \"violet\" })",
         "density=compact": "getTheme({ density: \"compact\" })"
       }
     }
+  ],
+  "tokenImports": [
+    {
+      "target": "stylex",
+      "from": "src/generated/stylex/tokens.stylex",
+      "projectRelative": true,
+      "exports": [
+        "vars"
+      ]
+    },
+    {
+      "target": "stylex",
+      "from": "src/generated/stylex/scales",
+      "projectRelative": true,
+      "exports": [
+        "systemTypography"
+      ]
+    }
+  ],
+  "emitsCssVars": false,
+  "notes": [
+    "Multi-axis StyleX themes export `getTheme(selection?: ThemeSelection)` from `src/generated/stylex/themes` (axes: `mode`, `brand`, `density`).",
+    "Composite scales (`systemTypography` (`heading`, `subheading`, `body`, `caption`, `code`)) are exported as composable `stylex.create` maps from `src/generated/stylex/scales` (e.g. `stylex.props(systemTypography.heading)`)."
   ],
   "components": [
     {
@@ -1409,7 +1454,7 @@
           ],
           "declaredIn": "BadgeProps",
           "required": false,
-          "description": "Semantic color tone. Default is inferred from destructuring without `@default`.",
+          "description": "Semantic color tone.",
           "defaultValue": "'neutral'"
         }
       ],
@@ -1502,7 +1547,7 @@
           "code": "<Box as=\"section\" padding=\"md\">Content</Box>"
         }
       ],
-      "usage": "Use `Box` for spacing and semantic landmark elements (`section`, `article`, `aside`).",
+      "usage": "Use `Box` for spacing and semantic landmark elements (`section`, `article`, `aside`).\n`Box` intentionally omits `className` and `style`; use a plain element with `stylex.props(...)`\nwhen attaching custom StyleX styles or scoped themes.",
       "documented": true,
       "props": [
         {
@@ -1535,7 +1580,11 @@
         {
           "name": "ComponentPropsWithoutRef<T>",
           "package": "@types/react",
-          "props": []
+          "props": [],
+          "omitted": [
+            "className",
+            "style"
+          ]
         }
       ],
       "references": [],
@@ -1549,7 +1598,7 @@
       "examples": [
         {
           "title": "Variants",
-          "code": "import { Button } from '../Button'\nimport { Stack } from '../Layout'\n\nexport function ButtonVariantsExample() {\n  return (\n    <Stack direction=\"horizontal\" gap=\"sm\">\n      <Button variant=\"primary\">Primary</Button>\n      <Button variant=\"secondary\">Secondary</Button>\n      <Button variant=\"ghost\">Ghost</Button>\n      <Button variant=\"destructive\">Destructive</Button>\n    </Stack>\n  )\n}"
+          "code": "import { Button, Stack } from '@stylex-playground/ui'\n\nexport function ButtonVariantsExample() {\n  return (\n    <Stack direction=\"horizontal\" gap=\"sm\">\n      <Button variant=\"primary\">Primary</Button>\n      <Button variant=\"secondary\">Secondary</Button>\n      <Button variant=\"ghost\">Ghost</Button>\n      <Button variant=\"destructive\">Destructive</Button>\n    </Stack>\n  )\n}"
         }
       ],
       "usage": "Use `variant=\"primary\"` for the main call to action, `destructive` for irreversible\nconfirmations, and `secondary` or `ghost` for supporting actions.",
@@ -1687,7 +1736,7 @@
       "name": "Card.Body",
       "sourceFilePath": "src/components/Card.tsx",
       "description": "Primary content area of a `Card`.",
-      "documented": false,
+      "documented": true,
       "props": [
         {
           "name": "children",
@@ -1707,7 +1756,7 @@
       "name": "Card.Footer",
       "sourceFilePath": "src/components/Card.tsx",
       "description": "Action bar pinned to the bottom of a `Card`.",
-      "documented": false,
+      "documented": true,
       "props": [
         {
           "name": "children",
@@ -1727,7 +1776,7 @@
       "name": "Card.Header",
       "sourceFilePath": "src/components/Card.tsx",
       "description": "Heading bar of a `Card`.",
-      "documented": false,
+      "documented": true,
       "props": [
         {
           "name": "children",
@@ -1956,7 +2005,7 @@
       "name": "Modal.Body",
       "sourceFilePath": "src/components/Modal.tsx",
       "description": "Body content slot of `Modal.Root`.",
-      "documented": false,
+      "documented": true,
       "props": [
         {
           "name": "children",
@@ -1976,7 +2025,7 @@
       "name": "Modal.Footer",
       "sourceFilePath": "src/components/Modal.tsx",
       "description": "Footer action slot of `Modal.Root`.",
-      "documented": false,
+      "documented": true,
       "props": [
         {
           "name": "children",
@@ -1996,7 +2045,7 @@
       "name": "Modal.Header",
       "sourceFilePath": "src/components/Modal.tsx",
       "description": "Header slot of `Modal.Root`.",
-      "documented": false,
+      "documented": true,
       "props": [
         {
           "name": "children",
@@ -2022,7 +2071,7 @@
       "name": "Modal.Header.Badge",
       "sourceFilePath": "src/components/Modal.tsx",
       "description": "Status badge nested 3 levels deep inside `Modal.Header` (`Modal.Header.Badge`).",
-      "documented": false,
+      "documented": true,
       "props": [
         {
           "name": "children",
@@ -2045,7 +2094,8 @@
           ],
           "declaredIn": "BadgeProps",
           "required": false,
-          "description": "Semantic color tone. Default is inferred from destructuring without `@default`."
+          "description": "Semantic color tone.",
+          "defaultValue": "'neutral'"
         }
       ],
       "inherits": [],
@@ -2178,7 +2228,7 @@
       "name": "Toolbar.Button",
       "sourceFilePath": "src/components/Toolbar.tsx",
       "description": "Individual action button inside a `Toolbar.Group`.",
-      "documented": false,
+      "documented": true,
       "props": [
         {
           "name": "active",
@@ -2188,9 +2238,22 @@
           "defaultValue": "false"
         },
         {
+          "name": "aria-label",
+          "type": "string",
+          "required": false,
+          "description": "Accessible label for icon-only toolbar buttons."
+        },
+        {
           "name": "children",
           "type": "ReactNode",
           "required": true
+        },
+        {
+          "name": "iconOnly",
+          "type": "boolean",
+          "required": false,
+          "description": "Marks the button as icon-only; pair with `aria-label` for accessibility.",
+          "defaultValue": "false"
         },
         {
           "name": "onClick",
@@ -2216,7 +2279,7 @@
       "name": "Toolbar.Group",
       "sourceFilePath": "src/components/Toolbar.tsx",
       "description": "Logical group of commands inside a `Toolbar`.",
-      "documented": false,
+      "documented": true,
       "props": [
         {
           "name": "children",
@@ -2242,7 +2305,7 @@
       "name": "Toolbar.Separator",
       "sourceFilePath": "src/components/Toolbar.tsx",
       "description": "Visual divider placed between `Toolbar.Group` elements.",
-      "documented": false,
+      "documented": true,
       "props": [],
       "inherits": [],
       "references": [],
@@ -2282,12 +2345,14 @@
           ],
           "declaredIn": "BadgeProps",
           "required": false,
-          "description": "Semantic color tone. Default is inferred from destructuring without `@default`."
+          "description": "Semantic color tone.",
+          "defaultValue": "'neutral'"
         }
       ],
       "references": [
         "BadgeTone"
-      ]
+      ],
+      "import": "import type { BadgeProps } from \"@stylex-playground/ui\""
     },
     {
       "id": "BadgeTone",
@@ -2302,7 +2367,8 @@
         "success",
         "warning"
       ],
-      "references": []
+      "references": [],
+      "import": "import type { BadgeTone } from \"@stylex-playground/ui\""
     },
     {
       "id": "BannerTone",
@@ -2316,7 +2382,8 @@
         "warning",
         "danger"
       ],
-      "references": []
+      "references": [],
+      "import": "import type { BannerTone } from \"@stylex-playground/ui\""
     },
     {
       "id": "ButtonProps",
@@ -2414,7 +2481,8 @@
       "references": [
         "ButtonSize",
         "ButtonVariant"
-      ]
+      ],
+      "import": "import type { ButtonProps } from \"@stylex-playground/ui\""
     },
     {
       "id": "ButtonSize",
@@ -2427,7 +2495,8 @@
         "md",
         "lg"
       ],
-      "references": []
+      "references": [],
+      "import": "import type { ButtonSize } from \"@stylex-playground/ui\""
     },
     {
       "id": "ButtonVariant",
@@ -2441,7 +2510,8 @@
         "ghost",
         "destructive"
       ],
-      "references": []
+      "references": [],
+      "import": "import type { ButtonVariant } from \"@stylex-playground/ui\""
     },
     {
       "id": "DisclosureRenderState",
@@ -2463,7 +2533,8 @@
           "required": true
         }
       ],
-      "references": []
+      "references": [],
+      "import": "import type { DisclosureRenderState } from \"@stylex-playground/ui\""
     },
     {
       "id": "SpacingToken",
@@ -2477,7 +2548,8 @@
         "md",
         "lg"
       ],
-      "references": []
+      "references": [],
+      "import": "import type { SpacingToken } from \"@stylex-playground/ui\""
     }
   ],
   "guides": [
@@ -2493,7 +2565,7 @@
         "setup"
       ],
       "sourceFilePath": "guides/getting-started.md",
-      "content": "Import UI primitives from `src/components` and design tokens from `src/generated/stylex/tokens.stylex.ts`.\n\nRun `pnpm dev:tokens` after editing `recontent.config.ts` to regenerate StyleX variables, multi-axis themes, `docs/design.html`, `docs/DESIGN.md`, and `docs/recontent.json`."
+      "content": "Import UI primitives from `@stylex-playground/ui` (aliased to `src/components/index.ts`), design tokens (`vars`) from `src/generated/stylex/tokens.stylex`, and composite style maps (`systemTypography`) from `src/generated/stylex/scales`.\n\nRun `pnpm dev:tokens` after editing `recontent.config.ts` to regenerate StyleX variables, multi-axis themes, `docs/design.html`, `docs/DESIGN.md`, and `docs/recontent.json`."
     },
     {
       "id": "stylex-theming",
@@ -2507,7 +2579,7 @@
         "multi-axis"
       ],
       "sourceFilePath": "guides/stylex-theming.md",
-      "content": "StyleX `createTheme` overrides on a single `VarGroup` are mutually exclusive, so Recontent materializes all non-base axis combinations into `src/generated/stylex/themes.ts` and exports `getTheme({ mode, brand, density })`.\n\nPass the returned theme directly into `stylex.props(getTheme({ mode, brand, density }), styles.page)`."
+      "content": "StyleX `createTheme` overrides on a single `VarGroup` are mutually exclusive, so Recontent materializes all non-base axis combinations into `src/generated/stylex/themes` and exports `getTheme({ mode, brand, density })`.\n\nPass the returned theme directly into `stylex.props(getTheme({ mode, brand, density }), styles.page)`."
     }
   ],
   "patterns": [
@@ -2657,9 +2729,12 @@
         {
           "id": "icon-only-button-aria-label",
           "severity": "error",
-          "message": "Icon-only Button must provide an `aria-label` prop.",
+          "message": "Icon-only Button or Toolbar.Button must provide an `aria-label` prop.",
           "when": {
-            "component": "Button",
+            "component": [
+              "Button",
+              "Toolbar.Button"
+            ],
             "props": {
               "iconOnly": {
                 "eq": true

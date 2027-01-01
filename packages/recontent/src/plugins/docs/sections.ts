@@ -749,10 +749,23 @@ export function componentHtml(
   relatedPatterns: readonly PatternSpec[] = [],
 ): string {
   const inherits = component.inherits
-    .map(
-      (group) =>
-        `<code>${escapeHtml(group.name)}</code> (${propCount(group)}${group.package ? ` from ${escapeHtml(group.package)}` : ''})`,
-    )
+    .map((group) => {
+      const except = group.omitted?.length
+        ? `except ${group.omitted.map((key) => `<code>${escapeHtml(key)}</code>`).join(', ')}`
+        : undefined
+
+      if (group.props.length === 0) {
+        const meta = [except, group.package ? `from ${escapeHtml(group.package)}` : undefined]
+          .filter(Boolean)
+          .join('; ')
+
+        return meta
+          ? `<code>${escapeHtml(group.name)}</code> (${meta})`
+          : `<code>${escapeHtml(group.name)}</code>`
+      }
+
+      return `<code>${escapeHtml(group.name)}</code> (${propCount(group)}${group.package ? ` from ${escapeHtml(group.package)}` : ''}${except ? `; ${except}` : ''})`
+    })
     .join(', ')
   const replacement = component.replacement ? `Replaced by ${component.replacement}.` : ''
   const tags = [

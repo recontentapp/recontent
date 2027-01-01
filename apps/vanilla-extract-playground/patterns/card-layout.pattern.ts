@@ -11,6 +11,7 @@ export default definePattern({
   anatomy: {
     slot: 'root',
     component: 'Card',
+    severity: 'warning',
     children: [
       { slot: 'header', component: 'CardHeader', cardinality: '0..1' },
       { slot: 'body', component: 'CardBody', cardinality: '1' },

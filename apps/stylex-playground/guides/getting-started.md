@@ -8,6 +8,6 @@ tags: [stylex, tokens, setup]
 
 # Getting started
 
-Import UI primitives from `src/components` and design tokens from `src/generated/stylex/tokens.stylex.ts`.
+Import UI primitives from `@stylex-playground/ui` (aliased to `src/components/index.ts`), design tokens (`vars`) from `src/generated/stylex/tokens.stylex`, and composite style maps (`systemTypography`) from `src/generated/stylex/scales`.
 
 Run `pnpm dev:tokens` after editing `recontent.config.ts` to regenerate StyleX variables, multi-axis themes, `docs/design.html`, `docs/DESIGN.md`, and `docs/recontent.json`.

@@ -4,11 +4,24 @@ import { systemVars } from './generated/tokens.css'
 
 export const box = style({
   display: 'block',
+  selectors: {
+    '&[data-padding="sm"]': { padding: systemVars.spacing[8] },
+    '&[data-padding="md"]': { padding: systemVars.spacing[16] },
+    '&[data-padding="lg"]': { padding: systemVars.spacing[24] },
+  },
 })
 
 export const stack = style({
   display: 'flex',
+  flexDirection: 'column',
   gap: systemVars.spacing[12],
+  selectors: {
+    '&[data-direction="row"]': { flexDirection: 'row' },
+    '&[data-direction="column"]': { flexDirection: 'column' },
+    '&[data-gap="sm"]': { gap: systemVars.spacing[8] },
+    '&[data-gap="md"]': { gap: systemVars.spacing[12] },
+    '&[data-gap="lg"]': { gap: systemVars.spacing[20] },
+  },
 })
 
 export const button = style({
@@ -27,6 +40,10 @@ export const button = style({
   backgroundColor: systemVars.colors.backgroundSurface,
   color: systemVars.colors.textPrimary,
   selectors: {
+    '&[data-size="sm"]': {
+      paddingInline: systemVars.spacing[8],
+      paddingBlock: systemVars.spacing[4],
+    },
     '&[data-variant="primary"]': {
       backgroundColor: systemVars.colors.accent,
       color: systemVars.colors.onAccent,
@@ -41,6 +58,10 @@ export const button = style({
       backgroundColor: 'transparent',
       borderColor: 'transparent',
     },
+    '&:disabled': {
+      opacity: 0.5,
+      cursor: 'not-allowed',
+    },
   },
 })
 
@@ -53,6 +74,9 @@ export const dialog = style({
   display: 'flex',
   flexDirection: 'column',
   gap: systemVars.spacing[16],
+  selectors: {
+    '&[data-open="false"]': { display: 'none' },
+  },
 })
 
 export const dialogHeader = style({
@@ -96,4 +120,7 @@ export const popover = style({
   borderRadius: systemVars.radius.container,
   boxShadow: systemVars.elevationScale.md,
   padding: systemVars.spacing[12],
+  selectors: {
+    '&[data-open="false"]': { display: 'none' },
+  },
 })

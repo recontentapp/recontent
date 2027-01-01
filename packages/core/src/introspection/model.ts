@@ -105,6 +105,8 @@ export type InheritedProps = {
   package?: string
   /** Sorted prop names. */
   props: string[]
+  /** Prop names explicitly omitted from a deferred library type (e.g. `Omit<ComponentPropsWithoutRef<T>, 'className' | 'style'>`). */
+  omitted?: string[]
 }
 
 export type TypeParameterInfo = {
@@ -143,6 +145,8 @@ export type TypeInfo = Documentation & {
   typeParameters?: TypeParameterInfo[]
   /** Posix path relative to the config root. */
   sourceFilePath: string
+  /** The type-only import statement when exported by an introspection entry, e.g. `import type { BadgeTone } from "@acme/ui"`. */
+  import?: string
   /** The declaration as written, comments removed, without `export`. */
   definition: string
   /** Interfaces and object-literal aliases: members sorted by name, described like component props. */
@@ -161,6 +165,56 @@ export function isComponentDocumented(doc: Pick<Documentation, 'usage' | 'exampl
     (Array.isArray(doc.examples) &&
       doc.examples.some((example) => typeof example?.code === 'string' && /\S/.test(example.code)))
   )
+}
+
+/**
+ * Returns true when `component` is a dotted subcomponent whose parent component
+ * (e.g. `Card` for `Card.Header`) or namespace root (`Modal.Root` for `Modal.Body`)
+ * is present in `documentedNames`.
+ */
+export function hasDocumentedParent(
+  componentName: string,
+  documentedNames: ReadonlySet<string>,
+): boolean {
+  if (!componentName.includes('.')) {
+    return false
+  }
+
+  const segments = componentName.split('.')
+
+  for (let len = segments.length - 1; len >= 1; len--) {
+    const prefix = segments.slice(0, len).join('.')
+
+    if (documentedNames.has(prefix) || documentedNames.has(`${prefix}.Root`)) {
+      return true
+    }
+  }
+
+  return false
+}
+
+/**
+ * Marks dotted subcomponents as `documented` when their parent component or
+ * namespace `.Root` is documented (e.g. `Card.Header` via `Card`, `Modal.Body` via `Modal.Root`).
+ */
+export function inheritSubcomponentDocumentation(components: ComponentInfo[]): void {
+  const documentedNames = new Set<string>()
+
+  for (const comp of components) {
+    if (comp.documented) {
+      documentedNames.add(comp.name)
+    }
+  }
+
+  if (documentedNames.size === 0) {
+    return
+  }
+
+  for (const comp of components) {
+    if (!comp.documented && hasDocumentedParent(comp.name, documentedNames)) {
+      comp.documented = true
+    }
+  }
 }
 
 /**

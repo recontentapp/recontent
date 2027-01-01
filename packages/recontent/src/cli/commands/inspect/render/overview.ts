@@ -32,8 +32,23 @@ export function renderOverview(overview: Overview, format: Format, hints = true)
   } = overview
   const layers = LAYERS.map((layer) => {
     const inLayer = tokens.filter((token) => token.layer === layer)
+    const groupSet = new Set<string>()
 
-    return { layer, count: inLayer.length, types: countBy(inLayer, (token) => token.type) }
+    for (const token of inLayer) {
+      const parts = token.path.split('.')
+      const group = parts[0] === layer && parts.length >= 2 ? `${parts[0]}.${parts[1]}` : parts[0]
+
+      if (group) {
+        groupSet.add(group)
+      }
+    }
+
+    return {
+      layer,
+      count: inLayer.length,
+      groups: [...groupSet],
+      types: countBy(inLayer, (token) => token.type),
+    }
   })
 
   if (format === 'json') {
@@ -131,8 +146,11 @@ export function renderOverview(overview: Overview, format: Format, hints = true)
       const pairs = Object.entries(entry.contexts)
 
       if (pairs.length > 0) {
+        const fromSuffix = entry.from
+          ? `, from ${code(entry.from)}${entry.projectRelative ? ' (project-root-relative)' : ''}`
+          : ''
         lines.push(
-          `Theme activation (${entry.target}): ${pairs.map(([ctx, syntax]) => `${code(ctx)} → ${code(syntax)}`).join(', ')}`,
+          `Theme activation (${entry.target}${fromSuffix}): ${pairs.map(([ctx, syntax]) => `${code(ctx)} → ${code(syntax)}`).join(', ')}`,
         )
       }
     }
@@ -153,10 +171,19 @@ export function renderOverview(overview: Overview, format: Format, hints = true)
       lines.push(`${activeTokens.length} active, ${deprecatedTokens.length} deprecated.`, '')
     }
 
-    lines.push('| Layer | Tokens | Types |', '| --- | --- | --- |')
+    lines.push('| Layer | Tokens | Groups | Types |', '| --- | --- | --- | --- |')
 
-    for (const { layer, count, types: typeCounts } of layers) {
-      lines.push(`| ${layer} | ${count} | ${escapeText(countList(typeCounts)) || '—'} |`)
+    for (const { layer, count, groups, types: typeCounts } of layers) {
+      const MAX_OVERVIEW_GROUPS = 14
+      const groupCell =
+        groups.length === 0
+          ? '—'
+          : groups.length <= MAX_OVERVIEW_GROUPS
+            ? groups.map(code).join(', ')
+            : `${groups.slice(0, MAX_OVERVIEW_GROUPS).map(code).join(', ')}, +${groups.length - MAX_OVERVIEW_GROUPS} more`
+      lines.push(
+        `| ${layer} | ${count} | ${groupCell} | ${escapeText(countList(typeCounts)) || '—'} |`,
+      )
     }
   }
 
@@ -323,10 +350,24 @@ export function renderOverview(overview: Overview, format: Format, hints = true)
     targets.push({ target: 'tokens', query: [groupOf(firstGroup)] })
   }
 
-  const firstActiveComponent = components?.find((component) => !component.deprecated)
+  const activeComponents = components?.filter((component) => !component.deprecated) ?? []
+  const firstActiveComponent = activeComponents[0]
 
   if (firstActiveComponent) {
-    targets.push({ target: 'components', query: [firstActiveComponent.name] })
+    const firstRoot = firstActiveComponent.name.split('.')[0]
+    const secondActiveComponent = activeComponents.find(
+      (component) =>
+        component.name !== firstActiveComponent.name && component.name.split('.')[0] !== firstRoot,
+    )
+    targets.push(
+      secondActiveComponent
+        ? {
+            target: 'components',
+            query: [firstActiveComponent.name, secondActiveComponent.name],
+            compact: true,
+          }
+        : { target: 'components', query: [firstActiveComponent.name] },
+    )
   } else if (components?.[0]) {
     const replacement = components.find((component) => component.replacement)?.replacement
 

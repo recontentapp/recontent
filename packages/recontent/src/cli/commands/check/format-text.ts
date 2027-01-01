@@ -1,6 +1,10 @@
 import { styleText } from 'node:util'
 
-import { ConformanceFinding, ConformanceReport } from '@recontentapp/core'
+import {
+  ConformanceFinding,
+  ConformanceReport,
+  SkippedUnknownCheckSample,
+} from '@recontentapp/core'
 import { ExtractionDiagnostics } from '@recontentapp/core/node'
 
 import { plural } from '../../utils/format.js'
@@ -90,10 +94,18 @@ function computeSpanLength(sourceLine: string, colIndex: number): number {
   }
 
   const rest = sourceLine.slice(colIndex)
-  const twMatch = /^[a-z-]+-\[[^\]]+\]/i.exec(rest)
+  const twArbitraryMatch = /^(?:[a-z0-9_-]+:)*[a-z-]+-\[[^\]]+\](?:\/[a-z0-9_.[\]-]+)?/i.exec(rest)
 
-  if (twMatch) {
-    return twMatch[0].length
+  if (twArbitraryMatch) {
+    return twArbitraryMatch[0].length
+  }
+
+  // Tailwind utility with variant prefixes (e.g. `hover:bg-blue-500/50`, `mode-dark:text-sm`)
+  const twVariantUtilityMatch =
+    /^(?:[a-z0-9_-]+:)+[a-z][a-z0-9-]*-[a-z0-9./-]+(?:\/[a-z0-9_.[\]-]+)?/i.exec(rest)
+
+  if (twVariantUtilityMatch) {
+    return twVariantUtilityMatch[0].length
   }
 
   if (/^(?:[a-zA-Z_-][\w-]*|['"][^'"]+['"])\s*:/.test(rest)) {
@@ -141,6 +153,13 @@ function computeSpanLength(sourceLine: string, colIndex: number): number {
     }
   }
 
+  // Non-arbitrary Tailwind utility (e.g. `bg-blue-500`, `text-sm`, `shadow-xl`) or CSS var (`--foo`)
+  const twUtilityMatch = /^(?:--[a-zA-Z0-9_-]+|[a-z][a-z0-9-]*-[a-z0-9./-]+)/.exec(rest)
+
+  if (twUtilityMatch) {
+    return twUtilityMatch[0].length
+  }
+
   return 1
 }
 
@@ -157,6 +176,25 @@ function buildCaretIndent(sourceLine: string, colIndex: number): string {
 
 function formatDuration(elapsedMs: number): string {
   return elapsedMs < 1000 ? `${elapsedMs}ms` : `${(elapsedMs / 1000).toFixed(2)}s`
+}
+
+function formatSkippedSamplesInline(
+  samples: readonly SkippedUnknownCheckSample[] | undefined,
+  totalSkipped: number,
+): string {
+  if (!samples || samples.length === 0) {
+    return ''
+  }
+
+  const parts = samples.map((sample) => {
+    const ruleLabel = sample.patternId ? `${sample.patternId}/${sample.ruleId}` : sample.ruleId
+    const loc = sample.sourceLoc ? ` at ${sample.sourceLoc}` : ''
+
+    return `${ruleLabel}${loc}`
+  })
+  const extra = totalSkipped > samples.length ? `, +${totalSkipped - samples.length} more` : ''
+
+  return `: ${parts.join(', ')}${extra}`
 }
 
 function formatHiddenQuietLabel(hiddenWarnings: number, hiddenInfo: number): string | undefined {
@@ -413,10 +451,15 @@ export function formatTextReport(
   }
 
   if (partialScopeNote) {
+    const skippedAncestors = report.skippedUnknownChecks?.unknownAncestor ?? 0
+    const ancestorSamples = report.skippedUnknownChecks?.samples?.filter(
+      (s) => s.reason === 'unknownAncestor',
+    )
+    const sampleSuffix = formatSkippedSamplesInline(ancestorSamples, skippedAncestors)
     lines.push(
       p.dim(
-        (report.skippedUnknownChecks?.unknownAncestor ?? 0) > 0
-          ? 'Note: Some ancestor/caller checks were skipped because only selected paths were checked; use --affected-files <file> to include caller context.'
+        skippedAncestors > 0
+          ? `Note: ${plural(skippedAncestors, 'ancestor/caller check')} skipped because only selected paths were checked${sampleSuffix}; use --affected-files <file> to include caller context.`
           : 'Note: Checked selected paths without cross-file caller context (imported callees were resolved); use --affected-files <file> to include caller/ancestor context.',
       ),
     )
@@ -510,9 +553,10 @@ export function formatStatsLines(options: {
   }
 
   if (report.skippedUnknownChecks) {
-    const { unknownSubtree, unknownAncestor } = report.skippedUnknownChecks
+    const { unknownSubtree, unknownAncestor, samples } = report.skippedUnknownChecks
+    const sampleSuffix = formatSkippedSamplesInline(samples, unknownSubtree + unknownAncestor)
     lines.push(
-      `Skipped unknown checks: ${unknownSubtree} unknown subtree, ${unknownAncestor} unknown ancestor`,
+      `Skipped unknown checks: ${unknownSubtree} unknown subtree, ${unknownAncestor} unknown ancestor${sampleSuffix}`,
     )
   }
 
@@ -726,10 +770,15 @@ export function formatSummaryReport(options: {
   }
 
   if (partialScopeNote) {
+    const skippedAncestors = report.skippedUnknownChecks?.unknownAncestor ?? 0
+    const ancestorSamples = report.skippedUnknownChecks?.samples?.filter(
+      (s) => s.reason === 'unknownAncestor',
+    )
+    const sampleSuffix = formatSkippedSamplesInline(ancestorSamples, skippedAncestors)
     lines.push(
       p.dim(
-        (report.skippedUnknownChecks?.unknownAncestor ?? 0) > 0
-          ? 'Note: Some ancestor/caller checks were skipped because only selected paths were checked; use --affected-files <file> to include caller context.'
+        skippedAncestors > 0
+          ? `Note: ${plural(skippedAncestors, 'ancestor/caller check')} skipped because only selected paths were checked${sampleSuffix}; use --affected-files <file> to include caller context.`
           : 'Note: Checked selected paths without cross-file caller context (imported callees were resolved); use --affected-files <file> to include caller/ancestor context.',
       ),
     )

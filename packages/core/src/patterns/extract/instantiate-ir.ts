@@ -9,6 +9,7 @@ import {
   IrLocalTarget,
   IrNode,
   buildCompositionElement,
+  markCompositionBoundaryInLoop,
   tagPropSlot,
 } from './ir-types.js'
 import { type ImportResolver } from './resolve-imports.js'
@@ -756,7 +757,9 @@ export function createIrInstantiator(options: {
         const resolved = consumeSlot(ir.propName, evalCtx, fileIndex, depth, activeStack)
 
         if (resolved.length > 0) {
-          children.push(...resolved)
+          children.push(
+            ...(ir.inLoop ? resolved.map((n) => markCompositionBoundaryInLoop(n)) : resolved),
+          )
         } else if (ir.markDynamicIfEmpty) {
           dynamicFromEmptySlot = true
         }
@@ -815,7 +818,9 @@ export function createIrInstantiator(options: {
         return [ir.node]
       }
       case 'slot-ref': {
-        return consumeSlot(ir.propName, evalCtx, fileIndex, depth, activeStack)
+        const resolved = consumeSlot(ir.propName, evalCtx, fileIndex, depth, activeStack)
+
+        return ir.inLoop ? resolved.map((n) => markCompositionBoundaryInLoop(n)) : resolved
       }
       case 'branch': {
         const instantiated = ir.branches.map((b) =>
@@ -1067,6 +1072,7 @@ export function createIrInstantiator(options: {
                         ...(hasDynamicChildren ? { hasDynamicChildren: true } : {}),
                         ...(ir.hasTextChildren ? { hasTextChildren: true } : {}),
                         ...(ir.unknownAncestor ? { unknownAncestor: true } : {}),
+                        ...(ir.inLoop ? { inLoop: true } : {}),
                         sourceLoc: ir.sourceLoc,
                         children: cachedPure.nodes,
                       },
@@ -1154,6 +1160,7 @@ export function createIrInstantiator(options: {
                       ...(hasDynamicChildren ? { hasDynamicChildren: true } : {}),
                       ...(ir.hasTextChildren ? { hasTextChildren: true } : {}),
                       ...(ir.unknownAncestor ? { unknownAncestor: true } : {}),
+                      ...(ir.inLoop ? { inLoop: true } : {}),
                       sourceLoc: ir.sourceLoc,
                       children: inlined,
                     },

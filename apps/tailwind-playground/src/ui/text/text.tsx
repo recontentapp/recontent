@@ -5,6 +5,7 @@ import { cx } from '../lib/cx'
 const variants = {
   lead: 'text-lead',
   body: 'text-body',
+  label: 'text-label',
   caption: 'text-caption',
   code: 'text-code rounded-sm bg-muted px-1 py-0.5',
 }

@@ -97,6 +97,7 @@ export type IrNode =
       propName: string
       /** True when directly inside JSX children so an empty slot marks `hasDynamicChildren`. */
       markDynamicIfEmpty?: boolean
+      inLoop?: boolean
     }
   | (IrElementCommon & {
       kind: 'local-call'
@@ -166,26 +167,27 @@ export function tagPropSlot(
   return nodes.map((n) => (n.propSlot === propName ? n : { ...n, propSlot: propName }))
 }
 
+export function markCompositionBoundaryInLoop(node: CompositionNode): CompositionNode {
+  if (node.kind === 'branch') {
+    return { ...node, branches: node.branches.map((b) => b.map(markCompositionBoundaryInLoop)) }
+  }
+
+  return node.inLoop ? node : { ...node, inLoop: true }
+}
+
 export function markIrInLoop(nodes: IrNode[]): IrNode[] {
   if (nodes.length === 0) {
     return nodes
   }
 
-  function markCompNode(node: CompositionNode): CompositionNode {
-    if (node.kind === 'branch') {
-      return { ...node, branches: node.branches.map((b) => b.map(markCompNode)) }
-    }
-
-    return {
-      ...node,
-      inLoop: true,
-      ...(node.children.length > 0 ? { children: node.children.map(markCompNode) } : {}),
-    }
-  }
-
+  // Only mark the top-level element(s) returned by the loop expression (descending through
+  // transparent control-flow wrappers like `branch` and `fragment`), NOT their descendants.
+  // Evaluators propagate loop scope downward from each `inLoop` node so containers rendered
+  // inside `.map()` (e.g. `items.map(() => <Card><Button /></Card>)`) do not treat their own
+  // non-looped descendants as unbounded.
   return nodes.map((n): IrNode => {
     if (n.kind === 'static') {
-      return { kind: 'static', node: markCompNode(n.node) }
+      return { kind: 'static', node: markCompositionBoundaryInLoop(n.node) }
     }
 
     if (n.kind === 'branch') {
@@ -196,8 +198,12 @@ export function markIrInLoop(nodes: IrNode[]): IrNode[] {
       return { ...n, children: markIrInLoop(n.children) }
     }
 
+    if (n.kind === 'slot-ref') {
+      return n.inLoop ? n : { ...n, inLoop: true }
+    }
+
     if (n.kind === 'element' || n.kind === 'local-call') {
-      return { ...n, inLoop: true, bodyChildren: markIrInLoop(n.bodyChildren) }
+      return n.inLoop ? n : { ...n, inLoop: true }
     }
 
     return n

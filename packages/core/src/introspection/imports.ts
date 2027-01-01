@@ -3,8 +3,8 @@ import path from 'node:path'
 import type TS from 'typescript'
 
 import { ts } from '../ts-lazy.js'
-import { Analysis } from './analysis.js'
-import { ImportPathConfig } from './model.js'
+import { Analysis, resolveAlias } from './analysis.js'
+import { ImportPathConfig, TypeInfo } from './model.js'
 
 const EXTENSION = /(?:\.d)?\.[cm]?[jt]sx?$/
 
@@ -31,22 +31,9 @@ function specifierOf(file: string, root: string, prefix: string): string | undef
   return prefix.endsWith('/') ? `${prefix}${module}` : `${prefix}/${module}`
 }
 
-/**
- * A function from a component's name to the statement that imports it, or
- * `undefined` when a `{ root }` resolution misses. A dotted name
- * (`Tabs.Item`) imports its root component.
- */
-export function createImportResolver(
-  analysis: Analysis,
-  options: {
-    entry: string
-    root: string
-    importPath: ImportPathConfig
-  },
-): (name: string) => string | undefined {
-  const { importPath } = options
+function createEntryExportLookup(analysis: Analysis, entry: string) {
   const { checker, program } = analysis
-  const sourceFile = program.getSourceFile(options.entry)
+  const sourceFile = program.getSourceFile(entry)
   const moduleSymbol = sourceFile && checker.getSymbolAtLocation(sourceFile)
   const exported = new Map(
     (moduleSymbol ? checker.getExportsOfModule(moduleSymbol) : []).map((symbol) => [
@@ -54,7 +41,6 @@ export function createImportResolver(
       symbol,
     ]),
   )
-
   const moduleExportsCache = new Map<TS.Symbol, Set<TS.Declaration>>()
 
   function isExported(symbol: TS.Symbol): boolean {
@@ -90,21 +76,11 @@ export function createImportResolver(
     return exportedDecls.has(declaration)
   }
 
-  return (name) => {
-    const local = name.split('.')[0]
-
-    if (typeof importPath === 'string') {
-      return `import { ${local} } from ${JSON.stringify(importPath)}`
-    }
-
-    const barrelExport = exported.get(local)
-
-    if (!barrelExport) {
-      return
-    }
-
-    // From the barrel's export to the declaration: the last symbol that a module exports is the
-    // one the component's own file exposes, `default` in `export { default as Card }`.
+  /**
+   * Walks from the barrel export to the declaration: the last symbol a module exports is
+   * the one the defining file exposes (e.g. `default` in `export { default as Card }`).
+   */
+  function definingExport(barrelExport: TS.Symbol): TS.Symbol {
     let defining = barrelExport
 
     for (
@@ -121,6 +97,42 @@ export function createImportResolver(
       }
     }
 
+    return defining
+  }
+
+  return { exported, definingExport }
+}
+
+/**
+ * A function from a component's name to the statement that imports it, or
+ * `undefined` when a `{ root }` resolution misses. A dotted name
+ * (`Tabs.Item`) imports its root component.
+ */
+export function createImportResolver(
+  analysis: Analysis,
+  options: {
+    entry: string
+    root: string
+    importPath: ImportPathConfig
+  },
+): (name: string) => string | undefined {
+  const { importPath } = options
+  const { exported, definingExport } = createEntryExportLookup(analysis, options.entry)
+
+  return (name) => {
+    const local = name.split('.')[0]
+
+    if (typeof importPath === 'string') {
+      return `import { ${local} } from ${JSON.stringify(importPath)}`
+    }
+
+    const barrelExport = exported.get(local)
+
+    if (!barrelExport) {
+      return
+    }
+
+    const defining = definingExport(barrelExport)
     const file = defining.declarations?.[0]?.getSourceFile()
 
     if (!file) {
@@ -146,5 +158,68 @@ export function createImportResolver(
     return defining.name === local
       ? `import { ${local} } from ${target}`
       : `import { ${defining.name} as ${local} } from ${target}`
+  }
+}
+
+/**
+ * Resolves an `import type { ... } from "..."` statement for a project type when
+ * the introspection entry explicitly exports that exact type declaration.
+ */
+export function createTypeImportResolver(
+  analysis: Analysis,
+  options: {
+    entry: string
+    root: string
+    importPath: ImportPathConfig
+  },
+): (type: Pick<TypeInfo, 'name' | 'sourceFilePath'>) => string | undefined {
+  const { importPath } = options
+  const { checker } = analysis
+  const { exported, definingExport } = createEntryExportLookup(analysis, options.entry)
+
+  return (type) => {
+    const barrelExport = exported.get(type.name)
+
+    if (!barrelExport) {
+      return undefined
+    }
+
+    const resolved = resolveAlias(checker, barrelExport)
+    const matchesFile = resolved.declarations?.some(
+      (decl) =>
+        path.relative(options.root, decl.getSourceFile().fileName).split(path.sep).join('/') ===
+        type.sourceFilePath,
+    )
+
+    if (!matchesFile) {
+      return undefined
+    }
+
+    if (typeof importPath === 'string') {
+      return `import type { ${type.name} } from ${JSON.stringify(importPath)}`
+    }
+
+    const defining = definingExport(barrelExport)
+    const file = defining.declarations?.[0]?.getSourceFile()
+
+    if (!file) {
+      return undefined
+    }
+
+    const specifier = specifierOf(
+      file.fileName,
+      path.resolve(options.root, importPath.root),
+      importPath.prefix ?? '',
+    )
+
+    if (!specifier) {
+      return undefined
+    }
+
+    const target = JSON.stringify(specifier)
+
+    return defining.name === type.name
+      ? `import type { ${type.name} } from ${target}`
+      : `import type { ${defining.name} as ${type.name} } from ${target}`
   }
 }

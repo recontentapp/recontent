@@ -1,4 +1,5 @@
 import {
+  isExpandedComposite,
   pathKey,
   PluginAnnotation,
   PluginAnnotationContext,
@@ -35,15 +36,20 @@ export function vanillaExtract(options: VanillaExtractPluginOptions): RecontentP
       const tokens: Record<string, TokenUsage[]> = {}
 
       for (const entry of ctx.registry.values()) {
+        const access = propertyAccess(LAYER_VAR[entry.layer], entryPath(entry))
         tokens[pathKey(entry.path)] = [
           {
             target: 'vanilla-extract',
-            syntax: propertyAccess(LAYER_VAR[entry.layer], entryPath(entry)),
+            syntax: isExpandedComposite(entry.$type) ? `...${access}` : access,
           },
         ]
       }
 
       const contexts: Record<string, string> = {}
+
+      if (Object.keys(tokens).length > 0) {
+        contexts.default = 'themeClass'
+      }
 
       if (ctx.themes.length === 1) {
         const axis = ctx.themes[0]
@@ -61,10 +67,32 @@ export function vanillaExtract(options: VanillaExtractPluginOptions): RecontentP
         }
       }
 
+      const explicitImport = options.importPath?.trim()
+      const outDir = options.outDir.replaceAll('\\', '/').replace(/\/+$/, '')
+      const file = (options.filename ?? 'tokens.css.ts').replace(/\.ts$/, '').replace(/^\/+/, '')
+      const rawImport = explicitImport || (outDir ? `${outDir}/${file}` : file)
+      const projectRelative = !explicitImport
+
       return {
-        ...(Object.keys(tokens).length > 0 ? { tokens } : {}),
+        ...(Object.keys(tokens).length > 0
+          ? {
+              tokens,
+              tokenImport: {
+                target: 'vanilla-extract',
+                from: rawImport,
+                ...(projectRelative ? { projectRelative: true } : {}),
+              },
+            }
+          : {}),
         ...(Object.keys(contexts).length > 0
-          ? { themes: { target: 'vanilla-extract', contexts } }
+          ? {
+              themes: {
+                target: 'vanilla-extract',
+                from: rawImport,
+                ...(projectRelative ? { projectRelative: true } : {}),
+                contexts,
+              },
+            }
           : {}),
       }
     },

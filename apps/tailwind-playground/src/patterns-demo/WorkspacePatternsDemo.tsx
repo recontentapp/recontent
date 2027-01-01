@@ -58,28 +58,30 @@ export function WorkspacePatternsDemo() {
           title="Workspace settings"
           description="Configured via typed patterns in patterns/."
           action={
-            <Tooltip content="Workspace options">
-              <DropdownMenu
-                trigger={<Button variant="ghost" icon="ellipsis" label="Workspace options" />}
-              >
-                <DropdownMenu.Group label="Actions">
-                  <DropdownMenu.Item icon="settings" onSelect={() => setDialogMode('edit')}>
-                    Edit mode
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item
-                    icon="trash"
-                    destructive
-                    onSelect={() => setDialogMode('delete')}
-                  >
-                    Archive mode
-                  </DropdownMenu.Item>
-                </DropdownMenu.Group>
-                <DropdownMenu.Separator />
-                <DropdownMenu.CheckboxItem defaultChecked>
-                  Enforce patterns in CI
-                </DropdownMenu.CheckboxItem>
-              </DropdownMenu>
-            </Tooltip>
+            <DropdownMenu
+              trigger={
+                <Tooltip content="Workspace options">
+                  <Button variant="ghost" icon="ellipsis" label="Workspace options" />
+                </Tooltip>
+              }
+            >
+              <DropdownMenu.Group label="Actions">
+                <DropdownMenu.Item icon="settings" onSelect={() => setDialogMode('edit')}>
+                  Edit mode
+                </DropdownMenu.Item>
+                <DropdownMenu.Item
+                  icon="trash"
+                  destructive
+                  onSelect={() => setDialogMode('delete')}
+                >
+                  Archive mode
+                </DropdownMenu.Item>
+              </DropdownMenu.Group>
+              <DropdownMenu.Separator />
+              <DropdownMenu.CheckboxItem defaultChecked>
+                Enforce patterns in CI
+              </DropdownMenu.CheckboxItem>
+            </DropdownMenu>
           }
           footer={
             <>

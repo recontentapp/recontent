@@ -35,13 +35,22 @@ describe('recontent inspect', () => {
       )
     })
 
-    test('tokens without a path lists groups, not individual tokens', () => {
-      const result = runCli(['--cwd', inspectProject(), 'inspect', 'tokens'])
+    test('tokens without a path lists groups, not individual tokens, and singular aliases work', () => {
+      const dir = inspectProject()
+      const result = runCli(['--cwd', dir, 'inspect', 'tokens'])
 
       expect(result.status).toBe(0)
       expect(result.stdout).toContain('| `system.color` | system | 3 (1 deprecated) |')
       expect(result.stdout).not.toContain('system.color.accent')
       expect(result.stdout).toContain('Next: `recontent inspect tokens system')
+
+      const singular = runCli(['--cwd', dir, 'inspect', 'token'])
+      expect(singular.status).toBe(0)
+      expect(singular.stdout).toBe(result.stdout)
+
+      const singularComp = runCli(['--cwd', dir, 'inspect', 'component', 'Button'])
+      expect(singularComp.status).toBe(0)
+      expect(singularComp.stdout).toContain('## Button')
     })
 
     test('tokens with a path lists the subtree with CSS variables and theme values', () => {
@@ -90,8 +99,13 @@ describe('recontent inspect', () => {
       expect(result.stdout).toContain('Next: `recontent inspect components')
     })
 
-    test('--type and --deprecated narrow the tokens', () => {
+    test('--layer, --type, and --deprecated narrow the tokens', () => {
       const dir = inspectProject()
+
+      const refOnly = runCli(['--cwd', dir, 'inspect', 'tokens', '--layer', 'ref'])
+      expect(refOnly.status).toBe(0)
+      expect(refOnly.stdout).toContain('ref.color.brand.primary')
+      expect(refOnly.stdout).not.toContain('system.color.surface')
 
       const dimension = runCli(['--cwd', dir, 'inspect', 'tokens', '--type', 'dimension'])
       expect(dimension.stdout).toContain('system.spacing.sm')
@@ -180,7 +194,21 @@ describe('recontent inspect', () => {
       expect(output).toContain('`"home" \\| "search"`')
       expect(output).not.toContain('## Types')
       expect(output).toContain('More types: `IconName`, `ButtonSize`, `IconSize`')
-      expect(output).toContain('--props icon')
+      expect(output).not.toContain('--props icon')
+
+      const compact = runCli([
+        '--cwd',
+        inspectProject(),
+        'inspect',
+        'components',
+        'Button',
+        '--compact',
+      ])
+      expect(compact.status).toBe(0)
+      expect(compact.stdout).toContain('Import: `import { Button } from "@acme/ui"`')
+      expect(compact.stdout).toContain('| `variant` |')
+      expect(compact.stdout).not.toContain('### Usage')
+      expect(compact.stdout).not.toContain('### Examples')
     })
 
     test('components --props shows only those props, and what they reference', () => {

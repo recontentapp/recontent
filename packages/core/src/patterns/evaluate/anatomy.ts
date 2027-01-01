@@ -653,6 +653,47 @@ function formatSlotLabel(spec: CompiledAnatomyNode): string {
   return base
 }
 
+function formatSlotOrderEntry(spec: CompiledAnatomyNode): string {
+  const brief = formatSelectorBrief(patternNodeSelector(spec.raw))
+
+  return spec.raw.slot ? `"${spec.raw.slot}" (${brief})` : brief
+}
+
+function sameInPropScope(
+  a: ReadonlySet<string> | undefined,
+  b: ReadonlySet<string> | undefined,
+): boolean {
+  if (a === b) {
+    return true
+  }
+
+  if (!a || !b || a.size !== b.size) {
+    return false
+  }
+
+  for (const key of a) {
+    if (!b.has(key)) {
+      return false
+    }
+  }
+
+  return true
+}
+
+function formatExpectedOrderSuggestion(
+  rootLabel: string,
+  children: readonly CompiledAnatomyNode[],
+  target: CompiledAnatomyNode,
+): string | undefined {
+  const peers = children.filter((child) => sameInPropScope(child.inProp, target.inProp))
+
+  if (peers.length < 2) {
+    return undefined
+  }
+
+  return `Expected slot order inside ${rootLabel}: ${peers.map(formatSlotOrderEntry).join(' → ')}.`
+}
+
 /**
  * Unified anatomy evaluator used for both boolean matching (`collectViolations: false`)
  * and enforcement (`collectViolations: true`), evaluating all branches of any conditional
@@ -1369,11 +1410,15 @@ export function evaluateAnatomy(options: {
                 ]
               : undefined
 
+          const suggestion =
+            childSpec.suggestion ??
+            formatExpectedOrderSuggestion(rootLabel, anatomy.children, childSpec)
+
           pushViolation({
             message:
               childSpec.message ??
               `${rootLabel} slot ${formatSlotLabel(childSpec)} is out of order.`,
-            ...(childSpec.suggestion !== undefined ? { suggestion: childSpec.suggestion } : {}),
+            ...(suggestion !== undefined ? { suggestion } : {}),
             ...(relatedLocations ? { relatedLocations } : {}),
             ...(hasExternalOrder ? { hasExternalCondition: true } : {}),
             slotCallerScope: buildMissingSlotCallerScope(childSpec),

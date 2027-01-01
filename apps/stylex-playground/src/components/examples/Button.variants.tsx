@@ -1,5 +1,4 @@
-import { Button } from '../Button'
-import { Stack } from '../Layout'
+import { Button, Stack } from '@stylex-playground/ui'
 
 export function ButtonVariantsExample() {
   return (

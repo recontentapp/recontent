@@ -279,6 +279,14 @@ function tailwindUsageFor(
 ): string[] {
   switch (namespace) {
     case 'color': {
+      if (/^(?:.*-)?(?:border|divider|input)$/.test(key)) {
+        return [`border-${key}`, `bg-${key}`, `text-${key}`]
+      }
+
+      if (/^(?:.*-)?(?:ring|outline)$/.test(key)) {
+        return [`ring-${key}`, `bg-${key}`, `text-${key}`]
+      }
+
       return [`bg-${key}`, `text-${key}`]
     }
     case 'spacing': {

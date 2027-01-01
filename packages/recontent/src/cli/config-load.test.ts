@@ -49,10 +49,14 @@ test('loads a default config exporting recontent definitions', async () => {
   })
 })
 
-test('loads a config importing pattern helpers and presets from recontent/patterns', async () => {
+test('loads a config importing pattern helpers and presets from recontent/patterns and other exported subpaths', async () => {
   const source = `
     import { defineConfig } from "recontent";
     import { rawHtml, token } from "recontent/patterns";
+    import { checkSnippet } from "recontent/testing";
+    if (typeof checkSnippet !== "function") {
+      throw new Error("Expected checkSnippet from recontent/testing");
+    }
     export default defineConfig({
       patterns: {
         patterns: [token(), rawHtml({ tags: { button: "Button" } })],

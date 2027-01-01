@@ -58,6 +58,8 @@ export type BoxProps<T extends ElementType = 'div'> = {
  * Polymorphic layout container transparent to Recontent semantic pattern checks.
  *
  * @usage Use `Box` for spacing and semantic landmark elements (`section`, `article`, `aside`).
+ * `Box` intentionally omits `className` and `style`; use a plain element with `stylex.props(...)`
+ * when attaching custom StyleX styles or scoped themes.
  * @example <caption>Section container</caption>
  * <Box as="section" padding="md">Content</Box>
  * @category Layout
