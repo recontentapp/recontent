@@ -2483,6 +2483,51 @@ describe('Pattern authoring, schema validation, selectors & docs', () => {
       }),
     ).toThrow(/cannot combine `depth` and `inProp`/)
 
+    // Custom rule IDs declared later are reserved before generating default IDs; duplicate explicit IDs still fail validation
+    const reservedNesting = noNesting({
+      components: ['Button', { component: 'Card', id: 'no-nested-button' }],
+    })
+    expect(validatePatternSpec(reservedNesting)).toBeUndefined()
+    expect(reservedNesting.rules.map((r) => r.id)).toEqual([
+      'no-nested-button-2',
+      'no-nested-button',
+    ])
+
+    const reservedForbid = forbidComponents({
+      components: {
+        LegacyButton: 'Button',
+        OldCard: { useInstead: 'Card', id: 'forbid-legacy-button' },
+      },
+    })
+    expect(validatePatternSpec(reservedForbid)).toBeUndefined()
+    expect(reservedForbid.rules.map((r) => r.id)).toEqual([
+      'forbid-legacy-button-2',
+      'forbid-legacy-button',
+    ])
+
+    const reservedAncestor = requireAncestor({
+      rules: {
+        'Dialog.Header': 'Dialog',
+        'Dialog.Footer': { ancestor: 'Dialog', id: 'dialog-header-requires-ancestor' },
+      },
+    })
+    expect(validatePatternSpec(reservedAncestor)).toBeUndefined()
+    expect(reservedAncestor.rules.map((r) => r.id)).toEqual([
+      'dialog-header-requires-ancestor-2',
+      'dialog-header-requires-ancestor',
+    ])
+
+    expect(
+      validatePatternSpec(
+        noNesting({
+          components: [
+            { component: 'Button', id: 'dup-id' },
+            { component: 'Card', id: 'dup-id' },
+          ],
+        }),
+      ),
+    ).toContain('Duplicate rule id "dup-id"')
+
     // 5. Typed helpers from createPatternHelpers<FakeDS>()
     const helpers = createPatternHelpers<FakeDS>()
     expect(validatePatternSpec(helpers.rawHtml({ tags: { button: 'Button' } }))).toBeUndefined()

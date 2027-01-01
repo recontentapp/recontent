@@ -32,6 +32,12 @@ type Page =
   | { path: '/introduction/getting-started'; render: 'static' }
   | { path: '/introduction/installation'; render: 'static' }
   | { path: '/introduction/why-recontent'; render: 'static' }
+  | { path: '/pattern-api'; render: 'static' }
+  | { path: '/patterns/forbid-components'; render: 'static' }
+  | { path: '/patterns/no-nesting'; render: 'static' }
+  | { path: '/patterns/raw-html'; render: 'static' }
+  | { path: '/patterns/require-ancestor'; render: 'static' }
+  | { path: '/patterns/token'; render: 'static' }
   | { path: '/playground'; render: 'static' }
   | { path: '/plugin-api'; render: 'static' }
   | { path: '/plugins/contrast'; render: 'static' }

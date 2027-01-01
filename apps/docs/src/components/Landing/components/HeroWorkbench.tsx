@@ -15,7 +15,7 @@ const INPUT_BAYS = [
     file: 'recontent.config.ts',
     code: lines(`import { defineConfig, defineReferenceTokens, defineSystemTokens, tokens } from "recontent";
 import { contrast, css, designMd, docs, inspect, tailwind } from "recontent/plugins";
-import { patterns } from "./patterns";
+import { uiGuardrails } from "./patterns";
 
 const ref = defineReferenceTokens({
   color: { blue: tokens.generateColorScale({ base: "#2563eb" }) },
@@ -33,7 +33,7 @@ export default defineConfig({
   tokens: { ref, system },
   introspection: { entry: "src/components/index.ts", importPath: "@acme/ds" },
   guides: "docs/guides",
-  patterns,
+  patterns: { patterns: [uiGuardrails] },
   plugins: [
     css({ outDir: "src/styles" }),
     tailwind({ outDir: "src/styles", theme: { color: system.color } }),

@@ -425,6 +425,17 @@ export function noNesting<TComponent extends string = string>(
   }
 
   const usedIds = new Set<string>()
+
+  for (const entry of options.components) {
+    if (typeof entry !== 'string' && !Array.isArray(entry)) {
+      const customId = (entry as Exclude<NoNestingEntry, string | readonly string[]>).id
+
+      if (customId !== undefined) {
+        usedIds.add(customId)
+      }
+    }
+  }
+
   const rules: UntypedPatternRuleInput[] = []
 
   for (const entry of options.components) {
@@ -442,7 +453,7 @@ export function noNesting<TComponent extends string = string>(
     const customId = entryObj?.id
     const ruleId =
       customId !== undefined
-        ? (usedIds.add(customId), customId)
+        ? customId
         : makeUniqueRuleId(`no-nested-${compList.map(toRuleIdSlug).join('-')}`, usedIds)
 
     const stopAt = entryObj?.stopAt !== undefined ? entryObj.stopAt : options.stopAt
@@ -527,6 +538,13 @@ export function forbidComponents<
   }
 
   const usedIds = new Set<string>()
+
+  for (const [, entry] of normalizedEntries) {
+    if (entry.id !== undefined) {
+      usedIds.add(entry.id)
+    }
+  }
+
   const rules: UntypedPatternRuleInput[] = []
 
   for (const [component, entry] of normalizedEntries) {
@@ -536,7 +554,7 @@ export function forbidComponents<
 
     const ruleId =
       entry.id !== undefined
-        ? (usedIds.add(entry.id), entry.id)
+        ? entry.id
         : makeUniqueRuleId(`forbid-${toRuleIdSlug(component)}`, usedIds)
 
     const useInstead = entry.useInstead ?? options.useInstead
@@ -606,6 +624,17 @@ export function requireAncestor<TComponent extends string = string>(
   }
 
   const usedIds = new Set<string>()
+
+  for (const [, rawEntry] of entries) {
+    if (typeof rawEntry !== 'string' && !Array.isArray(rawEntry)) {
+      const customId = (rawEntry as RequireAncestorEntryOptions).id
+
+      if (customId !== undefined) {
+        usedIds.add(customId)
+      }
+    }
+  }
+
   const rules: UntypedPatternRuleInput[] = []
 
   for (const [child, rawEntry] of entries) {
@@ -636,7 +665,7 @@ export function requireAncestor<TComponent extends string = string>(
     const suffix = entry.depth !== undefined ? 'requires-parent' : 'requires-ancestor'
     const ruleId =
       entry.id !== undefined
-        ? (usedIds.add(entry.id), entry.id)
+        ? entry.id
         : makeUniqueRuleId(`${toRuleIdSlug(child)}-${suffix}`, usedIds)
 
     const stopAt = entry.stopAt !== undefined ? entry.stopAt : options.stopAt

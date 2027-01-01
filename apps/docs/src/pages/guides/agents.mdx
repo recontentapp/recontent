@@ -82,12 +82,89 @@ Recontent prints identifiers exactly as code uses them: token paths, CSS variabl
 
 Some agent hosts only call MCP tools and cannot run shell commands. For those hosts, run [`recontent mcp`](/cli/mcp). It exposes read-only tools for the overview, tokens, components, types, guides, patterns, search, and UI conformance (`check_ui`).
 
+The server reloads when the config file, a component, a guide, or the snapshot changes. Prefer the CLI when the agent can run commands: it needs no client configuration.
+
+### Cursor
+
+Run `recontent init` to write `.cursor/mcp.json` and an MCP-tailored skill:
+
 ```bash
-recontent mcp                     # serve the local config
-recontent mcp --from @acme/ds     # serve an installed package's snapshot
+recontent init --mcp cursor --skill
 ```
 
-The server reloads when the config, a component, a guide, or the snapshot changes. Prefer the CLI when the agent can run commands: it needs no client configuration.
+To configure Cursor manually, add `"recontent"` to `.cursor/mcp.json` at the project root:
+
+```json [.cursor/mcp.json]
+{
+  "mcpServers": {
+    "recontent": {
+      "command": "npx",
+      "args": ["-y", "recontent", "mcp"]
+    }
+  }
+}
+```
+
+Cursor detects `.cursor/mcp.json` for the workspace automatically. Enable the `recontent` server in Cursor's MCP settings when prompted.
+
+### Claude Code
+
+Run `recontent init` to write `.mcp.json`, the Claude skill (`.claude/skills/recontent/SKILL.md`), and the managed section in `CLAUDE.md`:
+
+```bash
+recontent init --mcp claude --skill claude --claude-md
+```
+
+To configure Claude Code manually, add `"recontent"` to `.mcp.json` at the repository root:
+
+```json [.mcp.json]
+{
+  "mcpServers": {
+    "recontent": {
+      "command": "npx",
+      "args": ["-y", "recontent", "mcp"]
+    }
+  }
+}
+```
+
+Claude Code reads `.mcp.json` for project-scoped servers and asks for approval on first use.
+
+To configure both Cursor and Claude Code in one command, run `recontent init --mcp cursor,claude`. Re-running `recontent init` preserves other servers in `.cursor/mcp.json` and `.mcp.json` and updates only `"recontent"`.
+
+### Published packages and custom config paths
+
+In an app that consumes a published design system, pass `--from` to `recontent init` or in `args`:
+
+```bash
+recontent init --from @acme/ds --mcp cursor,claude --skill
+```
+
+```json
+{
+  "mcpServers": {
+    "recontent": {
+      "command": "npx",
+      "args": ["-y", "recontent", "mcp", "--from", "@acme/ds"]
+    }
+  }
+}
+```
+
+In a monorepo where the config file lives in a subdirectory, pass `-c` with the config file path:
+
+```json
+{
+  "mcpServers": {
+    "recontent": {
+      "command": "npx",
+      "args": ["-y", "recontent", "mcp", "-c", "packages/ds/recontent.config.ts"]
+    }
+  }
+}
+```
+
+See the [`recontent mcp` reference](/cli/mcp) for the full tool list, dynamic tool updates, and VS Code configuration.
 
 ## Recovering from mistakes
 

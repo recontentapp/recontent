@@ -145,7 +145,7 @@ In `props`, a bare literal (`variant: "primary"`) expands to `{ eq: "primary" }`
 
 ## Anatomy options
 
-An `anatomy` tree describes expected component slots. Omitting `severity` (or setting `severity: "off"`) keeps the anatomy descriptive for docs and agents while skipping enforcement during `recontent check`.
+An `anatomy` tree describes expected component slots. Omitting `severity` (or setting `severity: "off"`) keeps the anatomy descriptive for docs and agents while skipping anatomy-tree (`<id>/anatomy`) enforcement during `recontent check`. Children with `ownedByParent: true` still produce `<id>/anatomy-owned` findings at `"warning"` severity unless disabled with a severity override in `patterns.overrides` (for example `"<id>/anatomy-owned": "off"`).
 
 | Option                | Scope | Description                                                                                                   |
 | --------------------- | ----- | ------------------------------------------------------------------------------------------------------------- |
