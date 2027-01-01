@@ -207,7 +207,7 @@ describe('recontent inspect', () => {
       expect(compact.status).toBe(0)
       expect(compact.stdout).toContain('Import: `import { Button } from "@acme/ui"`')
       expect(compact.stdout).toContain('| `variant` |')
-      expect(compact.stdout).not.toContain('### Usage')
+      expect(compact.stdout).toContain('### Usage')
       expect(compact.stdout).not.toContain('### Examples')
     })
 

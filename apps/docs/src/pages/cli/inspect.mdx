@@ -74,7 +74,7 @@ Pass `--undocumented` to list only components with neither `@usage` nor `@exampl
 
 Default markdown output stays compact so each component fits in a few KB:
 
-- **Tokens:** Prints path, type, value, CSS variable or plugin usage syntax (with module import hints when configured), notes (alias, description, deprecation), and theme overrides for active tokens, and moves deprecated tokens below in group and filter views. Pass `--compact` to omit `Type` and `Notes` columns and shorten composite values.
+- **Tokens:** Prints path, type, value, CSS variable or plugin usage syntax (with module import hints when configured), notes (alias, description, deprecation), and theme overrides. Group and filter views move deprecated tokens below. Pass `--compact` to omit `Type` and `Notes` columns and shorten composite values.
 - **Components:** Prints the [import statement](/config#import-statements), source location, a table of **own** props with project type alias expansions, and matching composition patterns (`## Patterns`). Components with neither `@usage` nor `@example` carry an `undocumented` tag in summaries and search results, a notice in detail output, and a coverage count in the overview.
 - **Inherited library props:** Summarizes external attributes (such as `ButtonHTMLAttributes`) on an `Also accepts:` line instead of listing hundreds of rows (`--format json` includes every name).
 - **Shared project prop types:** Lists active shared prop types (such as `BoxProps`) on `Also accepts:` unless the component itself declares that type.

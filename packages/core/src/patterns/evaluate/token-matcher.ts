@@ -186,7 +186,7 @@ export type TokenMatch = {
 }
 
 export type CssVarCheckResult =
-  | { status: 'valid'; token: DocToken }
+  | { status: 'valid'; token: DocToken; isCompositeObject?: boolean }
   | {
       status: 'deprecated'
       token: DocToken
@@ -691,6 +691,7 @@ export class TokenMatcher {
   private readonly byStylexSyntax = new Map<string, DocToken>()
   private readonly activeStylexSyntaxes: string[] = []
   private readonly byVanillaExtractSyntax = new Map<string, DocToken>()
+  private readonly vanillaExtractCompositeRoots = new Set<string>()
   private readonly activeVanillaExtractSyntaxes: string[] = []
   private readonly byPath = new Map<string, DocToken>()
   private readonly inferredPrefixes: string[]
@@ -770,8 +771,18 @@ export class TokenMatcher {
             }
           } else if (targetLower === 'vanilla-extract') {
             const normalized = u.syntax.startsWith('...') ? u.syntax.slice(3) : u.syntax
-            const registerVeSyntax = (expr: string, suggestable: boolean) => {
+            const jsSubs = COMPOSITE_JS_SUB_PROPERTIES[token.type]
+            const isCompositeRoot = u.syntax.startsWith('...') || Boolean(jsSubs)
+            const registerVeSyntax = (
+              expr: string,
+              suggestable: boolean,
+              compositeRoot = false,
+            ) => {
               this.byVanillaExtractSyntax.set(expr, token)
+
+              if (compositeRoot) {
+                this.vanillaExtractCompositeRoots.add(expr)
+              }
 
               if (suggestable && token.deprecated === undefined) {
                 this.activeVanillaExtractSyntaxes.push(expr)
@@ -779,18 +790,19 @@ export class TokenMatcher {
 
               for (const [layerRoot, varsPrefix] of VE_LAYER_ROOT_TO_PREFIX) {
                 if (expr.startsWith(`${layerRoot}.`) || expr.startsWith(`${layerRoot}[`)) {
-                  this.byVanillaExtractSyntax.set(
-                    `${varsPrefix}${expr.slice(layerRoot.length)}`,
-                    token,
-                  )
+                  const varsExpr = `${varsPrefix}${expr.slice(layerRoot.length)}`
+                  this.byVanillaExtractSyntax.set(varsExpr, token)
+
+                  if (compositeRoot) {
+                    this.vanillaExtractCompositeRoots.add(varsExpr)
+                  }
+
                   break
                 }
               }
             }
 
-            registerVeSyntax(normalized, true)
-
-            const jsSubs = COMPOSITE_JS_SUB_PROPERTIES[token.type]
+            registerVeSyntax(normalized, true, isCompositeRoot)
 
             if (jsSubs) {
               for (const sub of jsSubs) {
@@ -1095,7 +1107,9 @@ export class TokenMatcher {
         }
       }
 
-      return { status: 'valid', token }
+      return this.vanillaExtractCompositeRoots.has(normalized)
+        ? { status: 'valid', token, isCompositeObject: true }
+        : { status: 'valid', token }
     }
 
     const cacheKey = `ve\0${normalized}`

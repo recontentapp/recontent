@@ -489,14 +489,19 @@ describe('renderComponents', () => {
     const modalBody = component('Modal.Body', {
       description: 'Body slot.',
       import: 'import { Modal } from "@acme/ui"',
-      props: [prop('children')],
+      props: [prop('children'), prop('item', { type: 'ItemSpec', references: ['ItemSpec'] })],
+      references: ['ItemSpec'],
+    })
+    const itemSpecType = typeInfo('ItemSpec', [], {
+      sourceFilePath: 'src/modal.tsx',
+      members: [prop('id'), prop('label')],
     })
     const modalSep = component('Modal.Separator', { description: 'Divider.', props: [] })
     const compactOut = renderComponents([modalBody, modalRoot], {
       format: 'markdown',
       summary: false,
       allComponents: [modalBody, modalRoot, modalSep],
-      types: [],
+      types: [itemSpecType],
       patterns: [
         {
           schemaVersion: '1',
@@ -514,15 +519,15 @@ describe('renderComponents', () => {
     expect(compactOut.startsWith('Import: `import { Modal } from "@acme/ui"`')).toBe(true)
     expect(compactOut.match(/Import:/g)).toHaveLength(1)
     expect(compactOut).not.toContain('Source:')
-    expect(compactOut).not.toContain('### Usage')
+    expect(compactOut).toContain('### Usage')
     expect(compactOut).not.toContain('### Examples')
     expect(compactOut).not.toContain('### Stories')
     expect(compactOut).not.toContain('### Links')
     expect(compactOut).not.toContain('No usage notes or examples yet')
     expect(compactOut).toContain('| `open` |')
-    expect(compactOut).toContain(
-      "Usage notes omitted (compact): `Modal.Root` — re-query without compact for Do/Don't guidance.",
-    )
+    expect(compactOut).not.toContain('Usage notes omitted (compact)')
+    expect(compactOut).not.toContain('## Types')
+    expect(compactOut).toContain('More types: `ItemSpec`')
     expect(compactOut).toContain('Patterns: `modal-composition`')
     expect(compactOut).not.toContain('## Patterns')
 

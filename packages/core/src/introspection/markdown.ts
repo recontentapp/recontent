@@ -300,7 +300,12 @@ function formatImportLabel(statement: string): string {
 function headerLines(
   item: ComponentInfo | TypeInfo,
   headingLevel: number,
-  options?: { hideUndocumentedNotice?: boolean; compact?: boolean; hideImport?: boolean },
+  options?: {
+    hideUndocumentedNotice?: boolean
+    compact?: boolean
+    hideUsage?: boolean
+    hideImport?: boolean
+  },
 ): string[] {
   const lines = [`${'#'.repeat(headingLevel)} ${escapeText(displayName(item))}`, '']
 
@@ -331,6 +336,8 @@ function headerLines(
 
   if (!options?.compact) {
     lines.push(sourceLine(item), '', ...documentationLines(item, headingLevel))
+  } else if (!options.hideUsage && item.usage) {
+    lines.push(`${'#'.repeat(headingLevel + 1)} Usage`, '', ...fenced(item.usage, 'md'), '')
   }
 
   return lines
@@ -343,8 +350,10 @@ export type ComponentView = {
   collapsed?: CollapsedProps[]
   brevity?: Brevity
   hideInherits?: boolean
-  /** Omit usage notes, links, stories, examples, and source path (keep import, description, and props). */
+  /** Omit links, stories, examples, and source path (keep import, description, usage notes, and props). */
   compact?: boolean
+  /** Omit usage notes even when `compact` is true (e.g. for `--props` filtered views). */
+  hideUsage?: boolean
   /** Omit the per-component `Import:` line (e.g. when hoisted to a shared batch header). */
   hideImport?: boolean
   /** Omit the notice shown when a component has neither `@usage` nor `@example`. */
@@ -368,6 +377,7 @@ export function renderComponentMarkdown(
   const lines = headerLines(component, headingLevel, {
     hideUndocumentedNotice: view.hideUndocumentedNotice,
     compact: view.compact,
+    hideUsage: view.hideUsage,
     hideImport: view.hideImport,
   })
   let deprecatedProps: PropInfo[] = []

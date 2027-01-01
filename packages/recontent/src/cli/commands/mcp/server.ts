@@ -189,7 +189,7 @@ const getComponentsInputSchema = z
       .boolean()
       .optional()
       .describe(
-        'When true, omit usage notes, links, stories, and examples (keep import, description, props table, referenced types, and related patterns). Recommended when inspecting many components at once.',
+        'When true, omit links, stories, examples, and inline type definitions (keep import, description, usage notes, props table, referenced type names, and related patterns). Recommended when inspecting many components at once.',
       ),
     category: z.string().min(1).optional().describe('Filter to components in this category.'),
     deprecated: z
@@ -498,7 +498,7 @@ export function createMcpServer(options: {
         {
           title: 'Get Components',
           description:
-            'List active/deprecated components grouped by category when called without `names`, or inspect one or more components in full (import statement, props table, usage notes, examples, related patterns, referenced types). A parent or namespace prefix like "Tabs" or "Modal" includes all subcomponents ("Tabs.Item", "Modal.Root", "Modal.Header", etc.). Pass `compact: true` when inspecting multiple components to omit usage notes, links, stories, and examples.',
+            'List active/deprecated components grouped by category when called without `names`, or inspect one or more components in full (import statement, props table, usage notes, examples, related patterns, referenced types). A parent or namespace prefix like "Tabs" or "Modal" includes all subcomponents ("Tabs.Item", "Modal.Root", "Modal.Header", etc.). Pass `compact: true` when inspecting multiple components to omit links, stories, examples, and inline type definitions (keeps usage notes).',
           inputSchema: getComponentsInputSchema,
           annotations: READ_ONLY_ANNOTATIONS,
         },

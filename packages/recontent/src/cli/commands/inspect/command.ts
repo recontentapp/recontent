@@ -140,7 +140,7 @@ Exit codes: 0 ok, 1 broken project or --fail-on-undocumented, 2 unknown name/pat
     )
     .option(
       '--compact',
-      'Omit usage notes, links, stories, and examples (keep import, description, props, types, and patterns)',
+      'Omit links, stories, examples, source paths, and inline type definitions (keep import, description, usage notes, props, and patterns)',
     )
     .action(
       async (

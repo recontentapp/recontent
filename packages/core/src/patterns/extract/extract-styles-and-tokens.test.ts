@@ -1294,6 +1294,15 @@ describe('Style extraction, Tailwind arbitrary values & token matching', () => {
       },
       {
         layer: 'system',
+        path: 'system.transitionScale.fast',
+        name: 'fast',
+        type: 'transition',
+        cssVar: '--system-transition-scale-fast',
+        values: { default: '100ms ease' },
+        usage: [{ target: 'vanilla-extract', syntax: '...systemVars.transitionScale.fast' }],
+      },
+      {
+        layer: 'system',
         path: 'system.shadow.xs',
         name: 'xs',
         type: 'shadow',
@@ -1327,6 +1336,7 @@ describe('Style extraction, Tailwind arbitrary values & token matching', () => {
           import { style } from '@vanilla-extract/css'
           import { systemVars as sv, vars } from '../generated/tokens.css'
           export const ok = style({
+            ...sv.transitionScale.fast,
             color: sv.colors.accent,
             padding: vars.system.spacing[16],
             fontSize: sv.textScale.body.fontSize,
@@ -1336,6 +1346,7 @@ describe('Style extraction, Tailwind arbitrary values & token matching', () => {
             color: sv.colors.legacyAccent,
             backgroundColor: sv.colors.missingRole,
             padding: sv.colors.accent,
+            transition: sv.transitionScale.fast,
           })
         `,
         'ShadowDemo.tsx': `
@@ -1376,6 +1387,17 @@ describe('Style extraction, Tailwind arbitrary values & token matching', () => {
       veFindings.find((f) => f.severity === 'warning' && f.styleProperty === 'padding')?.message,
     ).toContain('color token used on non-color property "padding"')
     expect(veFindings.some((f) => f.styleValue === 'vars.system.spacing[16]')).toBe(false)
+    expect(veFindings.some((f) => f.styleValue === 'systemVars.textScale.body.fontSize')).toBe(
+      false,
+    )
+    const compositePropFinding = veFindings.find(
+      (f) => f.styleValue === 'systemVars.transitionScale.fast' && f.styleProperty === 'transition',
+    )
+    expect(compositePropFinding?.message).toContain('Composite transition token')
+    expect(compositePropFinding?.suggestion).toContain('...systemVars.transitionScale.fast')
+    expect(
+      veFindings.filter((f) => f.styleValue === 'systemVars.transitionScale.fast'),
+    ).toHaveLength(1)
 
     // Scale proximity: shadow-xl suggests shadow-lg first (not shadow-xs by edit distance)
     const shadowFinding = report.findings.find(

@@ -329,7 +329,7 @@ export function renderComponents(
     shared?: Set<string>
     /** Only these props, in full. */
     props?: string[]
-    /** Omit usage notes, links, stories, and examples in markdown detail views. */
+    /** Omit links, stories, examples, source paths, and inline type definitions in markdown detail views (keep usage notes). */
     compact?: boolean
     deprecated?: boolean
     hints?: boolean
@@ -473,6 +473,7 @@ export function renderComponents(
         props: onlyProps(component, only),
         hideInherits: true,
         compact: true,
+        hideUsage: true,
         hideUndocumentedNotice,
         showDeprecatedInTable: true,
       }
@@ -526,14 +527,17 @@ export function renderComponents(
     ? types
     : types.map((type) => ({ ...type, references: activeTypeReferences(type) }))
   const closure = typeClosure(referenced, closureTypes)
-  const direct = closure.filter(
-    (type) =>
-      referenced.includes(type.id) &&
-      (Boolean(type.members) ||
-        (shortenedTypeIds.has(type.id) &&
-          type.values !== undefined &&
-          type.values.length <= MAX_INLINE_UNION_VALUES)),
-  )
+  const direct =
+    compact && !only
+      ? []
+      : closure.filter(
+          (type) =>
+            referenced.includes(type.id) &&
+            (Boolean(type.members) ||
+              (shortenedTypeIds.has(type.id) &&
+                type.values !== undefined &&
+                type.values.length <= MAX_INLINE_UNION_VALUES)),
+        )
   const more = closure.filter((type) => !direct.includes(type))
 
   if (direct.length > 0) {
@@ -552,18 +556,6 @@ export function renderComponents(
         )
         .join(', ')}`,
     )
-  }
-
-  if (compact && !only) {
-    const withUsage = detailComponents.filter(
-      (component) => typeof component.usage === 'string' && /\S/.test(component.usage),
-    )
-
-    if (withUsage.length > 0) {
-      sections.push(
-        `Usage notes omitted (compact): ${withUsage.map((c) => code(c.name)).join(', ')} — re-query without compact for Do/Don't guidance.`,
-      )
-    }
   }
 
   if (relatedPatterns.length > 0) {

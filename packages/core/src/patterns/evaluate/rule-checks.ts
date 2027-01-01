@@ -1648,19 +1648,35 @@ export function evaluateRuleOnNode(
             cssVarRef: ref,
           })
         } else if (result.status === 'valid' && ref.property) {
-          const mismatch = ctx.tokenMatcher.checkTokenCategoryMismatch(result.token, ref.property)
-
-          if (mismatch) {
+          if (
+            ref.kind === 'vanilla-extract-var' &&
+            result.isCompositeObject &&
+            (result.token.type === 'typography' || result.token.type === 'transition')
+          ) {
             emit({
-              severity: 'warning',
-              message: `Token "${ref.name}" (${result.token.path}) is a ${mismatch.actualCategory} token used on ${mismatch.expectedCategory} property "${ref.property}".`,
-              suggestion: `Use a ${mismatch.expectedCategory === 'non-color' ? 'layout/dimension' : mismatch.expectedCategory} token for "${ref.property}" instead of ${result.token.path}.`,
+              message: `Composite ${result.token.type} token "${ref.name}" (${result.token.path}) cannot be assigned to CSS property "${ref.property}".`,
+              suggestion: `Spread it into the style object instead: ...${ref.name}`,
               placeholders: {
                 prop: ref.property,
                 value: ref.name,
               },
               cssVarRef: ref,
             })
+          } else {
+            const mismatch = ctx.tokenMatcher.checkTokenCategoryMismatch(result.token, ref.property)
+
+            if (mismatch) {
+              emit({
+                severity: 'warning',
+                message: `Token "${ref.name}" (${result.token.path}) is a ${mismatch.actualCategory} token used on ${mismatch.expectedCategory} property "${ref.property}".`,
+                suggestion: `Use a ${mismatch.expectedCategory === 'non-color' ? 'layout/dimension' : mismatch.expectedCategory} token for "${ref.property}" instead of ${result.token.path}.`,
+                placeholders: {
+                  prop: ref.property,
+                  value: ref.name,
+                },
+                cssVarRef: ref,
+              })
+            }
           }
         }
       }
