@@ -145,7 +145,7 @@ error[ui-guardrails/token-only-styles]: Use design tokens instead of hardcoded c
   {
     id: 'mcp',
     title: 'MCP Stdio',
-    summary: 'Serve 11 read-only tools over stdio for Claude Code, Cursor, and VS Code.',
+    summary: 'Serve 8 read-only tools over stdio for Claude Code, Cursor, and VS Code.',
     command: 'recontent mcp',
     tone: 'blue',
     code: lines(`$ recontent mcp

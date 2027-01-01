@@ -5,7 +5,7 @@ description: 'Flag hardcoded style values and unknown or deprecated token refere
 
 # Token
 
-`token()` combines hardcoded style detection (`tokenOnlyStyles`) with CSS variable, StyleX, and Tailwind token validation (`validTokens`). Pass it to `patterns.patterns` in your config file to enforce token usage without writing custom rules.
+`token()` combines hardcoded style detection (`tokenOnlyStyles`) with CSS variable, StyleX, vanilla-extract, and Tailwind token validation (`validTokens`). Pass it to `patterns.patterns` in your config file to enforce token usage without writing custom rules.
 
 ```ts twoslash
 import { defineConfig } from 'recontent'
@@ -76,7 +76,7 @@ At least one of `inlineStyles` or `validTokens` must stay enabled. Passing `fals
 `token()` produces pattern ID `"token"` with up to two rules:
 
 - `token/token-only-styles` (default `"warning"`): flags hardcoded inline styles, CSS declarations, vanilla-extract literals, and Tailwind arbitrary values.
-- `token/valid-tokens` (default `"error"`): flags unknown or deprecated CSS variables, StyleX variables, and Tailwind default utilities.
+- `token/valid-tokens` (default `"error"`): flags unknown or deprecated CSS variables, StyleX variables, vanilla-extract token references, and Tailwind default utilities.
 
 Override severities per rule in `patterns.overrides`:
 

@@ -50,10 +50,11 @@ export function App({ dark }: { dark: boolean }) {
 vanillaExtract(options: VanillaExtractPluginOptions): RecontentPlugin
 ```
 
-| Option     | Type     | Default           | Description                                   |
-| ---------- | -------- | ----------------- | --------------------------------------------- |
-| `outDir`   | `string` | required          | Output directory relative to the config file. |
-| `filename` | `string` | `"tokens.css.ts"` | Name of the generated file.                   |
+| Option       | Type     | Default           | Description                                                                                                                   |
+| ------------ | -------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `outDir`     | `string` | required          | Output directory relative to the config file.                                                                                 |
+| `filename`   | `string` | `"tokens.css.ts"` | Name of the generated file.                                                                                                   |
+| `importPath` | `string` | none              | Module or alias specifier for the generated file (for example `"@acme/tokens/tokens.css"`), used in `inspect` and docs hints. |
 
 Plugin name: `recontent:vanilla-extract`.
 

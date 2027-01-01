@@ -70,7 +70,7 @@ Every hook can return a `Promise`. Recontent runs each phase across all plugins 
 | `themes`        | `ThemeAxis[]`                     | Orthogonal theme axes ordered by `resolutionOrder` (`{ name, default, description?, contexts }`).                                          |
 | `root`          | `string`                          | Absolute path of the directory containing the config file.                                                                                 |
 | `logger`        | `Logger`                          | `info`, `warn`, `error`, and `debug` methods writing to stderr.                                                                            |
-| `annotations`   | `ResolvedAnnotations`             | Aggregated `annotate()` metadata (`cssPrefix`, `tokens`, `themes`, `notes`) from all configured plugins.                                   |
+| `annotations`   | `ResolvedAnnotations`             | Aggregated `annotate()` metadata (`cssPrefix`, `emitsCssVars`, `tokens`, `tokenImports`, `themes`, `notes`) from all configured plugins.   |
 | `addWatchFile`  | `(fileOrDir: string) => void`     | Register an external file or directory to trigger rebuilds under `recontent build --watch`.                                                |
 | `components`    | `ComponentInfo[] \| undefined`    | Project [components](#componentinfo). Present only when the plugin declares `"introspection"` or `"introspection?"` and it is configured.  |
 | `types`         | `TypeInfo[] \| undefined`         | Project [types](#typeinfo) referenced by component props. Present whenever `components` is present.                                        |
@@ -112,14 +112,25 @@ type TokenUsage = {
   syntax: string // e.g. "bg-primary", "vars.systemPrimary", "DSColor.systemAccent"
 }
 
+type TokenImport = {
+  target: string // matches TokenUsage["target"] (for example "vanilla-extract", "stylex")
+  from: string // module specifier or project-root-relative path
+  projectRelative?: boolean // true when derived from outDir rather than an explicit importPath
+  exports?: string[] // optional allow-list when one target splits imports across files
+}
+
 type ThemeUsage = {
   target: string
-  contexts: Record<string, string> // e.g. { dark: ".dark", "mode=dark": ".mode-dark" }
+  from?: string // optional module import path for JS/TS theme exports
+  projectRelative?: boolean // true when derived from outDir rather than an explicit importPath
+  contexts: Record<string, string> // for example { default: "themeClass", dark: ".dark", "mode=dark": ".mode-dark" }
 }
 
 type PluginAnnotation = {
-  cssPrefix?: string // CSS variable prefix (e.g. "ds" → "--ds-...")
+  cssPrefix?: string // CSS variable prefix (for example "ds" → "--ds-...")
   tokens?: Record<string, TokenUsage[]> // keyed by dotted token path
+  tokenImport?: TokenImport // module import path for generated token contracts
+  tokenImports?: TokenImport[] // additional import paths when split across multiple files
   themes?: ThemeUsage
   notes?: string[] // target conventions shown in DESIGN.md and inspect overview
 }
@@ -244,9 +255,9 @@ type ComponentInfo = Documentation & {
   sourceFilePath: string // posix, relative to the config root (underlying project implementation file for cross-file wrappers)
   category?: string // @category
   stories?: string[] // @stories files, posix, relative to the config root
-  documented: boolean // true when `@usage` or at least one `@example` is present
+  documented: boolean // true when `@usage` or at least one `@example` is present (or inherited from a documented parent / `.Root`)
   props: PropInfo[] // declared in your project, sorted by name
-  inherits: { name: string; package?: string; props: string[] }[] // sorted prop names
+  inherits: { name: string; package?: string; props: string[]; omitted?: string[] }[] // sorted prop names and any explicitly omitted library props
   references: string[] // ids of the project types its props mention, see TypeInfo
 }
 
@@ -275,6 +286,7 @@ type TypeInfo = Documentation & {
   kind: 'interface' | 'type' | 'enum'
   typeParameters?: { name: string; constraint?: string; default?: string }[]
   sourceFilePath: string // posix, relative to the config root
+  import?: string // type-only import statement when exported by an introspection entry
   definition: string // the declaration without comments or `export`
   members?: PropInfo[] // interfaces and object types, described like props
   inherits?: { name: string; package?: string; props: string[] }[] // members from outside the project

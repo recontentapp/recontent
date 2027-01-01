@@ -28,9 +28,9 @@ Plugin name: `recontent:inspect`. It includes components whenever you configure 
 
 ## Emitted files
 
-| File             | Content                                                                                                                             |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `recontent.json` | `{ schemaVersion, kind: "snapshot", themes, themeUsage?, notes?, tokens, components?, types?, guides?, patterns?, patternConfig? }` |
+| File             | Content                                                                                                                                                           |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `recontent.json` | `{ schemaVersion, kind: "snapshot", themes, themeUsage?, tokenImports?, emitsCssVars?, notes?, tokens, components?, types?, guides?, patterns?, patternConfig? }` |
 
 The snapshot stores the same schema as [`recontent inspect --format json`](/cli/inspect#for-scripts) (`schemaVersion: "7"`) with no machine-specific paths. When you configure both `introspection` and `patterns`, `patternConfig` also records design system source exclusions (`dsExcludedDirs`, `dsExcludedFiles`) for local snapshot checks.
 
