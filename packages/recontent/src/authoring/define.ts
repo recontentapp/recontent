@@ -1,4 +1,5 @@
 import {
+  BundleConfig,
   Config,
   GuidesConfigInput,
   ImportPathConfig,
@@ -293,6 +294,11 @@ export type DefineConfigInput = {
    * (`token`, `rawHtml`, `noNesting`, `forbidComponents`, `requireAncestor`) from `recontent/patterns`.
    */
   patterns?: PatternsConfigInput
+  /**
+   * Optional Recontent Studio bundler settings (CSS, component entry override, Storybook
+   * integration, theme runtime strategy, app shells, shims, and Vite plugins).
+   */
+  bundle?: BundleConfig
 }
 
 function normalizePlugins(
@@ -868,6 +874,7 @@ const VALID_CONFIG_KEYS = new Set([
   'introspection',
   'guides',
   'patterns',
+  'bundle',
 ])
 
 const CONFIG_KEY_SUGGESTIONS: Record<string, string> = {
@@ -972,6 +979,13 @@ export function defineConfig(input: DefineConfigInput): Config {
     extendsTarget = input.extends.trim()
   }
 
+  if (
+    input.bundle !== undefined &&
+    (typeof input.bundle !== 'object' || input.bundle === null || Array.isArray(input.bundle))
+  ) {
+    throw new TypeError("defineConfig's `bundle` must be an object.")
+  }
+
   const hasLayer =
     input.tokens && (input.tokens.ref || input.tokens.system || input.tokens.components)
 
@@ -980,10 +994,11 @@ export function defineConfig(input: DefineConfigInput): Config {
     !hasLayer &&
     !input.introspection &&
     input.guides === undefined &&
-    input.patterns === undefined
+    input.patterns === undefined &&
+    input.bundle === undefined
   ) {
     throw new Error(
-      'defineConfig requires extends, tokens, an introspection block, guides, or patterns.',
+      'defineConfig requires extends, tokens, an introspection block, guides, patterns, or bundle.',
     )
   }
 
@@ -998,5 +1013,6 @@ export function defineConfig(input: DefineConfigInput): Config {
     introspection: normalizeIntrospection(input.introspection),
     guides: normalizeGuides(input.guides),
     patterns: normalizePatterns(input.patterns),
+    ...(input.bundle !== undefined ? { bundle: input.bundle } : {}),
   }
 }

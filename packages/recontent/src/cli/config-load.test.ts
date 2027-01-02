@@ -49,6 +49,51 @@ test('loads a default config exporting recontent definitions', async () => {
   })
 })
 
+test('loads configs with bundle options (standalone and alongside tokens)', async () => {
+  const standalone = `
+    import { defineConfig } from "recontent";
+    export default defineConfig({
+      bundle: {
+        name: "Bare DS",
+        entry: "./src/index.ts",
+        css: ["./src/styles.css"],
+      },
+    });
+  `
+  await withFixture({ 'recontent.config.ts': standalone }, async (directory) => {
+    const config = await loadConfig(path.join(directory, 'recontent.config.ts'))
+    expect(config.registry.size).toBe(0)
+    expect(config.bundle).toEqual({
+      name: 'Bare DS',
+      entry: './src/index.ts',
+      css: ['./src/styles.css'],
+    })
+  })
+
+  const combined = `
+    import { defineConfig, tokens } from "recontent";
+    export default defineConfig({
+      tokens: {
+        ref: {},
+        system: {},
+        components: { color: tokens.color("#ffffff") },
+      },
+      bundle: {
+        css: ["./src/tokens.css"],
+        extraModules: ["lucide-react"],
+      },
+    });
+  `
+  await withFixture({ 'recontent.config.ts': combined }, async (directory) => {
+    const config = await loadConfig(path.join(directory, 'recontent.config.ts'))
+    expect(config.registry.size).toBe(1)
+    expect(config.bundle).toEqual({
+      css: ['./src/tokens.css'],
+      extraModules: ['lucide-react'],
+    })
+  })
+})
+
 test('loads a config importing pattern helpers and presets from recontent/patterns and other exported subpaths', async () => {
   const source = `
     import { defineConfig } from "recontent";
