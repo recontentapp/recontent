@@ -215,18 +215,33 @@ test('describe on a stamped scale returns a stamped scale with the new metadata'
   expect(Object.keys(described)).toEqual(['0'])
 })
 
-test('defineConfig requires tokens, introspection, guides, or patterns', () => {
-  expect(() => defineConfig({})).toThrow(/tokens, an introspection block, guides, or patterns/)
+test('defineConfig requires tokens, introspection, guides, patterns, or bundle', () => {
+  expect(() => defineConfig({})).toThrow(
+    /tokens, an introspection block, guides, patterns, or bundle/,
+  )
   expect(() =>
     defineConfig({ introspection: { entry: 'src/index.ts', importPath: '@acme/ds' } }),
   ).not.toThrow()
   // Tokens that define nothing do not count.
   expect(() => defineConfig({ tokens: {} })).toThrow(
-    /tokens, an introspection block, guides, or patterns/,
+    /tokens, an introspection block, guides, patterns, or bundle/,
   )
   expect(() =>
     defineConfig({ tokens: {}, introspection: { entry: 'a.ts', importPath: '@acme/ds' } }),
   ).not.toThrow()
+})
+
+test('defineConfig accepts standalone bundle config and rejects non-object bundle values', () => {
+  expect(defineConfig({ bundle: {} }).bundle).toEqual({})
+
+  const withOptions = defineConfig({
+    bundle: { entry: './src/index.ts', css: ['./src/styles.css'] },
+  })
+  expect(withOptions.bundle).toEqual({ entry: './src/index.ts', css: ['./src/styles.css'] })
+
+  expect(() => defineConfig({ bundle: null as never })).toThrow(TypeError)
+  expect(() => defineConfig({ bundle: [] as never })).toThrow(TypeError)
+  expect(() => defineConfig({ bundle: 'invalid' as never })).toThrow(TypeError)
 })
 
 test('introspection is validated and normalized', () => {

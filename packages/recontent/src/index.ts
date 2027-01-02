@@ -7,7 +7,20 @@ export {
   defineConfig,
 } from './authoring/define.js'
 export type { DefineConfigInput, DefineThemesInput } from './authoring/define.js'
-export type { Config, PatternsConfigInput, RecontentPlugin } from '@recontentapp/core'
+export type {
+  BundleAppShellConfig,
+  BundleConfig,
+  BundleIgnoreWarningRule,
+  BundleResolveConfig,
+  BundleSetupAction,
+  BundleStateDefinition,
+  BundleStorybookConfig,
+  BundleStylingMode,
+  BundleThemeStrategy,
+  Config,
+  PatternsConfigInput,
+  RecontentPlugin,
+} from '@recontentapp/core'
 export type { GuidesConfigInput } from '@recontentapp/core'
 export type {
   ImportPathConfig,

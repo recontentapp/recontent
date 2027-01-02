@@ -4,6 +4,7 @@ import { LogLevel } from '../logger.js'
 import { NormalizedPatternsConfig } from '../patterns/spec/model.js'
 import { RecontentPlugin } from '../plugins/types.js'
 import { ThemeAxis, TokenDiagnostic, TokenGroups, TokenRegistry } from '../token-model/registry.js'
+import type { BundleConfig } from './bundle.js'
 
 export type Config = {
   extends?: string
@@ -16,4 +17,5 @@ export type Config = {
   introspection?: NormalizedIntrospectionConfig
   guides?: NormalizedGuidesConfig
   patterns?: NormalizedPatternsConfig
+  bundle?: BundleConfig
 }

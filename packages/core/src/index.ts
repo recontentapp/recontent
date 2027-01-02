@@ -43,6 +43,18 @@ export {
   type ComponentRange,
 } from './color/spaces.js'
 
+export {
+  BUNDLE_STYLING_MODES,
+  type BundleAppShellConfig,
+  type BundleConfig,
+  type BundleIgnoreWarningRule,
+  type BundleResolveConfig,
+  type BundleSetupAction,
+  type BundleStateDefinition,
+  type BundleStorybookConfig,
+  type BundleStylingMode,
+  type BundleThemeStrategy,
+} from './config/bundle.js'
 export type { Config } from './config/types.js'
 export {
   generateDesignMdFiles,
